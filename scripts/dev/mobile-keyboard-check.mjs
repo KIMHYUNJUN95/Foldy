@@ -116,7 +116,7 @@ try {
     if (width === 430) {
       const changes = await page.evaluate(() => {
         const heights = [];
-        const record = () => heights.push(document.documentElement.style.getPropertyValue("--foldy-ios-keyboard-height"));
+        const record = () => heights.push(document.documentElement.style.getPropertyValue("--keyboard-inset"));
         window.addEventListener("foldy:ios-keyboard", record);
         window.keyboard(310);
         window.keyboard(345);
@@ -124,7 +124,7 @@ try {
         window.removeEventListener("foldy:ios-keyboard", record);
         return heights;
       });
-      assert.deepEqual(changes, ["310", "345", "0"]);
+      assert.deepEqual(changes, ["310px", "345px", "0px"]);
     }
     if (width === 390) {
       await field.fill("작성 중");

@@ -111,7 +111,14 @@ try {
       await c.send("Emulation.setSafeAreaInsetsOverride", {insets:{bottom:34, bottomMax:34}});
       await p.addStyleTag({content:css});
       await p.addScriptTag({content:'window.process={env:{NODE_ENV:"production"}};' + output[0].code});
-      await p.evaluate(() => window.chat());
+      await p.evaluate(() => {
+        window.Capacitor = {
+          isNativePlatform: () => true,
+          getPlatform: () => "ios",
+          isPluginAvailable: name => name === "Keyboard",
+        };
+        window.chat();
+      });
       const field = p.locator(".gm-field__input");
       await field.waitFor();
       const scroll = p.locator("[data-shell-scroll]");
@@ -170,6 +177,53 @@ try {
       await checkEdge(92);
       assert.equal(await field.inputValue(), "draft");
       assert.equal(await field.evaluate(el => el === document.activeElement), false);
+      // iOS 앱은 visualViewport가 그대로인 상태에서 시작과 끝만 알려준다.
+      const nativeMotion = async (direction, reverse = false, reduced = false) => {
+        const samples = await p.locator(".gm-mfoot").evaluate(async (foot, {direction, reverse, reduced}) => {
+          const edge = () => Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+          const fire = (phase, action) => window.dispatchEvent(Object.assign(
+            new Event("keyboard" + phase + action), {keyboardHeight: action === "Show" ? 320 : 0},
+          ));
+          const transition = async (action, interrupt) => {
+            const values = [edge()];
+            fire("Will", action);
+            const deadline = performance.now() + 1500;
+            do {
+              await new Promise(requestAnimationFrame);
+              const y = edge();
+              values.push(y);
+              if (reduced || (interrupt ? y >= 235 : y === (action === "Show" ? 320 : 92))) break;
+            } while (performance.now() < deadline);
+            if (!interrupt) fire("Did", action);
+            return values;
+          };
+          const first = await transition(direction, reverse);
+          // 브라우저와 검사 도구 사이 왕복 지연 없이 같은 프레임에서 반전한다.
+          return reverse ? [first, await transition("Hide", false)] : [first];
+        }, {direction, reverse, reduced});
+        for (const [index, values] of samples.entries()) {
+          const opening = direction === "Show" && index === 0;
+          const sign = opening ? 1 : -1;
+          assert.ok(values.every((y, i) => y >= 92 && y <= 320 &&
+            (!i || (y - values[i - 1]) * sign >= -1)), JSON.stringify(values));
+          if (!reduced) {
+            const middle = values.filter(y => y !== values[0] && y !== values.at(-1));
+            assert.ok(new Set(middle).size >= 2, JSON.stringify(values));
+          }
+          if (reverse && opening) assert.ok(values.at(-1) >= 235 && values.at(-1) < 320);
+          else assert.equal(values.at(-1), opening ? 320 : 92);
+        }
+      };
+      await field.focus();
+      await nativeMotion("Show");
+      await nativeMotion("Hide");
+      await nativeMotion("Show", true);
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await nativeMotion("Show", false, true);
+      await nativeMotion("Hide", false, true);
+      await p.emulateMedia({ reducedMotion: "no-preference" });
+      assert.equal(await field.inputValue(), "draft");
+      await field.blur();
       const gap = await p.evaluate(() => {
         cancelAnimationFrame(window.frame);
         return window.maxGap;

@@ -22,6 +22,7 @@ export function KeyboardInsetSync() {
     const parentView = frame ? window.parent.visualViewport : null;
     const host = parentView ? window.parent : window;
     let nativeHeight = 0;
+    let moving = false;
     let visibleTop = 0;
     let visibleBottom = window.innerHeight;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -118,6 +119,11 @@ export function KeyboardInsetSync() {
         root.style.setProperty("--keyboard-viewport-height", room);
       }
       if (thread && following) thread.scrollTop = thread.scrollHeight;
+      // 중간 프레임마다 입력칸이나 시트의 스크롤을 다시 예약하지 않는다.
+      if (moving) {
+        clearTimeout(timer);
+        return;
+      }
       // 사용자가 직접 스크롤할 때는 기존 포커스 확인만 유지한다.
       if (keyboardOpen && event?.type === "scroll") return;
       clearTimeout(timer);
@@ -132,15 +138,18 @@ export function KeyboardInsetSync() {
       else clearSpace();
     };
     // 부모 창에서만 브리지를 구독한다. 나중에 열린 상세 창도 현 높이를 읽는다.
-    const key = "--foldy-ios-keyboard-height";
+    // 프레임마다 루트의 상속 CSS 변수를 읽기 전에 다시 쓰면 레이아웃을 두 번 계산한다.
+    // 같은 출처의 상세 창과는 창의 숫자 상태만 공유한다.
+    const shared = host as Window & { foldyKeyboardFrame?: { height: number; moving: boolean } };
     const signal = "foldy:ios-keyboard";
     const readHeight = () => {
-      nativeHeight = Number(host.document.documentElement.style.getPropertyValue(key)) || 0;
+      moving = shared.foldyKeyboardFrame?.moving ?? false;
+      nativeHeight = shared.foldyKeyboardFrame?.height ?? 0;
       update();
     };
     const stop = !frame && nativePlatform() === "ios" && hasNativePlugin("Keyboard")
-      ? observeIOSKeyboard(window, (height) => {
-          root.style.setProperty(key, String(height));
+      ? observeIOSKeyboard(window, (height, animating) => {
+          shared.foldyKeyboardFrame = { height, moving: animating };
           window.dispatchEvent(new Event(signal));
         })
       : undefined;
@@ -158,7 +167,7 @@ export function KeyboardInsetSync() {
       clearSpace();
       stop?.();
       host.removeEventListener(signal, readHeight);
-      root.style.removeProperty(key);
+      if (!frame) delete shared.foldyKeyboardFrame;
       parentView?.removeEventListener("resize", update);
       parentView?.removeEventListener("scroll", update);
       vv.removeEventListener("resize", update);

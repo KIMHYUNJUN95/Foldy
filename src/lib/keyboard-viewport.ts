@@ -1,3 +1,5 @@
+import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
+
 export const SHEET_KEYBOARD_RESIZE = "foldy:sheet-keyboard-resize";
 
 // iOS KeyboardResize.None에서는 visualViewport가 줄지 않을 수도 있다.
@@ -16,23 +18,79 @@ export function keyboardViewport(
   return { top, bottom };
 }
 
-// Capacitor Keyboard.m은 window 이벤트 자체에 keyboardHeight를 넣는다.
-export function observeIOSKeyboard(host: EventTarget, change: (height: number) => void) {
-  // Will과 Did 사이에 높이가 달라질 수 있어 이벤트 이름 대신 직전 높이만 비교한다.
-  let previous: number | undefined;
-  const publish = (height: number) => {
-    if (previous === height) return;
-    previous = height;
-    change(height);
-  };
-  const show = (event: Event) => {
-    const value = "keyboardHeight" in event && event.keyboardHeight;
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) publish(value);
-  };
-  const hide = () => publish(0);
-  const events = { keyboardWillShow: show, keyboardDidShow: show, keyboardWillHide: hide, keyboardDidHide: hide };
-  for (const [name, handler] of Object.entries(events)) host.addEventListener(name, handler);
+// Capacitor는 시작·종료 높이만 보낸다. Did가 늦거나 빠져도 마지막 높이에서 멈춘다.
+export function observeIOSKeyboard(host: EventTarget, change: (height: number, moving: boolean) => void) {
+  const view = typeof window !== "undefined" && host === window ? window : null;
+  const reduced = view?.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let height = 0;
+  let target = 0;
+  let moving = false;
+  let pending: boolean | undefined;
+  let reversedAt = -Infinity;
+  const maxDuration = 250;
+  let frame: number | undefined;
+  let release: (() => void) | undefined;
+  function cancel() {
+    if (frame !== undefined) view?.cancelAnimationFrame(frame);
+    frame = undefined;
+    release?.();
+    release = undefined;
+  }
+  function finish() {
+    cancel();
+    if (!moving && height === target) return;
+    moving = false;
+    height = target;
+    change(height, false);
+  }
+  function receive(event: Event) {
+    const show = event.type.endsWith("Show");
+    const next = show ? ("keyboardHeight" in event ? event.keyboardHeight : null) : 0;
+    if (typeof next !== "number" || !Number.isFinite(next) || next < 0) return;
+    const start = event.type.startsWith("keyboardWill");
+    // 첫 프레임 전이나 마지막 프레임 뒤에도 취소된 동작의 완료 알림이 올 수 있다.
+    // 이후 별도의 Did만 오는 경우를 위해 반전 보호는 두 전환 시간으로 제한한다.
+    const now = performance.now();
+    if (start) {
+      if (pending !== undefined && pending !== show) reversedAt = now;
+      pending = show;
+      if (target === next) return;
+    } else {
+      if (show !== (target > 0) && (moving || now - reversedAt < maxDuration * 2)) return;
+      pending = undefined;
+    }
+    target = next;
+    if (!start || !view || reduced?.matches || view.document.hidden || next === height) {
+      finish();
+      return;
+    }
+    cancel();
+    moving = true;
+    const from = height;
+    const begin = view.performance.now();
+    const duration = Math.min(maxDuration, 120 + Math.abs(target - from) * 0.5);
+    release = requestSwipeRate(view);
+    const tick = (now: number) => {
+      const t = Math.max(0, (now - begin) / duration);
+      if (t >= 1) return finish();
+      const progress = t * t * (3 - 2 * t);
+      const value = Math.round(from + (target - from) * progress);
+      frame = view.requestAnimationFrame(tick);
+      if (value !== height && value !== target) {
+        height = value;
+        change(height, true);
+      }
+    };
+    frame = view.requestAnimationFrame(tick);
+  }
+  const events = ["keyboardWillShow", "keyboardDidShow", "keyboardWillHide", "keyboardDidHide"];
+  for (const event of events) host.addEventListener(event, receive);
+  view?.document.addEventListener("visibilitychange", finish);
+  reduced?.addEventListener("change", finish);
   return () => {
-    for (const [name, handler] of Object.entries(events)) host.removeEventListener(name, handler);
+    cancel();
+    for (const event of events) host.removeEventListener(event, receive);
+    view?.document.removeEventListener("visibilitychange", finish);
+    reduced?.removeEventListener("change", finish);
   };
 }

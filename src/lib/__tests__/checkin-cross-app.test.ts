@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import { checkinPropertiesOf, ENROLLMENT_CODE_PATTERN, formatEnrollmentCode } from "@/lib/checkin/model";
 import { CHECKIN_CONTACT_KEYS, CHECKIN_FIELD_KEYS, CHECKIN_LANGUAGES } from "@/lib/checkin/settings-model";
 import { hashCheckinStaffPin } from "@/lib/checkin/staff-pin";
+import {
+  buildLegacyBuildingCheckinSeedRows,
+  buildLegacyBuildingSeedRows,
+  LEGACY_MATCH_CORPUS,
+} from "../../../scripts/dev/buildings-seed-data";
 import { TEST_BUILDING_CATALOG } from "./fixtures/building-catalog";
 
 vi.mock("server-only", () => ({}));
@@ -52,14 +57,47 @@ describe("체크인 앱과 같은 값", () => {
     expect(read("apps/checkin/src/lib/kiosk/complete.ts")).toContain('new Set(["passport_photo"])');
   });
 
-  // 0-D ②: Foldy 쪽 건물 목록은 회사 카탈로그(활성 건물). 체크인 앱은 아직 자기 표(building-key.ts)를 쓴다 —
-  // 고객 1번 시드 건물이 그 표에 모두 있어야 한다(체크인 앱 카탈로그 읽기는 다음 단계).
-  it("고객 1번 시드 건물 키가 체크인 앱 표에 있다", () => {
-    const buildingKeys = read("apps/checkin/src/lib/building-key.ts");
-    for (const property of checkinPropertiesOf(TEST_BUILDING_CATALOG)) {
-      expect(buildingKeys).toContain(`${property.key}: "${property.name}"`);
+  // 0-D ⑤ S3-2: 체크인 앱은 자기 표 대신 회사별 건물 줄(`public.buildings`)을 읽는다. 그 앱의 시험은 고객 1번 건물을
+  // fixture 로 쓰므로, fixture 가 시드와 같은 값인지 여기서 묶는다(시드를 고치면 fixture 도 같이 고친다).
+  it("체크인 앱 시험 fixture 가 고객 1번 시드와 같다", () => {
+    const fixture = JSON.parse(read("apps/checkin/src/lib/__tests__/fixtures/customer1-buildings.json")) as {
+      buildings: Array<Record<string, unknown>>;
+      propertyNames: string[];
+    };
+    const checkin = new Map(buildLegacyBuildingCheckinSeedRows().map((row) => [row.building_key, row]));
+    expect(fixture.propertyNames).toEqual([...LEGACY_MATCH_CORPUS]);
+    expect(fixture.buildings.map((row) => row.building_key)).toEqual(buildLegacyBuildingSeedRows().map((row) => row.building_key));
+    for (const seed of buildLegacyBuildingSeedRows()) {
+      const row = fixture.buildings.find((candidate) => candidate.building_key === seed.building_key)!;
+      const extra = checkin.get(seed.building_key)!;
+      expect(row).toMatchObject({
+        canonical_name: seed.canonical_name,
+        name_ko: seed.name_ko,
+        name_ja: seed.name_ja,
+        name_en: seed.name_en,
+        sort_order: seed.sort_order,
+        guest_keybox_visible: seed.guest_keybox_visible,
+        operational_excluded: seed.operational_excluded,
+        checkin_enabled: seed.checkin_enabled,
+        name_aliases: extra.name_aliases,
+        whole_unit: extra.whole_unit,
+        room_label_aliases: extra.room_label_aliases,
+        extra_names: extra.extra_names,
+      });
     }
-    expect(read("apps/checkin/src/lib/sync/plan.ts")).toContain('EXCLUDED_PROPERTY_KEYS: ReadonlySet<string> = new Set(["sano"])');
+  });
+
+  it("체크인 앱이 건물 규칙을 코드에 두지 않고 회사별 건물 줄에서 읽는다", () => {
+    const plan = read("apps/checkin/src/lib/sync/plan.ts");
+    expect(plan).toContain("usesSelfCheckin(building)");
+    expect(plan).not.toContain("EXCLUDED_PROPERTY_KEYS");
+    expect(read("apps/checkin/src/lib/kiosk/complete.ts")).not.toContain("GUEST_KEYBOX_BUILDINGS");
+    expect(read("apps/checkin/src/lib/buildings/load.ts")).toContain('.eq("organization_id", organizationId)');
+    // 방 이름 · 열쇠함 · 동기화 규칙에 건물 키가 남아 있지 않다.
+    for (const path of ["kiosk/rooms.ts", "kiosk/complete.ts", "sync/plan.ts", "sync/run.ts", "buildings/model.ts", "buildings/load.ts"]) {
+      const source = read(`apps/checkin/src/lib/${path}`);
+      for (const property of checkinPropertiesOf(TEST_BUILDING_CATALOG)) expect(source, `${path} ${property.key}`).not.toContain(property.key);
+    }
     expect(checkinPropertiesOf(TEST_BUILDING_CATALOG).map((property) => property.key)).not.toContain("sano");
   });
 

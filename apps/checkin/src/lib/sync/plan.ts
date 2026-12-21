@@ -1,4 +1,4 @@
-import { buildingKeyOf } from "../building-key";
+import { matchBuilding, usesSelfCheckin, type CheckinBuilding } from "../buildings/model";
 import { guestCountOf } from "../guest-count";
 import { isPendingBeds24Inquiry } from "../pending-inquiry";
 import { addDays, addYears } from "../tokyo-date";
@@ -66,14 +66,11 @@ export type SyncPlan = {
   roomDeletes: string[];
   /** 체크인 뒤 예약이 바뀐 건 — 바꾸지 않고 건수만 센다(16 §3 「체크인 뒤 변경은 기록만」). */
   changedAfterCheckin: number;
-  /** 건물 키를 모르는 예약 묶음 — 새 건물이면 building-key.ts 에 넣는다. */
+  /** 그 회사 건물 목록에서 건물을 못 찾은 예약 묶음 — 건물을 등록하거나 이름 별칭(`name_aliases`)을 더한다. */
   unknownProperty: number;
-  /** 태블릿을 두지 않는 건물(EXCLUDED_PROPERTY_KEYS)이라 건너뛴 예약 묶음. */
+  /** 셀프 체크인을 쓰지 않는 건물(꺼짐 · 현장 운영 제외 · 보관)이라 건너뛴 예약 묶음. */
   excludedProperty: number;
 };
-
-// 대행 운영 등 태블릿 체크인을 쓰지 않는 건물 — stay 도 체크인 코드도 만들지 않는다. 건물 키 판별(building-key.ts)은 그대로 둔다.
-export const EXCLUDED_PROPERTY_KEYS: ReadonlySet<string> = new Set(["sano"]);
 
 // Beds24 상태 중 숙박이 없는 것. 43 「막는 경우」 표: 취소 · no_show 는 「취소된 예약」으로 안내.
 const INACTIVE = new Set(["cancelled", "no_show"]);
@@ -106,6 +103,8 @@ export function planSync(
   stays: StayRow[],
   stayRooms: StayRoomRow[],
   today: string,
+  /** 회사 id → 그 회사 건물. 목록에 없는 회사는 건물이 없는 회사로 본다. */
+  buildingsByOrg: ReadonlyMap<string, readonly CheckinBuilding[]>,
 ): SyncPlan {
   const plan: SyncPlan = {
     inserts: [],
@@ -155,16 +154,17 @@ export function planSync(
     }
 
     // 한 묶음이 두 건물에 걸치는 일은 없다고 보고 첫 방의 건물을 쓴다.
-    const propertyKey = buildingKeyOf(active[0].property_name);
-    if (!propertyKey) {
+    const building = matchBuilding(buildingsByOrg.get(active[0].organization_id) ?? [], active[0].property_name);
+    if (!building) {
       plan.unknownProperty += 1;
       continue;
     }
-    if (EXCLUDED_PROPERTY_KEYS.has(propertyKey)) {
+    // stay 도 체크인 코드도 만들지 않는다. 이미 있는 stay 는 건드리지 않는다.
+    if (!usesSelfCheckin(building)) {
       plan.excludedProperty += 1;
       continue;
     }
-    const fields = fieldsOf(active, propertyKey);
+    const fields = fieldsOf(active, building.key);
 
     if (!stay) {
       plan.inserts.push({

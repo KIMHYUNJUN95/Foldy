@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildingKeyOf } from "../building-key";
+import { matchBuilding } from "../buildings/model";
 import { newCheckinCode } from "../checkin-code";
 import { isCronAuthorized } from "../cron-auth";
 import { guestCountOf } from "../guest-count";
 import { addDays, addYears, todayTokyo } from "../tokyo-date";
+import { customer1Buildings } from "./fixtures/buildings";
 
 describe("tokyo-date", () => {
   it("UTC 오후 3시 이후는 도쿄 다음 날", () => {
@@ -19,7 +20,8 @@ describe("tokyo-date", () => {
   });
 });
 
-describe("buildingKeyOf", () => {
+describe("matchBuilding — 고객 1번 건물", () => {
+  const buildingKeyOf = (name: string) => matchBuilding(customer1Buildings("org-1"), name)?.key ?? null;
   it("한국어 · 일본어 · 영어 이름을 같은 키로", () => {
     expect(buildingKeyOf("아라키초A")).toBe("arakicho_a");
     expect(buildingKeyOf("荒木町B")).toBe("arakicho_b");

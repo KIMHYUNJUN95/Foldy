@@ -3199,7 +3199,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 
 ## 2026-12-21 `buildings` 체크인 칸 4개 — 손님 링크 id · 독채 · 방 이름 예외 · 추가 언어 이름 (`202701230101_buildings_checkin_columns.sql`, PMS 0-D ⑤ S3-1, **운영 적용 대기 · 허락 뒤**)
 
-체크인 앱(`apps/checkin`)에 박혀 있는 고객 1번 규칙(주소의 건물 키, 독채 건물, 방 이름 예외 하나, 중국어 건물 이름)을 옮길 자리. **이 묶음은 칸 · 메인 앱 읽기 · 시드만** — 체크인 앱이 실제로 읽는 것은 S3-2 · S3-3 이다(그 전까지 체크인 동작은 그대로).
+체크인 앱(`apps/checkin`)에 박혀 있는 고객 1번 규칙(주소의 건물 키, 독채 건물, 방 이름 예외 하나, 중국어 건물 이름)을 옮길 자리. **이 묶음은 칸 · 메인 앱 읽기 · 시드만** — 체크인 앱이 실제로 읽는 것은 S3-2 · S3-3 이다(그 전까지 체크인 동작은 그대로). **2026-12-21 S3-2: 체크인 앱이 이 칸들과 `name_aliases` · `guest_keybox_visible` · `checkin_enabled` · `operational_excluded` · 이름 칸을 서비스 키 + 회사 필터로 읽는다**(`apps/checkin/src/lib/buildings/`, 회사 하나 60초 캐시 — 문서 16). `guest_link_id` 만 아직 안 읽는다(S3-3).
 
 | 칸 | 타입 · 기본 | 뜻 |
 | --- | --- | --- |
@@ -3215,7 +3215,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 회사 값은 마이그레이션에 없다. 고객 1번 값은 같은 시드 명령이 만드는 `scripts/dev/out/buildings-checkin-seed-<slug>.sql` 로 채운다 — 링크 id = 지금 건물 키(붙여 둔 QR `/p/<건물 키>` 가 그대로 열림) · 독채 3곳 · 방 이름 예외 하나 · 중국어(간체) 이름 9개 · `name_aliases`(체크인 앱 이름 후보). 자세히 17c §F.
 - **적용 순서(운영): 마이그레이션 `202701230101` → 체크인 칸 시드 → (그 뒤) S3-3 배포.** S3-3 = 체크인 앱이 `/p/<링크 id>` 로 건물을 찾는 배포. 시드 전에 나가면 옛 주소가 끊긴다. 시드는 끝 상태를 검사해 기대와 다르면 전체를 되돌린다(17c §F).
 - **링크 id 다시 만들기 규칙(쓰는 액션은 S3-3 몫):** 다시 만들기는 무작위만 · 직접 입력 없음 · 풀린 id 재사용을 막을지는 사용자 결정 대기. (DB 는 모양 · unique 만 본다 — 사람이 읽는 id 는 고객 1번 시드처럼 스크립트로만 들어간다.)
-- 읽기: `catalog-model.ts` `BuildingRecord` 에 `guestLinkId` · `wholeUnit` · `roomLabelAliases` · `extraNames`. `catalog.ts` 는 칸 없음(42703)이면 한 단계씩 옛 목록으로 다시 읽는다(전체 `BUILDING_COLUMNS_ALL` → `BUILDING_COLUMNS` → `BUILDING_COLUMNS_BASE`). 칸을 안 읽었으면(대체 읽기 · `BUILDING_COLUMNS`) `guestLinkId` 는 **null(모름)** — 건물 키로 대신하지 않는다(옛 주소 호환은 체크인 앱 S3-2 가 드러내 놓고 정한다). 나머지는 기본값. 줄 타입 `BuildingRow` 도 체크인 칸을 선택 칸으로 둔다. 설정 › 숙소 정보는 `BUILDING_COLUMNS` 그대로라 이 마이그레이션 전에도 돈다(설정 화면에 새 칸은 아직 없다).
+- 읽기: `catalog-model.ts` `BuildingRecord` 에 `guestLinkId` · `wholeUnit` · `roomLabelAliases` · `extraNames`. `catalog.ts` 는 칸 없음(42703)이면 한 단계씩 옛 목록으로 다시 읽는다(전체 `BUILDING_COLUMNS_ALL` → `BUILDING_COLUMNS` → `BUILDING_COLUMNS_BASE`). 칸을 안 읽었으면(대체 읽기 · `BUILDING_COLUMNS`) `guestLinkId` 는 **null(모름)** — 건물 키로 대신하지 않는다(옛 주소 호환은 체크인 앱 S3-3 이 드러내 놓고 정한다). 나머지는 기본값. 줄 타입 `BuildingRow` 도 체크인 칸을 선택 칸으로 둔다. 설정 › 숙소 정보는 `BUILDING_COLUMNS` 그대로라 이 마이그레이션 전에도 돈다(설정 화면에 새 칸은 아직 없다).
 - 클라이언트 페이로드에는 `wholeUnit` · `roomLabelAliases` · `extraNames` 를 싣지 않는다(`guestLinkId` 는 싣는다 — 공개 주소 값).
 - 타입 `src/types/database.ts` 갱신(수동). 시험 `src/lib/__tests__/buildings-checkin-columns.test.ts`, 로컬 DB 확인 `scripts/dev/0d5-s3-apply-check.sql`(끝에서 rollback).
 

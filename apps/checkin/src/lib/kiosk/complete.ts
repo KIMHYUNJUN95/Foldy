@@ -1,7 +1,7 @@
 // 태블릿 「체크인 완료」 판정(DB 없음 — 테스트로 덮는다). 44 FR-K04 · K13 · K16, 16 §5-4.
 import { nameMatchesProve, heldByOther, passportNumberConflict } from "./find";
 import { parseMrzStrip } from "./mrz";
-import { roomForm } from "./rooms";
+import { roomForm, type RoomRules } from "./rooms";
 
 export type CompletionBlock = "consent" | "roster" | null;
 
@@ -43,28 +43,42 @@ export function staffCheckCount(guests: StaffCheckGuest[]): number {
 
 export type RoomCode = { label: string; code: string | null; unit_name: boolean };
 
+const exactRoomKey = (label: string) => label.normalize("NFKC").trim().toUpperCase();
+
 /**
- * 방마다 번호를 찾는다. 예약 이름과 번호표 이름을 건물별 규칙(rooms.ts)으로 접어 맞추고,
+ * 방마다 번호를 찾는다. 예약 이름과 번호표 이름을 방 이름 규칙(rooms.ts — 공용 규칙 + 그 건물의 독채 · 예외 칸)으로 접어 맞추고,
  * 손님에게는 접은 이름(`K202` → `202`)을 보낸다. 같은 이름으로 접히는 방(`201` · `201_2`)은 하나로 합친다.
+ * 번호표에서 번호가 다른 여러 줄이 같은 이름으로 접히면(`A101` · `B101`) 그 이름으로는 맞추지 않는다 — 적힌 그대로 같은 줄만 맞고,
+ * 손님에게도 접지 않은 이름을 보낸다(남의 방 번호가 나가지 않게).
  * 못 찾으면 code 는 null — 요청은 그래도 성공한다.
  */
-export function matchRoomCodes(propertyKey: string, rooms: string[], roomAccess: unknown): RoomCode[] {
-  const byKey = new Map<string, string>();
+export function matchRoomCodes(building: RoomRules | null, rooms: string[], roomAccess: unknown): RoomCode[] {
+  const byExact = new Map<string, string>();
+  const byFolded = new Map<string, string>();
+  const clashing = new Set<string>();
   if (Array.isArray(roomAccess)) {
     for (const entry of roomAccess) {
       if (!entry || typeof entry !== "object") continue;
       const { roomLabel, code } = entry as Record<string, unknown>;
       if (typeof roomLabel !== "string" || typeof code !== "string" || !code.trim()) continue;
-      const key = roomForm(propertyKey, roomLabel).matchKey;
-      if (key && !byKey.has(key)) byKey.set(key, code.trim());
+      const exact = exactRoomKey(roomLabel);
+      if (exact && !byExact.has(exact)) byExact.set(exact, code.trim());
+      const key = roomForm(building, roomLabel).matchKey;
+      if (!key) continue;
+      const seen = byFolded.get(key);
+      if (seen === undefined) byFolded.set(key, code.trim());
+      else if (seen !== code.trim()) clashing.add(key);
     }
   }
   const result = new Map<string, RoomCode>();
   for (const label of rooms) {
-    const form = roomForm(propertyKey, label);
-    const code = byKey.get(form.matchKey) ?? null;
-    const existing = result.get(form.matchKey);
-    if (!existing) result.set(form.matchKey, { label: form.display, code, unit_name: form.unitName });
+    const form = roomForm(building, label);
+    const clash = clashing.has(form.matchKey);
+    const exact = exactRoomKey(label);
+    const code = (clash ? byExact.get(exact) : byFolded.get(form.matchKey)) ?? null;
+    const rowKey = clash ? `=${exact}` : form.matchKey;
+    const existing = result.get(rowKey);
+    if (!existing) result.set(rowKey, { label: clash && !form.unitName ? label.trim() : form.display, code, unit_name: form.unitName });
     else if (existing.code === null && code !== null) existing.code = code;
   }
   return [...result.values()];
@@ -76,12 +90,11 @@ export type SharedCode = { label_key: string; code: string; prefix_key: string |
 const ALWAYS_SHARED_LABEL_KEYS = new Set(["doorPassword", "roomPassword"]);
 const KEYBOX_LABEL_KEYS = new Set(["keyBox", "keyBoxPassword"]);
 
-// 열쇠 보관함 번호를 손님에게 보여도 되는 건물(건물 키). 건물마다 달라 사용자가 정했다(2026-11-04): STAY ARI · 오쿠보 A/B/C · 다카다노바바. 가부키초 · 아라키초 A/B 는 숨긴다.
-export const GUEST_KEYBOX_BUILDINGS: readonly string[] = ["stay_ari", "okubo_a", "okubo_b", "okubo_c", "takadanobaba"];
-
-/** 공용 출입 번호(`shared_access`) — 허용 목록 밖의 키, 라벨 키와 번호가 없는 줄은 버린다. */
-export function sharedCodesOf(sharedAccess: unknown, propertyKey: string): SharedCode[] {
-  const keyBoxAllowed = GUEST_KEYBOX_BUILDINGS.includes(propertyKey);
+/**
+ * 공용 출입 번호(`shared_access`) — 허용 목록 밖의 키, 라벨 키와 번호가 없는 줄은 버린다.
+ * 열쇠 보관함 번호는 그 건물이 손님에게 보여도 된다고 켠 경우(`buildings.guest_keybox_visible`)에만 넣는다.
+ */
+export function sharedCodesOf(sharedAccess: unknown, keyBoxAllowed: boolean): SharedCode[] {
   if (!Array.isArray(sharedAccess)) return [];
   const result: SharedCode[] = [];
   for (const entry of sharedAccess) {

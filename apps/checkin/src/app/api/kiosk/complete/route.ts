@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { canonicalNameOf } from "@/lib/building-key";
+import { readOrgBuildings } from "@/lib/buildings/load";
+import { findBuilding } from "@/lib/buildings/model";
 import { authenticateDevice } from "@/lib/device/auth";
 import { json, readJson, serverError } from "@/lib/guest/request";
 import {
@@ -105,15 +106,17 @@ export async function POST(request: Request) {
     );
     if (roomLabels === null) return json({ ok: false, error: "blocked", reason: "cancelled" }, 409);
 
-    const canonicalName = canonicalNameOf(stay.propertyKey);
+    // 출입 번호 표(property_operation_infos)는 건물 기준 이름으로 이어져 있다 — 이름은 그 회사의 건물 줄에서 읽는다.
+    // 번호가 나가는 곳이라 캐시 없이 읽는다(열쇠 보관함 공개를 끄면 바로 닫힌다).
+    const building = findBuilding(await readOrgBuildings(db, stay.organizationId), stay.propertyKey);
     let info: { address_ko: unknown; address_ja: unknown; address_en: unknown; shared_access: unknown; room_access: unknown } | null = null;
-    if (canonicalName) {
+    if (building) {
       const { data, error } = await db
         .schema("public")
         .from("property_operation_infos")
         .select("address_ko, address_ja, address_en, shared_access, room_access")
         .eq("organization_id", stay.organizationId)
-        .eq("canonical_name", canonicalName)
+        .eq("canonical_name", building.canonicalName)
         .maybeSingle();
       if (error) throw new Error(`property_operation_infos 읽기 실패: ${error.message}`);
       info = data;
@@ -183,8 +186,8 @@ export async function POST(request: Request) {
     return json({
       ok: true,
       already,
-      rooms: matchRoomCodes(stay.propertyKey, roomLabels, info?.room_access),
-      shared: sharedCodesOf(info?.shared_access, stay.propertyKey),
+      rooms: matchRoomCodes(building, roomLabels, info?.room_access),
+      shared: sharedCodesOf(info?.shared_access, building?.guestKeyboxVisible === true),
       address: addressOf(info),
       check_in_date: stay.checkInDate,
       check_out_date: stay.checkOutDate,

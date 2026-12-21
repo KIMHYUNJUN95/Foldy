@@ -45,12 +45,12 @@
 
 | # | 어디 (path:line) | 지금 | 고칠 방법 |
 | --- | --- | --- | --- |
-| K1 | `apps/checkin/src/lib/building-key.ts:8-18` | 예약의 건물 이름 글자 → 건물 키 9개 규칙이 코드에 있다. 모르는 건물은 건너뛴다 | 0-D의 건물 id로 바꾼다. 예약 → 객실 → 건물 id로 찾고, 글자 맞추기는 없앤다 |
-| K2 | `apps/checkin/src/lib/building-key.ts:37-47` | 건물 키 → 우리 건물 정식 이름 표 | 건물 표의 이름 칸(언어별)에서 읽는다 |
-| K3 | `apps/checkin/src/lib/i18n/{ja,en,ko,zh-Hans}.json:214-224` | 4개 언어 사전에 우리 건물 이름 9개 | 사전에서 지운다. 건물 이름은 데이터다(언어별 이름 칸) |
-| K4 | `apps/checkin/src/lib/kiosk/complete.ts:79-80` | 열쇠함 번호를 손님에게 보여 줄 건물 5개를 코드 목록으로 정함 | 번호 하나하나에 「손님용 / 직원용」 표시를 둔다(§3 F4). 목록은 없앤다 |
+| K1 | `apps/checkin/src/lib/buildings/model.ts` `matchBuilding`(S3-2 전: `building-key.ts:8-18`) | 예약의 건물 이름 글자 → 건물 키 9개 규칙이 코드에 있다. 모르는 건물은 건너뛴다 | 0-D의 건물 id로 바꾼다. 예약 → 객실 → 건물 id로 찾고, 글자 맞추기는 없앤다 **2026-12-21 S3-2:** 코드 표를 지우고 그 회사 건물 줄의 이름 칸 · `name_aliases` 로 찾는다(`lib/buildings/model.ts`). 건물 id 로 잇는 것은 뒤 단계 |
+| K2 | 건물 줄 `canonical_name`(S3-2 전: `building-key.ts:37-47`) | 건물 키 → 우리 건물 정식 이름 표 | 건물 표의 이름 칸(언어별)에서 읽는다 **2026-12-21 S3-2:** 표를 지우고 건물 줄 `canonical_name` 을 읽는다 |
+| K3 | `apps/checkin/src/lib/i18n/{ja,en,ko,zh-Hans}.json` 의 `buildings` 묶음(`/p/<건물>` 만 씀 · `/r` 은 `lib/buildings/model.ts` `buildingNameOf`) | 4개 언어 사전에 우리 건물 이름 9개 | 사전에서 지운다. 건물 이름은 데이터다(언어별 이름 칸) **2026-12-21 S3-2:** `/r/<토큰>` 은 건물 줄 이름(`extra_names` 포함, 없으면 영어)을 읽는다. 사전 묶음은 `/p/<건물>` 이 아직 써서 S3-3 에서 지운다 |
+| K4 | `apps/checkin/src/lib/kiosk/complete.ts` `sharedCodesOf`(S3-2 전: `:79-80` 코드 목록) | 열쇠함 번호를 손님에게 보여 줄 건물 5개를 코드 목록으로 정함 | 번호 하나하나에 「손님용 / 직원용」 표시를 둔다(§3 F4). 목록은 없앤다 **2026-12-21 S3-2:** 코드 목록을 지우고 건물 줄 `guest_keybox_visible` 을 읽는다(번호마다의 표시는 그대로 뒤 단계) |
 | K5 | `apps/checkin/src/lib/kiosk/complete.ts:76-77` | 손님에게 보여 줄 번호 종류(문 · 방 · 열쇠함)를 라벨 키로 정함 | K4와 같다. 라벨이 아니라 번호마다의 표시로 판단한다 |
-| K6 | `apps/checkin/src/lib/sync/plan.ts:76` · `src/lib/checkin/model.ts:60-63` | 태블릿 없는 건물(사노)을 두 곳에 코드로 뺌 | 건물 설정 「체크인 켬/끔」 하나로. 두 곳이 같은 값을 읽는다 |
+| K6 | `apps/checkin/src/lib/buildings/model.ts` `usesSelfCheckin`(S3-2 전: `sync/plan.ts:76`) · `src/lib/checkin/model.ts:60-63` | 태블릿 없는 건물(사노)을 두 곳에 코드로 뺌 | 건물 설정 「체크인 켬/끔」 하나로. 두 곳이 같은 값을 읽는다 **2026-12-21 S3-2:** 체크인 앱 쪽은 건물 줄 `checkin_enabled` · `operational_excluded` · `status` 를 읽는다 |
 | K7 | `apps/checkin/src/lib/sync/plan.ts:85` | 보관 3년 고정 | 지역 규칙표의 보관 기간(§4)에서 읽는다 |
 | K8 | `apps/checkin/src/lib/i18n/index.ts:7` | 손님 언어 4개(ja · en · zh-Hans · ko) 고정 | 플랫폼이 지원하는 언어 목록 중에서 조직 · 건물이 고른다(54-Q7) |
 | K9 | `apps/checkin/src/lib/tokyo-date.ts:4` · `i18n/index.ts:49,58` | 시간대 `Asia/Tokyo` 고정 | 건물 시간대(문서 17 §2-4)에서 읽는다 |
@@ -58,7 +58,7 @@
 | K11 | `apps/checkin-kiosk/app/build.gradle.kts:12,23` | 앱 id에 우리 회사 이름 | 회사 이름 없는 id로 바꾼다. 사내 설치라 바꿀 수 있지만 다시 설치가 필요하다(54-Q9) |
 | K12 | `src/lib/notifications/display.ts:25-28` | 체크인 알림의 건물 이름을 우리 건물 표로 찾음 | 건물 id → 건물 표 이름 |
 | K13 | `apps/checkin/src/lib/kiosk/livekit.ts:13-15` | 통화 서비스 키가 플랫폼 하나, 사용량을 회사별로 안 셈 | 키는 플랫폼 것 그대로, 통화 분을 조직별로 센다(문서 50 §4-7) |
-| K14 | `apps/checkin/src/app/p/[building]` | 공개 링크가 건물 키(우리 건물 이름) | 다른 조직은 짧은 무작위 링크 id. 이미 붙인 우리 QR은 그대로 둔다(§10 충돌 메모). **2026-12-21 확정(22 ◆1):** `buildings.guest_link_id`(모든 회사에서 겹치지 않음 · 다시 만들 수 있음), 주소 `/p/<링크 id>`. 우리 회사는 링크 id = 지금 건물 키. DB 칸 · 시드는 0-D ⑤ S3-1(문서 04), 앱이 읽는 것은 S3-2 · S3-3 |
+| K14 | `apps/checkin/src/app/p/[building]` | 공개 링크가 건물 키(우리 건물 이름) | 다른 조직은 짧은 무작위 링크 id. 이미 붙인 우리 QR은 그대로 둔다(§10 충돌 메모). **2026-12-21 확정(22 ◆1):** `buildings.guest_link_id`(모든 회사에서 겹치지 않음 · 다시 만들 수 있음), 주소 `/p/<링크 id>`. 우리 회사는 링크 id = 지금 건물 키. DB 칸 · 시드는 0-D ⑤ S3-1(문서 04), 앱이 읽는 것은 S3-2 · S3-3 **S3-2(2026-12-21):** 주소는 그대로 — 건물 규칙만 데이터로 옮겼다. 주소 · 회사 구분은 S3-3 |
 | K15 | `apps/checkin/src/lib/guest/fields.ts:117` · 문서 16 §3 `guests` | 명부 칸 · 필수 규칙이 일본 여관업 기준으로 코드에 있다 | 지역 규칙표(§4)에서 칸 · 필수를 받는다. 계약(contract) JSON이 이미 서버에서 내려가므로 재료만 바꾸면 된다 |
 
 - K1~K6 · K12는 문서 17 §9-4가 0-D 묶음에 넣었다. K4 · K5의 완성형(번호마다 표시)은 비밀 칸(§3 F4)이 필요해서 4단계에서 한다(§10 충돌 메모).

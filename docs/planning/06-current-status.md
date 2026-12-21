@@ -1,6 +1,7 @@
 ﻿# Current Status
 
 ## ▶ 다음에 할 일 (최신이 위)
+- 2026-12-21 · **0-D ⑤ S3-2(체크인 앱이 건물 데이터를 읽음) — 구현 · 로컬 검증 끝, 커밋 전** — 체크인 앱에 박혀 있던 고객 1번 건물 규칙(건물 이름 맞추기 · 방 이름 · 열쇠 보관함 건물 · 사노 제외 · 화면 건물 이름)을 회사별 `public.buildings` 줄 읽기로 바꿨다(`apps/checkin/src/lib/buildings/`, 60초 캐시, 읽기 실패는 오류 — 코드에 대신 쓸 표 없음). 새 칸 · 마이그레이션 없음(S2 · S3-1 칸 사용). 옛 규칙과 같은 결과 시험 통과(`buildings-parity.test.ts`). 남은 것: `/p/<건물>` 주소 · 예약 찾기의 회사 구분(S3-3 — `building-key.ts` 키 목록 · 사전 `buildings` 묶음을 그때 지움). 배포 전 확인: 운영 번호표의 방 표기 · 예약의 건물/방 이름을 읽기 전용으로 한 번 대조(문서 16 「건물 데이터 읽기」).
 - 2026-12-21 · **0-D ⑤ S3-1(체크인 건물 칸 · 시드) — 구현 · 로컬 검증 끝, 커밋 전** — `buildings` 에 `guest_link_id`(손님 주소 `/p/<id>`, 모든 회사에서 겹치지 않음) · `whole_unit` · `room_label_aliases` · `extra_names`. 메인 앱 로더는 칸이 없어도 동작(3단계로 다시 읽기 · 링크 id 는 모르면 null). 우리 회사 값은 시드 스크립트(`scripts/dev/out/buildings-checkin-seed-<slug>.sql`)로만. 체크인 앱은 아직 안 바뀜(S3-2 · S3-3). **🚨 마이그레이션 적용 필요(운영): `202701230101` → 체크인 칸 시드 → (그 뒤) S3-3 배포. 사용자 허락 뒤.** [04](../engineering/04-data-model.md) · [17c §F](../engineering/17-appendix/17c-0D.md) · [22 「0-D ⑤」](22-pms-productization-workflow.md)
 - 2026-12-20 · [관리자 웹 탐색](../product/sidebar-2a.md) 가로 제스처 허용, 예약표 스크롤 분리 및 설치 앱 탐색 버튼 추가. 로컬 구현, 배포 전.
 - 2026-12-20 · [관리자 사이드바](../product/sidebar-2a.md) 화면 높이에 맞춰 상·하단 간격 통일. 메뉴를 펼칠 때 행 높이 유지. 로컬 구현, 배포 전.

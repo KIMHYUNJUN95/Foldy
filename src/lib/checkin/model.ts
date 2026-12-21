@@ -65,7 +65,7 @@ export type CheckinArrivalSummary = {
 // ── 건물 ────────────────────────────────────────────────────────────────────
 // 회사 건물 카탈로그에서(0-D ②, 2026-12-07 — 전엔 우리 건물 상수). 고르기 목록은 활성 건물, 이름 찾기는 보관 건물도 본다
 // (예전 체크인 기록 이름이 깨지지 않게). 빈 회사 = 빈 목록 · 이름 없음.
-// 운영에서 뺀 건물(`isExcludedOperationalProperty` — 옛 이름 규칙, 태블릿 없음 · apps/checkin sync/plan.ts `EXCLUDED_PROPERTY_KEYS`)은
+// 운영에서 뺀 건물(`isExcludedOperationalProperty` — 옛 이름 규칙, 태블릿 없음 · apps/checkin 은 건물 줄의 `operational_excluded` · `checkin_enabled` 를 읽는다)은
 // 예전처럼 고를 수 없다. 회사 설정 깃발로 옮기는 건 다음 단계(17c ② 「남은 것」).
 export type CheckinProperty = { key: string; name: string };
 

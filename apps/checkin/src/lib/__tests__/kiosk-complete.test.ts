@@ -1,25 +1,31 @@
 import { describe, expect, it } from "vitest";
 
-import { canonicalNameOf } from "../building-key";
 import {
   addressOf,
   completionBlock,
   currentRoomLabels,
   finishedWithinWindow,
-  matchRoomCodes,
+  matchRoomCodes as matchRoomCodesOf,
   identityProven,
   freshProof,
   proveOutcome,
   holdDecision,
-  GUEST_KEYBOX_BUILDINGS,
   needsStaffCheck,
   raceOutcome,
-  sharedCodesOf,
+  sharedCodesOf as sharedCodesFor,
   staffCheckCount,
 } from "../kiosk/complete";
 import { nameMatchesProve } from "../kiosk/find";
 import { parseMrzStrip } from "../kiosk/mrz";
-import { roomForm } from "../kiosk/rooms";
+import { roomForm as roomFormOf } from "../kiosk/rooms";
+import { customer1Buildings } from "./fixtures/buildings";
+
+// 건물 키 → 고객 1번 건물 줄(시드와 같은 값)로 풀어 부른다.
+const BUILDINGS = customer1Buildings("org-1");
+const buildingOf = (key: string) => BUILDINGS.find((building) => building.key === key) ?? null;
+const roomForm = (key: string, raw: string) => roomFormOf(buildingOf(key), raw);
+const sharedCodesOf = (sharedAccess: unknown, key: string) => sharedCodesFor(sharedAccess, buildingOf(key)?.guestKeyboxVisible === true);
+const matchRoomCodes = (key: string, rooms: string[], roomAccess: unknown) => matchRoomCodesOf(buildingOf(key), rooms, roomAccess);
 
 const ok = { hasFaceVideo: true, noPassportReason: null, mrzValid: true, missing: [] as string[] };
 
@@ -247,7 +253,7 @@ describe("공용 번호 · 주소 · 건물 이름", () => {
     expect(sharedCodesOf(entries, "kabukicho")).toEqual([]);
   });
   it("열쇠 보관함 번호는 정해진 건물에서만 나가고, 창고 · 린넨은 어디서도 안 나간다", () => {
-    expect(GUEST_KEYBOX_BUILDINGS).toEqual(["stay_ari", "okubo_a", "okubo_b", "okubo_c", "takadanobaba"]);
+    expect(BUILDINGS.filter((building) => building.guestKeyboxVisible).map((building) => building.key).sort()).toEqual(["okubo_a", "okubo_b", "okubo_c", "stay_ari", "takadanobaba"]);
     const entries = [
       { labelKey: "storage", code: "1" },
       { labelKey: "linenStorageEntrancePassword", code: "2" },
@@ -278,8 +284,11 @@ describe("공용 번호 · 주소 · 건물 이름", () => {
     expect(addressOf(null)).toEqual({ ko: null, ja: null, en: null });
     expect(addressOf({ address_ko: " 서울 ", address_ja: "", address_en: null })).toEqual({ ko: "서울", ja: null, en: null });
   });
-  it("건물 키로 정규 이름을 찾는다", () => {
-    expect(canonicalNameOf("arakicho_a")).toBe("아라키초A");
-    expect(canonicalNameOf("unknown")).toBeNull();
+  it("건물 줄을 못 찾으면 열쇠 보관함 번호는 닫힌다", () => {
+    expect(buildingOf("arakicho_a")?.canonicalName).toBe("아라키초A");
+    expect(buildingOf("unknown")).toBeNull();
+    expect(sharedCodesOf([{ labelKey: "keyBox", code: "1" }, { labelKey: "doorPassword", code: "2" }], "unknown")).toEqual([
+      { label_key: "doorPassword", code: "2", prefix_key: null, note_key: null },
+    ]);
   });
 });

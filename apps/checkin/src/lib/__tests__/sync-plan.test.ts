@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { planSync, type ReservationRow, type StayRow } from "../sync/plan";
+import { planSync as planSyncWith, type ReservationRow, type StayRow, type StayRoomRow } from "../sync/plan";
+import { customer1Buildings } from "./fixtures/buildings";
 
 const ORG = "org-1";
 const TODAY = "2026-11-02";
+// 시드와 같은 고객 1번 건물 — org-2 는 같은 이름 · 키의 건물을 따로 가진 다른 회사.
+const BUILDINGS = new Map([ORG, "org-2"].map((org) => [org, customer1Buildings(org)]));
+const planSync = (reservations: ReservationRow[], stays: StayRow[], stayRooms: StayRoomRow[], today: string) =>
+  planSyncWith(reservations, stays, stayRooms, today, BUILDINGS);
 
 function resv(over: Partial<ReservationRow> = {}): ReservationRow {
   return {
@@ -126,7 +131,7 @@ describe("planSync", () => {
     expect(plan.unknownProperty).toBe(1);
   });
 
-  it("태블릿을 두지 않는 건물(사노)은 stay 도 코드도 만들지 않고 건너뛴 건수만 센다", () => {
+  it("셀프 체크인을 쓰지 않는 건물(사노)은 stay 도 코드도 만들지 않고 건너뛴 건수만 센다", () => {
     const plan = planSync([resv({ property_name: "사노" }), resv({ id: "r2", original_reservation_id: "B2", property_name: "사노" })], [], [], TODAY);
     expect(plan.inserts).toHaveLength(0);
     expect(plan.updates).toHaveLength(0);

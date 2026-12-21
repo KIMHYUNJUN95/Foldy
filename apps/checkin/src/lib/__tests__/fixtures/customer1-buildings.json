@@ -1,0 +1,248 @@
+{
+  "buildings": [
+    {
+      "building_key": "arakicho_a",
+      "canonical_name": "아라키초A",
+      "name_ko": "아라키초A",
+      "name_ja": "荒木町A",
+      "name_en": "Arakicho A",
+      "sort_order": 10,
+      "status": "active",
+      "guest_keybox_visible": false,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "아라키초a",
+        "arakichoa",
+        "荒木町a"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "荒木町A"
+      }
+    },
+    {
+      "building_key": "arakicho_b",
+      "canonical_name": "아라키초B",
+      "name_ko": "아라키초B",
+      "name_ja": "荒木町B",
+      "name_en": "Arakicho B",
+      "sort_order": 20,
+      "status": "active",
+      "guest_keybox_visible": false,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "아라키초b",
+        "arakichob",
+        "荒木町b"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "荒木町B"
+      }
+    },
+    {
+      "building_key": "kabukicho",
+      "canonical_name": "가부키초",
+      "name_ko": "가부키초",
+      "name_ja": "歌舞伎町",
+      "name_en": "Kabukicho",
+      "sort_order": 30,
+      "status": "active",
+      "guest_keybox_visible": false,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "가부키초",
+        "kabukicho",
+        "歌舞伎町"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "歌舞伎町"
+      }
+    },
+    {
+      "building_key": "stay_ari",
+      "canonical_name": "STAY ARI Apartment Hotel",
+      "name_ko": "STAY ARI Apartment Hotel",
+      "name_ja": "STAY ARI Apartment Hotel",
+      "name_en": "STAY ARI Apartment Hotel",
+      "sort_order": 40,
+      "status": "active",
+      "guest_keybox_visible": true,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "stayariapartmenthotel"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "STAY ARI Apartment Hotel"
+      }
+    },
+    {
+      "building_key": "takadanobaba",
+      "canonical_name": "다카다노바바",
+      "name_ko": "다카다노바바",
+      "name_ja": "高田馬場",
+      "name_en": "Takadanobaba",
+      "sort_order": 50,
+      "status": "active",
+      "guest_keybox_visible": true,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "다카다노바바",
+        "타카다노바바",
+        "takadanobaba",
+        "高田馬場"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {
+        "401_2": "4",
+        "401-2": "4"
+      },
+      "extra_names": {
+        "zh-Hans": "高田马场"
+      }
+    },
+    {
+      "building_key": "okubo_a",
+      "canonical_name": "오쿠보A",
+      "name_ko": "오쿠보A",
+      "name_ja": "大久保A",
+      "name_en": "Okubo A",
+      "sort_order": 60,
+      "status": "active",
+      "guest_keybox_visible": true,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "오쿠보a",
+        "okuboa",
+        "okuboab棟",
+        "okuboab동",
+        "大久保a"
+      ],
+      "whole_unit": true,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "大久保A"
+      }
+    },
+    {
+      "building_key": "okubo_b",
+      "canonical_name": "오쿠보B",
+      "name_ko": "오쿠보B",
+      "name_ja": "大久保B",
+      "name_en": "Okubo B",
+      "sort_order": 70,
+      "status": "active",
+      "guest_keybox_visible": true,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "오쿠보b",
+        "okubob",
+        "okuboba棟",
+        "okuboba동",
+        "大久保b"
+      ],
+      "whole_unit": true,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "大久保B"
+      }
+    },
+    {
+      "building_key": "okubo_c",
+      "canonical_name": "오쿠보C",
+      "name_ko": "오쿠보C",
+      "name_ja": "大久保C",
+      "name_en": "Okubo C",
+      "sort_order": 80,
+      "status": "active",
+      "guest_keybox_visible": true,
+      "operational_excluded": false,
+      "checkin_enabled": true,
+      "name_aliases": [
+        "오쿠보c",
+        "okuboc",
+        "okubockr",
+        "大久保c"
+      ],
+      "whole_unit": true,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "大久保C"
+      }
+    },
+    {
+      "building_key": "sano",
+      "canonical_name": "사노",
+      "name_ko": "사노",
+      "name_ja": "佐野",
+      "name_en": "Sano",
+      "sort_order": 90,
+      "status": "active",
+      "guest_keybox_visible": false,
+      "operational_excluded": true,
+      "checkin_enabled": false,
+      "name_aliases": [
+        "사노",
+        "sano",
+        "佐野"
+      ],
+      "whole_unit": false,
+      "room_label_aliases": {},
+      "extra_names": {
+        "zh-Hans": "佐野"
+      }
+    }
+  ],
+  "propertyNames": [
+    "아라키초A",
+    "아라키초 A",
+    "Arakicho A",
+    "ARAKICHO_A 201",
+    "荒木町A",
+    "荒木町 A 301",
+    "아라키초B",
+    "Arakicho-B",
+    "荒木町B",
+    "가부키초",
+    "Kabukicho Hotel",
+    "歌舞伎町",
+    "다카다노바바",
+    "타카다노바바",
+    "Takadanobaba",
+    "高田馬場",
+    "오쿠보A",
+    "Okubo A",
+    "Okubo_A",
+    "大久保A棟",
+    "okubo a",
+    "오쿠보B",
+    "Okubo B",
+    "大久保B棟",
+    "오쿠보C",
+    "Okubo C",
+    "OkuboCC",
+    "Okubo_C (kr)",
+    "大久保C",
+    "Okubo Apartment",
+    "Okubo Annex",
+    "사노",
+    "Sano",
+    "佐野",
+    "STAY ARI Apartment Hotel",
+    "  STAY ARI Apartment Hotel  ",
+    "Unknown Inn"
+  ]
+}

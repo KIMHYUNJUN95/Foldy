@@ -2,6 +2,7 @@ import "server-only";
 
 import type { CheckinServiceClient as SupabaseClient } from "../supabase/service";
 
+import { readBuildingsByOrg } from "../buildings/load";
 import { newCheckinCode } from "../checkin-code";
 import { addDays, todayTokyo } from "../tokyo-date";
 import { planSync, type ReservationRow, type StayRoomRow, type StayRow } from "./plan";
@@ -88,7 +89,8 @@ export async function runSyncStays(db: SupabaseClient, now: Date = new Date()): 
   ];
   const stays = await readStays(db, groupKeys);
   const stayRooms = await readStayRooms(db, stays.map((stay) => stay.id));
-  const plan = planSync(reservations, stays, stayRooms, today);
+  const buildingsByOrg = await readBuildingsByOrg(db, [...new Set(reservations.map((row) => row.organization_id))]);
+  const plan = planSync(reservations, stays, stayRooms, today, buildingsByOrg);
 
   const result: SyncResult = {
     reservations: reservations.length,

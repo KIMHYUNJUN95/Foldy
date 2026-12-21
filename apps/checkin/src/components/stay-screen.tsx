@@ -10,9 +10,21 @@ import { SeatRemover } from "./seat-remover";
 
 // 개인 링크 화면: 체크인 뒤 → W5 읽기 전용, 다 넣고 동의함 → W4 끝(코드), 그 밖 → W2 사람 목록.
 
-export function StayScreen({ stay, token, locale, view }: { stay: StayView; token: string; locale: Locale; view?: string }) {
+export function StayScreen({
+  stay,
+  token,
+  locale,
+  view,
+  buildingName,
+}: {
+  stay: StayView;
+  token: string;
+  locale: Locale;
+  view?: string;
+  /** 건물 줄을 못 읽었으면 null — 이름 자리를 비운다. */
+  buildingName: string | null;
+}) {
   const dict = getDictionary(locale);
-  const building = (dict.buildings as Record<string, string>)[stay.propertyKey] ?? stay.propertyKey;
   const nights = nightsBetween(stay.checkInDate, stay.checkOutDate);
   const ordinal = (n: number) => fmt(dict.guests.ordinal, { n });
   const entries = guestEntries(stay, token, ordinal);
@@ -41,7 +53,7 @@ export function StayScreen({ stay, token, locale, view }: { stay: StayView; toke
           <div className="flex justify-between gap-4 py-3.5">
             <dt className="text-[14px] text-[var(--muted)]">{dict.readonly.room}</dt>
             <dd className="text-right text-[16px] font-medium">
-              {building} · {stay.rooms.join(", ")}
+              {[buildingName, stay.rooms.join(", ")].filter(Boolean).join(" · ")}
             </dd>
           </div>
           <div className="flex justify-between gap-4 py-3.5">
@@ -109,13 +121,15 @@ export function StayScreen({ stay, token, locale, view }: { stay: StayView; toke
 
   const nextEntry = entries.find((entry) => !entry.done);
   const summary = [
-    building,
+    buildingName,
     `${fmt(dict.guests.from, { date: formatStayDate(locale, stay.checkInDate, false) })} ${fmt(
       nights === 1 ? dict.guests.nightsOne : dict.guests.nightsOther,
       { n: nights },
     )}`,
     fmt(entries.length === 1 ? dict.guests.peopleOne : dict.guests.peopleOther, { n: entries.length }),
-  ].join(", ");
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-6 pt-4">

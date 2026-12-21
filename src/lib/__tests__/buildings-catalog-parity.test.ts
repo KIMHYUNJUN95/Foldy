@@ -3,7 +3,6 @@
 // 문서: docs/engineering/17-appendix/17c-0D.md §8.
 import { describe, expect, it } from "vitest";
 
-import { GUEST_KEYBOX_BUILDINGS } from "../../../apps/checkin/src/lib/kiosk/complete";
 import {
   LEGACY_MATCH_CORPUS,
   buildLegacyBuildingSeedRows,
@@ -107,9 +106,10 @@ describe("건물 시드 → 카탈로그 = 얼린 예전 답", () => {
     }
   });
 
-  it("열쇠함 공개 건물이 체크인 앱 GUEST_KEYBOX_BUILDINGS 와 같다", () => {
+  // 체크인 앱은 이 칸(`guest_keybox_visible`)을 읽는다(0-D ⑤ S3-2) — 옮기기 전 그 앱에 박혀 있던 목록과 같은 값.
+  it("열쇠함 공개 건물이 체크인 앱에 박혀 있던 목록과 같다", () => {
     const visible = catalog.all.filter((b) => b.guestKeyboxVisible).map((b) => b.key).sort();
-    expect(visible).toEqual([...GUEST_KEYBOX_BUILDINGS].sort());
+    expect(visible).toEqual(["okubo_a", "okubo_b", "okubo_c", "stay_ari", "takadanobaba"]);
   });
 
   it("클라이언트 모양은 JSON 으로 오가도 같은 카탈로그가 된다", () => {

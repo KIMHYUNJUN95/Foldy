@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "vite";
+import { mocks } from "./guest-composer-mocks.mjs";
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright-core");
 const entry = `
@@ -31,33 +32,6 @@ const entry = `
     })))));
   window.draw();
 `;
-const mocks = {
-  "@/components/providers/session-provider":'export const useSession=()=>({session:{organization:{id:window.org||"local"},user:{id:window.writer||"writer"}}})',
-  "next/link": 'export default "a"',
-  "@/actions/guest-messages": `
-    export const translateGuestMessage=window.unexpected, prepareGuestReplyPhotoUpload=window.unexpected;
-    export const previewReplyTranslation=async()=>({ok:true,text:"Translation",language:"en"});
-  `,
-  "@/lib/haptics":"export const haptic=()=>{}",
-  "@/components/shared/building-names":"export const useBuildingName=()=>{}, useRoomPlaceLabel=()=>{}",
-  "@/components/admin/shared/adm-dropdown":"export const AdmDropdown=()=>null",
-  "@/components/shared/guest-local-time":"export const GuestNightNotice=()=>null",
-  "@/components/shell/split-list":"export const useIsTablet=()=>innerWidth>=1000",
-};
-for (const [name,code] of Object.entries({
-  "guest-writes":"export const guestWrites=new Proxy({},{get:()=>window.unexpected})",
-  "reply-send":"export const composerShowsQueuedToast=()=>false",
-  "composer-inserts":"export const InsertTools=()=>null",
-  "task-create":"export const TaskLinkLine=()=>null",
-  "ai-assist":`export const AssistFieldLayer=()=>null, AssistLine=()=>null,
-    useReplyAssist=()=>({state:{kind:window.ai?"draft":"idle"},fadeKey:0,discard:()=>{}})`,
-  "ai-state":"export const SourceChipsRow=()=>null, SourceFoot=()=>null",
-  "gm-common":"export const GmConfirm=()=>null, errorText=()=>''",
-  "message-body-view":"export const MessageBodyView=()=>null",
-  "reply-photo-parts":"export const PhotoAddButton=()=>null,ReplyPhotoStrip=()=>null,SentPhotoGroup=()=>null",
-  "use-reply-photos":"export const useReplyPhotos=()=>({items:[],max:5,compressing:false})",
-})) mocks["@/components/guest-messages/"+name]=code;
-
 const { output } = await build({
   configFile:false, envFile:false, logLevel:"error",
   resolve:{alias:{"@":resolve("src")}},
@@ -86,7 +60,7 @@ try {
     page.on("pageerror", e=>failures.push(e.message));
     await page.route("**/*",route=>route.request().url()==="https://localhost/" ? route.fulfill({
       contentType:"text/html",body:`<meta name="viewport" content="width=device-width,initial-scale=1">
-      <style>*{box-sizing:border-box}body{margin:0;--tabbar-h:80px;font:16px system-ui}
+      <style>*{box-sizing:border-box}body{margin:0;height:100dvh;--tabbar-h:80px;font:16px system-ui}
       [data-shell-scroll]{height:100dvh;overflow:auto;padding:24px 20px 124px}
       textarea,input,button,select{font:inherit}textarea:not([data-keep-font-size]){font-size:16px}</style>
       <main data-shell-scroll><div id="root" data-shell-column></div></main>`,
@@ -211,7 +185,7 @@ try {
         const foot = document.querySelector(".gm-mfoot");
         const tabs = matchMedia("(min-width: 600px)").matches ? 0 :
           parseFloat(getComputedStyle(document.body).getPropertyValue("--tabbar-h"));
-        return scroll.getBoundingClientRect().bottom - tabs - foot.getBoundingClientRect().bottom;
+        return innerHeight - tabs - foot.getBoundingClientRect().bottom;
       });
       assert.ok(Math.abs(gap) < 1, JSON.stringify({width,kind,gap}));
     };

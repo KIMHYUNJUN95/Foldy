@@ -519,6 +519,12 @@ export function MobileShell({
     if (SCROLL_POSITIONS.size > 30) {
       SCROLL_POSITIONS.delete(SCROLL_POSITIONS.keys().next().value as string);
     }
+    // 대화 맨 끝에서 탭 막대가 내려가면 브라우저가 늘어난 높이만큼 scrollTop을
+    // 줄인다. 끝에 그대로 있는 동안 이 보정을 위로 쓸어 올린 동작으로 세지 않는다.
+    if (activeItem === "messages" && !headerVisible && top > 8 && top < lastScrollYRef.current &&
+        top >= event.currentTarget.scrollHeight - event.currentTarget.clientHeight - 1) {
+      lastScrollYRef.current = top;
+    }
     requestVisibilityUpdate(top);
   };
 
@@ -1190,6 +1196,7 @@ export function MobileShell({
               {session ? <AppBadgeSync /> : null}
               <div
                 data-shell-scroll=""
+                data-tabbar={hideBottomNav || !topChromeVisible ? "hidden" : "shown"}
                 className={cn(
                   "h-full overflow-y-auto overscroll-y-contain bg-background px-5 pt-[84px] text-foreground fold:px-7 fold:pt-6",
                   // 가로 이동은 브라우저가 쓰지 않는다 — 화면 스와이프 뒤로가기의 touchmove 를 언제나 막을 수 있게(안쪽 가로 스크롤 영역은 그대로).

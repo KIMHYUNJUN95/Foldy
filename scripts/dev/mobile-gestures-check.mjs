@@ -5,7 +5,9 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "vite";
 import { readFileSync, readdirSync } from "node:fs";
+import { mocks as composerMocks } from "./guest-composer-mocks.mjs";
 const mocks = {
+  ...composerMocks,
   "next/navigation":
     'const r={refresh:()=>{window.refreshes=true},replace:()=>{window.backs=true},push:()=>{}};export const usePathname=()=>"/mobile/announcements/1",useRouter=()=>r',
   "next/link": 'export default "a"',
@@ -21,7 +23,24 @@ const mocks = {
   "@/app/auth/actions": "export const signOut=()=>{}",
   "@/app/account/actions": "export const updateBottomNavTabs=()=>{}",
   "@/lib/haptics": "export const haptic=()=>{}",
-  probe: `import React,{createElement as h} from 'react';import {createRoot} from 'react-dom/client';import {MobileShell} from '@/components/shell/mobile-shell';window.mount=n=>createRoot(document.querySelector('#root')).render(h(MobileShell,{title:'QA',activeItem:'home'},h('div',{},Array.from({length:n},(_,i)=>h('article',{key:i,style:{height:68,padding:12,borderBottom:'1px solid #eee'}},h('b',{},i+' 호실'),h('button',{style:{padding:10}},'처리하기'))))))`,
+  probe: `
+  import { getDictionary } from "@/lib/i18n";
+  import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
+  import { Composer } from "@/components/guest-messages/gm-parts";
+  import "@/components/guest-messages/guest-messages.css";
+  window.chat=()=>{
+    const d=getDictionary("ko");
+    createRoot(document.querySelector("#root")).render(h(MobileShell,{title:"QA",activeItem:"messages"},
+      h("div",{className:"gm-root gm-mthread"},h(KeyboardInsetSync),
+        h("div",{className:"gm-mthread__body",style:{minHeight:2500,background:"lavender"}},"Long message"),
+        h("div",{className:"gm-mfoot"},h(Composer,{
+          organizationId:"qa",variant:"phone",locale:"ko",canReply:true,canManageReplies:false,
+          copy:d.guestMessages,clockCopy:d.worldClock,notify:()=>{},onSent:()=>{},
+          thread:{conversation:{id:"local",channel:"airbnb",guestLanguage:"ja"},messages:[],reservation:{}},
+          sendReply:()=>{throw Error("unexpected write")}
+        })))));
+  };
+  import React,{createElement as h} from 'react';import {createRoot} from 'react-dom/client';import {MobileShell} from '@/components/shell/mobile-shell';window.mount=n=>createRoot(document.querySelector('#root')).render(h(MobileShell,{title:'QA',activeItem:'home'},h('div',{},Array.from({length:n},(_,i)=>h('article',{key:i,style:{height:68,padding:12,borderBottom:'1px solid #eee'}},h('b',{},i+' 호실'),h('button',{style:{padding:10}},'처리하기'))))))`,
 };
 const { output } = await build({
   configFile: false,
@@ -43,6 +62,7 @@ const { output } = await build({
       },
       load(id) {
         if (id.startsWith("\0")) return mocks[id.slice(1)];
+        if (id.startsWith(resolve("src")+"/")) return mocks["@"+id.slice(resolve("src").length).replace(/\.tsx?$/, "")];
       },
     },
   ],
@@ -84,6 +104,66 @@ try {
       await p.addScriptTag({ content: 'window.process={env:{NODE_ENV:"production"}};' + output[0].code });
       await p.evaluate((n) => mount(n), n);
       await wait(700);
+    }
+    if (width === 390 && rate === 1) {
+      await p.setViewportSize({width:430,height:932});
+      await p.goto("https://example.test/mobile/messages/1");
+      await c.send("Emulation.setSafeAreaInsetsOverride", {insets:{bottom:34, bottomMax:34}});
+      await p.addStyleTag({content:css});
+      await p.addScriptTag({content:'window.process={env:{NODE_ENV:"production"}};' + output[0].code});
+      await p.evaluate(() => window.chat());
+      const field = p.locator(".gm-field__input");
+      await field.waitFor();
+      const scroll = p.locator("[data-shell-scroll]");
+      const checkEdge = async (expected) => {
+        await wait(490);
+        const actual = await p.locator(".gm-mfoot").evaluate(el => innerHeight - el.getBoundingClientRect().bottom);
+        assert.ok(Math.abs(actual-expected)<1, JSON.stringify({expected,actual}));
+      };
+      await checkEdge(92);
+      await scroll.evaluate(el => {
+        const foot = el.querySelector(".gm-mfoot");
+        window.maxGap = 0;
+        function sample() {
+          window.maxGap = Math.max(window.maxGap, el.getBoundingClientRect().bottom - foot.getBoundingClientRect().bottom);
+          window.frame = requestAnimationFrame(sample);
+        }
+        sample();
+        el.scrollTop = 420;
+      });
+      await checkEdge(34);
+      await field.fill("draft");
+      const keyboard = px => p.evaluate(px => {
+        Object.defineProperty(visualViewport,"height",{configurable:true,value:innerHeight-px});
+        visualViewport.dispatchEvent(new Event("resize"));
+      },px);
+      await keyboard(320);
+      await checkEdge(320);
+      await field.blur();
+      await keyboard(0);
+      await checkEdge(34);
+      await scroll.evaluate(el => el.scrollTop = 160);
+      await checkEdge(92);
+      assert.equal(await field.inputValue(),"draft");
+      await scroll.evaluate(el => el.scrollTop = 600);
+      await wait(90);
+      await scroll.evaluate(el => el.scrollTop = 150);
+      await checkEdge(92);
+      const gap = await p.evaluate(() => {
+        cancelAnimationFrame(window.frame);
+        return window.maxGap;
+      });
+      assert.ok(gap < 1, "대화가 입력창 아래로 노출됨: " + gap);
+      for (const reducedMotion of ["no-preference", "reduce"]) {
+        await p.emulateMedia({reducedMotion});
+        await scroll.evaluate(el => el.scrollTop = el.scrollHeight);
+        await checkEdge(34);
+        await scroll.evaluate(el => el.scrollTop = 0);
+        await checkEdge(92);
+      }
+      await p.emulateMedia({reducedMotion:"no-preference"});
+      await c.send("Emulation.setSafeAreaInsetsOverride", {insets:{}});
+      await p.setViewportSize({width,height:844});
     }
     await loadShell();
     await c.send("Emulation.setCPUThrottlingRate", { rate });

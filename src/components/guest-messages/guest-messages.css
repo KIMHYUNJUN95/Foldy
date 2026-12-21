@@ -631,8 +631,26 @@ button.gm-evchip:hover { background: var(--gm-select); }
 .split-list a.gm-row[data-split-active]:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
 /* 대화 화면은 셸 본문 높이를 다 쓴다 — 셸 칸(`[data-shell-column]`)을 이 화면일 때만 세로 flex 로(숫자 없이). */
 [data-shell-column]:has(> .gm-mthread) { min-height: 100%; display: flex; flex-direction: column; }
-/* --tabbar-h에 안전 영역과 라벨까지 포함된다. 별도 여백을 더하면 답장 칸 아래로 대화가 비친다. */
-[data-shell-scroll]:has(.gm-mthread) { padding-bottom: max(var(--tabbar-h), var(--keyboard-inset, 0px)); }
+/* 손님 대화의 스크롤 영역 자체를 작성 칸 아래에서 끝낸다. sticky 아래에
+   스크롤 가능한 여백이 있으면 이전 말풍선이 탭 막대가 사라진 자리에 비친다.
+   막대의 자리만 전환하고 키보드 높이는 지연 없이 반영한다. */
+@property --gm-tab-space {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@media (width < 600px) {
+  html:not([data-pane]) [data-shell-scroll]:has(.gm-mthread) {
+    --gm-tab-space: var(--tabbar-h);
+    height: calc(100% - max(var(--gm-tab-space), env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px)));
+    padding-bottom: 0;
+    transition: --gm-tab-space var(--dur-chrome, 0ms) var(--ease-panel, ease);
+  }
+  html:not([data-pane]) [data-shell-scroll][data-tabbar="hidden"]:has(.gm-mthread) {
+    /* 탭 막대가 높이보다 40px 더 내려간다. 안전 영역을 넘으면 위 max에서 멈춘다. */
+    --gm-tab-space: -40px;
+  }
+}
 @media (min-width: 600px) {
   [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--keyboard-inset, 0px); }
   /* 폴드 · 태블릿은 아래 탭 막대가 없어 답장 칸이 홈 막대와 겹쳤다 — 그만큼 띄운다(폰은 탭 막대가 안전 영역을 맡음). */
@@ -675,8 +693,7 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--key
 .gm-mthread .gm-bubble--guest { border-radius: 18px 18px 18px 6px; }
 .gm-mthread .gm-bubble--host,
 .gm-mthread .gm-bubble--note { border-radius: 18px 18px 6px 18px; }
-/* 답장 칸은 스크롤해도 아래에 붙는다. sticky 의 bottom 은 스크롤 칸의 아래 여백(위 규칙 — 폰은 탭바 자리, 폴드 · 칸은 0)
-   안쪽에서 재므로 0 이면 된다(탭바 높이를 또 더하면 그만큼 빈 칸이 생긴다). */
+/* 스크롤 영역 끝에 붙인다. 하단바 높이는 위에서 이미 제외했다. */
 .gm-mfoot {
   position: sticky;
   bottom: 0;

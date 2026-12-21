@@ -26,7 +26,7 @@
     "firstName": "名",
     "checkInDate": "入住日期",
     "reference": "预订号",
-    "referenceHelp": "Airbnb 的预订号以 HM 开头,Booking.com 是10位数字。可在预订应用或确认邮件中找到。",
+    "referenceHelp": "即预订确认邮件或预订应用中的预订号。例如:Airbnb 以 HM 开头,Booking.com 是10位数字。",
     "noReference": "没有预订号 · 用电话号码后4位查找",
     "phoneTitle": "用电话号码查找",
     "phoneBody": "预订时填写的电话号码的后4位。",

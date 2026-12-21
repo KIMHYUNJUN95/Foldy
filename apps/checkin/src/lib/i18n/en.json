@@ -26,7 +26,7 @@
     "firstName": "First name",
     "checkInDate": "Check-in date",
     "reference": "Booking number",
-    "referenceHelp": "Airbnb numbers start with HM; Booking.com numbers have 10 digits. You'll find it in the booking app or confirmation email.",
+    "referenceHelp": "It's the booking number in your confirmation email or booking app. E.g. Airbnb numbers start with HM; Booking.com numbers have 10 digits.",
     "noReference": "No booking number · Find with the last 4 digits of your phone",
     "phoneTitle": "Let's find it by phone",
     "phoneBody": "The last 4 digits of the phone number you gave when booking.",

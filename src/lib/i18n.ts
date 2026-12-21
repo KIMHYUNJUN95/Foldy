@@ -3321,7 +3321,7 @@ const FALLBACK_DICTIONARY = {
       excluded: "Excluded properties",
       scopeLabel: "Scope",
       scope: {
-        cancel_alert: "All cancellations — no channel or date limit (same as STAY ARI Manager)",
+        cancel_alert: "All cancellations — no channel or date limit",
         same_day_alert: "Confirmed · amount above 0 · any channel (manual included)",
         failure_alert: "The same problem goes out once — if it continues, again every 12 hours",
       },
@@ -4753,7 +4753,7 @@ const FALLBACK_DICTIONARY = {
       ssVacant: "Vacant room-nights",
       ssNightsUnit: "{n} nights",
       ssVacantNote: "Blocked nights included",
-      ssVacantHint: "All room-nights − sold room-nights. Blocked nights stay in the count, as in STAY ARI Manager.",
+      ssVacantHint: "All room-nights − sold room-nights. Blocked nights stay in the count.",
       ssOffCatalogHint: "Not in the room list — revenue only, no occupancy",
       ssFutureVacant: "From today on: {n} sellable nights open",
       ssFutureNone: "No dates from today in this period",
@@ -4782,7 +4782,7 @@ const FALLBACK_DICTIONARY = {
         "Occupancy = sold ÷ (rooms × days). Blocked nights stay in the denominator and count as vacant.",
       ssBasisCommission:
         "Fees: the Beds24 commission of Airbnb and Booking.com bookings, split per night the same way.",
-      ssBasisLegacy: "Same formulas as the STAY ARI Manager building calendar.",
+      ssBasisLegacy: "Same formulas as the Revenue screen.",
       ssMixCol: "Channel mix",
       ssYoyLabel: "Same dates last year",
       ssYoyNone: "No sales last year",
@@ -5247,7 +5247,7 @@ const FALLBACK_DICTIONARY = {
     },
     // 아직 만들지 않은 화면. 메뉴는 보이되 무엇을 기다리는지 말해 준다.
     soonTitle: "Not built yet",
-    soonBody: "This screen is part of the STAY ARI Manager migration and is still being built.",
+    soonBody: "This screen is still being built. It will appear here once it is ready.",
   },
 
   // 채용 지원서 콘솔 (/admin/recruit). 외부 채용 사이트에서 넘어온 지원서를 읽고 분류한다.
@@ -17192,7 +17192,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       excluded: "빼는 건물",
       scopeLabel: "범위",
       scope: {
-        cancel_alert: "모든 취소 — 채널 · 기간 제한 없음 (STAY ARI Manager 와 같음)",
+        cancel_alert: "모든 취소 — 채널 · 기간 제한 없음",
         same_day_alert: "확정 · 금액 > 0 · 채널 무관(수기 포함)",
         failure_alert: "같은 문제는 한 번 — 계속되면 12시간마다 다시",
       },
@@ -18604,7 +18604,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       ssVacant: "빈방 (객실박)",
       ssNightsUnit: "{n}박",
       ssVacantNote: "차단한 밤 포함",
-      ssVacantHint: "전체 객실박 − 판매 객실박. 차단한 밤도 빈방으로 셉니다(STAY ARI Manager 와 같음).",
+      ssVacantHint: "전체 객실박 − 판매 객실박. 차단한 밤도 빈방으로 셉니다.",
       ssOffCatalogHint: "객실 목록에 없는 방 — 매출만 세고 가동률에는 넣지 않습니다",
       ssFutureVacant: "오늘 이후 팔 수 있는 빈방 {n}박",
       ssFutureNone: "이 기간에 오늘 이후 날짜가 없습니다",
@@ -18633,7 +18633,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         "가동률 = 판매 객실박 ÷ (객실 수 × 기간 일수). 차단한 밤도 분모에 남고 빈방으로 셉니다.",
       ssBasisCommission:
         "수수료는 Airbnb · Booking.com 예약의 Beds24 수수료를 같은 방식으로 밤마다 나눕니다.",
-      ssBasisLegacy: "STAY ARI Manager 건물 캘린더와 같은 식입니다.",
+      ssBasisLegacy: "매출 화면과 같은 식으로 셉니다.",
       ssMixCol: "채널 비중",
       ssYoyLabel: "전년 동기",
       ssYoyNone: "전년 매출 없음",
@@ -19095,7 +19095,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       spwReSub: "바뀐 것만 보내요",
     },
     soonTitle: "아직 만들지 않았습니다",
-    soonBody: "STAY ARI Manager 이전 작업에 포함된 화면입니다. 준비되면 여기에 들어옵니다.",
+    soonBody: "준비 중인 화면입니다. 준비되면 여기에 들어옵니다.",
   },
 
   recruit: {
@@ -30846,7 +30846,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       excluded: "除外する物件",
       scopeLabel: "範囲",
       scope: {
-        cancel_alert: "すべてのキャンセル — チャネル · 期間の制限なし(STAY ARI Manager と同じ)",
+        cancel_alert: "すべてのキャンセル — チャネル · 期間の制限なし",
         same_day_alert: "確定 · 金額 > 0 · チャネル問わず(手動予約を含む)",
         failure_alert: "同じ問題は1回 — 続く場合は12時間ごとに再通知",
       },
@@ -32257,7 +32257,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       ssVacant: "空室 (室泊)",
       ssNightsUnit: "{n}泊",
       ssVacantNote: "ブロックした夜を含む",
-      ssVacantHint: "全室泊 − 販売室泊。ブロックした夜も空室として数えます（STAY ARI Manager と同じ）。",
+      ssVacantHint: "全室泊 − 販売室泊。ブロックした夜も空室として数えます。",
       ssOffCatalogHint: "客室リストにない部屋 — 売上のみ集計し、稼働率には含めません",
       ssFutureVacant: "今日以降の販売可能な空室 {n}泊",
       ssFutureNone: "この期間に今日以降の日付はありません",
@@ -32286,7 +32286,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         "稼働率 = 販売室泊 ÷（客室数 × 期間日数）。ブロックした夜も分母に残り、空室として数えます。",
       ssBasisCommission:
         "手数料は Airbnb · Booking.com 予約の Beds24 手数料を同じ方法で1泊ずつ配分します。",
-      ssBasisLegacy: "STAY ARI Manager の物件カレンダーと同じ計算式です。",
+      ssBasisLegacy: "売上画面と同じ計算式です。",
       ssMixCol: "チャネル比率",
       ssYoyLabel: "前年同期",
       ssYoyNone: "前年の売上なし",
@@ -32748,7 +32748,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       spwReSub: "変更した項目だけ送信します",
     },
     soonTitle: "まだ作成していません",
-    soonBody: "STAY ARI Manager 移行に含まれる画面です。準備ができ次第ここに入ります。",
+    soonBody: "準備中の画面です。準備ができ次第ここに入ります。",
   },
 
   recruit: {

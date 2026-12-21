@@ -26,7 +26,7 @@
     "firstName": "名",
     "checkInDate": "チェックイン日",
     "reference": "予約番号",
-    "referenceHelp": "Airbnb は HM から始まる番号、Booking.com は10桁の数字です。予約アプリや確認メールに載っています。",
+    "referenceHelp": "予約確認メールや予約アプリに載っている予約番号です。例：Airbnb は HM から始まる番号、Booking.com は10桁の数字です。",
     "noReference": "予約番号がない · 電話番号の下4桁で探す",
     "phoneTitle": "電話番号で探します",
     "phoneBody": "予約時に入力した電話番号の下4桁です。",

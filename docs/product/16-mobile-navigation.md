@@ -1,5 +1,9 @@
 # Mobile Navigation
 
+## 입력창 전환과 스크롤 (2026-12-21)
+
+키보드와 하단바의 전환이 겹칠 때는 입력창 아래 노출을 프레임마다 확인한다. `scripts/dev/mobile-gestures-check.mjs`에서 여섯 차례 연달아 열고 닫은 뒤 초안 유지, 포커스 해제, 하단 위치 복원도 검사한다. iOS 시스템 키보드가 뜨는 시간은 별도로 실기기에서 측정한다.
+
 - 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 배포 완료(ba69b45e). [예약 캘린더](../product/15-reservation-calendar.md) 건물 선택·변경에 모형과 목록 적용, 로컬 검증 단계.
 
 ## 2026-12-18 · 폰 하단바 05A

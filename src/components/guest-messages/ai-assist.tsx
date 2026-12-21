@@ -15,6 +15,7 @@ import {
   useState,
   useTransition,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   draftGuestReply,
@@ -593,11 +594,11 @@ function reopenLabel(locale: string): string {
 export function AssistFieldLayer({
   state,
   text,
-  scrollTop,
+  highlightRef,
 }: {
   state: AssistState;
   text: string;
-  scrollTop: number;
+  highlightRef: RefObject<HTMLDivElement | null>;
 }) {
   if (state.kind === "loading") {
     return (
@@ -619,7 +620,7 @@ export function AssistFieldLayer({
     <div className="ax-backdrop" aria-hidden="true">
       <div
         className="ax-backdrop__inner"
-        style={{ transform: `translateY(${-scrollTop}px)` }}
+        ref={highlightRef}
       >
         {segments.map((segment, index) =>
           segment.kind === "plain" ? (

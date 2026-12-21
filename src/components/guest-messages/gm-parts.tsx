@@ -967,7 +967,13 @@ function StaffComposer({
     onSimilar: onAssistSimilar,
   });
   const [askOverwrite, setAskOverwrite] = useState(false);
-  const [fieldScroll, setFieldScroll] = useState(0);
+  // 긴 초안을 스크롤할 때 작성 폼 전체를 다시 그리지 않고 강조 표시만 옮긴다.
+  const highlightRef = useRef<HTMLDivElement | null>(null);
+  function syncHighlight() {
+    if (highlightRef.current && inputRef.current) {
+      highlightRef.current.style.transform = `translateY(${-inputRef.current.scrollTop}px)`;
+    }
+  }
   const [seenFade, setSeenFade] = useState(0);
   const [fading, setFading] = useState(false);
   /** 서버가 보내기를 막은 이유(칸 아래 빨간 줄) — 그 뒤 글을 고치면 사라진다. */
@@ -976,7 +982,6 @@ function StaffComposer({
   if (seenFade !== assist.fadeKey) {
     setSeenFade(assist.fadeKey);
     setFading(true);
-    setFieldScroll(0);
   }
   const aiDraft = mode === "reply" && assist.state.kind === "draft" ? assist.state : null;
   const aiLoading = mode === "reply" && assist.state.kind === "loading";
@@ -1003,6 +1008,7 @@ function StaffComposer({
       maxLines: variant === "pc" ? 10 : 8,
     })}px`;
   }, [aiSized, aiLoading, text, variant]);
+  useLayoutEffect(syncHighlight, [aiDraft, text, mode, variant]);
   // 초안 상태와 상관없이 글 기준 — 다시 만들기 실패 · 상태가 바뀌어도 남은 자리 표시는 손님에게 못 나간다.
   const slotsLeft = mode === "reply" ? blockingSlots(text, aiDraft?.placeholders) : [];
 
@@ -1246,7 +1252,9 @@ function StaffComposer({
   };
 
   // 「정해 둔 문구」 · 「건물 정보」 넣기 — 커서 자리에 넣고(고른 글이 있으면 바꿈) 커서를 넣은 글 뒤로(§6-3).
-  const insertAtCursor = (insert: string) => {
+  const insertAtCursor = (raw: string) => {
+    // textarea.value와 커서 위치는 줄바꿈을 LF로 센다.
+    const insert = raw.replace(/\r\n?/g, "\n");
     const el = inputRef.current;
     const start = el ? el.selectionStart : text.length;
     const end = el ? el.selectionEnd : text.length;
@@ -1255,12 +1263,18 @@ function StaffComposer({
     const gap = before && !/\s$/.test(before) ? " " : "";
     const next = `${before}${gap}${insert}${after}`;
     const caret = before.length + gap.length + insert.length;
+    const previousFocus = document.activeElement;
     setReplyText(next);
     setPreview({ kind: "none" });
     requestAnimationFrame(() => {
       const node = inputRef.current;
-      if (!node) return;
-      node.focus();
+      if (!node || node !== el || !node.isConnected || node.readOnly || node.disabled || node.value !== next) return;
+      const active = document.activeElement;
+      if (active !== node) {
+        // 시트를 닫는 사이 다른 입력칸으로 이동했다면 키보드를 다시 열지 않는다.
+        if (active !== previousFocus && active !== document.body) return;
+        node.focus({ preventScroll: true });
+      }
       node.setSelectionRange(caret, caret);
     });
   };
@@ -1561,7 +1575,7 @@ function StaffComposer({
               onAnimationEnd={() => setFading(false)}
             >
               <span className="gm-field__label">{label}</span>
-              {mode === "reply" ? <AssistFieldLayer state={assist.state} text={text} scrollTop={fieldScroll} /> : null}
+              {mode === "reply" ? <AssistFieldLayer state={assist.state} text={text} highlightRef={highlightRef} /> : null}
               <textarea
                 ref={inputRef}
                 id={inputId}
@@ -1583,7 +1597,7 @@ function StaffComposer({
                     assist.discard();
                   }
                 }}
-                onScroll={(event) => setFieldScroll(event.currentTarget.scrollTop)}
+                onScroll={syncHighlight}
                 onPaste={(event) => {
                   // 사진 붙이기(⌘V · Ctrl+V · 모바일 길게 눌러 붙여넣기 — 2026-12-02 모바일도). 글이 함께 있으면 글은 그대로 들어간다.
                   const files = Array.from(event.clipboardData.files).filter(isPhotoCandidate);

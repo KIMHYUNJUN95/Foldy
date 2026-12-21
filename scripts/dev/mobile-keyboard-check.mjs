@@ -4,7 +4,24 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "vite";
-import { mocks } from "./guest-composer-mocks.mjs";
+import { mocks as baseMocks } from "./guest-composer-mocks.mjs";
+const mocks = {
+  ...baseMocks,
+  "@/components/guest-messages/composer-inserts": `export function InsertTools({onInsert}) {
+    window.testInsert = onInsert;
+    return null;
+  }`,
+  "@/components/guest-messages/ai-assist": `
+    import {createElement} from "react";
+    export const AssistLine = () => null;
+    export function useReplyAssist() {
+      window.renderCount = (window.renderCount || 0) + 1;
+      return {state:{kind:window.ai?"draft":"idle"}, fadeKey:0, discard:()=>{}};
+    }
+    export function AssistFieldLayer({highlightRef}) {
+      return window.ai ? createElement("div",{ref:highlightRef,id:"highlight",style:{position:"absolute"}}) : null;
+    }`,
+};
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright-core");
 const entry = `
@@ -199,6 +216,37 @@ try {
     const long="한국어 English 日本語 ".repeat(28);
     await field.fill(long);
     await check("long draft",field);
+    if (width === 390) {
+      const sync = await field.evaluate(async el => {
+        const frame = () => new Promise(requestAnimationFrame);
+        const before = window.renderCount;
+        el.scrollTop = el.scrollHeight;
+        await frame(); await frame();
+        const offset = el.scrollTop;
+        const y = new DOMMatrix(getComputedStyle(document.querySelector("#highlight")).transform).m42;
+        return {offset, y, renders: window.renderCount - before};
+      });
+      assert.ok(sync.offset > 0 && Math.abs(sync.offset + sync.y) < 1 && sync.renders === 0, JSON.stringify(sync));
+      await field.focus();
+      await field.evaluate(el => {
+        el.setSelectionRange(0, 0);
+        window.testInsert("A\r\nB\rC");
+      });
+      await page.waitForFunction(() => {
+        const el = document.querySelector(".gm-field__input");
+        return el.value.startsWith("A\nB\nC") && el.selectionStart === 5 && el.selectionEnd === 5;
+      });
+      assert.equal(await field.evaluate(async el => {
+        const next = document.body.appendChild(document.createElement("input"));
+        window.testInsert("Test");
+        next.focus();
+        await new Promise(requestAnimationFrame);
+        const kept = document.activeElement === next && el.value.includes("Test");
+        next.remove();
+        return kept;
+      }), true);
+      await field.fill(long);
+    }
     if (width === 390) {
       await field.focus();
       await page.evaluate(()=>window.keyboard(340));

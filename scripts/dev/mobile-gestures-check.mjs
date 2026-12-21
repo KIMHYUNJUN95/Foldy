@@ -149,6 +149,21 @@ try {
       await wait(90);
       await scroll.evaluate(el => el.scrollTop = 150);
       await checkEdge(92);
+      // 하단바 전환이 끝나기 전에 키보드가 열리고 닫혀도 초안과 하단 경계를 지킨다.
+      for (let cycle = 0; cycle < 6; cycle++) {
+        await scroll.evaluate(el => el.scrollTop = 620);
+        await wait(cycle % 2 ? 25 : 100);
+        await field.focus();
+        await keyboard(320);
+        await wait(70);
+        await field.blur();
+        await keyboard(0);
+        await scroll.evaluate(el => el.scrollTop = 130);
+        await wait(90);
+      }
+      await checkEdge(92);
+      assert.equal(await field.inputValue(), "draft");
+      assert.equal(await field.evaluate(el => el === document.activeElement), false);
       const gap = await p.evaluate(() => {
         cancelAnimationFrame(window.frame);
         return window.maxGap;

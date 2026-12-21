@@ -6,8 +6,9 @@
 //     세션 · 크론에서 이미 확인한 글자 id 만 들고 있는 옛 서버 도우미(②)는 `getOrgBuildingCatalog(id)` — 사용자 입력 id 에는 쓰지 않는다.
 //   * 읽기는 서비스 클라이언트 + `.eq("organization_id", id)` — 쿠키 없이 캐시할 수 있게.
 //   * 건물을 고치는 쪽(② 설정 액션 · ④ 연결)은 저장 뒤 `revalidateBuildingCatalog(organizationId)` 를 부른다.
-//   * 0-D ⑤ S2 에서 더한 칸(운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드 · 별칭)도 같이 읽는다. 그 칸이 아직 없는 DB(42703)면
-//     옛 칸만으로 다시 읽고 새 칸은 기본값 — 이 경우는 캐시에 남으므로 마이그레이션 뒤 1시간 안에(또는 건물 저장 때) 새로 읽힌다.
+//   * 0-D ⑤ S2(운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드 · 별칭) · S3-1(손님 링크 id · 독채 · 방 이름 예외 · 추가 언어 이름)
+//     에서 더한 칸도 같이 읽는다. 칸이 아직 없는 DB(42703)면 한 단계씩 옛 목록으로 다시 읽고(전체 → 202701210101 까지 → 처음 칸)
+//     없는 칸은 기본값(링크 id 는 null = 모름) — 이 경우는 캐시에 남으므로 마이그레이션 뒤 1시간 안에(또는 건물 저장 때) 새로 읽힌다.
 //   * 빈 회사(건물 0개) = 빈 카탈로그(오류 아님). 읽기 오류는 한 번 더 읽고, 그래도 실패하면 **캐시하지 않고** 빈 카탈로그 +
 //     로그(조직 id · 오류 코드만). 표 없음(마이그레이션 전)도 빈 카탈로그. 호출부(②)는 빈 카탈로그에서 원래 이름을 그대로 그린다.
 // 문서: docs/engineering/17-appendix/17c-0D.md §3.
@@ -19,6 +20,7 @@ import { revalidateTag, unstable_cache } from "next/cache";
 
 import {
   BUILDING_COLUMNS,
+  BUILDING_COLUMNS_ALL,
   BUILDING_COLUMNS_BASE,
   EMPTY_BUILDING_CATALOG,
   EMPTY_BUILDING_NAMES,
@@ -60,7 +62,7 @@ class BuildingCatalogReadError extends Error {
   }
 }
 
-/** 칸 없음 — 칸을 더한 마이그레이션(202701210101)보다 앱이 먼저 나간 경우. */
+/** 칸 없음 — 칸을 더한 마이그레이션(202701210101 · 202701230101)보다 앱이 먼저 나간 경우. */
 function isMissingColumn(code: string | undefined) {
   return code === "42703";
 }
@@ -75,10 +77,12 @@ function selectBuildingRows(organizationId: string, columns: string) {
 }
 
 async function readBuildingRows(organizationId: string): Promise<BuildingRow[]> {
-  let { data, error } = await selectBuildingRows(organizationId, BUILDING_COLUMNS);
-  // 새 칸이 아직 없으면 옛 칸만으로 다시 읽는다 — 건물 이름 · 순서가 모든 화면에서 사라지지 않게(새 칸은 기본값으로 읽힌다).
-  if (error && isMissingColumn(error.code)) {
-    ({ data, error } = await selectBuildingRows(organizationId, BUILDING_COLUMNS_BASE));
+  let { data, error } = await selectBuildingRows(organizationId, BUILDING_COLUMNS_ALL);
+  // 새 칸이 아직 없으면 한 단계씩 옛 목록으로 다시 읽는다 — 건물 이름 · 순서가 모든 화면에서 사라지지 않게(없는 칸은 기본값으로 읽힌다).
+  //   전체(202701230101) → 202701210101 까지 → 처음 칸(202612080001).
+  for (const columns of [BUILDING_COLUMNS, BUILDING_COLUMNS_BASE]) {
+    if (!error || !isMissingColumn(error.code)) break;
+    ({ data, error } = await selectBuildingRows(organizationId, columns));
   }
   if (error) {
     if (isMissingTable(error.code)) return [];

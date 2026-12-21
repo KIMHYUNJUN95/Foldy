@@ -62,6 +62,10 @@ function building(id: string, key: string, canonicalName: string, names: Partial
     roomCodePrefix: null,
     payrollSummaryCode: null,
     nameAliases: [],
+    guestLinkId: key,
+    wholeUnit: false,
+    roomLabelAliases: {},
+    extraNames: {},
   };
 }
 const HARBOR = building("b-1", "harbor", "하버", { ja: "ハーバー", en: "Harbor" });

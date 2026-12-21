@@ -9,13 +9,17 @@
  * 정확히 한 곳이 아니면 SQL 이 멈춘다. 출입 번호 · 비밀번호는 넣지 않는다(property-map-links 의 번호 칸은 읽지 않음).
  * 0-D ⑤ S2: 파일 하나 더 — scripts/dev/out/buildings-generalization-seed-<slug|name>.sql. **이미 있는 건물 줄**의 새 칸
  * (운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드)만 조직 조건 + 건물 키로 UPDATE 한다(마이그레이션 202701210101 이 먼저).
+ * 0-D ⑤ S3-1: 파일 하나 더 — scripts/dev/out/buildings-checkin-seed-<slug|name>.sql. 이미 있는 건물 줄의 체크인 칸
+ * (손님 링크 id = 지금 건물 키 · 독채 · 방 이름 예외 · 추가 언어 이름)과 이름 별칭만 UPDATE 한다(마이그레이션 202701230101 이 먼저).
  * 운영 적용은 사용자 허락 뒤(SQL Editor), 마이그레이션 202612080001 이 먼저. 문서: docs/engineering/17-appendix/17c-0D.md §6.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   LEGACY_MATCH_CORPUS,
+  buildLegacyBuildingCheckinSeedRows,
   buildLegacyBuildingSeedRows,
+  renderBuildingsCheckinSeedSql,
   renderBuildingsGeneralizationSeedSql,
   renderBuildingsSeedSql,
   type SeedTarget,
@@ -50,3 +54,8 @@ const automationOrder = process.argv.slice(2).includes("--with-automation-order"
 const generalizationOut = path.join(outDir, `buildings-generalization-seed-${fileLabel}.sql`);
 writeFileSync(generalizationOut, renderBuildingsGeneralizationSeedSql(target, rows, { automationOrder }));
 console.log(`새 칸(0-D ⑤ S2) UPDATE ${rows.length}줄${automationOrder ? " + 자동 알림 순서" : ""} → ${path.relative(root, generalizationOut)}`);
+
+const checkinRows = buildLegacyBuildingCheckinSeedRows();
+const checkinOut = path.join(outDir, `buildings-checkin-seed-${fileLabel}.sql`);
+writeFileSync(checkinOut, renderBuildingsCheckinSeedSql(target, checkinRows));
+console.log(`체크인 칸(0-D ⑤ S3-1) UPDATE ${checkinRows.length}줄 → ${path.relative(root, checkinOut)}`);

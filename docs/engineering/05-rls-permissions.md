@@ -2792,6 +2792,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 로컬 확인: 다른 회사 사용자 0줄 · 소속 없음 0줄 · anon 권한 없음 · authenticated insert/update/delete 권한 없음.
 
 - **2026-12-21 새 칸 6개(`202701210101`, 0-D ⑤ S2, 운영 적용 대기)**: `operational_excluded` · `checkin_enabled` · `room_code_style` · `room_code_prefix` · `payroll_summary_code` · `name_aliases`. 정책 · GRANT 변화 없음 — 표 단위 GRANT 만 있어(칸 단위 GRANT 없음) 새 칸도 조직 멤버 읽기 · 서비스 키 쓰기 그대로. 설정 화면 저장은 `property_info.edit`(서버 액션에서 다시 확인) + 조직 범위.
+- **2026-12-21 체크인 칸 4개(`202701230101`, 0-D ⑤ S3-1, 운영 적용 대기)**: `guest_link_id` · `whole_unit` · `room_label_aliases` · `extra_names`. 정책 · GRANT 변화 없음(표 단위 GRANT 만 — 조직 멤버 읽기 · 서비스 키 쓰기 그대로, anon 은 못 읽음). `guest_link_id` 는 모든 회사를 통틀어 unique — 주소 `/p/<id>` 만으로 회사 · 건물을 정하려는 것이고, 체크인 앱은 서비스 키로 읽은 뒤 그 줄의 `organization_id` 로만 범위를 정한다(S3-2 · S3-3). 남의 id 를 넣으면 23505 로 쓰이고 있다는 것만 드러난다(공개 값). 로컬 역할 확인: 멤버는 자기 회사 줄만 읽음 · 멤버/anon UPDATE 42501 · anon SELECT 42501(`scripts/dev/0d5-s3-apply-check.sql`).
 
 ## 2026-12-08 저장소 정리 · announcement-images 비공개 버킷 (`202612080301_announcement_images_private.sql`, **로컬만 적용 · 운영 적용 대기**, PMS 0-F)
 

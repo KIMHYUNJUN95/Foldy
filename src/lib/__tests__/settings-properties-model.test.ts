@@ -45,6 +45,10 @@ function building(id: string, key: string, canonicalName: string, en: string | n
     roomCodePrefix: null,
     payrollSummaryCode: null,
     nameAliases: [],
+    guestLinkId: key,
+    wholeUnit: false,
+    roomLabelAliases: {},
+    extraNames: {},
   };
 }
 

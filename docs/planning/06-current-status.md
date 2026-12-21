@@ -1,6 +1,7 @@
 ﻿# Current Status
 
 ## ▶ 다음에 할 일 (최신이 위)
+- 2026-12-21 · **0-D ⑤ S3-1(체크인 건물 칸 · 시드) — 구현 · 로컬 검증 끝, 커밋 전** — `buildings` 에 `guest_link_id`(손님 주소 `/p/<id>`, 모든 회사에서 겹치지 않음) · `whole_unit` · `room_label_aliases` · `extra_names`. 메인 앱 로더는 칸이 없어도 동작(3단계로 다시 읽기 · 링크 id 는 모르면 null). 우리 회사 값은 시드 스크립트(`scripts/dev/out/buildings-checkin-seed-<slug>.sql`)로만. 체크인 앱은 아직 안 바뀜(S3-2 · S3-3). **🚨 마이그레이션 적용 필요(운영): `202701230101` → 체크인 칸 시드 → (그 뒤) S3-3 배포. 사용자 허락 뒤.** [04](../engineering/04-data-model.md) · [17c §F](../engineering/17-appendix/17c-0D.md) · [22 「0-D ⑤」](22-pms-productization-workflow.md)
 - 2026-12-20 · [관리자 웹 탐색](../product/sidebar-2a.md) 가로 제스처 허용, 예약표 스크롤 분리 및 설치 앱 탐색 버튼 추가. 로컬 구현, 배포 전.
 - 2026-12-20 · [관리자 사이드바](../product/sidebar-2a.md) 화면 높이에 맞춰 상·하단 간격 통일. 메뉴를 펼칠 때 행 높이 유지. 로컬 구현, 배포 전.
 - 2026-12-18 · 홈 [모형 단지](../product/building-map-motion.md) 배포 완료(ba69b45e). [예약 캘린더](../product/15-reservation-calendar.md) 건물 선택·변경에 모형과 목록 적용, 로컬 검증 단계.

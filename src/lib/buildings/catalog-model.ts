@@ -15,7 +15,16 @@ import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import type { Locale } from "@/lib/i18n";
 import type { Database, Json } from "@/types/database";
 
-export type BuildingRow = Database["public"]["Tables"]["buildings"]["Row"];
+type BuildingTableRow = Database["public"]["Tables"]["buildings"]["Row"];
+
+/** 체크인 칸(202701230101) — 읽는 목록에 따라 줄에 없을 수 있다. */
+type BuildingCheckinColumn = "guest_link_id" | "whole_unit" | "room_label_aliases" | "extra_names";
+
+/**
+ * 읽어 온 건물 줄. 체크인 칸은 **있을 수도 없을 수도** 있다 — `BUILDING_COLUMNS`(설정 화면) · 42703 대체로 읽으면 없다.
+ * DB 타입은 not null 이지만 여기서는 선택 칸으로 둬서, 읽는 쪽이 「항상 있다」고 믿지 못하게 한다.
+ */
+export type BuildingRow = Omit<BuildingTableRow, BuildingCheckinColumn> & Partial<Pick<BuildingTableRow, BuildingCheckinColumn>>;
 
 export type BuildingKind = "hotel" | "house";
 export type BuildingStatus = "active" | "archived";
@@ -41,8 +50,26 @@ export const BUILDING_COLUMNS_BASE =
   "address_ko, address_ja, address_en, map_url, lat, lng, map_style, timezone, country_code, guest_keybox_visible, " +
   "property_client_id, created_at, updated_at";
 
-/** `buildings` 를 읽을 때 고르는 칸 — 로더 · 설정 화면 · 설정 액션이 같이 쓴다. */
+/**
+ * `buildings` 를 읽을 때 고르는 칸 — 설정 화면 · 설정 액션이 쓴다(202701210101 까지의 칸).
+ * 카탈로그 로더는 아래 `BUILDING_COLUMNS_ALL` 을 먼저 읽는다.
+ */
 export const BUILDING_COLUMNS = `${BUILDING_COLUMNS_BASE}, ${BUILDING_COLUMNS_GENERALIZATION}`;
+
+/** 0-D ⑤ S3-1 에서 더한 칸(마이그레이션 202701230101) — 손님 링크 id · 독채 · 방 이름 예외 · 추가 언어 이름. */
+export const BUILDING_COLUMNS_CHECKIN = "guest_link_id, whole_unit, room_label_aliases, extra_names";
+
+/**
+ * 지금 있는 칸 전부 — 카탈로그 로더가 먼저 읽는 목록. 칸이 없으면(42703) `BUILDING_COLUMNS` → `BUILDING_COLUMNS_BASE` 순으로 다시 읽는다.
+ * 설정 화면은 아직 체크인 칸을 쓰지 않아 `BUILDING_COLUMNS` 그대로다(202701230101 전에도 화면 · 저장이 돈다).
+ */
+export const BUILDING_COLUMNS_ALL = `${BUILDING_COLUMNS}, ${BUILDING_COLUMNS_CHECKIN}`;
+
+/**
+ * `buildings.guest_link_id` 모양 — DB check `buildings_guest_link_id_format` 과 같은 정규식.
+ * 소문자 · 숫자로 시작, 소문자 · 숫자 · `_` · `-`, 3~40자. 손님 주소 `/p/<id>` 에 그대로 들어간다.
+ */
+export const GUEST_LINK_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{2,39}$/;
 
 /** `buildings.map_style` — 지도 표시 보조. 모두 선택. */
 export type BuildingMapStyle = {
@@ -91,6 +118,18 @@ export type BuildingRecord = {
   payrollSummaryCode: string | null;
   /** 이 건물을 가리키는 다른 표기(이름 맞추기용 — 읽는 쪽은 S5). */
   nameAliases: string[];
+  /**
+   * 손님 체크인 주소 `/p/<id>` 의 id — 모든 회사를 통틀어 겹치지 않는다(다시 만들 수 있다).
+   * **null = 모른다**: 칸을 안 읽었거나(설정 화면 목록 · 202701230101 전 대체 읽기) 값이 비었다. 건물 키로 대신하지 않는다 —
+   * 옛 주소(`/p/<건물 키>`) 호환이 필요한 곳은 그쪽에서 드러내 놓고 정한다(체크인 앱 S3-2).
+   */
+  guestLinkId: string | null;
+  /** 건물 하나를 통째로 빌려 주는 숙소(독채) — 손님에게 방 번호 대신 건물 이름을 보여 준다. */
+  wholeUnit: boolean;
+  /** 방 이름 예외: 예약의 방 이름(원래 글자) → 손님에게 보일 방 번호. 빈 객체 = 예외 없음. */
+  roomLabelAliases: Record<string, string>;
+  /** ko · ja · en 밖 언어의 건물 이름(키 = 언어 태그, 예 `zh-Hans`). 그 언어가 없으면 영어 이름을 쓴다. */
+  extraNames: Record<string, string>;
 };
 
 export type BuildingCatalog = {
@@ -105,8 +144,9 @@ export type BuildingCatalog = {
 };
 
 /**
- * 클라이언트로 넘기지 않는 칸(0-D ⑤ S2) — 아직 화면이 쓰지 않는 운영 규칙 값(운영 제외 · 방 코드 · 급여 코드 · 별칭).
- * 모든 로그인 화면의 레이아웃 페이로드에 실리므로 필요한 화면이 생길 때 하나씩 되살린다. `checkinEnabled` 는 남긴다.
+ * 클라이언트로 넘기지 않는 칸(0-D ⑤ S2 · S3-1) — 아직 화면이 쓰지 않는 운영 규칙 값(운영 제외 · 방 코드 · 급여 코드 · 별칭 ·
+ * 독채 · 방 이름 예외 · 추가 언어 이름). 모든 로그인 화면의 레이아웃 페이로드에 실리므로 필요한 화면이 생길 때 하나씩 되살린다.
+ * `checkinEnabled` · `guestLinkId` 는 남긴다(링크 id 는 손님에게 공개하는 주소 값이다 — 모르면 null 그대로 넘어간다).
  */
 export const CLIENT_OMITTED_BUILDING_FIELDS = [
   "operationalExcluded",
@@ -114,6 +154,9 @@ export const CLIENT_OMITTED_BUILDING_FIELDS = [
   "roomCodePrefix",
   "payrollSummaryCode",
   "nameAliases",
+  "wholeUnit",
+  "roomLabelAliases",
+  "extraNames",
 ] as const satisfies readonly (keyof BuildingRecord)[];
 
 export type ClientBuildingRecord = Omit<BuildingRecord, (typeof CLIENT_OMITTED_BUILDING_FIELDS)[number]>;
@@ -128,6 +171,9 @@ const CLIENT_OMITTED_DEFAULTS: Pick<BuildingRecord, (typeof CLIENT_OMITTED_BUILD
   roomCodePrefix: null,
   payrollSummaryCode: null,
   nameAliases: [],
+  wholeUnit: false,
+  roomLabelAliases: {},
+  extraNames: {},
 };
 
 function isPair(value: unknown): value is [number, number] {
@@ -156,6 +202,26 @@ function parseNameAliases(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean);
 }
 
+/** jsonb 객체에서 글자 → 글자 쌍만 고른다(앞뒤 공백 떼기 · 빈 키 · 빈 값 · 글자가 아닌 값은 버림). */
+function parseStringMap(value: unknown, skipKey?: RegExp): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const entries: [string, string][] = [];
+  for (const [rawKey, rawValue] of Object.entries(value as Record<string, unknown>)) {
+    const key = rawKey.trim();
+    const text = typeof rawValue === "string" ? rawValue.trim() : "";
+    if (!key || !text || skipKey?.test(key)) continue;
+    entries.push([key, text]);
+  }
+  // fromEntries 는 자기 속성으로 정의한다 — `__proto__` 같은 키가 프로토타입을 바꾸지 못한다.
+  return Object.fromEntries(entries);
+}
+
+/**
+ * 추가 언어 이름에 넣지 않는 키 — 전용 칸(name_ko / name_ja / name_en)이 있는 언어와 그 지역 갈래(`en-US` · `ja-JP` …).
+ * DB check `buildings_extra_names_shape` 와 같은 정규식.
+ */
+export const EXTRA_NAME_RESERVED_LOCALE_PATTERN = /^(ko|ja|en)(-|$)/;
+
 export function buildingRowToRecord(row: BuildingRow): BuildingRecord {
   return {
     id: row.id,
@@ -179,6 +245,11 @@ export function buildingRowToRecord(row: BuildingRow): BuildingRecord {
     roomCodePrefix: trimToNull(row.room_code_prefix),
     payrollSummaryCode: trimToNull(row.payroll_summary_code),
     nameAliases: parseNameAliases(row.name_aliases),
+    // 아래 칸도 줄에 없을 수 있다(마이그레이션 202701230101 전 · 설정 화면 목록 · 옛 캐시). 링크 id 는 없으면 null(모름).
+    guestLinkId: trimToNull(row.guest_link_id),
+    wholeUnit: row.whole_unit === true,
+    roomLabelAliases: parseStringMap(row.room_label_aliases),
+    extraNames: parseStringMap(row.extra_names, EXTRA_NAME_RESERVED_LOCALE_PATTERN),
   };
 }
 
@@ -202,7 +273,11 @@ function compareRecords(a: BuildingRecord, b: BuildingRecord) {
 export function indexBuildingCatalog(records: readonly (BuildingRecord | ClientBuildingRecord)[]): BuildingCatalog {
   // 클라이언트 모양(운영 규칙 칸 없음)은 기본값으로 채운다. 서버 기록은 그대로 둔다(같은 객체).
   const all = records
-    .map((record): BuildingRecord => ("roomCodeStyle" in record ? record : { ...CLIENT_OMITTED_DEFAULTS, nameAliases: [], ...record }))
+    .map((record): BuildingRecord =>
+      "roomCodeStyle" in record
+        ? record
+        : { ...CLIENT_OMITTED_DEFAULTS, nameAliases: [], roomLabelAliases: {}, extraNames: {}, ...record },
+    )
     .sort(compareRecords);
   const list = all.filter((b) => b.status === "active");
   const byKey = new Map(all.map((b) => [b.key, b] as const));

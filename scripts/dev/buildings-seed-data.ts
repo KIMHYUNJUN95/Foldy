@@ -7,7 +7,7 @@
  * 출입 번호 · 비밀번호는 처음부터 넣지 않았다. 동등성 테스트: src/lib/__tests__/buildings-catalog-parity.test.ts
  * (지우기 전 이름 풀기 답은 buildings-seed-legacy-expect.json 에 얼림). 문서: docs/engineering/17-appendix/17c-0D.md §6 · §9.
  */
-import type { BuildingMapStyle, RoomCodeStyle } from "@/lib/buildings/catalog-model";
+import { GUEST_LINK_ID_PATTERN, type BuildingMapStyle, type RoomCodeStyle } from "@/lib/buildings/catalog-model";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 
 /** `buildings` 한 줄(시드용 — id · 조직 · 시각 없음). */
@@ -50,7 +50,8 @@ type LegacyBaseSeedRow = Omit<BuildingSeedRow, keyof BuildingGeneralizationSeed>
  *     방 코드 접두어(K · T)와 급여 코드(KK · T2)는 지금 코드에서도 다르다 — 그대로 옮긴다(하나로 맞추는 건 결정 ◆3 의 대조 뒤).
  *   * 현장 운영 제외: `room-label-normalization.ts` isExcludedOperationalProperty · 체크인 앱 EXCLUDED_PROPERTY_KEYS — 한 곳.
  *   * 셀프 체크인: 체크인 앱 `building-key.ts` 의 키 목록에서 운영 제외 건물을 뺀 8곳(그 건물은 지금도 숙박 · 코드를 만들지 않는다).
- *   * 별칭(name_aliases)은 비워 둔다 — 이름 맞추기 규칙을 옮기는 S5 에서 채운다.
+ *   * 별칭(name_aliases)은 여기서 비워 둔다 — 체크인 칸 시드(S3-1, 아래 `buildLegacyBuildingCheckinSeedRows`)가 채운다.
+ *     전체 시드(insert)가 먼저 채우면 체크인 칸 시드가 그 줄을 「이미 고친 줄」로 보고 건너뛰기 때문이다.
  */
 const DEFAULT_GENERALIZATION: BuildingGeneralizationSeed = {
   operational_excluded: false,
@@ -89,6 +90,91 @@ export const LEGACY_AUTOMATION_ORDER_KEYS: readonly string[] = [
   "stay_ari",
   "sano",
 ];
+
+/**
+ * 메인 앱 매처(`room-label-normalization.ts` getCanonicalPropertyName)가 건물을 알아보는 이름 조각 — 건물 키별.
+ * 공백 · `_()-` 를 빼고 소문자로 바꾼 글자에 **들어 있으면** 그 건물이다. 오쿠보 세 곳은 정규식이라 여기 없다.
+ * 시드 SQL 의 매처(`sqlCanonicalBuildingExpr`)와 체크인 칸 시드의 별칭이 같이 쓴다.
+ */
+const LEGACY_MATCHER_NAME_NEEDLES = {
+  arakicho_a: ["아라키초a", "arakichoa", "荒木町a"],
+  arakicho_b: ["아라키초b", "arakichob", "荒木町b"],
+  kabukicho: ["가부키초", "kabukicho", "歌舞伎町"],
+  takadanobaba: ["다카다노바바", "타카다노바바", "takadanobaba", "高田馬場"],
+  sano: ["사노", "sano", "佐野"],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
+/** 0-D ⑤ S3-1 에서 더한 칸(마이그레이션 202701230101) + 이름 별칭(S2 칸 — 체크인 동기화가 데이터로 건물을 맞추게 여기서 채운다). */
+export type BuildingCheckinSeed = {
+  guest_link_id: string;
+  whole_unit: boolean;
+  room_label_aliases: Record<string, string>;
+  extra_names: Record<string, string>;
+  name_aliases: string[];
+};
+
+export type BuildingCheckinSeedRow = { building_key: string } & BuildingCheckinSeed;
+
+/**
+ * 0-D ⑤ S3-1(2026-12-21) — 체크인 앱에 박혀 있는 고객 1번 규칙을 **그대로** 얼린 값. 출입 번호 · 비밀번호 · 와이파이는 없다.
+ *   * 이름 후보: `apps/checkin/src/lib/building-key.ts` RULES — 예약의 건물 이름에서 공백 · `_()-` 를 빼고 소문자로 바꾼 글자에
+ *     후보가 **들어 있으면** 그 건물(위에서부터 처음 맞는 건물). 순서도 그 파일 그대로다.
+ *   * 독채: `apps/checkin/src/lib/kiosk/rooms.ts` — 건물 키가 `okubo_` 로 시작하는 세 곳은 방 이름 대신 건물 이름을 보여 준다.
+ *   * 방 이름 예외: 같은 파일의 `/^401[_-]2$/i` → `4`(한 건물의 한 방). 정규식이 받는 두 표기를 모두 적는다.
+ *   * 중국어(간체) 이름: `apps/checkin/src/lib/i18n/zh-Hans.json` 의 `buildings` 묶음.
+ *   * 손님 링크 id: 지금 건물 키 — 붙여 둔 QR · 보낸 링크(`/p/<건물 키>`)가 그대로 열린다(결정 ◆1).
+ */
+const LEGACY_CHECKIN_NAME_CANDIDATES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["arakicho_a", ["아라키초a", "arakichoa", "荒木町a"]],
+  ["arakicho_b", ["아라키초b", "arakichob", "荒木町b"]],
+  ["kabukicho", ["가부키초", "kabukicho", "歌舞伎町"]],
+  ["takadanobaba", ["다카다노바바", "타카다노바바", "takadanobaba", "高田馬場"]],
+  ["okubo_a", ["오쿠보a", "okuboa", "okuboab棟", "okuboab동", "大久保a"]],
+  ["okubo_b", ["오쿠보b", "okubob", "okuboba棟", "okuboba동", "大久保b"]],
+  ["okubo_c", ["오쿠보c", "okuboc", "okubockr", "大久保c"]],
+  ["sano", ["사노", "sano", "佐野"]],
+  ["stay_ari", ["stayariapartmenthotel"]],
+];
+
+const LEGACY_WHOLE_UNIT_KEYS: readonly string[] = ["okubo_a", "okubo_b", "okubo_c"];
+
+const LEGACY_ROOM_LABEL_ALIASES_BY_KEY: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  takadanobaba: { "401_2": "4", "401-2": "4" },
+};
+
+const LEGACY_ZH_HANS_NAME_BY_KEY: Readonly<Record<string, string>> = {
+  arakicho_a: "荒木町A",
+  arakicho_b: "荒木町B",
+  kabukicho: "歌舞伎町",
+  takadanobaba: "高田马场",
+  okubo_a: "大久保A",
+  okubo_b: "大久保B",
+  okubo_c: "大久保C",
+  stay_ari: "STAY ARI Apartment Hotel",
+  sano: "佐野",
+};
+
+/** 이름 별칭 합치기 — 체크인 앱 후보를 먼저(순서 그대로), 메인 매처에만 있는 글자를 뒤에. 겹치는 글자는 한 번만. */
+export function mergeNameAliasCandidates(checkinCandidates: readonly string[], matcherNeedles: readonly string[]): string[] {
+  return [...new Set([...checkinCandidates, ...matcherNeedles])];
+}
+
+/** 체크인 칸 시드 줄 — 건물 9개(체크인 앱 이름 후보 순서). 별칭 = 체크인 앱 후보 + 메인 매처 이름 조각, 겹침 없이. */
+export function buildLegacyBuildingCheckinSeedRows(): BuildingCheckinSeedRow[] {
+  const matcherNeedles: Readonly<Record<string, readonly string[]>> = LEGACY_MATCHER_NAME_NEEDLES;
+  return LEGACY_CHECKIN_NAME_CANDIDATES.map(([building_key, candidates]) => {
+    const zhHans = LEGACY_ZH_HANS_NAME_BY_KEY[building_key];
+    const extra_names: Record<string, string> = zhHans ? { "zh-Hans": zhHans } : {};
+    return {
+      building_key,
+      guest_link_id: building_key,
+      whole_unit: LEGACY_WHOLE_UNIT_KEYS.includes(building_key),
+      room_label_aliases: { ...LEGACY_ROOM_LABEL_ALIASES_BY_KEY[building_key] },
+      extra_names,
+      name_aliases: mergeNameAliasCandidates(candidates, matcherNeedles[building_key] ?? []),
+    };
+  });
+}
 
 /** ② 에서 얼린 값(2026-12-07, 지우기 직전 상수에서 생성). 새 건물은 여기 말고 설정 화면(④)에서 넣는다. */
 const LEGACY_BUILDING_SEED_ROWS: readonly LegacyBaseSeedRow[] = [
@@ -353,19 +439,20 @@ function sqlTextArray(values: readonly string[]): string {
  * normalizeKey = 공백 · `_()-` 빼고 소문자. 오쿠보는 원래 글자에 대소문자 무시 정규식(뒤 글자만 본다).
  */
 export function sqlCanonicalBuildingExpr(col: string): string {
+  const needles = LEGACY_MATCHER_NAME_NEEDLES;
   const nk = `lower(regexp_replace(${col}, '[[:space:]_()-]', '', 'g'))`;
-  const any = (needles: string[]) => needles.map((n) => `strpos(${nk}, ${sqlText(n)}) > 0`).join(" or ");
+  const any = (list: readonly string[]) => list.map((n) => `strpos(${nk}, ${sqlText(n)}) > 0`).join(" or ");
   const okubo = (tail: string) => `${col} ~* ${sqlText(`(okubo|오쿠보|大久保)[[:space:]_()-]*${tail}`)}`;
   return [
     "case",
-    `  when ${any(["아라키초a", "arakichoa", "荒木町a"])} then '아라키초A'`,
-    `  when ${any(["아라키초b", "arakichob", "荒木町b"])} then '아라키초B'`,
-    `  when ${any(["가부키초", "kabukicho", "歌舞伎町"])} then '가부키초'`,
-    `  when ${any(["다카다노바바", "타카다노바바", "takadanobaba", "高田馬場"])} then '다카다노바바'`,
+    `  when ${any(needles.arakicho_a)} then '아라키초A'`,
+    `  when ${any(needles.arakicho_b)} then '아라키초B'`,
+    `  when ${any(needles.kabukicho)} then '가부키초'`,
+    `  when ${any(needles.takadanobaba)} then '다카다노바바'`,
     `  when ${okubo("a(?![a-z])")} then '오쿠보A'`,
     `  when ${okubo("b(?![a-z])")} then '오쿠보B'`,
     `  when ${okubo("c(?:c|kr|(?![a-z]))")} then '오쿠보C'`,
-    `  when ${any(["사노", "sano", "佐野"])} then '사노'`,
+    `  when ${any(needles.sano)} then '사노'`,
     `  else btrim(${col})`,
     "end",
   ].join("\n");
@@ -580,5 +667,151 @@ commit;
 --   select b.building_key, b.operational_excluded, b.checkin_enabled, b.room_code_style, b.room_code_prefix, b.payroll_summary_code
 --     from public.buildings b join public.organizations o on o.id = b.organization_id
 --    where o.${orgFilter} order by b.building_key;
+`;
+}
+
+/**
+ * 마이그레이션 202701230101 의 기본값이 만드는 손님 링크 id 모양(16진수 10자) — POSIX 정규식 글(SQL `~` 에 그대로 쓴다).
+ * 체크인 칸 시드는 이 모양인 줄만 「아직 손대지 않은 줄」로 본다.
+ */
+export const RANDOM_GUEST_LINK_ID_SQL_PATTERN = "^[0-9a-f]{10}$";
+
+function sqlJsonb(value: Readonly<Record<string, string>>): string {
+  return `${sqlText(JSON.stringify(value))}::jsonb`;
+}
+
+/**
+ * 0-D ⑤ S3-1 — **이미 있는 건물 줄**의 체크인 칸(손님 링크 id · 독채 · 방 이름 예외 · 추가 언어 이름)과 이름 별칭을 채우는 SQL.
+ * 조직은 slug · 이름 조건으로 찾고(정확히 한 곳이 아니면 멈춤) 줄은 `organization_id + building_key` 로만 고른다 — 다른 회사 줄은 못 건드린다.
+ *   * 손대지 않은 줄만 바꾼다: 링크 id 가 마이그레이션이 넣은 무작위 모양이고 나머지 네 칸이 기본값일 때. 그래서 여러 번 돌려도 결과가 같고,
+ *     설정에서 고친 값 · 다시 만든 링크 id 를 덮지 않는다(채운 뒤에는 추가 언어 이름 · 별칭이 비어 있지 않다).
+ *   * 링크 id 는 모든 회사를 통틀어 하나다. 넣으려는 id 를 **다른 건물**이 이미 쓰고 있으면 아무것도 쓰기 전에 멈춘다
+ *     (인쇄한 QR 이 걸린 값이라 사람이 보고 정해야 한다). 자기 줄이 이미 그 id 인 것은 충돌이 아니다.
+ *   * **끝 상태를 검사한다**: 건물마다 다섯 값이 기대와 같아야 성공이다. 줄이 없거나 하나라도 다르면(누가 먼저 고친 줄을 건너뛴 경우 포함)
+ *     예외로 전체를 되돌린다 — SQL Editor 는 NOTICE 를 보여 주지 않아, 건너뛴 건물에 무작위 id 가 조용히 남는 일을 막는다.
+ *     「이미 채워져 있어 건너뜀」은 그 값이 기대와 같을 때만 성공이다(다시 돌리기 = 0줄 변경 + 성공).
+ *   * commit 뒤 결과를 보여 주는 select 가 실제 문장으로 붙는다(SQL Editor 결과 칸에 건물 키 · 링크 id · 독채가 나온다).
+ */
+export function renderBuildingsCheckinSeedSql(target: SeedTarget, rows: readonly BuildingCheckinSeedRow[]): string {
+  const orgFilter = "slug" in target ? `slug = ${sqlText(target.slug)}` : `name = ${sqlText(target.name)}`;
+  const targetValue = "slug" in target ? target.slug : target.name;
+  // do $seed$ … $seed$ 본문을 깨는 글자는 막는다(조직 조건 · 값은 sqlText 로 따옴표 처리).
+  if (targetValue.includes("$seed$")) throw new Error("organization slug/name must not contain $seed$");
+  // 라벨은 주석 · raise 글에만 쓴다 — 줄바꿈(주석 탈출) · $ · %(raise 자리표시)를 뺀다.
+  const orgLabel = ("slug" in target ? `slug ${target.slug}` : `name ${target.name}`).replace(/[\r\n$%]/g, "").replace(/'/g, "''");
+
+  const randomPattern = new RegExp(RANDOM_GUEST_LINK_ID_SQL_PATTERN);
+  const seenLinks = new Set<string>();
+  const seenKeys = new Set<string>();
+  for (const r of rows) {
+    if (!/^[a-z0-9_]{1,40}$/.test(r.building_key)) throw new Error(`건물 키 모양이 아니다: ${r.building_key}`);
+    if (!GUEST_LINK_ID_PATTERN.test(r.guest_link_id)) throw new Error(`손님 링크 id 모양이 아니다: ${r.guest_link_id}`);
+    // 무작위 모양이면 다시 돌릴 때 「손대지 않은 줄」과 구별하지 못한다.
+    if (randomPattern.test(r.guest_link_id)) throw new Error(`손님 링크 id 가 무작위 id 모양이다: ${r.guest_link_id}`);
+    if (seenLinks.has(r.guest_link_id) || seenKeys.has(r.building_key)) throw new Error(`겹치는 건물 키 · 링크 id: ${r.building_key}`);
+    seenLinks.add(r.guest_link_id);
+    seenKeys.add(r.building_key);
+    if (r.name_aliases.length > 50 || r.name_aliases.some((alias) => !alias.trim())) throw new Error(`별칭이 제약에 안 맞는다: ${r.building_key}`);
+    const text = JSON.stringify([r.room_label_aliases, r.extra_names, r.name_aliases]);
+    if (text.includes("$seed$")) throw new Error("seed values must not contain $seed$");
+  }
+
+  const wanted = rows.map((r) => `      (${sqlText(r.building_key)}, ${sqlText(r.guest_link_id)})`).join(",\n");
+  const expected = rows
+    .map(
+      (r) =>
+        `      (${sqlText(r.building_key)}, ${sqlText(r.guest_link_id)}, ${sqlBool(r.whole_unit)}, ${sqlJsonb(r.room_label_aliases)}, ${sqlJsonb(r.extra_names)}, ${sqlTextArray(r.name_aliases)})`,
+    )
+    .join(",\n");
+  const untouched = `guest_link_id ~ ${sqlText(RANDOM_GUEST_LINK_ID_SQL_PATTERN)} and whole_unit = false
+     and room_label_aliases = '{}'::jsonb and extra_names = '{}'::jsonb and name_aliases = '{}'::text[]`;
+  const updates = rows
+    .map(
+      (r) => `  update public.buildings
+     set guest_link_id = ${sqlText(r.guest_link_id)},
+         whole_unit = ${sqlBool(r.whole_unit)},
+         room_label_aliases = ${sqlJsonb(r.room_label_aliases)},
+         extra_names = ${sqlJsonb(r.extra_names)},
+         name_aliases = ${sqlTextArray(r.name_aliases)}
+   where organization_id = v_org and building_key = ${sqlText(r.building_key)}
+     and ${untouched};
+  get diagnostics v_rows = row_count;
+  v_changed := v_changed + v_rows;
+  if v_rows = 0 then
+    raise notice 'buildings check-in seed: skipped % (no such building, or already edited)', ${sqlText(r.building_key)};
+  end if;`,
+    )
+    .join("\n");
+
+  return `-- 0-D ⑤ S3-1 건물 체크인 칸 시드 — 자동 생성(scripts/dev/generate-buildings-seed.ts). 손으로 고치지 말고 다시 만든다.
+-- 대상 조직: ${orgLabel} (id 를 박지 않고 이 조건으로 찾는다 — 정확히 한 곳이 아니면 멈춘다).
+-- 하는 일: 이 조직의 건물 ${rows.length}줄을 건물 키로 골라 손님 링크 id(= 지금 건물 키 — 붙여 둔 QR /p/<건물 키> 가 그대로 열린다) ·
+--   독채 · 방 이름 예외 · 추가 언어 이름 · 이름 별칭을 채운다.
+--   손대지 않은 줄만 바꾼다(링크 id 가 무작위 모양 + 나머지 칸이 기본값). 키가 없는 건물 · 이미 고친 건물은 건너뛰고 NOTICE 로 알린다.
+--   넣으려는 링크 id 를 다른 건물(어느 회사든)이 이미 쓰고 있으면 아무것도 쓰지 않고 멈춘다. 여러 번 돌려도 결과가 같다.
+--   끝에서 건물마다 값이 기대와 같은지 검사한다 — 줄이 없거나 하나라도 다르면 오류로 멈추고 전체를 되돌린다(아무것도 안 바뀜).
+--   성공하면 맨 아래 select 결과에 건물 ${rows.length}줄이 나오고 guest_link_id 가 건물 키와 같다.
+-- 출입 번호 · 비밀번호는 없다. 운영 적용은 사용자 허락 뒤(SQL Editor). 마이그레이션 202701210101 · 202701230101 이 먼저.
+
+begin;
+
+do $seed$
+declare
+  v_org uuid;
+  v_orgs int;
+  v_rows int;
+  v_changed int := 0;
+  v_taken text;
+  v_wrong text;
+begin
+  select count(*) into v_orgs from public.organizations where ${orgFilter};
+  if v_orgs <> 1 then
+    raise exception 'buildings check-in seed: organization (${orgLabel}) matched % rows — stop', v_orgs;
+  end if;
+  select id into v_org from public.organizations where ${orgFilter};
+
+  -- 링크 id 는 모든 회사를 통틀어 하나 — 다른 건물이 이미 쓰는 id 가 있으면 쓰기 전에 멈춘다.
+  select string_agg(w.link_id, ', ' order by w.link_id) into v_taken
+    from (values
+${wanted}
+    ) as w(building_key, link_id)
+   where exists (
+     select 1 from public.buildings b
+      where b.guest_link_id = w.link_id
+        and not (b.organization_id = v_org and b.building_key = w.building_key)
+   );
+  if v_taken is not null then
+    raise exception 'buildings check-in seed: guest link id already used by another building: % — stop (nothing written)', v_taken;
+  end if;
+
+${updates}
+
+  -- 끝 상태 검사: 건물마다 다섯 값이 기대와 같아야 한다. 줄이 없거나 다르면(먼저 고쳐져 건너뛴 줄 포함) 전체를 되돌린다.
+  select string_agg(w.building_key, ', ' order by w.building_key) into v_wrong
+    from (values
+${expected}
+    ) as w(building_key, guest_link_id, whole_unit, room_label_aliases, extra_names, name_aliases)
+    left join public.buildings b on b.organization_id = v_org and b.building_key = w.building_key
+   where b.id is null
+      or b.guest_link_id is distinct from w.guest_link_id
+      or b.whole_unit is distinct from w.whole_unit
+      or b.room_label_aliases is distinct from w.room_label_aliases
+      or b.extra_names is distinct from w.extra_names
+      or b.name_aliases is distinct from w.name_aliases;
+  if v_wrong is not null then
+    raise exception 'buildings check-in seed: final state differs from the expected values for: % — stop (nothing written; missing building or already edited)', v_wrong;
+  end if;
+
+  raise notice 'buildings check-in seed (${orgLabel}): rows changed %', v_changed;
+end;
+$seed$;
+
+commit;
+
+-- 결과 확인(읽기만) — 건물 ${rows.length}줄, guest_link_id = 건물 키.
+select b.building_key, b.guest_link_id, b.whole_unit, b.room_label_aliases, b.extra_names, b.name_aliases
+  from public.buildings b join public.organizations o on o.id = b.organization_id
+ where o.${orgFilter}
+ order by b.building_key;
 `;
 }

@@ -267,7 +267,7 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 | 영역 | 남은 회사 값 (파일:줄) | 옮길 곳 | 크기 |
 | --- | --- | --- | --- |
 | A 체크인 앱 (가장 큼 — `buildings` 를 하나도 안 읽음) | `apps/checkin/src/lib/building-key.ts:8-18,38-48` 건물 9개 · 이름 맞추기 표. 결과: 다른 회사는 `sync/plan.ts:158` 에서 키가 null 이라 숙박이 안 만들어짐 | `buildings.building_key` 조회 | M |
-| | `app/p/[building]/page.tsx:12` · `api/guest/claim/route.ts:47` 고정 키 검사. 주소에 회사가 없어 같은 키를 쓰는 두 회사가 부딪침 ◆1 | 주소에 회사 구분 넣기 | M |
+| | `app/p/[building]/page.tsx:12` · `api/guest/claim/route.ts:47` 고정 키 검사. 주소에 회사가 없어 같은 키를 쓰는 두 회사가 부딪침 ◆1 | 건물별 손님용 링크 id(`/p/<링크 id>`, S3 결정) | M |
 | | `lib/kiosk/complete.ts:80` `GUEST_KEYBOX_BUILDINGS` | `buildings.guest_keybox_visible` | S |
 | | `lib/sync/plan.ts:76` `EXCLUDED_PROPERTY_KEYS={"sano"}` | 새 건물 칸 `operational_excluded` | S · 마이그레이션 |
 | | `lib/kiosk/rooms.ts:16-52` 건물별 방 이름 규칙 | 건물 칸 · 방 데이터 | M |
@@ -297,8 +297,8 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 | 묶음 | 내용 | 담당 파일 | 먼저 끝나야 하는 것 | 마이그레이션 |
 | --- | --- | --- | --- | --- |
 | S1 문구 중립화 | H 전부 · 체크인 `referenceHelp` (자동 알림 「Booking」 표기는 같은 파일을 고치는 S4 로 옮김) | `src/lib/i18n.ts`(해당 키만) · `apps/checkin/src/lib/i18n/*.json`(해당 키만) · `admin/ops/ledger/page.tsx` · `ops-sales-summary-modal.tsx` | 없음 | 없음 |
-| S2 건물 칸 더하기 | `buildings` 에 `operational_excluded` · `checkin_enabled` · `room_code_prefix` · `payroll_summary_code` · 알림용 짧은 이름(◆4) · 중국어 이름(◆6) · 이름 별칭(D 용) 추가, 우리 회사 값 시드, 설정 › 숙소 정보에 칸 추가, `catalog.ts` 가 읽게 | `supabase/migrations/2027…` · `src/types/database.ts` · `src/lib/buildings/*` · `/admin/settings/properties/*` · `scripts/dev/generate-buildings-seed.ts` | 결정 ◆3 ◆4 ◆5 ◆6 | 있음(새 칸 · null 허용 · 우리 회사 시드) |
-| S3 체크인 앱이 건물 데이터를 읽기 | A 의 `building-key` · 열쇠함 · 운영 제외 · 방 이름 규칙 · 앱 i18n 건물 이름 → `buildings` 조회, 주소 회사 구분 | `apps/checkin/src/**`(키오스크 kt 제외) | S2 · 결정 ◆1 | 주소 방식에 따라 |
+| S2 건물 칸 더하기 | `buildings` 에 `operational_excluded` · `checkin_enabled` · `room_code_prefix` · `payroll_summary_code` · 알림용 짧은 이름(◆4) · 이름 별칭(D 용) 추가, 우리 회사 값 시드, 설정 › 숙소 정보에 칸 추가, `catalog.ts` 가 읽게 | `supabase/migrations/2027…` · `src/types/database.ts` · `src/lib/buildings/*` · `/admin/settings/properties/*` · `scripts/dev/generate-buildings-seed.ts` | 결정 ◆3 ◆4 ◆5 ◆6 | 있음(새 칸 · null 허용 · 우리 회사 시드) |
+| S3 체크인 앱이 건물 데이터를 읽기 | A 의 `building-key` · 열쇠함 · 운영 제외 · 방 이름 규칙 · 앱 i18n 건물 이름 → `buildings` 조회, 손님용 링크 id · 추가 언어 이름(◆6) | `apps/checkin/src/**`(키오스크 kt 제외) | S2 · 결정 ◆1 · ◆6 | 있음(새 칸 4개 · 시드) |
 | S4 자동 알림 · 급여 코드 | C 의 순서 · 방 코드 · 건물 이름 · 채널 · 돈 표시, E 의 요약 코드. 끝나면 **ESLint 예외 3개(automation/data · automation/messages · attendance-user-payroll-export) 삭제** | `src/lib/automation/**` · `src/lib/attendance-user-payroll-export.ts` · `eslint.config.mjs` | S2 | 없음 |
 | S5 이름 맞추기 예외 | D 의 「사노」 · 오쿠보 · `401_2` → 건물 칸 · 별칭. 끝나면 예외 `room-label-normalization` 삭제 | `src/lib/room-label-normalization.ts` · 테스트 | S2. 혼자 한다(114파일이 쓰는 핵심이라 다른 묶음과 섞지 않음) | 없음(S2 칸 사용) |
 | S6 지도 | B 를 ◆2 결정대로 | `src/components/**/building-map*` · `shinjuku-geo.ts` · `map-places-model.ts` · `properties-model.ts` · `dashboard-*map*` | 결정 ◆2 | 없음 |
@@ -308,16 +308,16 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 규칙: 묶음마다 ⓪ 계획 · 시작 컨펌 → ① 구현 에이전트 → ② 독립 검사(i18n · RLS · 도쿄 시간 · 마이그레이션 영향 · 문서 동기화 + 실제로 돌려 보기) → ③ 같은 에이전트가 고치기 → ④ 리드가 test · lint · build, 허락 뒤 커밋.
 급여 계산식은 건드리지 않는다(메모 payroll-policy). 운영 마이그레이션은 묶음마다 사용자 허락 뒤 대시보드로 적용한다.
 
-*사용자 결정 9개 — **2026-12-21 사용자 확정: 모두 추천안대로***
+*사용자 결정 9개 — **2026-12-21 사용자 확정: 모두 추천안대로** (◆1 · ◆6 은 같은 날 S3 계획 때 다시 정함 — 표 안 「바꿈」)*
 
 | # | 질문 | 추천 | 막는 묶음 |
 | --- | --- | --- | --- |
-| ◆1 | 체크인 손님 주소에 회사를 어떻게 넣나 | 회사 공개 slug 를 주소 앞에 넣기(`/p/<회사>/<건물>`). 옛 주소는 우리 회사로 보내기만 하고 일정 기간 뒤 지움 | S3 |
+| ◆1 | 체크인 손님 주소에 회사를 어떻게 넣나 | **2026-12-21 바꿈:** 건물마다 손님용 링크 id(`buildings.guest_link_id`, 전체 회사에서 겹치지 않음 · 다시 만들 수 있음), 주소 `/p/<링크 id>`. 새 회사는 무작위 id, 우리 회사는 지금 건물 키를 그대로 넣어 옛 QR · 링크가 장치 없이 계속 열림. (처음 안 `/p/<회사>/<건물>` 은 이름을 바꾸면 인쇄 QR 이 죽고 옛 주소 돌려보내기 · 켜고 끄기 · 지우기가 따로 필요해서 버림) | S3 |
 | ◆2 | 지도 | (a) 지역 묶음 선택형: 신주쿠 묶음은 켠 회사만 보이고, 기본은 지도 숨김. (b) 일반 타일 지도 자동 맞춤은 나중 | S6 |
 | ◆3 | 급여 요약 코드를 하나로 할지 둘로 할지 (지금 K/KK · T/T2 가 다름) | 건물당 코드 하나. 지금 다른 두 곳은 시드에서 실제 엑셀과 맞춰 하나로 정한다(실제 급여 파일과 대조) | S2 · S4 |
 | ◆4 | 알림에 쓰는 이름을 따로 둘지 | 따로 두지 않고 `name_ko/ja/en` 사용. 짧은 이름이 필요한 곳만 칸 하나(`short_name`, 비면 기본 이름) | S2 · S4 |
 | ◆5 | 자동 알림 건물 순서 | `buildings.sort_order`(= 캘린더 순서) 하나로 | S2 · S4 |
-| ◆6 | 중국어(간체) 건물 이름 | 칸을 만들지 않고 비면 영어 이름. 필요해지면 칸 추가 | S2 · S3 |
+| ◆6 | 중국어(간체) 건물 이름 | **2026-12-21 바꿈:** 추가 언어 이름 칸 하나(`buildings.extra_names jsonb`, 예 `{"zh-Hans": …}`). 비면 영어 이름. 손님 언어가 늘어도 마이그레이션 없이 | S3 |
 | ◆7 | 시간대를 건물마다 할지 회사마다 할지 | 운영 날짜는 회사 시간대, 체크인 · 건물 표시만 건물 시간대(비면 회사 값) | S7 |
 | ◆8 | 앱 id `com.harutokyo.*` 바꾸기 | 체크인 키오스크는 판매 전 제품 id 로 새로 등록. 직원 앱은 RN 전환(문서 planning/23) 때 새 id. 지금 웹 셸은 그대로 | S3 이후 · 5단계 |
 | ◆9 | 기본 계약 · 숙박부 규칙 | 기본값은 중립(구 이름 없음). 신주쿠구 규칙은 회사 설정의 선택지 하나로 | S3 |
@@ -329,15 +329,21 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - **가드**: S4 · S5 뒤 ESLint 예외 목록이 비고, `foldy-tenant/no-tenant-building-names` 를 `apps/checkin/**` 까지 넓힌다. 우리 건물 이름이 코드에 다시 들어오면 lint 가 실패해야 한다.
 - 화면이 바뀌면 폰 · 폴드 · 태블릿 × ko/ja/en, PC 1280 · 1440.
 
-*같이 고칠 문서*: 04-data-model(새 칸) · 05-rls-permissions(주소 회사 구분) · 17 · 17c(건물 데이터 설계) · 54(체크인 제품화) · 07-environment-setup(시드) · 39/40(급여 내보내기 코드) · 06 · 01(결정 9개).
+*같이 고칠 문서*: 04-data-model(새 칸) · 05-rls-permissions(손님용 링크 id) · 17 · 17c(건물 데이터 설계) · 54(체크인 제품화) · 07-environment-setup(시드) · 39/40(급여 내보내기 코드) · 06 · 01(결정 9개).
 
 *제품 영향*: 이 계획이 끝나야 새 회사가 가입한 첫날 체크인 · 자동 알림 · 급여 내보내기 · 지도가 우리 회사 값 없이 동작한다. 지금은 체크인(S3)이 가장 크게 막혀 있다. 다른 회사 예약은 숙박이 만들어지지 않는다. 그래서 4단계(셀프 체크인 제품화)와 6단계(시범 고객) 전에 S1~S5 는 반드시 끝낸다. S7 · S8 은 해외 고객(도쿄 밖)을 받기 전까지 끝낸다.
 
 - [x] S1 문구 중립화 (2026-12-21 — 옛 도구 이름 4개 키 × 3언어 · 체크인 예약 번호 안내 4언어 · 가드 테스트 `no-brand-copy`)
-- [x] 결정 ◆1~◆9 사용자 확정 (2026-12-21, 모두 추천안)
+- [x] 결정 ◆1~◆9 사용자 확정 (2026-12-21, 모두 추천안 · ◆1 · ◆6 은 같은 날 다시 정함)
 - [x] S2 건물 칸 더하기 (2026-12-21 — 칸 6개 `operational_excluded` · `checkin_enabled` · `room_code_style` · `room_code_prefix` · `payroll_summary_code` · `name_aliases`, 설정 「운영 설정」 묶음은 S3 · S4 가 읽을 때까지 숨김, 우리 회사 값은 `scripts/dev` 시드 스크립트로만. `short_name` 은 필요해질 때(◆4), 순서는 기존 `sort_order` 그대로(◆5), 사노 셀프 체크인 끔)
   - [x] 운영 마이그레이션 `202701210101` 적용 · 고객 1번 시드 실행 (2026-12-21 대시보드 — 건물 9개 값 확인, 데모 회사 영향 없음)
-- [ ] S3 체크인 앱이 건물 데이터 읽기
+- [ ] S3 체크인 앱이 건물 데이터 읽기 — 2026-12-21 조사 · 결정(①~④ 가장 좋은 안) 뒤 3단계
+  - 조사에서 나온 것: 손님 예약 찾기(`lib/guest/store.ts` `readClaimCandidates`)와 시도 잠금(`lib/guest/limits.ts`)이 회사를 구분하지 않음(보안) · 방 이름 규칙(`lib/kiosk/rooms.ts`)은 S2 의 `room_code_style` 로 못 옮김(붙이기 ↔ 떼기) · 우리 회사 `name_aliases` 가 비어 있음 · `/p/…` 주소를 만드는 코드는 없음(QR 은 손으로 만듦) · 체크인 앱 시험이 루트 `npm test` · CI 에 없음
+  - 결정: ①② `guest_link_id`(◆1 바꿈) ③ 방 이름 = 모든 회사 공통 규칙 + 건물 칸 `whole_unit`(독채) + `room_label_aliases jsonb`(예외, 예 `401_2 → 4`) — 최종은 S8 에서 방마다 「손님에게 보일 방 번호」 칸 ④ `extra_names jsonb`(◆6 바꿈)
+  - [x] S3-1 DB: 마이그레이션(`guest_link_id` · `whole_unit` · `room_label_aliases` · `extra_names`) + 우리 회사 시드(링크 id = 건물 키 · 독채 · 예외 · 중국어 이름 · `name_aliases` 를 지금 `building-key.ts` 이름 후보로)
+  - [ ] S3-2 체크인 앱이 `buildings` 읽기: 앱 안 작은 건물 불러오기(메인 앱 코드는 못 가져다 씀) → 건물 키 표 · 열쇠함 · 운영 제외 · 방 이름 규칙 · 건물 이름 · 동기화(`sync/plan.ts` 회사별 건물 목록). 키오스크 응답 모양은 그대로, 옛 규칙과 새 규칙 결과가 우리 방 이름 전부에서 같은지 시험
+  - [ ] S3-3 주소 · 회사 구분: `/p/<링크 id>` · 예약 찾기와 잠금을 회사 기준으로 · 체크인 앱 test · lint · build 를 CI 에
+  - [ ] 운영 마이그레이션 · 시드 적용 (허락 뒤 · 대시보드, 시드 → 배포 순서)
 - [ ] S4 자동 알림 · 급여 코드 + ESLint 예외 3개 삭제
 - [ ] S5 이름 맞추기 예외 + 예외 삭제 · 가드를 `apps/checkin` 까지
 - [ ] S6 지도

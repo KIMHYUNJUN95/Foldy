@@ -62,6 +62,10 @@ function row(extra: Partial<BuildingRow> = {}): BuildingRow {
     room_code_prefix: null,
     payroll_summary_code: null,
     name_aliases: [],
+    guest_link_id: "0a1b2c3d4e",
+    whole_unit: false,
+    room_label_aliases: {},
+    extra_names: {},
     ...extra,
   };
 }

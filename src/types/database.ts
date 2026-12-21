@@ -3777,7 +3777,9 @@ export type Database = {
           checkin_enabled: boolean
           country_code: string | null
           created_at: string
+          extra_names: Json
           guest_keybox_visible: boolean
+          guest_link_id: string
           id: string
           kind: string
           lat: number | null
@@ -3794,10 +3796,12 @@ export type Database = {
           property_client_id: string | null
           room_code_prefix: string | null
           room_code_style: string
+          room_label_aliases: Json
           sort_order: number
           status: string
           timezone: string | null
           updated_at: string
+          whole_unit: boolean
         }
         Insert: {
           address_en?: string | null
@@ -3808,7 +3812,9 @@ export type Database = {
           checkin_enabled?: boolean
           country_code?: string | null
           created_at?: string
+          extra_names?: Json
           guest_keybox_visible?: boolean
+          guest_link_id?: string
           id?: string
           kind?: string
           lat?: number | null
@@ -3825,10 +3831,12 @@ export type Database = {
           property_client_id?: string | null
           room_code_prefix?: string | null
           room_code_style?: string
+          room_label_aliases?: Json
           sort_order?: number
           status?: string
           timezone?: string | null
           updated_at?: string
+          whole_unit?: boolean
         }
         Update: {
           address_en?: string | null
@@ -3839,7 +3847,9 @@ export type Database = {
           checkin_enabled?: boolean
           country_code?: string | null
           created_at?: string
+          extra_names?: Json
           guest_keybox_visible?: boolean
+          guest_link_id?: string
           id?: string
           kind?: string
           lat?: number | null
@@ -3856,10 +3866,12 @@ export type Database = {
           property_client_id?: string | null
           room_code_prefix?: string | null
           room_code_style?: string
+          room_label_aliases?: Json
           sort_order?: number
           status?: string
           timezone?: string | null
           updated_at?: string
+          whole_unit?: boolean
         }
         Relationships: [
           {

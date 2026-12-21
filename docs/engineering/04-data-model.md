@@ -3197,6 +3197,28 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 설정 화면의 「운영 설정」 묶음은 `OPERATIONS_SETTINGS_VISIBLE = false`(`properties-model.ts`)로 **숨겨 둔다** — 읽는 곳이 붙는 S3 · S4 에서 켠다. 서버 액션의 `operations` 처리는 그대로.
 - 타입 `src/types/database.ts` 갱신(수동). 시험 `src/lib/__tests__/buildings-generalization-columns.test.ts`.
 
+## 2026-12-21 `buildings` 체크인 칸 4개 — 손님 링크 id · 독채 · 방 이름 예외 · 추가 언어 이름 (`202701230101_buildings_checkin_columns.sql`, PMS 0-D ⑤ S3-1, **운영 적용 대기 · 허락 뒤**)
+
+체크인 앱(`apps/checkin`)에 박혀 있는 고객 1번 규칙(주소의 건물 키, 독채 건물, 방 이름 예외 하나, 중국어 건물 이름)을 옮길 자리. **이 묶음은 칸 · 메인 앱 읽기 · 시드만** — 체크인 앱이 실제로 읽는 것은 S3-2 · S3-3 이다(그 전까지 체크인 동작은 그대로).
+
+| 칸 | 타입 · 기본 | 뜻 |
+| --- | --- | --- |
+| `guest_link_id` | text not null, 기본 = 무작위 16진수 10자(`gen_random_uuid()` 앞부분), check `^[a-z0-9][a-z0-9_-]{2,39}$`, **모든 회사를 통틀어 unique**(`buildings_guest_link_id_key`) | 손님 체크인 주소 `/p/<id>` 의 id(결정 ◆1). 주소만으로 회사 · 건물이 정해진다. 새 건물은 무작위 id, 값을 UPDATE 하면 다시 만들기(옛 주소는 그때부터 안 열린다) |
+| `whole_unit` | boolean not null default false | 건물 하나를 통째로 빌려 주는 숙소(독채) — 손님에게 방 번호 대신 건물 이름을 보여 준다 |
+| `room_label_aliases` | jsonb not null default '{}', 객체 · 200개까지 · 키 1~80자 · 값 글자 1~40자 · 키 · 값 앞뒤 공백 안 됨 | 방 이름 예외: 예약의 방 이름(원래 글자) → 손님에게 보일 방 번호 |
+| `extra_names` | jsonb not null default '{}', 객체 · 20개까지 · 키 = 언어 태그(`zh-Hans` 모양, `ko` · `ja` · `en` 과 그 지역 갈래 `en-US` · `ja-JP` … 는 못 넣음 — 전용 칸이 있다) · 값 1~120자 · 앞뒤 공백 안 됨 | ko · ja · en 밖 언어의 건물 이름(결정 ◆6). 그 언어가 없으면 영어 이름. 손님 언어가 늘어도 마이그레이션이 필요 없다 |
+
+- 이미 있는 줄: 칸을 더할 때 표를 다시 쓰면서 줄마다 무작위 id 가 들어간다(UPDATE 가 아니라 `updated_at` · 트리거는 안 움직인다). 표가 작아(회사당 건물 수십 줄) 잠금은 순간이고 `lock_timeout 5s` 를 건다.
+- 다시 돌려도 안전: `add column if not exists` · `create unique index if not exists` · 제약은 지우고 다시 건다. 두 번째 실행에서 링크 id 는 안 바뀐다(로컬 확인).
+- 권한 · RLS 는 그대로: 표 단위 GRANT(authenticated SELECT · service_role)만 있어 새 칸도 같은 권한. 정책 `buildings_select_members` 그대로, anon 은 못 읽는다(체크인 앱은 서비스 키로 읽는다 — S3-2).
+- 링크 id 가 전체에서 unique 라, 남의 회사가 쓰는 id 를 넣으면 23505 로 「누가 쓰고 있다」는 것만 알 수 있다. 손님에게 공개하는 주소 값이라 받아들인다(쓰기는 서비스 키 · 서버 액션뿐).
+- 회사 값은 마이그레이션에 없다. 고객 1번 값은 같은 시드 명령이 만드는 `scripts/dev/out/buildings-checkin-seed-<slug>.sql` 로 채운다 — 링크 id = 지금 건물 키(붙여 둔 QR `/p/<건물 키>` 가 그대로 열림) · 독채 3곳 · 방 이름 예외 하나 · 중국어(간체) 이름 9개 · `name_aliases`(체크인 앱 이름 후보). 자세히 17c §F.
+- **적용 순서(운영): 마이그레이션 `202701230101` → 체크인 칸 시드 → (그 뒤) S3-3 배포.** S3-3 = 체크인 앱이 `/p/<링크 id>` 로 건물을 찾는 배포. 시드 전에 나가면 옛 주소가 끊긴다. 시드는 끝 상태를 검사해 기대와 다르면 전체를 되돌린다(17c §F).
+- **링크 id 다시 만들기 규칙(쓰는 액션은 S3-3 몫):** 다시 만들기는 무작위만 · 직접 입력 없음 · 풀린 id 재사용을 막을지는 사용자 결정 대기. (DB 는 모양 · unique 만 본다 — 사람이 읽는 id 는 고객 1번 시드처럼 스크립트로만 들어간다.)
+- 읽기: `catalog-model.ts` `BuildingRecord` 에 `guestLinkId` · `wholeUnit` · `roomLabelAliases` · `extraNames`. `catalog.ts` 는 칸 없음(42703)이면 한 단계씩 옛 목록으로 다시 읽는다(전체 `BUILDING_COLUMNS_ALL` → `BUILDING_COLUMNS` → `BUILDING_COLUMNS_BASE`). 칸을 안 읽었으면(대체 읽기 · `BUILDING_COLUMNS`) `guestLinkId` 는 **null(모름)** — 건물 키로 대신하지 않는다(옛 주소 호환은 체크인 앱 S3-2 가 드러내 놓고 정한다). 나머지는 기본값. 줄 타입 `BuildingRow` 도 체크인 칸을 선택 칸으로 둔다. 설정 › 숙소 정보는 `BUILDING_COLUMNS` 그대로라 이 마이그레이션 전에도 돈다(설정 화면에 새 칸은 아직 없다).
+- 클라이언트 페이로드에는 `wholeUnit` · `roomLabelAliases` · `extraNames` 를 싣지 않는다(`guestLinkId` 는 싣는다 — 공개 주소 값).
+- 타입 `src/types/database.ts` 갱신(수동). 시험 `src/lib/__tests__/buildings-checkin-columns.test.ts`, 로컬 DB 확인 `scripts/dev/0d5-s3-apply-check.sql`(끝에서 rollback).
+
 ## 2026-12-08 `selected_organization_ids()` — 선택한 회사 도우미 (`202612080201` · `202612080202`, PMS 0-F 안 C, 로컬만 적용 · 운영 적용 대기)
 
 - 표 · 칸 변화 없음. 함수 `public.selected_organization_ids() returns uuid[]` — 요청 머리말 `x-foldy-org` 가 내 활성 소속(또는 플랫폼 관리자면 있는 회사)이면 그 회사 하나, 없으면 소속 전부, 그 밖 빈 배열. 도우미 `selected_organization_header_raw()` · `selected_organization_header_present()`(정책의 플랫폼 관리자 예외는 머리말이 없을 때만).

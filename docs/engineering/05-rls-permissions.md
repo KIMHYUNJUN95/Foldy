@@ -2791,6 +2791,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - `properties.building_id` 는 같은 회사 복합 FK — 다른 회사 건물을 가리키면 23503.
 - 로컬 확인: 다른 회사 사용자 0줄 · 소속 없음 0줄 · anon 권한 없음 · authenticated insert/update/delete 권한 없음.
 
+- **2026-12-21 새 칸 6개(`202701210101`, 0-D ⑤ S2, 운영 적용 대기)**: `operational_excluded` · `checkin_enabled` · `room_code_style` · `room_code_prefix` · `payroll_summary_code` · `name_aliases`. 정책 · GRANT 변화 없음 — 표 단위 GRANT 만 있어(칸 단위 GRANT 없음) 새 칸도 조직 멤버 읽기 · 서비스 키 쓰기 그대로. 설정 화면 저장은 `property_info.edit`(서버 액션에서 다시 확인) + 조직 범위.
+
 ## 2026-12-08 저장소 정리 · announcement-images 비공개 버킷 (`202612080301_announcement_images_private.sql`, **로컬만 적용 · 운영 적용 대기**, PMS 0-F)
 
 버킷 표(2026-12-08 기준, 모두 비공개):

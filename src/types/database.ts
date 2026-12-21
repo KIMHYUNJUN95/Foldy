@@ -3774,6 +3774,7 @@ export type Database = {
           address_ko: string | null
           building_key: string
           canonical_name: string
+          checkin_enabled: boolean
           country_code: string | null
           created_at: string
           guest_keybox_visible: boolean
@@ -3783,11 +3784,16 @@ export type Database = {
           lng: number | null
           map_style: Json
           map_url: string | null
+          name_aliases: string[]
           name_en: string | null
           name_ja: string | null
           name_ko: string | null
+          operational_excluded: boolean
           organization_id: string
+          payroll_summary_code: string | null
           property_client_id: string | null
+          room_code_prefix: string | null
+          room_code_style: string
           sort_order: number
           status: string
           timezone: string | null
@@ -3799,6 +3805,7 @@ export type Database = {
           address_ko?: string | null
           building_key: string
           canonical_name: string
+          checkin_enabled?: boolean
           country_code?: string | null
           created_at?: string
           guest_keybox_visible?: boolean
@@ -3808,11 +3815,16 @@ export type Database = {
           lng?: number | null
           map_style?: Json
           map_url?: string | null
+          name_aliases?: string[]
           name_en?: string | null
           name_ja?: string | null
           name_ko?: string | null
+          operational_excluded?: boolean
           organization_id: string
+          payroll_summary_code?: string | null
           property_client_id?: string | null
+          room_code_prefix?: string | null
+          room_code_style?: string
           sort_order?: number
           status?: string
           timezone?: string | null
@@ -3824,6 +3836,7 @@ export type Database = {
           address_ko?: string | null
           building_key?: string
           canonical_name?: string
+          checkin_enabled?: boolean
           country_code?: string | null
           created_at?: string
           guest_keybox_visible?: boolean
@@ -3833,11 +3846,16 @@ export type Database = {
           lng?: number | null
           map_style?: Json
           map_url?: string | null
+          name_aliases?: string[]
           name_en?: string | null
           name_ja?: string | null
           name_ko?: string | null
+          operational_excluded?: boolean
           organization_id?: string
+          payroll_summary_code?: string | null
           property_client_id?: string | null
+          room_code_prefix?: string | null
+          room_code_style?: string
           sort_order?: number
           status?: string
           timezone?: string | null

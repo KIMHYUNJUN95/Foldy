@@ -166,7 +166,8 @@ describe("시드 SQL", () => {
     const text = JSON.stringify(
       seedRows.map((row) => ({ ...row, map_url: null, address_ko: null, address_ja: null, address_en: null })),
     );
-    expect(text).not.toMatch(/access|code"|password|keybox_code/i);
+    // `payroll_summary_code` · `room_code_*` 는 출입 번호가 아니다(0-D ⑤ S2 — 급여 · 알림 표기용 코드).
+    expect(text).not.toMatch(/access|(?<!payroll_summary_)code"|password|keybox_code/i);
     expect(sql).not.toMatch(/sharedAccess|roomAccess|password/i);
   });
 

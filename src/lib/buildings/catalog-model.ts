@@ -20,6 +20,30 @@ export type BuildingRow = Database["public"]["Tables"]["buildings"]["Row"];
 export type BuildingKind = "hotel" | "house";
 export type BuildingStatus = "active" | "archived";
 
+/**
+ * `buildings.room_code_style` — 자동 알림 방 코드를 만드는 방식(0-D ⑤ S2).
+ * `raw` 방 이름 그대로 · `digits` 접두어 + 숫자 전부(접두어가 비면 숫자만) · `first_digit` 접두어 + 첫 숫자 하나.
+ */
+export const ROOM_CODE_STYLES = ["raw", "digits", "first_digit"] as const;
+export type RoomCodeStyle = (typeof ROOM_CODE_STYLES)[number];
+
+export function isRoomCodeStyle(value: unknown): value is RoomCodeStyle {
+  return typeof value === "string" && (ROOM_CODE_STYLES as readonly string[]).includes(value);
+}
+
+/** 0-D ⑤ S2 에서 더한 칸(마이그레이션 202701210101). */
+export const BUILDING_COLUMNS_GENERALIZATION =
+  "operational_excluded, checkin_enabled, room_code_style, room_code_prefix, payroll_summary_code, name_aliases";
+
+/** 202701210101 전의 칸 — 그 마이그레이션보다 앱이 먼저 나갔을 때 카탈로그 로더가 다시 읽는 목록. */
+export const BUILDING_COLUMNS_BASE =
+  "id, organization_id, building_key, canonical_name, name_ko, name_ja, name_en, sort_order, kind, status, " +
+  "address_ko, address_ja, address_en, map_url, lat, lng, map_style, timezone, country_code, guest_keybox_visible, " +
+  "property_client_id, created_at, updated_at";
+
+/** `buildings` 를 읽을 때 고르는 칸 — 로더 · 설정 화면 · 설정 액션이 같이 쓴다. */
+export const BUILDING_COLUMNS = `${BUILDING_COLUMNS_BASE}, ${BUILDING_COLUMNS_GENERALIZATION}`;
+
 /** `buildings.map_style` — 지도 표시 보조. 모두 선택. */
 export type BuildingMapStyle = {
   /** 지도 이름표 화면 자리 보정(px). */
@@ -55,6 +79,18 @@ export type BuildingRecord = {
   /** null = 회사 나라를 따른다. */
   countryCode: string | null;
   guestKeyboxVisible: boolean;
+  /** 현장 운영에서 빼는 건물 — 청소 · 세팅 명단, 현장 화면, 캘린더, 체크인 · 리뷰 동기화에서 빠진다. 예약 · 매출은 그대로다(지금 `isExcludedOperationalProperty` 범위). */
+  operationalExcluded: boolean;
+  /** 셀프 체크인을 쓰는 건물. */
+  checkinEnabled: boolean;
+  /** 자동 알림 방 코드 방식. 기본 `raw`(방 이름 그대로). */
+  roomCodeStyle: RoomCodeStyle;
+  /** 방 코드 접두어. null = 접두어 없음. */
+  roomCodePrefix: string | null;
+  /** 급여 내보내기의 건물 코드. null = 방 이름 그대로. */
+  payrollSummaryCode: string | null;
+  /** 이 건물을 가리키는 다른 표기(이름 맞추기용 — 읽는 쪽은 S5). */
+  nameAliases: string[];
 };
 
 export type BuildingCatalog = {
@@ -68,8 +104,31 @@ export type BuildingCatalog = {
   lookup: (label: string | null | undefined) => BuildingRecord | null;
 };
 
+/**
+ * 클라이언트로 넘기지 않는 칸(0-D ⑤ S2) — 아직 화면이 쓰지 않는 운영 규칙 값(운영 제외 · 방 코드 · 급여 코드 · 별칭).
+ * 모든 로그인 화면의 레이아웃 페이로드에 실리므로 필요한 화면이 생길 때 하나씩 되살린다. `checkinEnabled` 는 남긴다.
+ */
+export const CLIENT_OMITTED_BUILDING_FIELDS = [
+  "operationalExcluded",
+  "roomCodeStyle",
+  "roomCodePrefix",
+  "payrollSummaryCode",
+  "nameAliases",
+] as const satisfies readonly (keyof BuildingRecord)[];
+
+export type ClientBuildingRecord = Omit<BuildingRecord, (typeof CLIENT_OMITTED_BUILDING_FIELDS)[number]>;
+
 /** 클라이언트로 넘기는 직렬화 가능한 모양 — 함수 · Map 없음. */
-export type ClientBuildingCatalog = { buildings: BuildingRecord[] };
+export type ClientBuildingCatalog = { buildings: ClientBuildingRecord[] };
+
+/** 클라이언트 모양에서 빠진 칸의 기본값(규칙 없음) — 받은 쪽이 다시 색인할 때 채운다. */
+const CLIENT_OMITTED_DEFAULTS: Pick<BuildingRecord, (typeof CLIENT_OMITTED_BUILDING_FIELDS)[number]> = {
+  operationalExcluded: false,
+  roomCodeStyle: "raw",
+  roomCodePrefix: null,
+  payrollSummaryCode: null,
+  nameAliases: [],
+};
 
 function isPair(value: unknown): value is [number, number] {
   return Array.isArray(value) && value.length === 2 && value.every((n) => typeof n === "number" && Number.isFinite(n));
@@ -90,6 +149,12 @@ export function parseBuildingMapStyle(value: Json | null | undefined): BuildingM
 }
 
 const blankToNull = (value: string | null | undefined) => (value && value.trim() ? value : null);
+const trimToNull = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+
+function parseNameAliases(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean);
+}
 
 export function buildingRowToRecord(row: BuildingRow): BuildingRecord {
   return {
@@ -107,6 +172,13 @@ export function buildingRowToRecord(row: BuildingRow): BuildingRecord {
     timezone: row.timezone,
     countryCode: row.country_code,
     guestKeyboxVisible: row.guest_keybox_visible,
+    // 아래 칸은 줄에 없을 수 있다(마이그레이션 202701210101 전 · 옛 캐시) — 없으면 기본값(규칙 없음).
+    operationalExcluded: row.operational_excluded === true,
+    checkinEnabled: row.checkin_enabled === true,
+    roomCodeStyle: isRoomCodeStyle(row.room_code_style) ? row.room_code_style : "raw",
+    roomCodePrefix: trimToNull(row.room_code_prefix),
+    payrollSummaryCode: trimToNull(row.payroll_summary_code),
+    nameAliases: parseNameAliases(row.name_aliases),
   };
 }
 
@@ -127,8 +199,11 @@ function compareRecords(a: BuildingRecord, b: BuildingRecord) {
 }
 
 /** 기록 배열 → 찾기 묶음. 빈 배열(건물 없는 새 회사)도 그대로 동작한다. */
-export function indexBuildingCatalog(records: readonly BuildingRecord[]): BuildingCatalog {
-  const all = [...records].sort(compareRecords);
+export function indexBuildingCatalog(records: readonly (BuildingRecord | ClientBuildingRecord)[]): BuildingCatalog {
+  // 클라이언트 모양(운영 규칙 칸 없음)은 기본값으로 채운다. 서버 기록은 그대로 둔다(같은 객체).
+  const all = records
+    .map((record): BuildingRecord => ("roomCodeStyle" in record ? record : { ...CLIENT_OMITTED_DEFAULTS, nameAliases: [], ...record }))
+    .sort(compareRecords);
   const list = all.filter((b) => b.status === "active");
   const byKey = new Map(all.map((b) => [b.key, b] as const));
   const byCanonical = new Map(all.map((b) => [b.canonicalName, b] as const));
@@ -164,7 +239,14 @@ export function indexBuildingCatalog(records: readonly BuildingRecord[]): Buildi
 }
 
 export function toClientBuildingCatalog(catalog: Pick<BuildingCatalog, "all">): ClientBuildingCatalog {
-  return { buildings: catalog.all.map((b) => ({ ...b, names: { ...b.names }, address: { ...b.address }, mapStyle: { ...b.mapStyle } })) };
+  return {
+    buildings: catalog.all.map((b) => {
+      // 운영 규칙 칸은 빼고 넘긴다(CLIENT_OMITTED_BUILDING_FIELDS).
+      const copy: Partial<BuildingRecord> = { ...b, names: { ...b.names }, address: { ...b.address }, mapStyle: { ...b.mapStyle } };
+      for (const field of CLIENT_OMITTED_BUILDING_FIELDS) delete copy[field];
+      return copy as ClientBuildingRecord;
+    }),
+  };
 }
 
 export const EMPTY_BUILDING_CATALOG: BuildingCatalog = indexBuildingCatalog([]);

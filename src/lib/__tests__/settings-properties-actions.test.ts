@@ -355,3 +355,63 @@ describe("자동 연결 — 미리 보기와 실행이 같다", () => {
     expect(tables.properties.find((r) => r.id === PB)!.building_id).toBeNull();
   });
 });
+
+// 0-D ⑤ S2 — 운영 설정 칸(현장 운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드).
+describe("운영 설정 칸 저장", () => {
+  const operations = { operationalExcluded: true, checkinEnabled: true, roomCodeStyle: "first_digit", roomCodePrefix: " MP ", payrollSummaryCode: "M2" };
+  const opsColumns = ["operational_excluded", "checkin_enabled", "room_code_style", "room_code_prefix", "payroll_summary_code"] as const;
+  const opsOf = (id: string) => {
+    const found = tables.buildings.find((r) => r.id === id)!;
+    return Object.fromEntries(opsColumns.map((c) => [c, found[c]]));
+  };
+
+  it("다듬어서 저장한다", async () => {
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations } })).toEqual({ ok: true });
+    expect(opsOf(A1)).toEqual({
+      operational_excluded: true,
+      checkin_enabled: true,
+      room_code_style: "first_digit",
+      room_code_prefix: "MP",
+      payroll_summary_code: "M2",
+    });
+  });
+  it("방식이 「방 이름 그대로」면 접두어를 비운다 · 빈 급여 코드는 null", async () => {
+    await actions.saveBuildingAction({ id: A1, form: { ...form, operations } });
+    const next = { ...operations, roomCodeStyle: "raw", roomCodePrefix: "MP", payrollSummaryCode: " " };
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: next } })).toEqual({ ok: true });
+    expect(opsOf(A1)).toMatchObject({ room_code_style: "raw", room_code_prefix: null, payroll_summary_code: null });
+  });
+  it("운영 칸이 없는 요청(옛 화면)은 그 칸을 건드리지 않는다", async () => {
+    await actions.saveBuildingAction({ id: A1, form: { ...form, operations } });
+    const before = opsOf(A1);
+    expect(await actions.saveBuildingAction({ id: A1, form })).toEqual({ ok: true });
+    expect(opsOf(A1)).toEqual(before);
+  });
+  it("나쁜 접두어 · 급여 코드 · 방식 · 켜고 끄기 값은 거절하고 DB 는 그대로", async () => {
+    const before = JSON.stringify(tables);
+    for (const roomCodePrefix of ["가나", "A-1", "A B", "ABCDEFGHI", "'; drop"]) {
+      expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: { ...operations, roomCodePrefix } } })).toEqual({ ok: false, error: "room_code_prefix" });
+    }
+    for (const payrollSummaryCode of ["급여", "K_K", "ABCDEFGHI"]) {
+      expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: { ...operations, payrollSummaryCode } } })).toEqual({ ok: false, error: "payroll_code" });
+    }
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: { ...operations, roomCodeStyle: "sideways" } } })).toEqual({ ok: false, error: "operations" });
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: { ...operations, checkinEnabled: "yes" } } })).toEqual({ ok: false, error: "operations" });
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations: "x" } })).toEqual({ ok: false, error: "operations" });
+    expect(JSON.stringify(tables)).toBe(before);
+  });
+  it("권한이 없으면 forbidden, 다른 회사 건물이면 not_found — 값은 그대로", async () => {
+    const before = JSON.stringify(tables);
+    expect(await actions.saveBuildingAction({ id: B1, form: { ...form, operations } })).toEqual({ ok: false, error: "not_found" });
+    capabilities = [];
+    expect(await actions.saveBuildingAction({ id: A1, form: { ...form, operations } })).toEqual({ ok: false, error: "forbidden" });
+    expect(JSON.stringify(tables)).toBe(before);
+  });
+  it("새 건물에도 운영 칸을 넣을 수 있다(이 회사로만)", async () => {
+    const result = await actions.createBuildingAction({ key: "birch", form: { ...form, names: { ...form.names, en: "Birch" }, operations } });
+    expect(result).toEqual({ ok: true, key: "birch" });
+    const created = tables.buildings.find((r) => r.building_key === "birch")!;
+    expect(created.organization_id).toBe(ORG_A);
+    expect(created.room_code_prefix).toBe("MP");
+  });
+});

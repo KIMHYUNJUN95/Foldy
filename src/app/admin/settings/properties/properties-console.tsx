@@ -20,7 +20,11 @@ import {
   type PropertiesActionError,
 } from "./actions";
 import {
+  BUILDING_CODE_MAX,
+  BUILDING_CODE_RE,
   BUILDING_KEY_RE,
+  OPERATIONS_SETTINGS_VISIBLE,
+  operationsForSave,
   autoLinkPairs,
   isInsideShinjukuMap,
   moveItem,
@@ -29,9 +33,10 @@ import {
   suggestBuildingKey,
   type BuildingFormInput,
   type BuildingKind,
+  type BuildingOperationsInput,
   type LocaleTriple,
 } from "./properties-model";
-import type { BuildingRecord } from "@/lib/buildings/catalog-model";
+import { isRoomCodeStyle, type BuildingRecord } from "@/lib/buildings/catalog-model";
 
 /**
  * 설정 › 숙소 정보 › 건물(0-D ④) — 건물 목록(순서 = 캘린더 순서) + 오른쪽 건물 칸 + 연결 안 된 Beds24 숙소 · 보관함.
@@ -45,7 +50,16 @@ export type ConsoleProperty = { id: string; name: string; externalId: string | n
 
 type Selection = { mode: "building"; id: string } | { mode: "new"; fromPropertyId: string | null } | null;
 
-type FormState = BuildingFormInput & { key: string };
+type FormState = BuildingFormInput & { key: string; operations: BuildingOperationsInput };
+
+/** 새 건물의 운영 설정 기본값 — DB 기본값과 같다(아무 규칙 없음). */
+const EMPTY_OPERATIONS: BuildingOperationsInput = {
+  operationalExcluded: false,
+  checkinEnabled: false,
+  roomCodeStyle: "raw",
+  roomCodePrefix: "",
+  payrollSummaryCode: "",
+};
 
 const EMPTY_TRIPLE: LocaleTriple = { ko: "", ja: "", en: "" };
 const LOCALES = ["ko", "ja", "en"] as const;
@@ -78,11 +92,18 @@ function formFromBuilding(building: BuildingRecord): FormState {
     lat: building.location && !sameAsLink ? String(building.location.lat) : "",
     lng: building.location && !sameAsLink ? String(building.location.lng) : "",
     addresses: { ko: building.address.ko ?? "", ja: building.address.ja ?? "", en: building.address.en ?? "" },
+    operations: {
+      operationalExcluded: building.operationalExcluded,
+      checkinEnabled: building.checkinEnabled,
+      roomCodeStyle: building.roomCodeStyle,
+      roomCodePrefix: building.roomCodePrefix ?? "",
+      payrollSummaryCode: building.payrollSummaryCode ?? "",
+    },
   };
 }
 
 function emptyForm(kind: BuildingKind = "hotel"): FormState {
-  return { key: "", names: { ...EMPTY_TRIPLE }, kind, mapUrl: "", lat: "", lng: "", addresses: { ...EMPTY_TRIPLE } };
+  return { key: "", names: { ...EMPTY_TRIPLE }, kind, mapUrl: "", lat: "", lng: "", addresses: { ...EMPTY_TRIPLE }, operations: { ...EMPTY_OPERATIONS } };
 }
 
 const formKey = (form: FormState | null) => (form ? JSON.stringify(form) : "");
@@ -103,6 +124,9 @@ function errorText(copy: Copy, error: PropertiesActionError): string {
     coords: copy.errCoords,
     address_long: copy.errAddressLong,
     kind: copy.errKind,
+    operations: copy.errInvalid,
+    room_code_prefix: copy.errRoomCodePrefix,
+    payroll_code: copy.errPayrollCode,
   };
   return map[error] ?? copy.errSaveFailed;
 }
@@ -347,6 +371,10 @@ export function PropertiesConsole({
   })();
   const mapUrlBad = Boolean(form?.mapUrl.trim() && !/^https:\/\/\S+$/.test(form.mapUrl.trim()));
   const keyBad = Boolean(selection?.mode === "new" && form?.key && !BUILDING_KEY_RE.test(form.key));
+  const prefixText = form?.operations.roomCodePrefix.trim() ?? "";
+  const prefixBad = Boolean(OPERATIONS_SETTINGS_VISIBLE && form && form.operations.roomCodeStyle !== "raw" && prefixText && !BUILDING_CODE_RE.test(prefixText));
+  const payrollText = form?.operations.payrollSummaryCode.trim() ?? "";
+  const payrollBad = Boolean(OPERATIONS_SETTINGS_VISIBLE && payrollText && !BUILDING_CODE_RE.test(payrollText));
 
   function payload(current: FormState): BuildingFormInput {
     return {
@@ -356,7 +384,13 @@ export function PropertiesConsole({
       lat: manualCoords ? current.lat : "",
       lng: manualCoords ? current.lng : "",
       addresses: current.addresses,
+      operations: operationsForSave(current.operations),
     };
+  }
+
+  function patchOperations(patch: Partial<BuildingOperationsInput>) {
+    if (!form) return;
+    patchForm({ operations: { ...form.operations, ...patch } });
   }
 
   function save() {
@@ -465,6 +499,13 @@ export function PropertiesConsole({
     { value: "hotel", label: copy.kindHotel },
     { value: "house", label: copy.kindHouse },
   ];
+  const roomCodeStyleOptions = [
+    { value: "raw", label: copy.roomCodeRaw },
+    { value: "digits", label: copy.roomCodeDigits },
+    { value: "first_digit", label: copy.roomCodeFirstDigit },
+  ];
+  const roomCodeStyleLabel = (style: BuildingRecord["roomCodeStyle"]) =>
+    roomCodeStyleOptions.find((option) => option.value === style)?.label ?? copy.roomCodeRaw;
   const activeOptions = order.map((id) => byId.get(id)).filter((b): b is BuildingRecord => Boolean(b)).map((b) => ({ value: b.id, label: displayName(b, locale) }));
   const totalRooms = active.reduce((sum, b) => sum + roomsOf(b.id), 0);
   const ordered = order.map((id) => byId.get(id)).filter((b): b is BuildingRecord => Boolean(b));
@@ -831,6 +872,31 @@ export function PropertiesConsole({
                         })()}
                       </dd>
                     </div>
+                    {OPERATIONS_SETTINGS_VISIBLE ? (
+                    <div className="pp-ro__grid">
+                      <div>
+                        <dt>{copy.opsExcluded}</dt>
+                        <dd>{selectedBuilding.operationalExcluded ? copy.opsOn : copy.opsOff}</dd>
+                      </div>
+                      <div>
+                        <dt>{copy.checkinEnabled}</dt>
+                        <dd>{selectedBuilding.checkinEnabled ? copy.opsOn : copy.opsOff}</dd>
+                      </div>
+                      <div>
+                        <dt>{copy.payrollCode}</dt>
+                        <dd>{selectedBuilding.payrollSummaryCode ?? <span className="pp-dim">{copy.emptyValue}</span>}</dd>
+                      </div>
+                      <div className="pp-ro__wide">
+                        <dt>{copy.roomCodeStyle}</dt>
+                        <dd>
+                          {roomCodeStyleLabel(selectedBuilding.roomCodeStyle)}
+                          {selectedBuilding.roomCodeStyle !== "raw" && selectedBuilding.roomCodePrefix ? (
+                            <span className="pp-dim"> · {selectedBuilding.roomCodePrefix}</span>
+                          ) : null}
+                        </dd>
+                      </div>
+                    </div>
+                    ) : null}
                     <div>
                       <dt>{copy.linkedTitle}</dt>
                       <dd>
@@ -964,6 +1030,84 @@ export function PropertiesConsole({
                 </fieldset>
               )}
 
+              {OPERATIONS_SETTINGS_VISIBLE && selection.mode === "building" ? (
+                <fieldset className="pp-sec" disabled={!canEdit}>
+                  <legend>{copy.opsTitle}</legend>
+                  <div className="pp-toggles">
+                    {(
+                      [
+                        ["operationalExcluded", copy.opsExcluded, copy.opsExcludedHint],
+                        ["checkinEnabled", copy.checkinEnabled, copy.checkinEnabledHint],
+                      ] as const
+                    ).map(([field, label, hint]) => {
+                      const on = form.operations[field];
+                      return (
+                        <div key={field} className="pp-toggle">
+                          <div className="pp-toggle__text">
+                            <span id={`pp-ops-${field}`}>{label}</span>
+                            <small id={`pp-ops-${field}-hint`}>{hint}</small>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={on}
+                            aria-labelledby={`pp-ops-${field}`}
+                            aria-describedby={`pp-ops-${field}-hint`}
+                            className={`switch${on ? " on" : ""}`}
+                            disabled={!canEdit}
+                            onClick={() => patchOperations({ [field]: !on })}
+                          >
+                            <span className="switch__k" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="stw-two">
+                    <div className="stw-nf is-dd">
+                      <span>{copy.roomCodeStyle}</span>
+                      <AdmDropdown
+                        value={form.operations.roomCodeStyle}
+                        options={roomCodeStyleOptions}
+                        ariaLabel={copy.roomCodeStyle}
+                        disabled={!canEdit}
+                        onChange={(value) => patchOperations({ roomCodeStyle: isRoomCodeStyle(value) ? value : "raw" })}
+                      />
+                    </div>
+                    {form.operations.roomCodeStyle !== "raw" ? (
+                      <label className={`stw-nf${prefixBad ? " is-bad" : ""}`}>
+                        <span>{copy.roomCodePrefix}</span>
+                        <input
+                          className="mono"
+                          spellCheck={false}
+                          autoComplete="off"
+                          autoCapitalize="characters"
+                          maxLength={BUILDING_CODE_MAX}
+                          value={form.operations.roomCodePrefix}
+                          onChange={(event) => patchOperations({ roomCodePrefix: event.target.value })}
+                        />
+                      </label>
+                    ) : null}
+                  </div>
+                  {form.operations.roomCodeStyle !== "raw" ? (
+                    <p className={prefixBad ? "stw-err" : "stw-hint"}>{prefixBad ? copy.errRoomCodePrefix : copy.roomCodeHint}</p>
+                  ) : null}
+                  <label className={`stw-nf${payrollBad ? " is-bad" : ""}`}>
+                    <span>{copy.payrollCode}</span>
+                    <input
+                      className="mono"
+                      spellCheck={false}
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      maxLength={BUILDING_CODE_MAX}
+                      value={form.operations.payrollSummaryCode}
+                      onChange={(event) => patchOperations({ payrollSummaryCode: event.target.value })}
+                    />
+                  </label>
+                  <p className={payrollBad ? "stw-err" : "stw-hint"}>{payrollBad ? copy.errPayrollCode : copy.payrollCodeHint}</p>
+                </fieldset>
+              ) : null}
+
               {selection.mode === "building" && selectedBuilding ? (
                 <section className="pp-sec">
                   <h3>{copy.linkedTitle}</h3>
@@ -1045,7 +1189,7 @@ export function PropertiesConsole({
                   <button
                     type="button"
                     className="stw-btn is-pri"
-                    disabled={pending || mapUrlBad || keyBad || (selection.mode === "building" ? !dirty : !form.key)}
+                    disabled={pending || mapUrlBad || keyBad || prefixBad || payrollBad || (selection.mode === "building" ? !dirty : !form.key)}
                     aria-busy={status === "saving"}
                     onClick={save}
                   >

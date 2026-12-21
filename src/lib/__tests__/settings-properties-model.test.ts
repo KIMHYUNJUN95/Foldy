@@ -39,6 +39,12 @@ function building(id: string, key: string, canonicalName: string, en: string | n
     timezone: "Asia/Tokyo",
     countryCode: "JP",
     guestKeyboxVisible: false,
+    operationalExcluded: false,
+    checkinEnabled: false,
+    roomCodeStyle: "raw",
+    roomCodePrefix: null,
+    payrollSummaryCode: null,
+    nameAliases: [],
   };
 }
 
@@ -221,5 +227,27 @@ describe("DB 오류 → 화면 오류", () => {
     expect(buildingDbError({ code: "22P02" })).toBe("invalid");
     expect(buildingDbError({ code: "XX000" })).toBe("save_failed");
     expect(buildingDbError(null)).toBe("save_failed");
+  });
+});
+
+describe("운영 설정 묶음 숨김(0-D ⑤ S2 — S3 · S4 가 켠다)", () => {
+  const operations = { operationalExcluded: true, checkinEnabled: true, roomCodeStyle: "digits" as const, roomCodePrefix: "MP", payrollSummaryCode: "M2" };
+
+  it("지금은 꺼져 있고, 꺼져 있으면 저장 요청에 싣지 않는다", async () => {
+    const model = await import("@/app/admin/settings/properties/properties-model");
+    expect(model.OPERATIONS_SETTINGS_VISIBLE).toBe(false);
+    expect(model.operationsForSave(operations)).toBeUndefined();
+    expect(model.operationsForSave(operations, true)).toEqual(operations);
+  });
+
+  it("화면은 보기 · 고치기 두 묶음 모두 같은 상수 뒤에서만 그린다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync("src/app/admin/settings/properties/properties-console.tsx", "utf8");
+    // 고치기 묶음(제목) · 보기 전용 묶음(첫 줄) 바로 앞에 상수 조건이 있다.
+    expect(source).toMatch(/\{OPERATIONS_SETTINGS_VISIBLE && selection\.mode === "building" \? \(\s*<fieldset[^>]*>\s*<legend>\{copy\.opsTitle\}<\/legend>/);
+    expect(source).toMatch(/\{OPERATIONS_SETTINGS_VISIBLE \? \(\s*<div className="pp-ro__grid">\s*<div>\s*<dt>\{copy\.opsExcluded\}<\/dt>/);
+    // 운영 설정 글은 이 두 묶음 안에서만 쓴다.
+    expect(source.match(/copy\.opsTitle/g)).toHaveLength(1);
+    expect(source).toContain("operations: operationsForSave(current.operations)");
   });
 });

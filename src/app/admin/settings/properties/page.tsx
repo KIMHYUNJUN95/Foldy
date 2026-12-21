@@ -2,7 +2,7 @@ import { TriangleAlert } from "lucide-react";
 
 import "@/components/admin/settings/settings-white.css";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
-import { buildingRowToRecord, type BuildingRecord, type BuildingRow } from "@/lib/buildings/catalog-model";
+import { BUILDING_COLUMNS, buildingRowToRecord, type BuildingRecord, type BuildingRow } from "@/lib/buildings/catalog-model";
 import { tiersWithCapability } from "@/config/capabilities";
 import { getDictionary } from "@/lib/i18n";
 import { orgScoped } from "@/lib/org-scope/org-scoped";
@@ -22,11 +22,6 @@ import "./properties.css";
 export const dynamic = "force-dynamic";
 
 type PageProps = { searchParams?: Promise<Record<string, string | string[] | undefined>> };
-
-const BUILDING_COLUMNS =
-  "id, organization_id, building_key, canonical_name, name_ko, name_ja, name_en, sort_order, kind, status, " +
-  "address_ko, address_ja, address_en, map_url, lat, lng, map_style, timezone, country_code, guest_keybox_visible, " +
-  "property_client_id, created_at, updated_at";
 
 /** 회사 하나의 건물 · 숙소 · 방(활성) — orgScoped 로 organization_id 조건이 자동으로 붙는다. */
 function loadCompanyRows(organizationId: OrganizationId) {

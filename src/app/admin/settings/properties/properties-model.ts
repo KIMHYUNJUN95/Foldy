@@ -1,7 +1,7 @@
 // 설정 › 숙소 정보(0-D ④) — 순수 규칙(DB · React 없음). 화면 · 서버 액션 · 테스트가 같은 판정을 쓴다.
 // 문서: docs/engineering/17-appendix/17c-0D.md ④ · docs/product/05-admin-web-ia.md 「설정 › 숙소 정보」.
 
-import { indexBuildingCatalog, type BuildingRecord } from "@/lib/buildings/catalog-model";
+import { indexBuildingCatalog, isRoomCodeStyle, type BuildingRecord, type RoomCodeStyle } from "@/lib/buildings/catalog-model";
 
 /** 건물 키 — DB 제약(buildings_key_format)과 같다. 만든 뒤에는 바뀌지 않는다(트리거). */
 export const BUILDING_KEY_RE = /^[a-z0-9_]{1,40}$/;
@@ -10,8 +10,37 @@ export const NAME_MAX = 120;
 export const ADDRESS_MAX = 500;
 export const MAP_URL_MAX = 2048;
 
+/** 방 코드 접두어 · 급여 집계 코드 — DB 제약(buildings_room_code_prefix_format · buildings_payroll_summary_code_format)과 같다. */
+export const BUILDING_CODE_RE = /^[A-Za-z0-9]{1,8}$/;
+export const BUILDING_CODE_MAX = 8;
+
 export type BuildingKind = "hotel" | "house";
 export type LocaleTriple = { ko: string; ja: string; en: string };
+
+/**
+ * 설정 › 숙소 정보의 「운영 설정」 묶음을 보일지. **지금은 끈다** — 이 값들을 읽는 곳(자동 알림 · 급여 · 체크인)이 아직 없어
+ * 화면에서 바꿔도 아무 동작이 달라지지 않는다. 0-D ⑤ S3 · S4 가 소비자를 붙인 뒤 true 로 켠다.
+ * 꺼져 있으면 화면은 보기 · 고치기 모두에서 묶음을 그리지 않고 저장 요청에도 `operations` 를 싣지 않는다(칸을 건드리지 않음).
+ * 서버 액션의 `operations` 처리 · 검사는 그대로 있다.
+ */
+export const OPERATIONS_SETTINGS_VISIBLE: boolean = false;
+
+/** 저장 요청에 실을 운영 설정 — 묶음이 꺼져 있으면 싣지 않는다. */
+export function operationsForSave(
+  operations: BuildingOperationsInput,
+  visible: boolean = OPERATIONS_SETTINGS_VISIBLE,
+): BuildingOperationsInput | undefined {
+  return visible ? operations : undefined;
+}
+
+/** 운영 설정 칸(0-D ⑤ S2) — 화면이 보내는 모양. 접두어 · 코드는 글자 그대로(빈칸 = 없음). */
+export type BuildingOperationsInput = {
+  operationalExcluded: boolean;
+  checkinEnabled: boolean;
+  roomCodeStyle: RoomCodeStyle;
+  roomCodePrefix: string;
+  payrollSummaryCode: string;
+};
 
 /** 화면이 보내는 건물 칸(고치기 · 만들기 공통). */
 export type BuildingFormInput = {
@@ -22,6 +51,17 @@ export type BuildingFormInput = {
   lat: string;
   lng: string;
   addresses: LocaleTriple;
+  /** 운영 설정. 없으면(옛 화면 · 새 건물 기본) 그 칸을 건드리지 않는다. */
+  operations?: BuildingOperationsInput;
+};
+
+/** DB 에 넣을 모양으로 다듬은 운영 설정 칸. */
+export type BuildingOperationsPatch = {
+  operational_excluded: boolean;
+  checkin_enabled: boolean;
+  room_code_style: RoomCodeStyle;
+  room_code_prefix: string | null;
+  payroll_summary_code: string | null;
 };
 
 /** DB 에 넣을 모양으로 다듬은 칸. */
@@ -36,9 +76,18 @@ export type BuildingPatch = {
   address_ko: string | null;
   address_ja: string | null;
   address_en: string | null;
-};
+} & Partial<BuildingOperationsPatch>;
 
-export type BuildingFieldError = "name_required" | "name_long" | "map_url" | "coords" | "address_long" | "kind";
+export type BuildingFieldError =
+  | "name_required"
+  | "name_long"
+  | "map_url"
+  | "coords"
+  | "address_long"
+  | "kind"
+  | "operations"
+  | "room_code_prefix"
+  | "payroll_code";
 
 const trimOrNull = (value: unknown): string | null => {
   if (typeof value !== "string") return null;
@@ -101,6 +150,36 @@ export function isInsideShinjukuMap(lat: number, lng: number): boolean {
   return x >= 0 && x <= SHINJUKU_MAP_BOUNDS.width && y >= 0 && y <= SHINJUKU_MAP_BOUNDS.height;
 }
 
+/**
+ * 운영 설정 다듬기 + 검사. 접두어 · 급여 코드는 영문 · 숫자 1~8자(빈칸 = null).
+ * 방식이 `raw`(방 이름 그대로)면 접두어는 쓰이지 않으니 null 로 저장한다.
+ */
+export function normalizeBuildingOperations(
+  raw: unknown,
+): { ok: true; patch: BuildingOperationsPatch } | { ok: false; error: BuildingFieldError } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "operations" };
+  const input = raw as Partial<Record<keyof BuildingOperationsInput, unknown>>;
+  if (typeof input.operationalExcluded !== "boolean" || typeof input.checkinEnabled !== "boolean") return { ok: false, error: "operations" };
+  if (!isRoomCodeStyle(input.roomCodeStyle)) return { ok: false, error: "operations" };
+  if (typeof input.roomCodePrefix !== "string" || typeof input.payrollSummaryCode !== "string") return { ok: false, error: "operations" };
+
+  const prefix = input.roomCodeStyle === "raw" ? null : trimOrNull(input.roomCodePrefix);
+  if (prefix && !BUILDING_CODE_RE.test(prefix)) return { ok: false, error: "room_code_prefix" };
+  const payroll = trimOrNull(input.payrollSummaryCode);
+  if (payroll && !BUILDING_CODE_RE.test(payroll)) return { ok: false, error: "payroll_code" };
+
+  return {
+    ok: true,
+    patch: {
+      operational_excluded: input.operationalExcluded,
+      checkin_enabled: input.checkinEnabled,
+      room_code_style: input.roomCodeStyle,
+      room_code_prefix: prefix,
+      payroll_summary_code: payroll,
+    },
+  };
+}
+
 /** 칸 다듬기 + 검사. 좌표는 직접 넣은 값이 있으면 그것, 없으면 지도 링크에서 읽은 값. */
 export function normalizeBuildingInput(raw: unknown): { ok: true; patch: BuildingPatch } | { ok: false; error: BuildingFieldError } {
   if (!raw || typeof raw !== "object") return { ok: false, error: "name_required" };
@@ -130,6 +209,14 @@ export function normalizeBuildingInput(raw: unknown): { ok: true; patch: Buildin
   const address_en = trimOrNull(addresses.en);
   if ([address_ko, address_ja, address_en].some((a) => a && a.length > ADDRESS_MAX)) return { ok: false, error: "address_long" };
 
+  // 운영 설정은 보냈을 때만 — 안 보낸 요청은 그 칸을 그대로 둔다.
+  let operations: BuildingOperationsPatch | null = null;
+  if (input.operations !== undefined) {
+    const normalized = normalizeBuildingOperations(input.operations);
+    if (!normalized.ok) return normalized;
+    operations = normalized.patch;
+  }
+
   return {
     ok: true,
     patch: {
@@ -143,6 +230,7 @@ export function normalizeBuildingInput(raw: unknown): { ok: true; patch: Buildin
       address_ko,
       address_ja,
       address_en,
+      ...(operations ?? {}),
     },
   };
 }

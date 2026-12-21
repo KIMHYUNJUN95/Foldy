@@ -3175,6 +3175,28 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 읽기: `src/lib/buildings/catalog.ts` `getBuildingCatalog(orgId)`(요청 안 한 번 + 태그 `buildings:<orgId>` 캐시). 타입 `src/types/database.ts` 갱신.
 - 상세: `docs/engineering/17-appendix/17c-0D.md` 「구현 확정판」.
 
+
+## 2026-12-21 `buildings` 새 칸 6개 — 회사 규칙을 건물 데이터로 (`202701210101_buildings_generalization_columns.sql`, PMS 0-D ⑤ S2, **운영 적용 대기 · 허락 뒤**)
+
+코드에 박혀 있던 고객 1번 규칙(방 코드 AA · AB · K · T, 「사노」 운영 제외, 셀프 체크인 건물 목록, 급여 코드 AA · AB · KK · T2)을 옮길 자리. **이 묶음은 칸 · 읽기 · 설정 화면만** — 자동 알림 · 급여 · 체크인이 실제로 이 칸을 쓰는 것은 S3 · S4 다.
+
+| 칸 | 타입 · 기본 | 뜻 |
+| --- | --- | --- |
+| `operational_excluded` | boolean not null default false | 현장 운영에서 빼는 건물 — 청소 · 세팅 명단, 현장 화면, 캘린더, 체크인 · 리뷰 동기화에서 빠진다. 예약 · 매출은 그대로다(지금 `isExcludedOperationalProperty` 범위) |
+| `checkin_enabled` | boolean not null default false | 셀프 체크인을 쓰는 건물(새 회사는 건물마다 켠다) |
+| `room_code_style` | text not null default 'raw', check `raw` · `digits` · `first_digit` | 자동 알림 방 코드 방식 — 방 이름 그대로 / 앞 글자 + 숫자 전부 / 앞 글자 + 첫 숫자 |
+| `room_code_prefix` | text null, check `^[A-Za-z0-9]{1,8}$` | 방 코드 앞 글자. null = 앞 글자 없음(`digits` + null = 숫자만). `raw` 면 안 쓴다 |
+| `payroll_summary_code` | text null, check `^[A-Za-z0-9]{1,8}$` | 급여 내보내기의 건물 코드(건물당 하나 — 결정 ◆3). null = 방 이름 그대로 |
+| `name_aliases` | text[] not null default '{}', 50개까지 · null/빈 글자 없음 | 이 건물을 가리키는 다른 표기(이름 맞추기 — S5 가 채운다) |
+
+- 더하지 않은 것: 알림용 짧은 이름 칸(◆4 — 지금 알림 이름은 알림 종류 · 언어마다 달라 칸 하나로 못 바꾼다, S4 가 정한다) · 순서 칸(◆5 — `sort_order` 그대로) · 중국어 이름 칸(◆6).
+- 권한 · RLS 는 그대로: 표 단위 GRANT(authenticated SELECT · service_role)만 있고 칸 단위 GRANT 가 없어 새 칸도 같은 권한을 따른다. 정책 `buildings_select_members` 그대로. 쓰기는 서버 액션(`property_info.edit` + 서비스 키 + 조직 범위).
+- 회사 값은 마이그레이션에 없다. 고객 1번 값은 `npx tsx scripts/dev/generate-buildings-seed.ts --org-slug=<slug>` 가 만드는 `scripts/dev/out/buildings-generalization-seed-<slug>.sql`(조직 조건으로 찾기 · 한 곳이 아니면 멈춤 · `organization_id + building_key` UPDATE · 새 칸이 기본값인 줄만) 로 채운다. `--with-automation-order` 를 주면 `sort_order` 도 자동 알림 순서로 바꾼다(캘린더 순서가 같이 바뀌니 확인 뒤에만).
+- 읽기: `catalog-model.ts` `BuildingRecord` 에 `operationalExcluded` · `checkinEnabled` · `roomCodeStyle` · `roomCodePrefix` · `payrollSummaryCode` · `nameAliases`. 마이그레이션 전 배포에서도 죽지 않게 `catalog.ts` 는 칸 없음(42703)이면 옛 칸 목록으로 다시 읽는다(새 칸 = 기본값). **설정 › 숙소 정보 화면 · 저장은 마이그레이션이 먼저다.**
+- 클라이언트 페이로드(`toClientBuildingCatalog`)에는 `operationalExcluded` · `roomCode*` · `payrollSummaryCode` · `nameAliases` 를 싣지 않는다(`ClientBuildingRecord`, 받은 쪽 색인이 기본값으로 채움) — 화면이 필요해질 때 되살린다.
+- 설정 화면의 「운영 설정」 묶음은 `OPERATIONS_SETTINGS_VISIBLE = false`(`properties-model.ts`)로 **숨겨 둔다** — 읽는 곳이 붙는 S3 · S4 에서 켠다. 서버 액션의 `operations` 처리는 그대로.
+- 타입 `src/types/database.ts` 갱신(수동). 시험 `src/lib/__tests__/buildings-generalization-columns.test.ts`.
+
 ## 2026-12-08 `selected_organization_ids()` — 선택한 회사 도우미 (`202612080201` · `202612080202`, PMS 0-F 안 C, 로컬만 적용 · 운영 적용 대기)
 
 - 표 · 칸 변화 없음. 함수 `public.selected_organization_ids() returns uuid[]` — 요청 머리말 `x-foldy-org` 가 내 활성 소속(또는 플랫폼 관리자면 있는 회사)이면 그 회사 하나, 없으면 소속 전부, 그 밖 빈 배열. 도우미 `selected_organization_header_raw()` · `selected_organization_header_present()`(정책의 플랫폼 관리자 예외는 머리말이 없을 때만).

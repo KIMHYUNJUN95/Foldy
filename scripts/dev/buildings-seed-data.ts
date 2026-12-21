@@ -7,7 +7,7 @@
  * 출입 번호 · 비밀번호는 처음부터 넣지 않았다. 동등성 테스트: src/lib/__tests__/buildings-catalog-parity.test.ts
  * (지우기 전 이름 풀기 답은 buildings-seed-legacy-expect.json 에 얼림). 문서: docs/engineering/17-appendix/17c-0D.md §6 · §9.
  */
-import type { BuildingMapStyle } from "@/lib/buildings/catalog-model";
+import type { BuildingMapStyle, RoomCodeStyle } from "@/lib/buildings/catalog-model";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 
 /** `buildings` 한 줄(시드용 — id · 조직 · 시각 없음). */
@@ -28,10 +28,70 @@ export type BuildingSeedRow = {
   lng: number | null;
   map_style: BuildingMapStyle;
   guest_keybox_visible: boolean;
+} & BuildingGeneralizationSeed;
+
+/** 0-D ⑤ S2 에서 더한 칸(마이그레이션 202701210101). */
+export type BuildingGeneralizationSeed = {
+  operational_excluded: boolean;
+  checkin_enabled: boolean;
+  room_code_style: RoomCodeStyle;
+  room_code_prefix: string | null;
+  payroll_summary_code: string | null;
+  name_aliases: string[];
 };
 
+type LegacyBaseSeedRow = Omit<BuildingSeedRow, keyof BuildingGeneralizationSeed>;
+
+/**
+ * 0-D ⑤ S2(2026-12-21) — 코드에 아직 박혀 있는 고객 1번 규칙을 **그대로** 얼린 값(건물 키 → 새 칸). 여기 없는 키 = 기본값(규칙 없음).
+ *   * 방 코드: `src/lib/automation/data.ts` cleaningRoomCode — AA · AB · K + 숫자 전부, T + 첫 숫자, 스테이아리는 숫자만(접두어 없음).
+ *     오쿠보(건물 = 방) · 그 밖은 방 이름 그대로(raw).
+ *   * 급여 코드: `src/lib/attendance-user-payroll-export.ts` CLEANING_EXPORT_RULES — AA · AB · KK · T2. 오쿠보 · 스테이아리는 방 이름 그대로(null).
+ *     방 코드 접두어(K · T)와 급여 코드(KK · T2)는 지금 코드에서도 다르다 — 그대로 옮긴다(하나로 맞추는 건 결정 ◆3 의 대조 뒤).
+ *   * 현장 운영 제외: `room-label-normalization.ts` isExcludedOperationalProperty · 체크인 앱 EXCLUDED_PROPERTY_KEYS — 한 곳.
+ *   * 셀프 체크인: 체크인 앱 `building-key.ts` 의 키 목록에서 운영 제외 건물을 뺀 8곳(그 건물은 지금도 숙박 · 코드를 만들지 않는다).
+ *   * 별칭(name_aliases)은 비워 둔다 — 이름 맞추기 규칙을 옮기는 S5 에서 채운다.
+ */
+const DEFAULT_GENERALIZATION: BuildingGeneralizationSeed = {
+  operational_excluded: false,
+  checkin_enabled: false,
+  room_code_style: "raw",
+  room_code_prefix: null,
+  payroll_summary_code: null,
+  name_aliases: [],
+};
+
+const LEGACY_GENERALIZATION_BY_KEY: Readonly<Record<string, Partial<BuildingGeneralizationSeed>>> = {
+  arakicho_a: { checkin_enabled: true, room_code_style: "digits", room_code_prefix: "AA", payroll_summary_code: "AA" },
+  arakicho_b: { checkin_enabled: true, room_code_style: "digits", room_code_prefix: "AB", payroll_summary_code: "AB" },
+  kabukicho: { checkin_enabled: true, room_code_style: "digits", room_code_prefix: "K", payroll_summary_code: "KK" },
+  takadanobaba: { checkin_enabled: true, room_code_style: "first_digit", room_code_prefix: "T", payroll_summary_code: "T2" },
+  stay_ari: { checkin_enabled: true, room_code_style: "digits" },
+  okubo_a: { checkin_enabled: true },
+  okubo_b: { checkin_enabled: true },
+  okubo_c: { checkin_enabled: true },
+  sano: { operational_excluded: true },
+};
+
+/**
+ * 자동 알림(청소 명단 · 일일 리포트)의 건물 순서 — `automation/data.ts` LEGACY_BUILDING_ORDER_HINT 를 건물 키로 옮긴 것.
+ * **캘린더 순서(지금 sort_order)와 다르다**(스테이아리 자리). sort_order 를 이 순서로 바꾸면 캘린더 · 목록 순서도 같이 바뀌므로
+ * 시드는 기본으로 건드리지 않는다 — `--with-automation-order` 를 줄 때만 넣는다(결정 ◆5 확인 뒤).
+ */
+export const LEGACY_AUTOMATION_ORDER_KEYS: readonly string[] = [
+  "arakicho_a",
+  "arakicho_b",
+  "kabukicho",
+  "takadanobaba",
+  "okubo_a",
+  "okubo_b",
+  "okubo_c",
+  "stay_ari",
+  "sano",
+];
+
 /** ② 에서 얼린 값(2026-12-07, 지우기 직전 상수에서 생성). 새 건물은 여기 말고 설정 화면(④)에서 넣는다. */
-const LEGACY_BUILDING_SEED_ROWS: readonly BuildingSeedRow[] = [
+const LEGACY_BUILDING_SEED_ROWS: readonly LegacyBaseSeedRow[] = [
   {
     "building_key": "arakicho_a",
     "canonical_name": "아라키초A",
@@ -242,7 +302,13 @@ const LEGACY_BUILDING_SEED_ROWS: readonly BuildingSeedRow[] = [
 ];
 
 export function buildLegacyBuildingSeedRows(): BuildingSeedRow[] {
-  return LEGACY_BUILDING_SEED_ROWS.map((row) => ({ ...row, map_style: JSON.parse(JSON.stringify(row.map_style)) as BuildingMapStyle }));
+  return LEGACY_BUILDING_SEED_ROWS.map((row) => ({
+    ...row,
+    map_style: JSON.parse(JSON.stringify(row.map_style)) as BuildingMapStyle,
+    ...DEFAULT_GENERALIZATION,
+    ...LEGACY_GENERALIZATION_BY_KEY[row.building_key],
+    name_aliases: [...(LEGACY_GENERALIZATION_BY_KEY[row.building_key]?.name_aliases ?? [])],
+  }));
 }
 
 /**
@@ -274,6 +340,12 @@ function sqlNumber(value: number | null): string {
   if (value === null) return "null";
   if (!Number.isFinite(value)) throw new Error(`숫자가 아니다: ${value}`);
   return String(value);
+}
+
+const sqlBool = (value: boolean) => (value ? "true" : "false");
+
+function sqlTextArray(values: readonly string[]): string {
+  return values.length === 0 ? "'{}'::text[]" : `array[${values.map((v) => sqlText(v)).join(", ")}]::text[]`;
 }
 
 /**
@@ -322,6 +394,12 @@ export function renderBuildingsSeedSql(target: SeedTarget, rows: readonly Buildi
         sqlNumber(r.lng),
         `${sqlText(JSON.stringify(r.map_style))}::jsonb`,
         r.guest_keybox_visible ? "true" : "false",
+        sqlBool(r.operational_excluded),
+        sqlBool(r.checkin_enabled),
+        sqlText(r.room_code_style),
+        sqlText(r.room_code_prefix),
+        sqlText(r.payroll_summary_code),
+        sqlTextArray(r.name_aliases),
       ].join(", "),
     )
     .map((line) => `    (${line})`)
@@ -337,7 +415,7 @@ export function renderBuildingsSeedSql(target: SeedTarget, rows: readonly Buildi
 --   2) buildings ${rows.length}줄 넣기 — 이미 있는 키 · 기준 이름은 건너뛴다(on conflict do nothing: 설정에서 고친 값을 덮지 않는다).
 --   3) properties.building_id 채우기 — **비어 있는 줄만**, 숙소 이름을 같은 매처로 기준 이름으로 바꿔 같은 건물에. 못 맞춘 숙소는 null(가상 건물, ④).
 -- 출입 번호 · 비밀번호는 없다. 여러 번 돌려도 결과가 같다.
--- 운영 적용은 사용자 허락 뒤(SQL Editor). 마이그레이션 202612080001 이 먼저.
+-- 운영 적용은 사용자 허락 뒤(SQL Editor). 마이그레이션 202612080001 · 202701210101 이 먼저.
 
 begin;
 
@@ -373,7 +451,8 @@ ${corpusValues}
   -- 2) 건물
   insert into public.buildings (
     organization_id, building_key, canonical_name, name_ko, name_ja, name_en, sort_order, kind, status,
-    address_ko, address_ja, address_en, map_url, lat, lng, map_style, guest_keybox_visible
+    address_ko, address_ja, address_en, map_url, lat, lng, map_style, guest_keybox_visible,
+    operational_excluded, checkin_enabled, room_code_style, room_code_prefix, payroll_summary_code, name_aliases
   ) values
 ${values}
   on conflict do nothing;
@@ -411,5 +490,95 @@ commit;
 --    where o.${orgFilter} order by b.sort_order;
 --   select p.name, p.external_property_id from public.properties p join public.organizations o on o.id = p.organization_id
 --    where o.${orgFilter} and p.building_id is null order by p.name;   -- 가상 건물로 보일 숙소
+`;
+}
+
+/**
+ * 0-D ⑤ S2 — **이미 있는 건물 줄**의 새 칸(운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드)만 채우는 SQL.
+ * 조직은 slug · 이름 조건으로 찾고(정확히 한 곳이 아니면 멈춤) 줄은 `organization_id + building_key` 로만 고른다 — 다른 회사 줄은 못 건드린다.
+ * 새 칸이 모두 기본값인 줄만 바꾼다(설정 화면에서 이미 고친 값을 덮지 않는다) → 여러 번 돌려도 결과가 같다.
+ * `automationOrder` 를 켜면 sort_order 도 자동 알림 순서로 바꾼다 — 캘린더 · 목록 순서가 같이 바뀌니 확인한 뒤에만.
+ */
+export function renderBuildingsGeneralizationSeedSql(
+  target: SeedTarget,
+  rows: readonly BuildingSeedRow[],
+  options: { automationOrder?: boolean } = {},
+): string {
+  const orgFilter = "slug" in target ? `slug = ${sqlText(target.slug)}` : `name = ${sqlText(target.name)}`;
+  const targetValue = "slug" in target ? target.slug : target.name;
+  // do $seed$ … $seed$ 본문을 깨는 글자는 막는다(조직 조건은 sqlText 로 따옴표 처리).
+  if (targetValue.includes("$seed$")) throw new Error("organization slug/name must not contain $seed$");
+  // 라벨은 주석 · raise 글에만 쓴다 — 줄바꿈(주석 탈출) · $ · %(raise 자리표시)를 뺀다.
+  const orgLabel = ("slug" in target ? `slug ${target.slug}` : `name ${target.name}`).replace(/[\r\n$%]/g, "").replace(/'/g, "''");
+  const updates = rows
+    .map(
+      (r) => `  update public.buildings
+     set operational_excluded = ${sqlBool(r.operational_excluded)},
+         checkin_enabled = ${sqlBool(r.checkin_enabled)},
+         room_code_style = ${sqlText(r.room_code_style)},
+         room_code_prefix = ${sqlText(r.room_code_prefix)},
+         payroll_summary_code = ${sqlText(r.payroll_summary_code)}
+   where organization_id = v_org and building_key = ${sqlText(r.building_key)}
+     and operational_excluded = false and checkin_enabled = false
+     and room_code_style = 'raw' and room_code_prefix is null and payroll_summary_code is null;
+  get diagnostics v_rows = row_count;
+  v_changed := v_changed + v_rows;
+  if v_rows = 0 then
+    raise notice 'buildings generalization seed: skipped % (no such building, or already edited)', ${sqlText(r.building_key)};
+  end if;`,
+    )
+    .join("\n");
+  const orderSql = options.automationOrder
+    ? `
+  -- 순서: 자동 알림 순서를 sort_order 로(캘린더 · 목록 순서도 같이 바뀐다). 여기 없는 건물은 그대로.
+${LEGACY_AUTOMATION_ORDER_KEYS.filter((key) => rows.some((r) => r.building_key === key))
+  .map(
+    (key, index) =>
+      `  update public.buildings set sort_order = ${sqlNumber((index + 1) * 10)}\n   where organization_id = v_org and building_key = ${sqlText(key)} and status = 'active';`,
+  )
+  .join("\n")}
+`
+    : "";
+
+  const orderWarning = options.automationOrder
+    ? `-- !! 경고(--with-automation-order): 이 SQL 은 활성 건물의 sort_order 를 **덮어쓴다** — 캘린더 · 목록 순서가 바뀐다.
+-- !!   설정 화면에서 바꿔 둔 순서도 덮는다. 아래 목록에 없는 건물은 그대로라 순서 값이 서로 겹칠 수 있다(겹치면 이름순).
+-- !!   돌리기 전에 지금 순서를 확인한다: select building_key, sort_order from public.buildings where organization_id = … order by sort_order;
+`
+    : "";
+
+  return `${orderWarning}-- 0-D ⑤ S2 건물 새 칸 시드 — 자동 생성(scripts/dev/generate-buildings-seed.ts). 손으로 고치지 말고 다시 만든다.
+-- 대상 조직: ${orgLabel} (id 를 박지 않고 이 조건으로 찾는다 — 정확히 한 곳이 아니면 멈춘다).
+-- 하는 일: 이 조직의 건물 ${rows.length}줄을 건물 키로 골라 운영 제외 · 셀프 체크인 · 방 코드 방식/접두어 · 급여 코드를 채운다.
+--   새 칸이 모두 기본값인 줄만 바꾼다(설정에서 고친 값을 덮지 않는다). 키가 없는 건물은 건너뛴다. 여러 번 돌려도 결과가 같다.
+-- 출입 번호 · 비밀번호는 없다. 운영 적용은 사용자 허락 뒤(SQL Editor). 마이그레이션 202701210101 이 먼저.
+
+begin;
+
+do $seed$
+declare
+  v_org uuid;
+  v_orgs int;
+  v_rows int;
+  v_changed int := 0;
+begin
+  select count(*) into v_orgs from public.organizations where ${orgFilter};
+  if v_orgs <> 1 then
+    raise exception 'buildings generalization seed: organization (${orgLabel}) matched % rows — stop', v_orgs;
+  end if;
+  select id into v_org from public.organizations where ${orgFilter};
+
+${updates}
+${orderSql}
+  raise notice 'buildings generalization seed (${orgLabel}): rows changed %', v_changed;
+end;
+$seed$;
+
+commit;
+
+-- 확인(읽기만):
+--   select b.building_key, b.operational_excluded, b.checkin_enabled, b.room_code_style, b.room_code_prefix, b.payroll_summary_code
+--     from public.buildings b join public.organizations o on o.id = b.organization_id
+--    where o.${orgFilter} order by b.building_key;
 `;
 }

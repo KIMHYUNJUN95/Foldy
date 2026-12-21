@@ -56,6 +56,12 @@ function building(id: string, key: string, canonicalName: string, names: Partial
     timezone: null,
     countryCode: null,
     guestKeyboxVisible: false,
+    operationalExcluded: false,
+    checkinEnabled: false,
+    roomCodeStyle: "raw",
+    roomCodePrefix: null,
+    payrollSummaryCode: null,
+    nameAliases: [],
   };
 }
 const HARBOR = building("b-1", "harbor", "하버", { ja: "ハーバー", en: "Harbor" });

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getAdminSessionForApi } from "@/lib/admin-session";
 import { revalidateBuildingCatalog } from "@/lib/buildings/catalog";
-import { buildingRowToRecord, type BuildingRow } from "@/lib/buildings/catalog-model";
+import { BUILDING_COLUMNS, buildingRowToRecord, type BuildingRow } from "@/lib/buildings/catalog-model";
 import { orgScoped } from "@/lib/org-scope/org-scoped";
 import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import { hasOrganizationContext } from "@/lib/session";
@@ -59,11 +59,6 @@ export type AutoLinkResult = { ok: true; linked: number } | { ok: false; error: 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BUILDINGS = 500;
 const isUuid = (value: unknown): value is string => typeof value === "string" && UUID_RE.test(value);
-
-const BUILDING_COLUMNS =
-  "id, organization_id, building_key, canonical_name, name_ko, name_ja, name_en, sort_order, kind, status, " +
-  "address_ko, address_ja, address_en, map_url, lat, lng, map_style, timezone, country_code, guest_keybox_visible, " +
-  "property_client_id, created_at, updated_at";
 
 async function writeContext() {
   const auth = await getAdminSessionForApi();
@@ -140,7 +135,10 @@ async function loadBuilding(ctx: WriteContext, id: string) {
   return { building: buildingRowToRecord(data as unknown as BuildingRow) };
 }
 
-/** 건물 정보 저장 — 이름 · 종류 · 지도 · 좌표 · 주소. 키 · 기준 이름은 건드리지 않는다. */
+/**
+ * 건물 정보 저장 — 이름 · 종류 · 지도 · 좌표 · 주소 + 운영 설정(현장 운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드, 0-D ⑤ S2).
+ * 운영 설정은 요청에 `operations` 가 있을 때만 바꾼다. 키 · 기준 이름은 건드리지 않는다.
+ */
 export async function saveBuildingAction(input: { id: string; form: unknown }): Promise<PropertiesActionResult> {
   const ctx = await writeContext();
   if (!ctx) return { ok: false, error: "forbidden" };

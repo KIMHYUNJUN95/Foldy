@@ -6,6 +6,8 @@
 //     세션 · 크론에서 이미 확인한 글자 id 만 들고 있는 옛 서버 도우미(②)는 `getOrgBuildingCatalog(id)` — 사용자 입력 id 에는 쓰지 않는다.
 //   * 읽기는 서비스 클라이언트 + `.eq("organization_id", id)` — 쿠키 없이 캐시할 수 있게.
 //   * 건물을 고치는 쪽(② 설정 액션 · ④ 연결)은 저장 뒤 `revalidateBuildingCatalog(organizationId)` 를 부른다.
+//   * 0-D ⑤ S2 에서 더한 칸(운영 제외 · 셀프 체크인 · 방 코드 · 급여 코드 · 별칭)도 같이 읽는다. 그 칸이 아직 없는 DB(42703)면
+//     옛 칸만으로 다시 읽고 새 칸은 기본값 — 이 경우는 캐시에 남으므로 마이그레이션 뒤 1시간 안에(또는 건물 저장 때) 새로 읽힌다.
 //   * 빈 회사(건물 0개) = 빈 카탈로그(오류 아님). 읽기 오류는 한 번 더 읽고, 그래도 실패하면 **캐시하지 않고** 빈 카탈로그 +
 //     로그(조직 id · 오류 코드만). 표 없음(마이그레이션 전)도 빈 카탈로그. 호출부(②)는 빈 카탈로그에서 원래 이름을 그대로 그린다.
 // 문서: docs/engineering/17-appendix/17c-0D.md §3.
@@ -16,6 +18,8 @@ import { cache } from "react";
 import { revalidateTag, unstable_cache } from "next/cache";
 
 import {
+  BUILDING_COLUMNS,
+  BUILDING_COLUMNS_BASE,
   EMPTY_BUILDING_CATALOG,
   EMPTY_BUILDING_NAMES,
   buildingNameSetsOf,
@@ -40,11 +44,6 @@ export { toClientBuildingCatalog };
 /** 요청 사이 캐시 시간(초). 고치면 태그로 바로 지우므로 길어도 된다. */
 const CATALOG_REVALIDATE_SECONDS = 3600;
 
-const BUILDING_COLUMNS =
-  "id, organization_id, building_key, canonical_name, name_ko, name_ja, name_en, sort_order, kind, status, " +
-  "address_ko, address_ja, address_en, map_url, lat, lng, map_style, timezone, country_code, guest_keybox_visible, " +
-  "property_client_id, created_at, updated_at";
-
 export function buildingCatalogTag(organizationId: OrganizationId): string {
   return `buildings:${organizationId}`;
 }
@@ -61,13 +60,26 @@ class BuildingCatalogReadError extends Error {
   }
 }
 
-async function readBuildingRows(organizationId: string): Promise<BuildingRow[]> {
-  const { data, error } = await getSupabaseServiceClient()
+/** 칸 없음 — 칸을 더한 마이그레이션(202701210101)보다 앱이 먼저 나간 경우. */
+function isMissingColumn(code: string | undefined) {
+  return code === "42703";
+}
+
+function selectBuildingRows(organizationId: string, columns: string) {
+  return getSupabaseServiceClient()
     .from("buildings")
-    .select(BUILDING_COLUMNS)
+    .select(columns)
     .eq("organization_id", organizationId)
     .order("sort_order", { ascending: true })
     .order("canonical_name", { ascending: true });
+}
+
+async function readBuildingRows(organizationId: string): Promise<BuildingRow[]> {
+  let { data, error } = await selectBuildingRows(organizationId, BUILDING_COLUMNS);
+  // 새 칸이 아직 없으면 옛 칸만으로 다시 읽는다 — 건물 이름 · 순서가 모든 화면에서 사라지지 않게(새 칸은 기본값으로 읽힌다).
+  if (error && isMissingColumn(error.code)) {
+    ({ data, error } = await selectBuildingRows(organizationId, BUILDING_COLUMNS_BASE));
+  }
   if (error) {
     if (isMissingTable(error.code)) return [];
     // 던져서 캐시에 남지 않게 한다(잠깐의 오류가 1시간 동안 빈 목록으로 굳지 않게).

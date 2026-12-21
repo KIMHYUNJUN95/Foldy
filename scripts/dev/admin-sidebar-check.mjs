@@ -25,8 +25,19 @@ export async function checkAdminSidebar(page) {
   await wait(470);
   assert.equal(await width(), 252);
   assert.deepEqual(await main.boundingBox(), before);
+  const label = sidebar.locator(".asb-group .asb-label").first();
+  assert.equal(await label.isVisible(), true);
   await page.keyboard.press("Escape");
+  if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: no-preference)").matches)) {
+    await page.waitForFunction(() => {
+      const text = document.querySelector(".asb-group .asb-label");
+      const opacity = Number(getComputedStyle(text).opacity);
+      return opacity > 0 && opacity < 1 && text.getBoundingClientRect().height < 30;
+    }, null, {timeout: 1000});
+  }
   await wait(320);
+  assert.equal(await label.isVisible(), false);
+  assert.ok(await sidebar.locator("nav").evaluate(el => el.scrollWidth <= el.clientWidth));
   assert.equal(await width(), 72);
 
   await moveOut();

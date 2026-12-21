@@ -161,6 +161,25 @@ try {
       await wait(350);
     }
     if (width === 390) {
+      if (rate === 1) {
+        await p.setViewportSize({width:320, height:844});
+        await p.locator("[data-reveal-handle]:visible").tap();
+        await wait(480);
+        await touch("Start", 220, 360);
+        await touch("Move", 110, 360);
+        await p.waitForSelector("[data-dragging-menu]");
+        await p.setViewportSize({width:640, height:844});
+        await p.waitForSelector("[data-dragging-menu]", {state:"detached"});
+        await touch("End");
+        await wait(480);
+        assert.ok(Math.abs((await pos()) - 306) < 1);
+        await p.setViewportSize({width:1024, height:844});
+        await p.waitForSelector('[data-reveal="closed"]');
+        assert.equal(await p.locator(".reveal-page").evaluate(el => el.inert), false);
+        assert.ok(Math.abs(await pos()) < 1);
+        await p.setViewportSize({width, height:844});
+        await wait(400);
+      }
       await p.locator("[data-reveal-handle]:visible").tap();
       const pageAtGrab = await pauseTransition(".reveal-page", "transform");
       assert.ok(pageAtGrab.x > 50 && pageAtGrab.x < 290);

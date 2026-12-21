@@ -22,12 +22,13 @@ function fixture(open = true, handle = false) {
   const root = new Map();
   const doc = Object.assign(new EventTarget(), {
     hidden: true,
-    documentElement: { setAttribute: root.set.bind(root), removeAttribute: root.delete.bind(root) },
+    documentElement: { clientWidth: 320, setAttribute: root.set.bind(root), removeAttribute: root.delete.bind(root) },
   });
   const frames = new Map<number, () => void>();
   vi.stubGlobal("document", doc);
   const postMessage = vi.fn();
   vi.stubGlobal("window", Object.assign(new EventTarget(), {
+    matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
     webkit: { messageHandlers: { foldySwipeRate: { postMessage } } },
   }));
   vi.stubGlobal("Element", EventTarget);
@@ -61,8 +62,13 @@ function fixture(open = true, handle = false) {
   return state;
 }
 
-it.each(["second", "touchcancel", "pagehide", "hidden", "unmount"])("메뉴 당김 중단 후 복구 — %s", reason => {
+it.each(["second", "resize", "touchcancel", "pagehide", "hidden", "unmount"])("메뉴 당김 중단 후 복구 — %s", reason => {
   const { touch, css, frames, onClose, root } = fixture();
+  if (reason === "resize") {
+    Object.assign(document.documentElement, { clientWidth: 640 });
+    window.dispatchEvent(new Event("resize"));
+    expect(css.size).toBe(0);
+  }
   if (reason === "second") touch("touchstart", 80, 200);
   if (reason === "touchcancel") touch("touchcancel");
   if (reason === "pagehide") window.dispatchEvent(new Event("pagehide"));

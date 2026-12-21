@@ -2,6 +2,7 @@
 
 import { useEffect, type RefObject } from "react";
 import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
+import { TABLET_QUERY } from "@/lib/split-pane";
 import { haptic } from "@/lib/haptics";
 
 const SLOP = 8;
@@ -86,13 +87,25 @@ export function useDrawerDragClose({
       }
     };
     const cancel = () => finish(false);
+    const tablet = window.matchMedia(TABLET_QUERY);
+    const layoutWidth = () => document.documentElement.clientWidth;
+    let startWidth = 0;
+    const resized = () => {
+      if (phase !== "idle" && layoutWidth() !== startWidth) cancel();
+    };
+    const syncTablet = () => {
+      if (!tablet.matches) return;
+      cancel();
+      if (open) onClose();
+    };
     const start = (event: TouchEvent) => {
       cancel();
-      if (event.touches.length !== 1) return;
+      if (tablet.matches || event.touches.length !== 1) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!open && !target?.closest("[data-reveal-handle]")) return;
       if (open && target?.closest('input, textarea, select, [contenteditable="true"], [data-swipe-back="off"]')) return;
       // 전환 중 다시 잡으면 목표 위치가 아닌 현재 보이는 판의 왼쪽을 기준으로 삼는다.
+      startWidth = layoutWidth();
       width = drawer.getBoundingClientRect().width;
       if (!width || !page) return;
       origin = Math.max(0, Math.min(width, page.getBoundingClientRect().left - frame.getBoundingClientRect().left));
@@ -130,10 +143,14 @@ export function useDrawerDragClose({
       render();
     };
     const end = (event: TouchEvent) => {
+      if (phase === "idle") return;
       if (event.timeStamp - lastT > 100) velocity = 0;
-      finish(event.touches.length === 0);
+      finish(!tablet.matches && event.touches.length === 0 && layoutWidth() === startWidth);
     };
     const visibility = () => { if (document.hidden) cancel(); };
+    syncTablet();
+    tablet.addEventListener("change", syncTablet);
+    window.addEventListener("resize", resized);
     frame.addEventListener("touchstart", start, { passive: true });
     frame.addEventListener("touchmove", move, { passive: false });
     frame.addEventListener("touchend", end);
@@ -141,6 +158,8 @@ export function useDrawerDragClose({
     window.addEventListener("pagehide", cancel);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      tablet.removeEventListener("change", syncTablet);
+      window.removeEventListener("resize", resized);
       frame.removeEventListener("touchstart", start);
       frame.removeEventListener("touchmove", move);
       frame.removeEventListener("touchend", end);

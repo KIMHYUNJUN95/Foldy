@@ -47,7 +47,7 @@
 .asb-space { height: clamp(10px, var(--asb-room), 20px); }
 .adm .asb-group { color: #232634; font-weight: 600; }
 .adm .asb-group svg, .adm .asb-account svg { width: 16px; height: 16px; color: #74798a; margin-left: auto; flex: none; }
-.adm .asb-group[aria-expanded="true"] svg { transform: rotate(90deg); }
+.adm .asb-group[aria-expanded="true"] svg:not(.asb-rail-icon) { transform: rotate(90deg); }
 .asb-stack { display: grid; grid-template-rows: 0fr; visibility: hidden; }
 .asb-stack[data-open="true"] { grid-template-rows: 1fr; visibility: visible; }
 .asb-stack > div { overflow: hidden; }
@@ -86,6 +86,29 @@
 .asb-layout[data-rail="true"] .asb-row[aria-current="page"]::before { display: none; }
 .asb-layout[data-rail="false"] .asb-restore .ic { display: none; }
 .adm .asb :focus-visible, .adm .asb-toggle:focus-visible { outline: 2px solid #7a52e6; outline-offset: -2px; }
+/* 글자와 아이콘은 같은 행에서 교차한다. 접는 동안에도 글자 폭은 유지한다. */
+.adm .asb-row .asb-rail-icon {
+  position: absolute; left: 11px; margin: 0; width: 21px; height: 21px;
+  opacity: 0; visibility: hidden; pointer-events: none;
+}
+.adm .asb-row .asb-label { max-width: 223px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asb-layout[data-rail="true"] .asb-row .asb-rail-icon { opacity: 1; visibility: visible; }
+.asb-layout[data-rail="true"] .asb-row .asb-label {
+  position: absolute; left: 12px; width: 170px; max-width: 0; opacity: 0; visibility: hidden; pointer-events: none;
+}
+.asb > nav { overflow-x: hidden; }
+.asb-layout[data-rail="true"] .asb > nav .asb-row { width: 43px; }
+@media (prefers-reduced-motion: no-preference) {
+  .adm .asb-layout .asb-row :is(.asb-label,.asb-rail-icon) {
+    transition: opacity 100ms ease-out, visibility 100ms;
+  }
+  .adm .asb-layout[data-rail="false"] .asb-row .asb-label,
+  .adm .asb-layout[data-rail="true"] .asb-row .asb-rail-icon { transition-delay: 80ms; }
+  .adm .asb-layout[data-rail="true"] .asb-row .asb-label {
+    transition: opacity 100ms ease-out, visibility 100ms, max-width 0s 100ms;
+  }
+  .asb-layout[data-rail="true"] .side.asb > nav { transition: width 0s 100ms; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .adm .asb-layout .side.asb { transition: width 220ms ease-out, box-shadow 220ms ease-out; }
   .adm .asb-layout .side.asb:not(:has(.osw-pop)) { overflow: clip; }

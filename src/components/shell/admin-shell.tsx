@@ -144,7 +144,8 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
         title={rail ? label : undefined}
         onClick={() => setQuery(null)}
       >
-        {rail ? <Icon aria-hidden /> : <span>{label}</span>}
+        <Icon className="asb-rail-icon" aria-hidden />
+        <span className="asb-label">{label}</span>
         {count > 0 && <b aria-hidden>{rail ? null : count > 99 ? "99+" : count}</b>}
       </Link>
     );
@@ -229,14 +230,9 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
                           setExpanded(open ? null : key);
                         }}
                       >
-                        {rail ? (
-                          <Icon aria-hidden />
-                        ) : (
-                          <>
-                            <span>{label}</span>
-                            <ChevronRight aria-hidden />
-                          </>
-                        )}
+                        <Icon className="asb-rail-icon" aria-hidden />
+                        <span className="asb-label">{label}</span>
+                        {!rail && <ChevronRight aria-hidden />}
                         {pending && <b aria-hidden />}
                       </button>
                       {!rail && (

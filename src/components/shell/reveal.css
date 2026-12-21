@@ -53,7 +53,8 @@
 @media (min-width: 600px) {
   [data-reveal] { --menu-width: 306px; --menu-scale: .04; --menu-shade: .23; }
 }
-@media (prefers-reduced-motion: reduce) {
+/* 태블릿 내비게이션으로 바뀔 때 이전 서랍이 겹쳐서 닫히지 않게 한다. */
+@media (prefers-reduced-motion: reduce), (min-width: 1000px) and (min-height: 600px) {
   [data-reveal], [data-reveal="open"] { --menu-time: 0ms; }
 }
 

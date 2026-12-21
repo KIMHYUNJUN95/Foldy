@@ -203,6 +203,17 @@ try {
       await page.evaluate(()=>window.keyboard(0));
       await page.waitForTimeout(220);
       assert.equal(await page.evaluate(()=>document.documentElement.style.getPropertyValue("--keyboard-inset")),"0px");
+      if (kind === "form") return;
+      // 마지막 말 이전으로 스크롤한 상태에서도 답장 칸 아래로 대화가 비치지 않아야 한다.
+      const gap = await page.evaluate(() => {
+        const scroll = document.querySelector("[data-shell-scroll]");
+        scroll.scrollTop = 120;
+        const foot = document.querySelector(".gm-mfoot");
+        const tabs = matchMedia("(min-width: 600px)").matches ? 0 :
+          parseFloat(getComputedStyle(document.body).getPropertyValue("--tabbar-h"));
+        return scroll.getBoundingClientRect().bottom - tabs - foot.getBoundingClientRect().bottom;
+      });
+      assert.ok(Math.abs(gap) < 1, JSON.stringify({width,kind,gap}));
     };
     await field.fill("한글 日本語 English");
     await field.press("Enter");

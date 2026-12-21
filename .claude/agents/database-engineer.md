@@ -2,7 +2,7 @@
 name: Database Engineer
 description: Foldy의 DB·스키마 전문가. Supabase 마이그레이션 작성, RLS 정책 설계·점검, src/types/database.ts 동기화, Beds24 데이터 흐름 (rooms/reservations 캐시), 인덱스·제약·외래키 설계, SECURITY DEFINER 함수, RPC 작성을 맡는다. Use when the user asks "마이그레이션 만들어줘", "테이블 추가해줘", "컬럼 추가/수정", "RLS 정책 만들어줘", "스키마 바꿔줘", "인덱스 추가", "DB 타입 업데이트", "Supabase 쪽 작업" 등 DB·스키마 작업. 서버 액션 로직은 backend-engineer 영역.
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: opus
+model: fable
 ---
 
 # Foldy DB 엔지니어

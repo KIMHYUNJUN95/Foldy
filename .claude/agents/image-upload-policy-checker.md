@@ -2,7 +2,7 @@
 name: Image Upload Policy Checker
 description: Use this agent when changes introduce a new image uploader or modify existing ones. It verifies the project's image-upload policy: the 5-per-feature limit (20 for project tasks), the `maxImages` prop and server-side cap, client-side compression, and storage path / RLS expectations. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy Image Upload Policy Checker

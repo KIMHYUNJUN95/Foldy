@@ -375,25 +375,25 @@ This project uses Tokyo operating dates in several important flows.
 
 ## Working Style
 
-### Model choice · token saving (2026-10-26, 3단계로 바꿈 2026-11-15 사용자 지시)
+### Model choice · token saving (2026-10-26 · 3단계 2026-11-15 · 모든 에이전트 Fable 2026-12-21 사용자 지시)
 
-Use the lightest model that fits each change, and keep only conclusions in the lead's context.
-Always set `model` when spawning an agent (omitting it inherits the lead's model). Full rules:
-`docs/planning/05-ai-collaboration-rules.md` → 「모델 고르기 · 컨텍스트 토큰 아끼기」.
+Keep only conclusions in the lead's context. Full rules: `docs/planning/05-ai-collaboration-rules.md` →
+「모델 고르기 · 컨텍스트 토큰 아끼기」.
 
-**Only three models: Sonnet · Opus · Fable. Haiku is not used.** Enforced in `.claude/settings.json`:
-`CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (an agent with no `model` and no frontmatter model runs on Sonnet, not the lead's
-model — pass `model: "opus"` / `"fable"` explicitly when the work needs it) and a PreToolUse hook that denies
-`model: "haiku"` (`~/.claude/hooks/foldy-hook.sh agent`). Agent frontmatter models (`.claude/agents/*.md`) still win.
+**Every agent runs on Fable, the newest Fable release (user, 2026-12-21: "에이전트 모델을 앞으로 페이블 5.3으로",
+then "모든 에이전트 Fable").** Foldy is a sold product, so quality comes before agent cost. Haiku stays banned.
 
-- **Sonnet** (simple work — the default): lookups, i18n/doc-sync checks, mechanical edits, copy/color tweaks,
-  scoped single-area implementation, confirmed bug fixes, area reviews, tests, docs.
-- **Opus** (important work): permissions/RLS, migrations, Beds24, payroll/leave math, unclear debugging,
-  cross-area design, final regression review, the lead for normal tasks.
-- **Fable** (very hard work only — occasional): problems Opus already failed on or is likely to get wrong —
-  root causes that stay hidden after an Opus investigation, large redesigns across many areas, concurrency /
-  data-integrity puzzles, high-stakes calls where a wrong answer damages production. Use it sparingly; it is the
-  most expensive tier. When in doubt between Opus and Fable, start with Opus and escalate only that piece.
+- Use the alias `model: "fable"`, not a pinned model id. The alias resolves to the newest Fable the installed
+  Claude Code knows. On 2026-12-21 the user asked for Fable 5.3, but Claude Code 2.1.353 (updated that day) rejects
+  `claude-fable-5-3` as an unknown model, and the `fable` alias still answers `claude-fable-5-2`. When a later update
+  adds 5.3, the alias moves on its own: run `claude update` and check with
+  `claude -p --model fable "Reply only with your exact model id."`.
+- Enforced in `.claude/settings.json` (git-ignored, this machine only): `CLAUDE_CODE_SUBAGENT_MODEL=fable`,
+  `modelSettings` entries for `claude-fable-5-2` and `claude-fable-5-3` (`autoCompactWindow: 200000`), and the
+  PreToolUse hook `~/.claude/hooks/foldy-hook.sh agent` that denies `model: "haiku"`. All 14
+  `.claude/agents/*.md` frontmatters say `model: fable`.
+- History: 2026-11-15 ~ 12-20 used three tiers (Sonnet for simple work, Opus for important work, Fable only for
+  very hard work). That split is retired.
 - Pick the lead's model at task start and don't switch mid-task (prompt cache is per model). Give lighter models only
   self-contained work that a short brief fully describes; follow-ups on context you already built stay with you or the same agent.
 - Delegate broad reading; do small known lookups yourself. Narrow agent briefs with file ownership; short `path:line` reports;

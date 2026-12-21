@@ -2,7 +2,7 @@
 name: RLS & Org Isolation Auditor
 description: Use this agent when new or modified server actions (src/app/**/actions.ts), Supabase queries (src/lib/**.ts), or migrations (supabase/migrations/*.sql) are added. It audits for organization-scoped enforcement, service-role guards, RLS policy presence, and role-based restrictions (e.g. part-time, office). Read-only.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: fable
 ---
 
 # Foldy RLS & Org-Isolation Auditor

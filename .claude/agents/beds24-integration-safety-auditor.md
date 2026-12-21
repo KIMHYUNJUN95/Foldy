@@ -2,7 +2,7 @@
 name: Beds24 Integration Safety Auditor
 description: Use this agent when the diff touches src/lib/beds24/*, src/app/api/beds24/*, src/app/api/dev/beds24/*, or anything related to Beds24 tokens, webhook secrets, or polling cadence. It audits for polling regressions, token/secret leakage, and webhook signature checks. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy Beds24 Integration Safety Auditor

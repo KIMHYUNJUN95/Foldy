@@ -204,7 +204,18 @@ Stop and ask before:
 
 ### 어떤 모델에 맡기나
 
-**쓰는 모델은 Sonnet · Opus · Fable 세 가지뿐이다. Haiku 는 쓰지 않는다(2026-11-15 사용자 지시).**
+> **2026-12-21 바뀜 — 모든 에이전트 Fable(최신판).** 사용자: 「에이전트 모델을 앞으로 페이블 5.3으로 바꿔줘 … 새로 업데이트
+> 해서 나온 모델을 쓰도록」 → 「모든 에이전트 Fable」. Foldy 는 판매하는 제품이라 에이전트 비용보다 품질을 앞에 둔다.
+> - 구현 · 리뷰 · 감사 · 찾기 · 문서 에이전트 모두 `model: "fable"`. 아래 3단계 표(Sonnet · Opus · Fable)는 2026-11-15 ~ 12-20 기록으로만 남긴다.
+> - **버전은 고정하지 않는다.** `fable` 별칭은 설치된 Claude Code 가 아는 가장 새 Fable 로 돈다. 2026-12-21 Claude Code 를 2.1.352 → 2.1.353 으로
+>   올렸지만 `claude-fable-5-3` 은 「모르는 모델」로 거절되고 `fable` 은 `claude-fable-5-2` 로 답한다 → **지금은 5.2, 5.3 이 Claude Code 에 들어오면
+>   자동으로 5.3**. 확인: `claude update` 뒤 `claude -p --model fable "Reply only with your exact model id."`.
+> - 설정: `env.CLAUDE_CODE_SUBAGENT_MODEL = "fable"` · `modelSettings` 에 `claude-fable-5-2` · `claude-fable-5-3`(압축 20만) · `.claude/agents/*.md` 14개 모두
+>   `model: fable`(아래 에이전트 표의 모델 칸은 예전 값) · 질문마다 뜨는 리마인더 · Haiku 막는 훅 문구도 Fable 로.
+> - 메인 세션은 작업을 시작할 때 `/model` 로 Fable 을 고른다(중간에 바꾸지 않는다).
+> - Haiku 는 계속 쓰지 않는다.
+
+**(2026-11-15 ~ 12-20 기록) 쓰는 모델은 Sonnet · Opus · Fable 세 가지뿐이다. Haiku 는 쓰지 않는다(2026-11-15 사용자 지시).**
 
 설정으로 강제한다(`.claude/settings.json` — `.claude/` 는 gitignore 라 이 컴퓨터에만 있다):
 - `env.CLAUDE_CODE_SUBAGENT_MODEL = "sonnet"` — 에이전트 정의에 모델이 없고 `model` 도 안 넘기면 리드 모델(Opus)이 아니라 **Sonnet** 으로 돈다.
@@ -297,8 +308,8 @@ Foldy 메인 폴더 전용(프로젝트 스킬과 겹치는 3개 · Slack/GitHub
 | 단계 | 누가 · 모델 | 규칙 |
 | --- | --- | --- |
 | ⓪ 계획 | 리드(Opus) | CLAUDE.md Rule 8 — 사용자가 「해」 하기 전엔 구현 파일을 건드리지 않는다. 담당 파일이 겹치지 않게 나눈다 |
-| ① 구현 | Frontend · Backend · Database · Design Engineer. Sonnet, 위험 영역(RLS · 마이그레이션 · Beds24 · 급여)은 Opus | 문서도 같이 고친다(무엇을 왜 바꿨는지 제일 잘 안다). 맞는 스킬을 `Skill` 로 호출. lint · tsc · 테스트를 스스로 통과시킨다 |
-| ② 독립 검사 | 감사 에이전트 · 리뷰(Sonnet, 권한 · RLS · 모바일 셸 감사는 Opus) | 읽기 전용. **diff 와 파일 위치만** 넘기고 리드의 결론 · 가설은 넘기지 않는다. 보고는 `path:line` 짧게 |
+| ① 구현 | Frontend · Backend · Database · Design Engineer. Fable(2026-12-21 — 모든 에이전트) | 문서도 같이 고친다(무엇을 왜 바꿨는지 제일 잘 안다). 맞는 스킬을 `Skill` 로 호출. lint · tsc · 테스트를 스스로 통과시킨다 |
+| ② 독립 검사 | 감사 에이전트 · 리뷰(Fable, 2026-12-21 — 모든 에이전트) | 읽기 전용. **diff 와 파일 위치만** 넘기고 리드의 결론 · 가설은 넘기지 않는다. 보고는 `path:line` 짧게 |
 | ③ 고치기 | ①과 같은 에이전트 | 새 에이전트를 띄우지 않는다 — 맥락이 살아 있어 빠르다 |
 | ④ 마무리 | 리드 | 전체 test · lint · build 는 리드가 마지막에 한 번(병렬 에이전트가 같은 트리에서 동시에 build 하면 충돌). 커밋 · 푸시 · 배포는 Rule 10 대로 따로따로 허락받는다. 커밋은 리드가 파일을 지정해 직접 한다 |
 

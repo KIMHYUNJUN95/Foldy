@@ -2,7 +2,7 @@
 name: Docs Sync Auditor
 description: Use this agent to find docs in docs/* that no longer match the current code state. Trigger it (a) when the user finishes implementing a change and is about to commit, (b) when the user explicitly asks "what docs need updating?" / "docs 동기화", or (c) after any non-trivial edit under src/, supabase/migrations/, public/manifest.webmanifest, next.config.ts, or src/app/layout.tsx. Read-only — never edits files.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy Docs-Sync Auditor

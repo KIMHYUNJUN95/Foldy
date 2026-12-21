@@ -239,10 +239,110 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 숙소(건물) 데이터에 표시 이름 ko · ja · en · 정렬 순서 · 지도 · 위치 · 건물 키, 우리 조직 값 백필 — **① 진행 중(2026-12-07, 커밋 `c2bc51c2` main 푸시)**: 마이그레이션 `202612080001_buildings.sql` · 시드 스크립트 `scripts/dev/generate-buildings-seed.ts`(slug 로 회사 찾기 · 출입 번호 없음) · 로더 `src/lib/buildings/catalog.ts` · 동등성 테스트. 로컬 적용 · 시드 2번 · RLS 확인 끝. **운영 마이그레이션 · 시드는 사용자 허락 뒤.** 결정 5+3 · 단계 ①②④(③ 미룸)는 부록 17c 「구현 확정판」
 - [ ] `localizeBuildingName()` · `useBuildingName()` · `CALENDAR_BUILDING_ORDER` · `property-locations` · `property-map-links` · `ops-large-rooms` 등이 데이터를 읽게 — **② 구현 끝 · 커밋 `c2bc51c2` main 푸시(2026-12-07)**: 상수 · 사전 건물 이름 · 코드 기본 출입 번호/주소 삭제, 서버는 카탈로그를 기다려 넘기고 클라이언트는 공급자, 보관 건물은 캘린더 · 목록에서 빠짐, 신주쿠 밖이면 지도 숨김, ESLint 가드 `foldy-tenant/no-tenant-building-names`. 부록 17c 「J. ② 기록」 (정규화 모듈 `room-label-normalization` 을 가져다 쓰는 파일 114개 · 그중 테스트 7개, 2026-12-01 작업 트리 b1997dd4 기준 다시 셈 — 부록 17c 의 122개는 그 전 값 · 범위는 K3)
 - [ ] 이름 글자로 묶인 표를 숙소 id 로: `reservations.room_label` · `property_operation_infos.canonical_name` · `cleaning_room_settings.room_key` · `linen_items.building_name` · 체크인 `property_key`
-- [ ] 0-D ④ 설정 › 숙소 정보(`/admin/settings/properties`) — **구현 끝 · 커밋 `c2bc51c2` main 푸시(2026-12-08)**: 건물 만들기 · 고치기 · 끌어서 순서(= 캘린더 순서) · 보관/복원 · Beds24 숙소 붙이기 · 「건물로 만들기」 · 자동 연결(미리 보기 = 실행). 보기는 회사 있는 관리자 모두, 고치기 `property_info.edit`. 부록 17c 「I. ④ 기록」. 독립 검사 · 커밋 `c2bc51c2` main 푸시
+- [x] 0-D ④ 설정 › 숙소 정보(`/admin/settings/properties`) — **구현 끝 · 커밋 `c2bc51c2` main 푸시(2026-12-08)**: 건물 만들기 · 고치기 · 끌어서 순서(= 캘린더 순서) · 보관/복원 · Beds24 숙소 붙이기 · 「건물로 만들기」 · 자동 연결(미리 보기 = 실행). 보기는 회사 있는 관리자 모두, 고치기 `property_info.edit`. 부록 17c 「I. ④ 기록」. 독립 검사 · 커밋 `c2bc51c2` main 푸시
 - [ ] 체크인 앱 `apps/checkin/src/lib/building-key.ts` · 급여 내보내기 건물 코드 · `automation/data.ts` · ~~`cleaning-console-data.ts`~~(② 끝) — 남은 셋은 회사별 칸(방 코드 접두어 · 급여 요약 코드 · 운영 제외) 결정 뒤, 가드 예외 목록에 묶여 있음
 - [ ] (12-01) 신주쿠 지도 · 역 핀(`shinjuku-geo.ts` · `dashboard-building-map.tsx:28`), ~~i18n 예시 「아라키초A 201」~~(② 중립화) · 사노시(`automationMessages.buildings`) · 「STAY ARI Manager」 — 신주쿠 밖 건물이 있으면 지도를 숨기는 건 ②에서 끝
 - [ ] 검사(i18n · 마이그레이션 영향 · 화면 3폭 × 3언어) · 커밋 · 푸시 · 운영 마이그레이션
+
+**0-D ⑤ 남은 회사 값 걷어내기 — 일반화 계획 (2026-12-21 조사 · 사용자: 「상품화해야 하는 만큼 확실해야 해」)**
+
+목적: 코드에 남은 우리 회사(고객 1번) 값을 **전부** 회사 데이터 · 설정으로 옮긴다. 기준 질문은 규칙 11: 「다른 회사가 오늘 가입해도 그대로 동작하나?」
+기준 시점: origin/main `6c6b3801`(2026-12-21). Fable 조사 에이전트가 읽기만 해서 찾았고, 개수는 grep 기준이다.
+조사에서 문서 17 · 17c 는 읽지 않았으므로 묶음 S2 를 시작하기 전에 다시 맞춘다.
+
+*이미 깨끗한 것 (다시 볼 필요 없음)*
+- 실행 코드에 Beds24 숙소 번호 · 회사 id · 이메일이 박혀 있지 않다(`scripts/dev` 에만 있음).
+- i18n 의 `buildingLabels` 는 없어졌다.
+- `platform-home.ts` 는 회사 id 를 환경 변수로 받는다.
+
+*있는 데이터 자리 (새로 만들지 말고 여기에 붙인다)*
+- `public.buildings`(`202612080001`): 건물 키 · 이름 ko/ja/en · 순서 · 상태 · 주소 · 지도 · 위도/경도 · `timezone` · `country_code` · `guest_keybox_visible` · `property_client_id`
+- `properties.building_id`
+- `organizations.timezone` · `currency_code` · `country_code` · `default_locale`(`202612070001`). 읽는 곳은 `src/lib/org-locale.ts`, 돈 표시는 `zoned-date.ts formatMoney`.
+- 로더 `src/lib/buildings/catalog.ts` · 설정 화면 `/admin/settings/properties`
+- ESLint 가드 `foldy-tenant/no-tenant-building-names`(`eslint.config.mjs:17-34`). 예외 5개: room-label-normalization · i18n · automation/data · automation/messages · attendance-user-payroll-export. `apps/**` 는 검사하지 않는다.
+
+*남은 곳 — 영역별 (크기 S · M · L · XL, ◆ = 사용자 결정 필요)*
+
+| 영역 | 남은 회사 값 (파일:줄) | 옮길 곳 | 크기 |
+| --- | --- | --- | --- |
+| A 체크인 앱 (가장 큼 — `buildings` 를 하나도 안 읽음) | `apps/checkin/src/lib/building-key.ts:8-18,38-48` 건물 9개 · 이름 맞추기 표. 결과: 다른 회사는 `sync/plan.ts:158` 에서 키가 null 이라 숙박이 안 만들어짐 | `buildings.building_key` 조회 | M |
+| | `app/p/[building]/page.tsx:12` · `api/guest/claim/route.ts:47` 고정 키 검사. 주소에 회사가 없어 같은 키를 쓰는 두 회사가 부딪침 ◆1 | 주소에 회사 구분 넣기 | M |
+| | `lib/kiosk/complete.ts:80` `GUEST_KEYBOX_BUILDINGS` | `buildings.guest_keybox_visible` | S |
+| | `lib/sync/plan.ts:76` `EXCLUDED_PROPERTY_KEYS={"sano"}` | 새 건물 칸 `operational_excluded` | S · 마이그레이션 |
+| | `lib/kiosk/rooms.ts:16-52` 건물별 방 이름 규칙 | 건물 칸 · 방 데이터 | M |
+| | `api/kiosk/complete/route.ts:108-116` 이름 글자로 `property_operation_infos` 조인 | 영역 F 와 같이 id 로 | M |
+| | 앱 i18n `{en,ja,ko,zh-Hans}.json:215-223` 건물 이름(사노 포함) · `components/stay-screen.tsx:15`. `buildings` 에 중국어 칸이 없음 ◆6 | 건물 이름 칸 | S |
+| | `referenceHelp`(json:29) Airbnb HM · Booking 10자리 안내 | 채널 데이터 기준 중립 문구 | S |
+| | 도쿄 시간: `tokyo-date.ts` · `todayTokyo` 약 9파일 · 키오스크 `Mrz.kt:83` · `Lookup.kt:64` · `Parts.kt:90` | 건물/회사 시간대(영역 G) | M · 안드로이드 배포 |
+| | 앱 id `com.harutokyo.checkin.kiosk` · `com.harutokyo.foldy`(`src/app/auth/actions.ts:549`) ◆8 | 제품 이름 id | L · 스토어 새 등록 |
+| | 기본 계약 문구가 신주쿠구 숙박부 규칙(`contract/build.ts:9`) ◆9 | 회사 설정 · 중립 기본값 | S |
+| B 지도 | `shinjuku-geo.ts:7-30` 구 경계 SVG. 쓰는 곳: `building-map.tsx:6` · `map-places-model.ts:6,22` · `properties-model.ts:92-100`(같은 범위 중복) · `dashboard-home.tsx:114` · `dashboard-building-map.tsx` | ◆2 결정대로 | S~L |
+| | `building-map.tsx:62-64` 역 2개 좌표 · i18n `stationShinjuku/stationYotsuya`(`i18n.ts:10173,23897,37536`) · `building-map-copy.ts:21-22` | 위와 같이 | S |
+| C 자동 알림 | `automation/data.ts:147-157` `LEGACY_BUILDING_ORDER_HINT`(우리 회사에서만 켜짐, data.ts:188 · runner.ts:484) ◆5 | `buildings.sort_order` | S |
+| | `data.ts:252-268` `cleaningRoomCode` 접두어 | 새 건물 칸 `room_code_prefix` | M · 마이그레이션 |
+| | `messages.ts:45-50` `AUTOMATION_BUILDING_KEY` · i18n `automationMessages.buildings`(`i18n.ts:3466-3467,17317-18,30954-55`, 사노 포함) ◆4 | 건물 이름 칸 | S |
+| | `messages.ts:65` Booking.com → 「Booking」 · `:69` 엔화를 en-US 형식으로 · `:151-152` · `jobs.ts:45,72` `DAILY_REPORT_CHANNELS=["airbnb","booking"]` · `reservation-fields.ts:88-89` 번호 모양으로 채널 추측 · `:185-193` 엔화 읽기 | 예약의 채널 값 + `formatMoney` | M |
+| | runner 의 `tokyoClock` 8곳 | 영역 G | M |
+| D 이름 맞추기 핵심 | `room-label-normalization.ts:44-77` 오쿠보 정규식 · `MATCHER_CANONICAL_NAMES` · `:298-301` 「사노」 운영 제외 · `:314-321` 다카다노바바 `401_2` 별칭. 가져다 쓰는 파일 약 114개. 다른 회사의 「오쿠보 A」가 우리 건물로 잘못 맞춰짐 | 건물 데이터 · 별칭 칸 | L · 마이그레이션 |
+| E 급여 내보내기 | `attendance-user-payroll-export.ts:64-77` `CLEANING_EXPORT_RULES`(AA/AB/KK/T2 · Sky). 지금 K 와 KK, T 와 T2 가 다름 ◆3 | 새 건물 칸 `payroll_summary_code` | S · 마이그레이션 |
+| | 엔화 표시: `attendance-payroll-workbook.ts`(11) · `payroll-export/payroll-book.ts`(8) · `attendance-user-payroll-export.ts`(10) · `payroll-prep-i18n.ts`(6) | `formatMoney` · 회사 통화 | M |
+| F 이름 글자 → id | `property_operation_infos.canonical_name`(`property-operation-info.ts:83,136,153` · `guest-info-server.ts:127,192,207` · `room-links.ts:384,434` · `admin/ops/room-links/actions.ts:109` · 체크인 `kiosk/complete/route.ts:116`) · 리넨 `building_name`(`admin/linen-return/actions.ts:175-277` · `mobile/linen-return/new/actions.ts:121`) · 주문(`actions/orders.ts:150-422`) · `cleaning_room_settings.room_key`(`cleaning-assign/data.ts:1049,1215` · `rooms.ts:223` · `admin/cleaning-assign/actions.ts:867-869`) · `reservations.room_label`(116파일) · `property_name`(77) · `room_key`(22) · 체크인 `property_key` 표 5개(`202611020001:25,42,53,78` · `202611060001:12`) | `building_id` · `room_id` 칸 | L · 마이그레이션 |
+| G 시간대 · 통화 | `Asia/Tokyo` 150파일 · `tokyo-date.ts` 를 쓰는 파일 127개 · 엔화 47파일 + i18n 74줄 ◆7 | `organizations` · `buildings` 칸(이미 있음) | XL · 영역별로 쪼갬 |
+| H 브랜드 문구 | i18n 「STAY ARI Manager 와 같음」(`i18n.ts:3324,4756,4785,5250` · ko 17178,18590,18619,19081 · ja 30815,32226,32255,32717), 보이는 곳 `admin/ops/ledger/page.tsx:25` · `ops-sales-summary-modal.tsx:948` · 작업 설명 | 중립 문구 | S |
+| | `navigation.ts:844` · ops 컴포넌트 | 주석만이라 정리만 | S |
+
+*묶음 (순서 = 의존 순서, 묶음마다 pms-plan ↔ pms-build · 에이전트 흐름 ⓪~④)*
+
+| 묶음 | 내용 | 담당 파일 | 먼저 끝나야 하는 것 | 마이그레이션 |
+| --- | --- | --- | --- | --- |
+| S1 문구 중립화 | H 전부 · 체크인 `referenceHelp` (자동 알림 「Booking」 표기는 같은 파일을 고치는 S4 로 옮김) | `src/lib/i18n.ts`(해당 키만) · `apps/checkin/src/lib/i18n/*.json`(해당 키만) · `admin/ops/ledger/page.tsx` · `ops-sales-summary-modal.tsx` | 없음 | 없음 |
+| S2 건물 칸 더하기 | `buildings` 에 `operational_excluded` · `checkin_enabled` · `room_code_prefix` · `payroll_summary_code` · 알림용 짧은 이름(◆4) · 중국어 이름(◆6) · 이름 별칭(D 용) 추가, 우리 회사 값 시드, 설정 › 숙소 정보에 칸 추가, `catalog.ts` 가 읽게 | `supabase/migrations/2027…` · `src/types/database.ts` · `src/lib/buildings/*` · `/admin/settings/properties/*` · `scripts/dev/generate-buildings-seed.ts` | 결정 ◆3 ◆4 ◆5 ◆6 | 있음(새 칸 · null 허용 · 우리 회사 시드) |
+| S3 체크인 앱이 건물 데이터를 읽기 | A 의 `building-key` · 열쇠함 · 운영 제외 · 방 이름 규칙 · 앱 i18n 건물 이름 → `buildings` 조회, 주소 회사 구분 | `apps/checkin/src/**`(키오스크 kt 제외) | S2 · 결정 ◆1 | 주소 방식에 따라 |
+| S4 자동 알림 · 급여 코드 | C 의 순서 · 방 코드 · 건물 이름 · 채널 · 돈 표시, E 의 요약 코드. 끝나면 **ESLint 예외 3개(automation/data · automation/messages · attendance-user-payroll-export) 삭제** | `src/lib/automation/**` · `src/lib/attendance-user-payroll-export.ts` · `eslint.config.mjs` | S2 | 없음 |
+| S5 이름 맞추기 예외 | D 의 「사노」 · 오쿠보 · `401_2` → 건물 칸 · 별칭. 끝나면 예외 `room-label-normalization` 삭제 | `src/lib/room-label-normalization.ts` · 테스트 | S2. 혼자 한다(114파일이 쓰는 핵심이라 다른 묶음과 섞지 않음) | 없음(S2 칸 사용) |
+| S6 지도 | B 를 ◆2 결정대로 | `src/components/**/building-map*` · `shinjuku-geo.ts` · `map-places-model.ts` · `properties-model.ts` · `dashboard-*map*` | 결정 ◆2 | 없음 |
+| S7 시간대 · 통화 (영역별) | G 를 4번에 나눔: ① 자동 알림 → ② 근태 · 급여(**계산은 그대로 두고 날짜 경계 · 표시만**) → ③ 운영 가격 · 판매 → ④ 체크인 앱 + 키오스크 안드로이드 | 영역마다 따로 claim | S4 · 결정 ◆7 | 없음(칸은 있음) |
+| S8 이름 글자 → id | F 전부. 단계: ① `building_id` · `room_id` 칸 추가(null 허용) → ② 과거 채우기 → ③ 쓰기는 두 칸 모두 · 읽기는 id 먼저(같이 읽기) → ④ 읽기를 id 로만 → ⑤ 이름 칸은 표시용으로만 | 표마다 따로 | S2 · S3 · S5. **맨 마지막** | 있음(여러 번) |
+
+규칙: 묶음마다 ⓪ 계획 · 시작 컨펌 → ① 구현 에이전트 → ② 독립 검사(i18n · RLS · 도쿄 시간 · 마이그레이션 영향 · 문서 동기화 + 실제로 돌려 보기) → ③ 같은 에이전트가 고치기 → ④ 리드가 test · lint · build, 허락 뒤 커밋.
+급여 계산식은 건드리지 않는다(메모 payroll-policy). 운영 마이그레이션은 묶음마다 사용자 허락 뒤 대시보드로 적용한다.
+
+*사용자 결정 9개 — **2026-12-21 사용자 확정: 모두 추천안대로***
+
+| # | 질문 | 추천 | 막는 묶음 |
+| --- | --- | --- | --- |
+| ◆1 | 체크인 손님 주소에 회사를 어떻게 넣나 | 회사 공개 slug 를 주소 앞에 넣기(`/p/<회사>/<건물>`). 옛 주소는 우리 회사로 보내기만 하고 일정 기간 뒤 지움 | S3 |
+| ◆2 | 지도 | (a) 지역 묶음 선택형: 신주쿠 묶음은 켠 회사만 보이고, 기본은 지도 숨김. (b) 일반 타일 지도 자동 맞춤은 나중 | S6 |
+| ◆3 | 급여 요약 코드를 하나로 할지 둘로 할지 (지금 K/KK · T/T2 가 다름) | 건물당 코드 하나. 지금 다른 두 곳은 시드에서 실제 엑셀과 맞춰 하나로 정한다(실제 급여 파일과 대조) | S2 · S4 |
+| ◆4 | 알림에 쓰는 이름을 따로 둘지 | 따로 두지 않고 `name_ko/ja/en` 사용. 짧은 이름이 필요한 곳만 칸 하나(`short_name`, 비면 기본 이름) | S2 · S4 |
+| ◆5 | 자동 알림 건물 순서 | `buildings.sort_order`(= 캘린더 순서) 하나로 | S2 · S4 |
+| ◆6 | 중국어(간체) 건물 이름 | 칸을 만들지 않고 비면 영어 이름. 필요해지면 칸 추가 | S2 · S3 |
+| ◆7 | 시간대를 건물마다 할지 회사마다 할지 | 운영 날짜는 회사 시간대, 체크인 · 건물 표시만 건물 시간대(비면 회사 값) | S7 |
+| ◆8 | 앱 id `com.harutokyo.*` 바꾸기 | 체크인 키오스크는 판매 전 제품 id 로 새로 등록. 직원 앱은 RN 전환(문서 planning/23) 때 새 id. 지금 웹 셸은 그대로 | S3 이후 · 5단계 |
+| ◆9 | 기본 계약 · 숙박부 규칙 | 기본값은 중립(구 이름 없음). 신주쿠구 규칙은 회사 설정의 선택지 하나로 | S3 |
+
+*시험 (묶음마다 · 끝에 한 번 더)*
+- **두 회사 시험**: 로컬에 두 번째 회사와 같은 건물 키(예: 둘 다 `a`)를 만든다. 체크인 · 자동 알림 · 급여 내보내기 · 이름 맞추기 결과가 섞이지 않는지 본다(vitest + 실제 역할 SQL).
+- **빈 회사 시험**: 건물 · 예약이 하나도 없는 새 회사로 로그인한다. 모든 화면 · cron 이 오류 없이 빈 상태를 보여 주는지 본다.
+- **우리 회사 회귀**: 바꾸기 전후 출력이 같은지 비교한다(급여 엑셀 · 자동 알림 문구 · 체크인 숙박 수 · 청소 방 코드).
+- **가드**: S4 · S5 뒤 ESLint 예외 목록이 비고, `foldy-tenant/no-tenant-building-names` 를 `apps/checkin/**` 까지 넓힌다. 우리 건물 이름이 코드에 다시 들어오면 lint 가 실패해야 한다.
+- 화면이 바뀌면 폰 · 폴드 · 태블릿 × ko/ja/en, PC 1280 · 1440.
+
+*같이 고칠 문서*: 04-data-model(새 칸) · 05-rls-permissions(주소 회사 구분) · 17 · 17c(건물 데이터 설계) · 54(체크인 제품화) · 07-environment-setup(시드) · 39/40(급여 내보내기 코드) · 06 · 01(결정 9개).
+
+*제품 영향*: 이 계획이 끝나야 새 회사가 가입한 첫날 체크인 · 자동 알림 · 급여 내보내기 · 지도가 우리 회사 값 없이 동작한다. 지금은 체크인(S3)이 가장 크게 막혀 있다. 다른 회사 예약은 숙박이 만들어지지 않는다. 그래서 4단계(셀프 체크인 제품화)와 6단계(시범 고객) 전에 S1~S5 는 반드시 끝낸다. S7 · S8 은 해외 고객(도쿄 밖)을 받기 전까지 끝낸다.
+
+- [x] S1 문구 중립화 (2026-12-21 — 옛 도구 이름 4개 키 × 3언어 · 체크인 예약 번호 안내 4언어 · 가드 테스트 `no-brand-copy`)
+- [x] 결정 ◆1~◆9 사용자 확정 (2026-12-21, 모두 추천안)
+- [x] S2 건물 칸 더하기 (2026-12-21 — 칸 6개 `operational_excluded` · `checkin_enabled` · `room_code_style` · `room_code_prefix` · `payroll_summary_code` · `name_aliases`, 설정 「운영 설정」 묶음은 S3 · S4 가 읽을 때까지 숨김, 우리 회사 값은 `scripts/dev` 시드 스크립트로만. `short_name` 은 필요해질 때(◆4), 순서는 기존 `sort_order` 그대로(◆5), 사노 셀프 체크인 끔)
+  - [ ] 운영 마이그레이션 `202701210101` 적용 · 고객 1번 시드 실행 (허락 뒤 · 대시보드)
+- [ ] S3 체크인 앱이 건물 데이터 읽기
+- [ ] S4 자동 알림 · 급여 코드 + ESLint 예외 3개 삭제
+- [ ] S5 이름 맞추기 예외 + 예외 삭제 · 가드를 `apps/checkin` 까지
+- [ ] S6 지도
+- [ ] S7 시간대 · 통화 ①②③④
+- [ ] S8 이름 글자 → id ①~⑤
 
 **4차 자리 잡기 (문서 17 §9-4 · §9-5, 문서 51~54 — 0단계 안에서 같이)**
 - [ ] 0-D: `buildings.property_client_id` · `rooms.property_client_id` 자리(null 허용), 열쇠함 규칙은 건물별 공개 여부 칸으로 옮기기만 — ① 에서 칸 생김(`buildings.property_client_id` · `rooms.property_client_id` · `buildings.guest_keybox_visible`, 커밋 `c2bc51c2` main 푸시). 체크인 앱이 칸을 읽게 하는 건 ②
@@ -268,6 +368,31 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
   - [ ] 새 회사 첫 자동화 받는 곳 막힘 고치기(**팔기 전 필수**) — 기획 확정 · 구현 전
   - [ ] `failure_alert` + `ops_alert` → 「운영 알림」 하나 · `daily_report` 이름 나누기(업무일지 자리 `work_journal` 예정) — 기획 확정 · 구현 전
   - [ ] env 채널 안내 문구 바꾸기(`settings.channelHint` ko · ja · en) · 36 · 19 옛 안내 정리 — 기획 확정 · 구현 전
+  - **이번 묶음 계획(2026-12-18 사용자 「위 계획대로 반영하고 시안부터」 · 시안 진행 중 · 구현 전)** — N1 은 이미 끝나 이번 묶음 = 0-I ① 하나.
+    범위: 새 표 「받는 곳」(회사 · 서비스 · 연결 · 이름 · 채널 또는 비밀 참조 · 상태, 서비스는 Slack 먼저) · 자동화 받는 곳 · 운영 알림(실패 알림 + 운영 경보 합침) · 업무일지(`work_journal`) · Slack 알림 대기열이 받는 곳 id 를 가리킴 ·
+    보내는 쪽은 「받는 곳 id + 표준 메시지」만(Slack 어댑터 하나) · 설정 › 연결 「받는 곳 더하기」(PC + 모바일 `/mobile/settings/integrations` 폰 · 폴드 · 태블릿) · 자동화는 고르기만 + 빈 회사 바로 가기 ·
+    **플랫폼 경보(Slack 설치 충돌 · Beds24 연속 실패 · 전역 env `SLACK_OPS_ALERT_WEBHOOK_URL`)를 운영자 콘솔 /ops 로** · 자동화 실행 기록에 받는 곳 id 칸(지난 기록은 옛 이름 그대로).
+    검토에서 고친 8개: ① 순서 = 마이그레이션(새 표 + 복사) → 앱(새 표 먼저, 없으면 옛 자리) → 옛 것 지우기는 지켜본 뒤 따로 허락 ② 옮기는 중 대기열의 옛 자리 이름 줄도 끝까지 보냄 ③ Vault 비밀 이름은 바꾸지 않고 참조만 ④ 실패 알림 · 운영 경보 채널이 다른 회사는 읽기 전용으로 먼저 세고, 있으면 둘 다 남기고 「확인 필요」 ⑤ 플랫폼 경보를 /ops 로(위) ⑥ 모바일 화면 3폭 포함 ⑦ 메시지 언어 위치(결정 4) ⑧ 실행 기록 칸.
+    시안 때 정할 것(추천): 1) 일 키 `daily_report` 는 그대로, 화면 이름만 「일일 운영 리포트」 2) `organization_slack_targets` 는 받는 곳 표로 합치고 옛 표는 지켜본 뒤 지움 3) Slack 받는 곳 더하기 = 봇 채널 목록에서 고르기(`channels:read` · `groups:read` 이미 있음) + 웹훅 「직접 넣기」 숨김 4) 언어는 쓰는 쪽(자동화 줄 · 운영 알림 설정)에 — 56 §10 「받는 곳마다」를 고침 5) 플랫폼 경보를 이번에 /ops 로.
+    조각(시안 컨펌 뒤 pms-build): S1 DB(Opus, 마이그레이션 2개 — 표 · RLS / 옮기기, 옮기기 전 읽기 전용 확인 SQL) → S2 보내기 어댑터 · 호출부(Opus) ∥ S3 화면 · i18n(Sonnet). 약 2주.
+  - **방향 바꿈(2026-12-21 사용자 「응 수정해줘」) — 「채널 = 받는 사람」**: 자동화 5개 고정 · Slack 으로 갈 수 있는 사건 1개(`SLACK_NOTIFICATION_ROUTES`) · 사건 하나 = 채널 하나는 우리 회사 맞춤이라 일반화한다.
+    알림 채널 하나가 직원 한 사람처럼 **63개 알림 사건 중 받을 것을 고른다**(직원 알림 설정과 같은 모양 · 같은 묶음 6개) + 건물 범위 + 발송 언어. 기존 알림 엔진(건물 범위 · 묶기 · 중복 방지 · 3개 언어 문구)을 그대로 쓰고 새 규칙 엔진은 만들지 않는다.
+    자동화 리포트(일일 운영 리포트 · 청소 · 셋팅 명단 등)도 사건으로 넣어 같은 목록에서 고른다(만드는 법 · 보내는 시각은 자동화 화면 그대로). 채널을 추가할 때 추천 묶음(운영팀 · 청소팀 · 매니저) 중 하나를 골라 미리 체크된 채로 시작.
+    시스템 오류 알림도 같은 목록의 한 사건(앱 알림은 항상 어드민 · 매니저). 일일 리포트의 예약 채널은 `DAILY_REPORT_CHANNELS`(Airbnb · Booking 고정) 대신 그 회사에 실제 들어온 예약 채널로 센다.
+    DB: 「채널별 받을 사건」 표(회사 · 알림 채널 id · 사건 키 · 건물 범위 · 언어) — `notification_preferences` 와 같은 모양, 자동화 받는 곳 칸은 이 표로 옮김. 뒤 단계: Slack 안 `/foldy` 구독 · 유라에게 말로 시키기.
+    알림 엔진(알림 세션 · 문서 24)과 겹치므로 S2 는 알림 담당 확인 뒤. 시안은 바뀐 화면만(채널 「받을 알림」 · 추천 묶음 고르기 · 자동화 화면에서 채널 고르기 자리).
+  - **커스텀 범위(2026-12-21 사용자 「추천대로」)**: 이번 묶음 = A 알림 고르기 + **B 조건 추가** — 채널 × 사건마다 「조건 추가」로 필터 몇 개(예약 채널 · 금액 이상 · 박수 이상 · 체크인 몇 시간 전 등, 사건이 가진 값만 고를 수 있게). 「채널별 받을 사건」 표에 조건 칸(jsonb, 서버에서 허용 키만 검사)을 처음부터 둔다.
+    **바로 다음 묶음 = D 웹훅 · Zapier**(회사가 지정한 주소로 사건을 보냄 · 서명 · 재시도 · 회사별 한도). 그 뒤: C 메시지 틀(칸 넣기) · E 유라에게 말로 설정. 시안 = 「조건 추가」 화면(새 캔버스).
+  - **시안 확정 · 구현 시작(2026-12-21 사용자 「시안대로 구현 시작하자」)** — 기준 캔버스 https://claude.ai/artifact/7NAQqRhmSTPbHvbEEdUkW5 (재수정 4). 확정한 것:
+    1. 시스템 · 리포트 알림은 묶음 「기타」. 2. 추천 묶음(운영팀 · 청소팀 · 매니저)은 한 번 복사 뒤 자유 수정 · 묶음 내용은 제품 기본값(회사 데이터 아님). 3. 시스템 오류 앱 알림은 늘 켜짐(어드민 · 매니저), 채널 발송만 고름. 4. 받는 채널이 없는 리포트는 「받는 채널 없음」.
+    5. 운영 자동화 목록 = **정해진 시각 리포트만**(일일 운영 리포트 · 청소·셋팅 명단). 취소 · 당일 예약 · 시스템 오류처럼 일이 생길 때 보내는 알림은 채널의 「받을 알림」에서만 고른다(자동화 화면엔 안내 한 줄 + 「채널 열기」).
+    6. 묶음 이름 「청소」 → **「청소·예약」**(`reservation.*` 이 이 묶음) — 직원 알림 설정 화면 이름도 같이 바뀜(저장 키 `cleaning` 은 그대로, 라벨만).
+    - 보내기 자리(notif-n0 확인 2026-12-21): `enqueueNotification` 안에서 직원 0명이어도 채널 팬아웃 · 대기열 → dispatch 크론 발송 · 단계 올림 중복 막기 · 본인에게만 가는 사건(급여 · 본인 서류 등)은 채널로 못 보냄 · 손님 글 · 이름 넣지 않음 · 사람용 조용한 시간 · 요약 묶기는 채널에 안 씀.
+    7. 조건: 직원 개인 조건(`notification_preferences.filters`)과 같은 모양, 사건마다 고를 수 있는 항목만 늘림 · 항목 = 예약 채널 · 숙박 수 · 예약 금액(**건물은 빼고** 채널의 건물 범위 하나로) · 여러 개면 「모두 맞을 때」만 · 0개면 「모든 경우 발송」. 예약 채널 값은 화면엔 회사에 실제 들어온 출처, 저장은 airbnb · booking · direct · other 4갈래. 금액은 회사 통화(`formatMoney`), 기호 박지 않음. 「체크인 N시간 전」은 이번엔 뺌.
+    8. 알림 체크는 바로 저장 + 「저장됨」 토스트, 저장 버튼은 조건 화면에만. 폰 채널 상세는 「받을 알림 N개 ›」 한 줄 → 다음 화면에 목록(PC 는 오른쪽 상세에 목록).
+    9. 리포트 설정의 「채널」 → **「예약 채널」**(칩 대신 고르기, 값은 회사에 실제 들어온 출처 — `DAILY_REPORT_CHANNELS` 고정 없앰) · 「빼는 건물」도 고르기. 「도쿄 기준」 문구 → 「회사 시간대 기준」.
+    10. 문구: 「외부 서비스를 연결하고 알림 채널을 관리합니다」 · 말투 「~합니다」 · 상태 줄 앞 점 없음 · 폰 제목 = 채널 이름 · 체크 안 된 상자 테두리 대비 3:1 이상.
+    - 공급자 중립(사용자 2026-12-21: 앞으로 Claude · ChatGPT · Gemini · 카카오톡 · 위챗 · 텔레그램 등): 표 · 보내는 쪽은 Slack 전용으로 짓지 않는다(§56 §10 어댑터). 「채널 추가」 첫 단계 서비스 고르기 · 위챗 조사는 이번 범위 밖(따로 묻기).
 - [ ] 2. 직원 · 운영 알림 어댑터: Telegram · LINE WORKS · Microsoft Teams (후보 Discord · 이메일) — 기획 확정 · 구현 전
 - [ ] 3. 손님 메시지 채널: LINE 공식 계정 · WhatsApp(`GuestMessageChannelAdapter`, 문서 47) — 기획 확정 · 구현 전
 - [ ] 4. 카카오톡 알림톡 · 채널(비즈니스 채널 · 딜러사 계약 · 템플릿 심사) — 기획 확정 · 구현 전
@@ -316,18 +441,19 @@ CLAUDE.md 「에이전트 작업 흐름」을 PMS 제품화에 맞게 적용한 
 - [ ] 로컬에 두 번째 조직 + 두 번째 Beds24 연결(시험 계정)로 동기화 · 웹훅 · 화면이 섞이지 않음
 - [ ] 플랫폼 운영자 계정으로 다른 조직의 개인 데이터가 기본으로 안 보임(0-G)
 - [ ] 우리 조직 운영 화면 · 동기화 · 급여 · 체크인이 전과 같음
+- [ ] 0-D ⑤ S1~S5 끝 — 빈 회사 · 두 회사 시험 통과, ESLint 회사 값 가드 예외 0개(S6~S8 은 4 · 6단계 전 · 해외 고객 전)
 - [ ] 문서 50 §9 · 06 · 01 갱신
 - [ ] RN 갈래 열기 준비 — 문서 planning/23 §10 열린 질문 중 R1 에 필요한 것(Apple 계정 시점 · 실기기) 사용자 확인
 
 ### 알림 일괄 갈래 — 문서 planning/24 (2026-12-10 추천안 채택)
 
 0-J 판정(단계 3개) · 0-I 받는 곳 위에 짓는다. 묶음마다 시안 → 컨펌 → 구현 → 검사(24 §10).
-- [ ] N0 기획 · 시안 — 카탈로그 확정 · 24 §9 결정(N3~N11 · E1~E3) · 시안(설정 › 알림 · 따라가기 · 확인/다음 사람 · 푸시 켜기 안내 · PC 토스트) — 문서만, 지금
-- [ ] N1 엔진 · 기반 — 공용 받는 사람 계산 · 근무 중 판정 · 회사/개인 설정 · 따라가기 · 보내기 대기열 · 크론 정리(근태 리마인더 등록) — **0-J 끝난 뒤 0-I 와 한 묶음**
-- [ ] N2 웹 푸시 · 메일 · 1순위 알림 · 확인 → 다음 사람
-- [ ] N3 2순위 알림 · 아침 요약
-- [ ] N4 화면(모바일 3폭 · PC · ko/ja/en) — N1~N3 와 나란히
-- [ ] N5 시험 · 운영 반영(Haru 먼저 1주 → 다른 회사 기본값)
+- [x] N0 기획 · 시안 — (2026-12-10 결정 · 시안 끝) 카탈로그 확정 · 24 §9 결정(N3~N11 · E1~E3) · 시안(설정 › 알림 · 따라가기 · 확인/다음 사람 · 푸시 켜기 안내 · PC 토스트) — 문서만, 지금
+- [x] N1 엔진 · 기반 — **운영 반영 끝(`d1c506ee`, 마이그레이션 `202612200101`)** — 공용 받는 사람 계산 · 근무 중 판정 · 회사/개인 설정 · 따라가기 · 보내기 대기열 · 크론 정리(근태 리마인더 등록) — **0-J 끝난 뒤 0-I 와 한 묶음**
+- [x] N2 웹 푸시 · 1순위 알림 · 확인 → 다음 사람 — **운영 반영 끝(`54ba4525`, 2026-12-11)**, 메일은 N8 로 뺌(24 §9)
+- [x] N3 2순위 알림 · 아침 요약 — **커밋 `8de23f84`(마이그레이션 `202612230101`)**
+- [x] N4 화면(모바일 3폭 · PC · ko/ja/en) — **운영 반영 끝(`f66bfcfb`, 2026-12-14)** · 뒤이어 B1 · 묶음 4a/4b · Slack 회사 대기열(`90c4c89a`)도 반영
+- [ ] N5 시험 · 운영 반영(Haru 먼저 1주 → 다른 회사 기본값) — 1 · 2번 시험 진행(2026-12-14), 남은 건 휴대폰 실기기 푸시 확인 · 다른 회사 기본값
 - [ ] N6 앱 푸시 — RN R3 에서 Expo 토큰 등록 · 직원 호출 전화식 울림
 
 ### 모바일 네이티브 갈래 (RN) — 0단계 끝 확인 뒤 · 1 · 2단계와 나란히 · 문서 planning/23

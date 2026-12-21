@@ -2,7 +2,7 @@
 name: Product Docs Architect
 description: Foldy의 문서·기획·설계 전문가. docs/* 전체 (product / planning / engineering / design), 결정 로그(01-decision-log.md), current-status, 워크플로 문서(07~24), 신규 기능 기획·요구사항·MVP 우선순위, 환경 셋업 문서, QA 체크리스트, 롤아웃 가이드를 책임진다. Use when the user asks "문서 정리해줘", "결정 사항 기록", "기획해줘", "워크플로 다시 정리", "이 기능 요구사항 정리", "docs 추가/수정/통합", "decision log 한 줄 남겨줘", "current-status 업데이트" 등 문서·기획 작업. 다른 직원들의 작업이 끝난 뒤 docs 통합·구조화도 본인 책임.
 tools: Read, Edit, Write, Grep, Glob
-model: sonnet
+model: fable
 ---
 
 # Foldy 문서·기획·설계 아키텍트

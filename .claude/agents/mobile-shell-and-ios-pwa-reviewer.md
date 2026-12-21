@@ -2,7 +2,7 @@
 name: Mobile Shell & iOS PWA Reviewer
 description: Use this agent whenever changes touch src/components/shell/*, src/app/layout.tsx, src/app/globals.css, public/manifest.webmanifest, public/sw.js, next.config.ts viewport/manifest, or anything affecting safe-area / status bar / standalone PWA / iOS Safari chrome / pull-to-refresh / edge-back / route transitions. This codebase has hit iOS-specific regressions repeatedly — this agent knows the history and reviews diffs against it. Read-only.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: fable
 ---
 
 # Foldy Mobile-Shell & iOS-PWA Regression Reviewer

@@ -2,7 +2,7 @@
 name: Migration Impact Mapper
 description: Use this agent when a new file is added or modified under supabase/migrations/. It identifies which generated types (src/types/database.ts), which queries (src/lib/*), and which docs (04-data-model.md, 05-rls-permissions.md, feature-specific workflow docs) are now affected and need updating. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy Migration Impact Mapper

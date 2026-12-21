@@ -167,25 +167,24 @@ destructive actions that are not undoable. No soft delete for other entities wit
 
 ## Working Style
 
-### Model choice · token saving (2026-10-26, 3단계 2026-11-15 사용자 지시)
+### Model choice · token saving (2026-10-26 · 3단계 2026-11-15 · **모든 에이전트 Fable 2026-12-21** 사용자 지시)
 
-**Only three models: Sonnet · Opus · Fable. Haiku is not used.** Full rules: `docs/planning/05-ai-collaboration-rules.md` → 「모델 고르기」.
+**Every agent runs on Fable — the newest Fable release (2026-12-21).** Haiku is never used. Full rules:
+`docs/planning/05-ai-collaboration-rules.md` → 「모델 고르기」.
 
-- **Sonnet** (simple work — default): lookups, i18n / doc-sync checks, mechanical edits, copy / color tweaks, scoped
-  single-area implementation, confirmed bug fixes, area reviews, tests, docs.
-- **Opus** (important work): permissions / RLS, migrations, Beds24, payroll / leave math, unclear debugging, cross-area
-  design, final regression review, the lead for normal tasks.
-- **Fable** (very hard work only — occasional, most expensive): what Opus failed on or is likely to get wrong — hidden
-  root causes, large cross-area redesigns, concurrency / data-integrity puzzles, high-stakes calls. Unsure between Opus
-  and Fable → start with Opus and escalate only that piece.
-- Enforced in `.claude/settings.json`: `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (an agent with no model runs on Sonnet —
-  pass `model: "opus"` / `"fable"` explicitly when the work needs it), a PreToolUse hook that denies `model: "haiku"`.
-  Agent frontmatter models (`.claude/agents/*.md`) still win.
-- Pick the lead's model at task start; don't switch mid-task (prompt cache is per model). Lighter models get only
-  self-contained work; follow-ups stay with you or the same agent (`SendMessage`).
-- Delegate broad reading; do small known lookups yourself. Narrow briefs with file ownership; short `path:line`
-  reports; don't re-read what an agent verified; read big files by grep + offset; tail command output; one
-  `npm run build` at the end.
+- Foldy is a product, so quality wins over agent cost. Implementation, review, audit, lookup and doc agents all run on
+  **Fable**. The old Sonnet / Opus / Fable split (2026-11-15 ~ 12-20) is retired.
+- Use the alias `model: "fable"`, never a pinned id. The alias follows the newest Fable the installed Claude Code
+  knows. The user asked for **Fable 5.3** (2026-12-21), but Claude Code 2.1.353 does not recognise `claude-fable-5-3`
+  yet, so `fable` = `claude-fable-5-2` for now. When an update brings 5.3, run `claude update` and recheck with
+  `claude -p --model fable "Reply only with your exact model id."`. No doc change is needed.
+- Enforced in `.claude/settings.json`: `CLAUDE_CODE_SUBAGENT_MODEL=fable` (an agent with no model runs on Fable) and
+  a PreToolUse hook that denies `model: "haiku"`. Every `.claude/agents/*.md` frontmatter says `model: fable`.
+- The main session is picked with `/model` at task start (Fable recommended). Don't switch mid-task: the prompt
+  cache is per model. Follow-ups stay with the same agent (`SendMessage`).
+- Still save tokens: delegate broad reading; do small known lookups yourself. Narrow briefs with file ownership;
+  short `path:line` reports; don't re-read what an agent verified; read big files by grep + offset; tail command
+  output; one `npm run build` at the end.
 
 ### Agent pipeline for every task (ABSOLUTE, 2026-11-03)
 

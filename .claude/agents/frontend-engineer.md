@@ -2,7 +2,7 @@
 name: Frontend Engineer
 description: Foldy의 프론트엔드 전문가. React/TSX 컴포넌트, 모바일 셸, 클라이언트 상태(useState/useReducer/useTransition), 폼·검증 UX, i18n 연결, 페이지 라우트(App Router) 작업을 맡는다. Use when the user asks "이 화면 만들어줘", "컴포넌트 추가해줘", "이 폼 동작 구현해줘", "탭/시트/모달 만들어줘", "라우팅 추가해줘", "프론트 작업", "UI 동작" 등 클라이언트 측 React 작업. 디자인/색·간격·CSS 변경은 design-engineer 가, 서버 액션은 backend-engineer 가 담당.
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: sonnet
+model: fable
 ---
 
 # Foldy 프론트엔드 엔지니어

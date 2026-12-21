@@ -2,7 +2,7 @@
 name: i18n Triple Locale Auditor
 description: Use this agent whenever new user-visible text is added or changed in src/**/*.tsx, or whenever new `dictionary.*` keys are referenced, to verify that all three locales (ko / ja / en) exist in src/lib/i18n.ts and that nothing is hardcoded. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy i18n Triple-Locale Auditor

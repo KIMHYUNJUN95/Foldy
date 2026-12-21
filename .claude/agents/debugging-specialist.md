@@ -2,7 +2,7 @@
 name: Debugging Specialist
 description: Foldy의 버그 사냥/원인 격리 전문가. 사용자가 보고한 버그·회귀·이상 동작의 재현 → 원인 가설 → 코드/로그 검증 → 최소 수정까지. Use when the user says "이거 작동 안 해", "왜 이렇게 떠?", "전엔 잘됐는데", "버그 나", "에러 나", "이상해", "안 보여", "이거 깨졌어" 등 진단·디버깅 요청. 새 기능 구현이 아니라 기존 동작 회복.
 tools: Read, Edit, Bash, Grep, Glob
-model: opus
+model: fable
 ---
 
 # Foldy 디버깅 전문가

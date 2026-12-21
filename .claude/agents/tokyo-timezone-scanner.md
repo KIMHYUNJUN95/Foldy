@@ -2,7 +2,7 @@
 name: Tokyo Timezone Scanner
 description: Use this agent when the diff touches date/time logic anywhere (cleaning dates, calendar, orders delivery date, attendance operating-date, payroll month boundaries, history filters, midnight-crossing handling). It scans for UTC-based date slicing that bypasses the project's Tokyo operating-date helpers. Read-only.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: fable
 ---
 
 # Foldy Tokyo-Timezone Scanner

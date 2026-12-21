@@ -2,7 +2,7 @@
 name: Backend Engineer
 description: Foldy의 백엔드 전문가. 서버 액션, src/lib/* 도메인 헬퍼, Supabase 통합, 서버 측 검증/권한 게이트, 알림·웹훅·서버 라우트(API/route handler) 작업을 맡는다. Use when the user asks "서버 액션 만들어줘", "이 API 로직 구현해줘", "서버 측 검증 추가해줘", "알림 보내는 로직 짜줘", "RLS 우회 로직 점검해줘", "백엔드로 처리해줘" 등 서버/DB 통신/권한/비즈니스 로직 작업. 단순 schema 변경은 database-engineer 가, 마이그레이션-only 작업도 database-engineer 가, 클라이언트 UI 는 frontend-engineer 가 담당.
 tools: Read, Edit, Write, Bash, Grep, Glob
-model: opus
+model: fable
 ---
 
 # Foldy 백엔드 엔지니어

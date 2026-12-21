@@ -326,6 +326,22 @@ try {
       await page.waitForTimeout(surface === "sheet" ? 800 : 200);
       const { top, bottom } = await field.evaluate(el => el.getBoundingClientRect().toJSON());
       if (top < -1 || bottom > height - inset + 1) throw Error([surface,type,width,top,bottom,height-inset].join(" "));
+      if (surface === "sheet" && width === 430) {
+        const calls = await field.evaluate(async el => {
+          const original = el.scrollIntoView;
+          let count = 0;
+          el.scrollIntoView = function(options) { count++; original.call(this, options); };
+          try {
+            el.blur();
+            el.focus();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            return count;
+          } finally {
+            delete el.scrollIntoView;
+          }
+        });
+        if (calls !== 1) throw Error("시트 재포커스 스크롤 횟수 " + calls);
+      }
       await page.evaluate(() => window.dispatchEvent(new Event("keyboardDidHide")));
       await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--keyboard-inset") === "0px");
     }

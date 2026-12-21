@@ -22,11 +22,14 @@ it("Capacitor가 보내는 표시·높이 변경·닫기와 구독 해제를 처
   const stop = observeIOSKeyboard(host, value => heights.push(value));
   const send = (type: string, keyboardHeight?: number) => host.dispatchEvent(Object.assign(new Event(type), { keyboardHeight }));
   send("keyboardWillShow", 310);
+  send("keyboardDidShow", 310);
   send("keyboardDidShow", 345);
   send("keyboardWillShow", Number.NaN);
   send("keyboardWillHide");
   send("keyboardDidHide");
+  send("keyboardDidShow", 345);
+  send("keyboardDidHide");
   stop();
   send("keyboardWillShow", 333);
-  expect(heights).toEqual([310, 345, 0, 0]);
+  expect(heights).toEqual([310, 345, 0, 345, 0]);
 });

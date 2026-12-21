@@ -1,3 +1,5 @@
+export const SHEET_KEYBOARD_RESIZE = "foldy:sheet-keyboard-resize";
+
 // iOS KeyboardResize.None에서는 visualViewport가 줄지 않을 수도 있다.
 // 같은 키보드가 두 경로에 잡혀도 가려지는 높이를 더하지 않는다.
 export function keyboardViewport(
@@ -16,11 +18,18 @@ export function keyboardViewport(
 
 // Capacitor Keyboard.m은 window 이벤트 자체에 keyboardHeight를 넣는다.
 export function observeIOSKeyboard(host: EventTarget, change: (height: number) => void) {
+  // Will과 Did 사이에 높이가 달라질 수 있어 이벤트 이름 대신 직전 높이만 비교한다.
+  let previous: number | undefined;
+  const publish = (height: number) => {
+    if (previous === height) return;
+    previous = height;
+    change(height);
+  };
   const show = (event: Event) => {
     const value = "keyboardHeight" in event && event.keyboardHeight;
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) change(value);
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) publish(value);
   };
-  const hide = () => change(0);
+  const hide = () => publish(0);
   const events = { keyboardWillShow: show, keyboardDidShow: show, keyboardWillHide: hide, keyboardDidHide: hide };
   for (const [name, handler] of Object.entries(events)) host.addEventListener(name, handler);
   return () => {

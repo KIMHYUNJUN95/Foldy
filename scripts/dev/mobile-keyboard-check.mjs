@@ -113,6 +113,19 @@ try {
     }
     const field=page.locator(".gm-field__input");
     await field.waitFor().catch(e=>{throw Error(failures.join(",")||e.message)});
+    if (width === 430) {
+      const changes = await page.evaluate(() => {
+        const heights = [];
+        const record = () => heights.push(document.documentElement.style.getPropertyValue("--foldy-ios-keyboard-height"));
+        window.addEventListener("foldy:ios-keyboard", record);
+        window.keyboard(310);
+        window.keyboard(345);
+        window.keyboard(0);
+        window.removeEventListener("foldy:ios-keyboard", record);
+        return heights;
+      });
+      assert.deepEqual(changes, ["310", "345", "0"]);
+    }
     if (width === 390) {
       await field.fill("작성 중");
       await page.evaluate(()=>{ window.writer="colleague"; window.draw(); });

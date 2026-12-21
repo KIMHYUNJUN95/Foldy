@@ -117,7 +117,13 @@ try {
       const scroll = p.locator("[data-shell-scroll]");
       const checkEdge = async (expected) => {
         await wait(490);
-        const actual = await p.locator(".gm-mfoot").evaluate(el => innerHeight - el.getBoundingClientRect().bottom);
+        const { actual, color, filter } = await p.locator(".gm-mfoot").evaluate(el => {
+          const style = getComputedStyle(el);
+          return { actual: innerHeight - el.getBoundingClientRect().bottom,
+            color: style.backgroundColor, filter: style.backdropFilter };
+        });
+        assert.equal(color, "rgb(255, 255, 255)");
+        assert.equal(filter, "none");
         assert.ok(Math.abs(actual-expected)<1, JSON.stringify({expected,actual}));
       };
       await checkEdge(92);

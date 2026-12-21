@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { keyboardViewport, observeIOSKeyboard } from "@/lib/keyboard-viewport";
+import { keyboardViewport, observeIOSKeyboard, SHEET_KEYBOARD_RESIZE } from "@/lib/keyboard-viewport";
 import { hasNativePlugin, nativePlatform } from "@/lib/native-app";
 
 /**
@@ -33,11 +33,6 @@ export function KeyboardInsetSync() {
 
     const reveal = () => {
       const field = document.activeElement;
-      if (nativeHeight && field?.closest("[data-sheet]") && field.matches("input, textarea, select, [contenteditable=true]")) {
-        clearSpace();
-        field.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        return;
-      }
       if (
         !field?.matches(
           "textarea, input:not([type]), input:is([type=text],[type=search],[type=password],[type=email],[type=tel],[type=url],[type=number]), [contenteditable=true]",
@@ -109,18 +104,30 @@ export function KeyboardInsetSync() {
       visibleTop = bounds.top;
       visibleBottom = bounds.bottom;
       const keyboardOpen = visibleTop > 0 || visibleBottom < window.innerHeight - 1;
-      const inset = window.innerHeight - visibleBottom;
+      const inset = Math.round(window.innerHeight - visibleBottom);
+      const previousInset = root.style.getPropertyValue("--keyboard-inset");
       // useThreadFollow와 같은 하단 80px 기준. 여백이 늘기 전 맨 아래였을 때만 마지막 말을 따라간다.
-      const thread = keyboardOpen && Math.round(inset) > (parseFloat(root.style.getPropertyValue("--keyboard-inset")) || 0)
+      const thread = keyboardOpen && inset > (parseFloat(previousInset) || 0)
         ? document.activeElement?.closest(".gm-mthread")?.closest<HTMLElement>("[data-shell-scroll]")
         : null;
       const following = thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 80;
-      root.style.setProperty("--keyboard-inset", Math.round(inset) + "px");
-      root.style.setProperty("--keyboard-viewport-height", visibleBottom - visibleTop + "px");
+      // 높이가 같아도 포커스가 옮겨졌을 수 있으므로 입력칸 노출 검사는 계속한다.
+      if (previousInset !== inset + "px") root.style.setProperty("--keyboard-inset", inset + "px");
+      const room = visibleBottom - visibleTop + "px";
+      if (root.style.getPropertyValue("--keyboard-viewport-height") !== room) {
+        root.style.setProperty("--keyboard-viewport-height", room);
+      }
       if (thread && following) thread.scrollTop = thread.scrollHeight;
       // 사용자가 직접 스크롤할 때는 기존 포커스 확인만 유지한다.
       if (keyboardOpen && event?.type === "scroll") return;
       clearTimeout(timer);
+      // 시트의 포커스·크기 변경은 맨 위 BottomSheet의 타이머 하나로 합친다.
+      const sheet = nativeHeight && keyboardOpen ? document.activeElement?.closest("[data-sheet]") : null;
+      if (sheet) {
+        clearSpace();
+        sheet.dispatchEvent(new Event(SHEET_KEYBOARD_RESIZE));
+        return;
+      }
       if (keyboardOpen) timer = setTimeout(reveal, 120);
       else clearSpace();
     };

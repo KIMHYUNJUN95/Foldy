@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { SHEET_KEYBOARD_RESIZE } from "@/lib/keyboard-viewport";
 import { PANEL_EASE, panelMotion } from "@/lib/panel-motion";
 import { cn } from "@/lib/utils";
 import { requestSwipeRate } from "@/lib/swipe-back/refresh-rate";
@@ -320,12 +321,14 @@ export function BottomSheet({
     const onResize = () => schedule(120);
     sheet.addEventListener("focusin", onFocusIn);
     sheet.addEventListener("focusout", cancel);
+    sheet.addEventListener(SHEET_KEYBOARD_RESIZE, onResize);
     viewport?.addEventListener("resize", onResize);
     if (sheet.contains(document.activeElement)) onFocusIn();
     return () => {
       cancel();
       sheet.removeEventListener("focusin", onFocusIn);
       sheet.removeEventListener("focusout", cancel);
+      sheet.removeEventListener(SHEET_KEYBOARD_RESIZE, onResize);
       viewport?.removeEventListener("resize", onResize);
     };
   }, [closing, id]);

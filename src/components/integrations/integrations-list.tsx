@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import type { Beds24IntegrationStatusView } from "@/actions/beds24-integration";
 import {
@@ -8,6 +9,7 @@ import {
   rowTone,
   slackAutomationTone,
   slackTargetTone,
+  slackWorkspaceTone,
   type IntegrationRowTone,
   type SlackRowFocus,
 } from "@/lib/integrations/status-rules";
@@ -25,6 +27,18 @@ import { ServiceLogo, ServiceVia, ToneLabel, type IntegrationsCopy } from "./sha
 
 export type IntegrationItem = "slack" | "beds24";
 
+/** 알림 채널 한 줄(0-I ①) — 이름 · 받는 알림 수 · 마지막 발송 · 상태. */
+export type ChannelListRow = { id: string; name: string; count: number; lastSent: string | null; tone: IntegrationRowTone };
+export type ChannelListProps = {
+  rows: ChannelListRow[];
+  /** 채널 상세 주소의 앞부분 — 뒤에 채널 id 를 붙인다. */
+  hrefBase: string;
+  selectedId?: string | null;
+  /** 「채널 추가」 — PC 는 링크, 모바일은 시트를 여는 단추. 바꿀 권한이 없으면 null. */
+  addSlot: ReactNode;
+  failed: boolean;
+};
+
 type Row = { key: string; item: IntegrationItem; kind: "slack" | "beds24"; title: string; hint: string; tone: IntegrationRowTone };
 
 export function IntegrationsList({
@@ -35,6 +49,7 @@ export function IntegrationsList({
   hrefFor,
   selected,
   focus = null,
+  channels,
   slackFailed = false,
   beds24Failed = false,
 }: {
@@ -49,6 +64,8 @@ export function IntegrationsList({
   selected?: IntegrationItem | null;
   /** Slack 세 줄 중 누른 줄(`?focus=`) — 이 줄만 칠한다. 없으면 Slack 줄은 칠하지 않는다. */
   focus?: SlackRowFocus | null;
+  /** 주면 「알림 보내기」 세 줄 대신 「알림 채널」 묶음을 그린다(0-I ①). Slack 연결 자체는 맨 아래 한 줄로 연다. */
+  channels?: ChannelListProps;
 }) {
   const slackView = slack ?? { connection: null, targets: [], webhooks: [] };
   const autoTargets = automationTargets(slackView, automationTargetNames);
@@ -61,18 +78,64 @@ export function IntegrationsList({
 
   return (
     <div className="itg-groups">
-      <section className="itg-group" aria-labelledby="itg-group-notify">
-        <h2 id="itg-group-notify">
-          {copy.groupNotify}
-          {" "}
-          <ServiceVia kind="slack" name={copy.slackName} />
-        </h2>
-        <div className="itg-rows">
-          {notifyRows.map((row) => (
-            <ListRow key={row.key} row={row} copy={copy} href={slackRowHref(hrefFor.slack, row.key)} on={isIntegrationRowSelected(row, selected, focus)} />
-          ))}
-        </div>
-      </section>
+      {channels ? (
+        <section className="itg-group" aria-labelledby="itg-group-notify">
+          <h2 id="itg-group-notify">
+            {copy.channels.group}
+            {" "}
+            <ServiceVia kind="slack" name={copy.slackName} />
+          </h2>
+          {channels.failed ? (
+            <p className="itg-alert" role="status">
+              {copy.channels.loadFailed}
+            </p>
+          ) : channels.rows.length === 0 ? (
+            <div className="itg-empty">
+              <b>{copy.channels.empty}</b>
+              <span>{copy.channels.emptyHint}</span>
+            </div>
+          ) : null}
+          <div className="itg-rows">
+            {channels.rows.map((row) => {
+              const on = channels.selectedId === row.id;
+              return (
+                <Link className={`itg-row${on ? " on" : ""}`} href={`${channels.hrefBase}${row.id}`} aria-current={on ? "true" : undefined} key={row.id}>
+                  <ServiceLogo kind="slack" />
+                  <span className="itg-row__t">
+                    <b>{row.name}</b>
+                    <span>
+                      {row.count > 0 ? copy.channels.rowCount.replace("{n}", String(row.count)) : copy.channels.rowCountNone}
+                      {" · "}
+                      {row.lastSent ? copy.channels.lastSent.replace("{when}", row.lastSent) : copy.channels.neverSent}
+                    </span>
+                  </span>
+                  <ToneLabel tone={row.tone} copy={copy} />
+                </Link>
+              );
+            })}
+            <ListRow
+              row={{ key: "manage", item: "slack", kind: "slack", title: copy.channels.manageSlack, hint: copy.channels.manageSlackHint, tone: rowTone(slackFailed, () => slackWorkspaceTone(slackView)) }}
+              copy={copy}
+              href={hrefFor.slack}
+              on={selected === "slack"}
+            />
+          </div>
+          {channels.addSlot ? <div className="itg-actions itg-group__act">{channels.addSlot}</div> : null}
+        </section>
+      ) : (
+        <section className="itg-group" aria-labelledby="itg-group-notify">
+          <h2 id="itg-group-notify">
+            {copy.groupNotify}
+            {" "}
+            <ServiceVia kind="slack" name={copy.slackName} />
+          </h2>
+          <div className="itg-rows">
+            {notifyRows.map((row) => (
+              <ListRow key={row.key} row={row} copy={copy} href={slackRowHref(hrefFor.slack, row.key)} on={isIntegrationRowSelected(row, selected, focus)} />
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="itg-group" aria-labelledby="itg-group-booking">
         <h2 id="itg-group-booking">{copy.groupBooking}</h2>

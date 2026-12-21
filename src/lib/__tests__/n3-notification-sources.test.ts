@@ -276,6 +276,17 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
     checkOutDate: "2026-12-20",
   },
   "attendance.late": { eventKey: "attendance.late", dayKey: "2026-12-16", userId: "u1", personName: "Kim", startTime: "09:00" },
+  "reservation.cancelled": { eventKey: "reservation.cancelled", reservationId: "r-1", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-20" },
+  "system.automation_failed": {
+    eventKey: "system.automation_failed",
+    kind: "not_sent",
+    detail: { kind: "not_sent", jobKey: "daily_report", date: "2026-12-16" },
+  },
+  "system.health_alert": {
+    eventKey: "system.health_alert",
+    kind: "reviews_stale",
+    detail: { kind: "reviews_stale", key: "health:reviews_stale:x", lastAt: "2026-12-10T00:00:00Z", days: 6 },
+  },
 };
 
 describe("N3 화면 글 — ko · ja · en", () => {

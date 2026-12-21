@@ -1,4 +1,4 @@
-import type { Database } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 
 /** 웹 푸시: 사람 한 명(회사 안)의 구독 상한 — 저장(src/actions/push-subscriptions.ts) · 보내기(web-push-sender.ts)가 같이 쓴다. */
 export const PUSH_SUBSCRIPTIONS_PER_USER = 10;
@@ -323,6 +323,10 @@ export type N3NotificationPayload =
   | { eventKey: "announcement.published"; announcementId: string; announcementTitle: string }
   | { eventKey: "board.new_post"; postId: string; postTitle: string }
   | { eventKey: "reservation.new"; reservationId: string; buildingName: string; roomLabel: string; checkInDate: string }
+  | { eventKey: "reservation.cancelled"; reservationId: string; buildingName: string; roomLabel: string; checkInDate: string }
+  /** `kind` = 실패 종류 코드 · `detail` = 채널 글을 다시 만들 재료(자동화 `AutomationFailure` / `HealthAlert` 그대로). 앱 안 글에는 쓰지 않는다. */
+  | { eventKey: "system.automation_failed"; kind: string; detail: { [key: string]: Json | undefined } }
+  | { eventKey: "system.health_alert"; kind: string; detail: { [key: string]: Json | undefined } }
   | {
       eventKey: "checkin.completed";
       stayId: string;
@@ -419,6 +423,9 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "announcement.published",
   "board.new_post",
   "reservation.new",
+  "reservation.cancelled",
+  "system.automation_failed",
+  "system.health_alert",
   "checkin.completed",
   "checkout.completed",
   "attendance.late",
@@ -504,7 +511,11 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.announcementId) && str(p.announcementTitle);
     case "board.new_post":
       return str(p.postId) && str(p.postTitle);
+    case "system.automation_failed":
+    case "system.health_alert":
+      return str(p.kind) && isRecord(p.detail);
     case "reservation.new":
+    case "reservation.cancelled":
       return str(p.reservationId) && str(p.buildingName) && str(p.roomLabel) && str(p.checkInDate);
     case "checkin.completed":
       return str(p.stayId) && str(p.buildingName) && str(p.roomLabel) && num(p.roomCount) && str(p.checkInDate);

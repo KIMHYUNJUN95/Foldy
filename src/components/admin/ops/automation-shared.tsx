@@ -1,10 +1,11 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown } from "lucide-react";
 import { effectiveDestinations, effectiveMessageCount } from "@/lib/automation/enable-guard";
 import { previewAutomationMessage } from "@/actions/ops-automation";
 import { actionResult } from "@/lib/action-result";
 import type { AutomationJobView, AutomationPageData, AutomationRunView } from "@/lib/automation/console-data";
 import type { AutomationJobKey, AutomationLocale } from "@/lib/automation/jobs";
-import type { AlertCard } from "@/lib/automation/messages";
+import { previewStamp } from "@/lib/automation/preview-stamp";
 import { nextScheduledSend, tokyoClock } from "@/lib/automation/schedule";
 import type { Dictionary } from "@/lib/i18n";
 import { ymdShift } from "@/lib/tokyo-date";
@@ -119,14 +120,9 @@ export function gateLine(data: AutomationPageData, w: AutomationWhiteCopy): { cl
       : { cls: "is-bad", text: fill(w.dataStale, { h: Math.round((data.gate.ageMinutes ?? 0) / 60) }) };
 }
 
-export function eventLineOf(jobKey: AutomationJobKey, w: AutomationWhiteCopy) {
-  return w.eventLine[jobKey as keyof AutomationWhiteCopy["eventLine"]] ?? "";
-}
-
-/** 목록 둘째 줄 — 매일 06:30 · 다음 내일 06:30 / 매일 07:00 · 정정본 18:00까지 / 예약이 취소될 때마다. */
+/** 목록 둘째 줄 — 매일 06:30 · 다음 내일 06:30 / 매일 07:00 · 정정본 18:00까지. */
 export function scheduleLineOf(item: AutomationJobView, copy: AutomationCopy, today: string, now: Date | null) {
   const w = copy.white;
-  if (item.kind !== "scheduled") return eventLineOf(item.jobKey, w);
   const base = fill(copy.whenDaily, { time: item.sendTime });
   if (!item.enabled) return base;
   if (item.jobKey === "cleaning_list" && item.settings.resend.enabled) {
@@ -136,18 +132,17 @@ export function scheduleLineOf(item: AutomationJobView, copy: AutomationCopy, to
   return next ? `${base} · ${fill(w.nextAt, { at: relWhen(next, today, w) })}` : base;
 }
 
-/** 목록 셋째 줄 — 마지막 결과. 실패 알림은 오늘 것이 없으면 「오늘 실패 없음」. */
+/** 목록 셋째 줄 — 마지막 결과. */
 export function lastLineOf(item: AutomationJobView, copy: AutomationCopy, today: string): { text: string; status: RunStatus | null } {
   const w = copy.white;
   const last = item.runs[0];
-  if (item.jobKey === "failure_alert" && (!last || tokyoDayOf(last.createdAt) !== today)) return { status: null, text: w.failureNone };
   if (!last) return { status: null, text: copy.noRuns };
   return { status: last.status, text: relWhen(last.createdAt, today, w) };
 }
 
 export const messageCountOf = (job: AutomationJobView, channelKeys: readonly string[]) => effectiveMessageCount(job.destinations, channelKeys);
 
-/** 상세 머리 둘째 줄의 받는 곳 — 받는 곳 DAILY_REPORT (한국어) / 받는 곳 2곳 · 메시지 3통. 연결된 채널만 센다(확인 창 숫자와 같은 기준). */
+/** 상세 머리 둘째 줄의 받는 채널 — 받는 채널 DAILY_REPORT (한국어) / 받는 채널 2곳 · 메시지 3통 / 받는 채널 없음. 연결된 채널만 센다(확인 창 숫자와 같은 기준). */
 export function destLineOf(job: AutomationJobView, w: AutomationWhiteCopy, channelKeys: readonly string[]) {
   const sent = effectiveDestinations(job.destinations, channelKeys);
   return sent.length === 0
@@ -200,7 +195,6 @@ export function todayRunPoints(jobs: AutomationJobView[], today: string) {
 export function upcomingSends(jobs: AutomationJobView[], now: Date | null) {
   if (!now) return [];
   return jobs
-    .filter((item) => item.kind === "scheduled")
     .map((item) => ({ at: nextScheduledSend(item, now), jobKey: item.jobKey }))
     .filter((item): item is { at: Date; jobKey: AutomationJobKey } => item.at !== null)
     .sort((a, b) => a.at.getTime() - b.at.getTime())
@@ -218,22 +212,15 @@ export const previewDefaultDate = (job: AutomationJobView, data: AutomationPageD
  * 청소 명단은 이미 보냈으면 정정본으로(서버 `correction` — 담당자 탭의 정정본 보내기와 같은 길).
  */
 export function previewSendState(job: AutomationJobView, date: string) {
-  const timed = job.kind === "scheduled";
-  const sentRun = timed ? (job.runs.find((run) => run.targetDate === date && run.status === "sent") ?? null) : null;
-  return { asCorrection: job.jobKey === "cleaning_list" && !!sentRun, sentRun, timed };
+  const sentRun = job.runs.find((run) => run.targetDate === date && run.status === "sent") ?? null;
+  return { asCorrection: job.jobKey === "cleaning_list" && !!sentRun, sentRun };
 }
 
-/** 미리보기 아래 한 줄 — 오늘 06:30에 보냄 · 지금 보내면 *정정본*으로 나가요 / 아직 안 보냄 … / 형식 미리보기. */
+/** 미리보기 아래 한 줄 — 오늘 06:30에 보냄 · 지금 보내면 *정정본*으로 나가요 / 아직 안 보냄 …. */
 export function previewFootText(job: AutomationJobView, date: string, copy: AutomationCopy, today: string) {
   const w = copy.white;
-  const { timed, sentRun, asCorrection } = previewSendState(job, date);
-  return timed
-    ? sentRun
-      ? `${fill(w.sentAt, { when: relWhen(sentRun.createdAt, today, w) })} · ${asCorrection ? w.sendsCorrection : w.sendsAgain}`
-      : w.notSent
-    : job.jobKey === "failure_alert"
-      ? copy.preview.failureSample
-      : copy.preview.eventSample;
+  const { sentRun, asCorrection } = previewSendState(job, date);
+  return sentRun ? `${fill(w.sentAt, { when: relWhen(sentRun.createdAt, today, w) })} · ${asCorrection ? w.sendsCorrection : w.sendsAgain}` : w.notSent;
 }
 
 /** 미리보기 메시지 읽기 — 조건(자동화 · 날짜 · 언어)이 바뀌면 다시. 결과가 지금 조건의 것이 아니면 「만드는 중」. */
@@ -242,8 +229,8 @@ export function useAutomationPreview(
   date: string,
   lang: AutomationLocale,
   onError: (code: string) => void,
-): { loading: boolean; text: string | null; card: AlertCard | null } {
-  const [preview, setPreview] = useState<{ key: string; text: string | null; card: AlertCard | null } | null>(null);
+): { loading: boolean; text: string | null } {
+  const [preview, setPreview] = useState<{ key: string; text: string | null } | null>(null);
   const requestKey = `${jobKey}|${date}|${lang}`;
   // effect 안에서 상태를 미리 비우지 않는다 — 키가 다르면 「만드는 중」으로 본다.
   const loading = preview?.key !== requestKey;
@@ -253,7 +240,7 @@ export function useAutomationPreview(
     // 네트워크 끊김 · 서버 오류로 던져도 「만드는 중」에 멈추지 않게 실패 결과로 받는다.
     actionResult(() => previewAutomationMessage({ date, jobKey, locale: lang }), "save_failed").then((result) => {
       if (!alive) return;
-      setPreview({ card: result.ok ? result.card : null, key: requestKey, text: result.ok ? result.text : null });
+      setPreview({ key: requestKey, text: result.ok ? result.text : null });
       if (!result.ok) onError(result.error);
     });
     return () => {
@@ -261,23 +248,71 @@ export function useAutomationPreview(
     };
   }, [date, jobKey, lang, onError, requestKey]);
 
-  return {
-    card: loading ? null : (preview?.card ?? null),
-    loading,
-    text: loading ? null : (preview?.text ?? null),
-  };
+  return { loading, text: loading ? null : (preview?.text ?? null) };
 }
 
-/** 미리보기 메시지 머리의 시각 — 보낸 시각, 아직이면 그날 발송 시각, 이벤트형은 마지막 실행. */
-export function previewStampAt(job: AutomationJobView, date: string, today: string): Date | null {
-  const { timed, sentRun } = previewSendState(job, date);
-  return sentRun
-    ? new Date(sentRun.createdAt)
-    : timed
-      ? new Date(`${today}T${job.sendTime}:00+09:00`)
-      : job.runs[0]
-        ? new Date(job.runs[0].createdAt)
-        : null;
+/** 미리보기 메시지 머리의 시각 — 보낸 시각, 아직이면 그날 발송 시각. */
+export function previewStampAt(job: AutomationJobView, date: string, today: string, timezone: string): Date | null {
+  const { sentRun } = previewSendState(job, date);
+  return previewStamp(sentRun?.createdAt ?? null, job.sendTime, today, timezone);
+}
+
+// ── 여러 개 고르기(예약 채널 · 빼는 건물) ────────────────────────────────────
+
+/**
+ * 고른 것을 한 줄로 보여 주고, 누르면 체크 목록이 열리는 선택 칸(0-I ① — 칩 줄 대신). 모양은 `cls`(PC `atw-msel` · 모바일 `maf-msel`)가 정한다.
+ */
+export function MultiPick({
+  ariaLabel,
+  cls,
+  disabled,
+  emptyLabel,
+  onToggle,
+  options,
+  selected,
+}: {
+  ariaLabel: string;
+  cls: string;
+  disabled?: boolean;
+  emptyLabel: string;
+  onToggle: (value: string) => void;
+  options: Array<{ value: string; label: string }>;
+  selected: readonly string[];
+}) {
+  const ref = useRef<HTMLDetailsElement | null>(null);
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      const el = ref.current;
+      if (el?.open && event.target instanceof Node && !el.contains(event.target)) el.open = false;
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, []);
+  const picked = options.filter((option) => selected.includes(option.value));
+  const value = picked.length === 0 ? emptyLabel : picked.map((option) => option.label).join(" · ");
+  return (
+    <details aria-disabled={disabled || undefined} className={disabled ? `${cls} is-disabled` : cls} ref={ref}>
+      {/* 이름표와 고른 값을 함께 읽게 한다 — aria-label 만 두면 고른 값이 가려진다. 막힌 칸은 열리지 않는다. */}
+      <summary
+        aria-disabled={disabled || undefined}
+        aria-label={`${ariaLabel}: ${value}`}
+        data-press="off"
+        onClick={disabled ? (event) => event.preventDefault() : undefined}
+        tabIndex={disabled ? -1 : undefined}
+      >
+        <span className={picked.length === 0 ? "is-empty" : undefined}>{value}</span>
+        <ChevronDown aria-hidden size={16} strokeWidth={2} />
+      </summary>
+      <div aria-label={ariaLabel} className={`${cls}__menu`} role="group">
+        {options.map((option) => (
+          <label className={`${cls}__opt`} key={option.value}>
+            <input checked={selected.includes(option.value)} disabled={disabled} onChange={() => onToggle(option.value)} type="checkbox" />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 // ── 실행 기록 ─────────────────────────────────────────────────────────────

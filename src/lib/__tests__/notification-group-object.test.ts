@@ -112,6 +112,9 @@ const EVENT_CASES: Record<N3EventKey, Case[]> = {
   ],
   "attendance.clock_out": [[{ sessionId: "s", userId: "u", personName: "Kim", timeLabel: "18:02", operatingDate: D }, true]],
   "summary.morning": [[{ dayKey: D, checkins: 2 }, false]],
+  "reservation.cancelled": [[{ reservationId: "r", ...room, checkInDate: D }, true]],
+  "system.automation_failed": [[{ kind: "not_sent", detail: { kind: "not_sent", jobKey: "daily_report", date: D } }, false]],
+  "system.health_alert": [[{ kind: "reviews_stale", detail: { kind: "reviews_stale", key: "k", lastAt: "2026-12-17T00:00:00Z", days: 3 } }, false]],
 };
 const CASES = LOCALES.flatMap((locale) =>
   N3_EVENT_KEYS.flatMap((eventKey) => EVENT_CASES[eventKey].map(([payload, suffix], i) => ({ locale, eventKey, i, payload, suffix }))),

@@ -286,3 +286,17 @@
 /* HIG 다듬기 2차(2026-10-20, HIG 캔버스 A2Auto-Notes 11): 칸 이름 15 · 작은 글자(안내 · 소제목 · 저장 줄 · 발송 뒤 바뀜 등) 12 → 13. */
 .maf-l { font-size: 15px; }
 .maf-note, .maf-h, .maf-sh, .maf-dest__n span, .maf-save__t, .maf-atool__n, .maf-ar__chg, .maf-addrow span, .maf-sheet__h span, .maf-sheet .maf-sh { font-size: 13px; }
+
+/* ── 여러 개 고르는 선택 칸(예약 채널 · 빼는 건물) — 줄 안에서 펼친다 ── */
+.maf-link { color: var(--primary); font-weight: 600; text-decoration: none; }
+.maf-msel { border-radius: 12px; background: var(--maf-fill); }
+.maf-msel > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--maf-body); list-style: none; }
+.maf-msel > summary::-webkit-details-marker { display: none; }
+.maf-msel > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maf-msel > summary > span.is-empty { color: var(--maf-faint); }
+.maf-msel > summary > svg { flex: none; color: #b4b1bf; transition: transform 160ms var(--maf-ease); }
+.maf-msel[open] > summary > svg { transform: rotate(180deg); }
+.maf-msel.is-disabled > summary { opacity: .55; }
+.maf-msel__menu { padding: 0 14px 6px; }
+.maf-msel__opt { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 0.5px solid var(--separator); font-size: 15px; color: var(--maf-body); }
+.maf-msel__opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary); flex: none; }

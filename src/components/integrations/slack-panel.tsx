@@ -54,7 +54,7 @@ export function isSlackFlashCode(value: unknown): value is SlackFlashCode {
   return typeof value === "string" && (SLACK_FLASH_CODES as readonly string[]).includes(value);
 }
 
-function errorText(copy: IntegrationsCopy, code: string): string {
+export function errorText(copy: IntegrationsCopy, code: string): string {
   const map = copy.slackErrors as Record<string, string>;
   return map[code] ?? copy.slackErrors.failed;
 }
@@ -391,7 +391,7 @@ function TargetItem({
   );
 }
 
-function InviteLine({ copy, onToast }: { copy: IntegrationsCopy; onToast: (text: string, bad?: boolean) => void }) {
+export function InviteLine({ copy, onToast }: { copy: IntegrationsCopy; onToast: (text: string, bad?: boolean) => void }) {
   const line = "/invite @Foldy";
   return (
     <div className="itg-invite">
@@ -412,15 +412,22 @@ function InviteLine({ copy, onToast }: { copy: IntegrationsCopy; onToast: (text:
   );
 }
 
-function ChannelPicker({
+export function ChannelPicker({
   copy,
   currentId,
   onChoose,
   onToast,
+  allowNone = true,
+  excludeIds,
 }: {
   copy: IntegrationsCopy;
+  /** 이미 다른 자리가 쓰는 Slack 채널 id — 목록에서 뺀다(같은 채널을 두 자리에 올리지 않는다). 지금 고른 채널은 남긴다. */
+  excludeIds?: readonly string[];
+  /** false 면 「고르지 않음」 줄을 뺀다 — 알림 채널은 비울 수 없다(지우려면 연결 해제). */
+  allowNone?: boolean;
   currentId: string | null;
-  onChoose: (channelId: string | null) => void;
+  /** 둘째 값 = 고른 채널 이름(있을 때) — 부르는 쪽이 목록을 다시 읽기 전에도 이름을 보일 수 있게. */
+  onChoose: (channelId: string | null, channelName?: string) => void;
   onToast: (text: string, bad?: boolean) => void;
 }) {
   const [channels, setChannels] = useState<SlackChannelInfo[]>([]);
@@ -479,8 +486,9 @@ function ChannelPicker({
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/^#/, "");
-    return channels.filter((c) => !c.isArchived && (!q || c.name.toLowerCase().includes(q)));
-  }, [channels, query]);
+    const taken = new Set(excludeIds ?? []);
+    return channels.filter((c) => !c.isArchived && (c.id === currentId || !taken.has(c.id)) && (!q || c.name.toLowerCase().includes(q)));
+  }, [channels, query, excludeIds, currentId]);
 
   const create = () => {
     startTransition(async () => {
@@ -497,7 +505,7 @@ function ChannelPicker({
         onToast(errorText(copy, result.error), true);
         return;
       }
-      onChoose(result.channel.id);
+      onChoose(result.channel.id, result.channel.name);
     });
   };
 
@@ -512,11 +520,13 @@ function ChannelPicker({
         aria-label={copy.pickerSearch}
       />
       <div className="itg-ch-list" role="listbox" aria-label={copy.pickerTitle}>
-        <button type="button" role="option" aria-selected={currentId === null} className={`itg-ch is-none${currentId === null ? " on" : ""}`} onClick={() => onChoose(null)}>
-          {copy.pickerNone}
-        </button>
+        {allowNone ? (
+          <button type="button" role="option" aria-selected={currentId === null} className={`itg-ch is-none${currentId === null ? " on" : ""}`} onClick={() => onChoose(null)}>
+            {copy.pickerNone}
+          </button>
+        ) : null}
         {visible.map((c) => (
-          <button type="button" role="option" aria-selected={c.id === currentId} key={c.id} className={`itg-ch${c.id === currentId ? " on" : ""}`} onClick={() => onChoose(c.id)}>
+          <button type="button" role="option" aria-selected={c.id === currentId} key={c.id} className={`itg-ch${c.id === currentId ? " on" : ""}`} onClick={() => onChoose(c.id, c.name)}>
             #{c.name}
             {c.isPrivate ? <small>{copy.pickerPrivate}</small> : null}
           </button>

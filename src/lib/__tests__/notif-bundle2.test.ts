@@ -21,7 +21,7 @@ import { catalogEntry, eventKeyFromLegacy } from "@/lib/notifications/catalog";
 import { resolveAdminNotificationHref } from "@/lib/notifications/admin-href";
 import { eventNotificationText } from "@/lib/notifications/event-display";
 import { eventSource } from "@/lib/notifications/settings-model";
-import { notifyReservationNotice, planReservationNotice, type ReservationNotice } from "@/lib/notifications/sources/reservations";
+import { isFreshCancelInstant, notifyReservationNotice, planReservationNotice, type ReservationNotice } from "@/lib/notifications/sources/reservations";
 import {
   cleaningAssignmentDedupeKey,
   notifyCleaningAssignmentChanged,
@@ -77,6 +77,90 @@ beforeEach(() => {
   enqueue.mockReset();
   closeIncident.mockReset();
   enqueue.mockResolvedValue({ status: "queued", created: 1, failed: 0, pushQueued: 0 } as never);
+});
+
+describe("예약 취소(오늘 체크인이 아닌 취소) — 예전 취소 알림과 같은 규칙", () => {
+  const NOW = new Date("2026-12-16T02:00:00Z"); // 뉴욕 12-15 21:00
+  const cancelled: ReservationNotice = {
+    organizationId: ORG,
+    kind: "cancelled",
+    reservationId: "r-9",
+    propertyName: "Harbor A",
+    roomLabel: "Harbor A 201",
+    checkInDate: "2026-12-20",
+  };
+  const withPayload = (raw: unknown) => fakeService({ reservations: [{ data: { raw_payload: raw } }] }).service;
+  const sent = () => enqueue.mock.calls.map((call) => call[1].eventKey);
+
+  it("24시간 안에 취소된 예약은 알린다 · 키는 예약마다 하나 · 회사로 걸러 읽는다", async () => {
+    const { service, filters } = fakeService({ reservations: [{ data: { raw_payload: { cancelTime: "2026-12-15T20:00:00Z" } } }] });
+    await notifyReservationNotice(service, cancelled, { now: NOW });
+    expect(sent()).toEqual(["reservation.cancelled"]);
+    expect(enqueue.mock.calls[0]![1]).toMatchObject({ dedupeKey: "reservation_cancelled:r-9", buildingId: "b-1" });
+    expect(filters.some((f) => f.table === "reservations" && f.op === "eq" && f.args[0] === "organization_id" && f.args[1] === ORG)).toBe(true);
+  });
+
+  it("오래전(24시간 넘게 전)에 취소된 예약이 늦게 지나가면 알리지 않는다", async () => {
+    await notifyReservationNotice(withPayload({ cancelTime: "2026-12-14T20:00:00Z" }), cancelled, { now: NOW });
+    expect(sent()).toEqual([]);
+  });
+
+  it("취소 시각이 없으면 수정 시각으로 본다 · 둘 다 없거나 읽을 수 없으면 알리지 않는다(예전 규칙 그대로)", async () => {
+    await notifyReservationNotice(withPayload({ modifiedTime: "2026-12-16T01:00:00Z" }), cancelled, { now: NOW });
+    expect(sent()).toEqual(["reservation.cancelled"]);
+    enqueue.mockClear();
+    for (const raw of [{}, null, { cancelTime: "언젠가" }, { status: "cancelled" }]) {
+      await notifyReservationNotice(withPayload(raw), cancelled, { now: NOW });
+    }
+    await notifyReservationNotice(fakeService({ reservations: [{ data: null }] }).service, cancelled, { now: NOW });
+    await notifyReservationNotice(fakeService({ reservations: [{ error: { code: "XX000" } }] }).service, cancelled, { now: NOW });
+    expect(sent()).toEqual([]);
+  });
+
+  it("체크인이 지난 예약의 취소는 시각이 새것이어도 알리지 않는다", async () => {
+    expect(planReservationNotice({ ...cancelled, checkInDate: "2026-12-14" }, "2026-12-15")).toBeNull();
+    await notifyReservationNotice(withPayload({ cancelTime: "2026-12-16T01:00:00Z" }), { ...cancelled, checkInDate: "2026-12-14" }, { now: NOW });
+    expect(sent()).toEqual([]);
+  });
+
+  it("직원이 방금 누른 수기 취소는 원본 시각 없이도 알린다", async () => {
+    await notifyReservationNotice(withPayload({}), { ...cancelled, actorUserId: "boss" }, { now: NOW });
+    expect(sent()).toEqual(["reservation.cancelled"]);
+  });
+
+  describe("당일 취소(오늘 체크인) — 새 취소 규칙은 채널에만, 직원 알림은 예전 그대로", () => {
+    const sameDay: ReservationNotice = { ...cancelled, checkInDate: "2026-12-15" };
+    const skipFlags = () => enqueue.mock.calls.map((call) => call[1].skipChannels);
+
+    it("24시간 안에 취소된 당일 예약: 직원 · 채널 모두", async () => {
+      await notifyReservationNotice(withPayload({ cancelTime: "2026-12-15T20:00:00Z" }), sameDay, { now: NOW });
+      expect(sent()).toEqual(["reservation.same_day_cancel"]);
+      expect(enqueue.mock.calls[0]![1]).toMatchObject({ dedupeKey: "reservation_same_day_cancel:r-9" });
+      expect(skipFlags()).toEqual([undefined]);
+    });
+
+    it("오래된 취소 · 시각 모름 · 읽기 오류: 직원 알림은 그대로 가고 채널만 뺀다", async () => {
+      await notifyReservationNotice(withPayload({ cancelTime: "2026-12-14T20:00:00Z" }), sameDay, { now: NOW });
+      await notifyReservationNotice(withPayload({}), sameDay, { now: NOW });
+      await notifyReservationNotice(withPayload({ cancelTime: "언젠가" }), sameDay, { now: NOW });
+      await notifyReservationNotice(fakeService({ reservations: [{ error: { code: "XX000" } }] }).service, sameDay, { now: NOW });
+      expect(sent()).toEqual(Array(4).fill("reservation.same_day_cancel"));
+      expect(skipFlags()).toEqual([true, true, true, true]);
+    });
+
+    it("직원이 방금 누른 당일 취소는 원본 시각 없이도 채널까지 바로", async () => {
+      await notifyReservationNotice(withPayload({}), { ...sameDay, actorUserId: "boss" }, { now: NOW });
+      expect(sent()).toEqual(["reservation.same_day_cancel"]);
+      expect(skipFlags()).toEqual([undefined]);
+    });
+  });
+
+  it("순수 판정: 창은 정확히 24시간", () => {
+    expect(isFreshCancelInstant({ cancelTime: "2026-12-15T02:00:00Z" }, NOW)).toBe(true);
+    expect(isFreshCancelInstant({ cancelTime: "2026-12-15T01:59:59Z" }, NOW)).toBe(false);
+    expect(isFreshCancelInstant(undefined, NOW)).toBe(false);
+    expect(isFreshCancelInstant([], NOW)).toBe(false);
+  });
 });
 
 describe("당일 예약 — 회사 시간대 판정 · 키", () => {

@@ -17,9 +17,9 @@ import {
   withLocalizedCodes,
   type StoredJob,
 } from "@/lib/automation/data";
-import { AUTOMATION_JOB_KIND, isAutomationJobKey, isAutomationLocale, type AutomationJobKey } from "@/lib/automation/jobs";
+import { isAutomationJobKey, isAutomationLocale, type AutomationJobKey } from "@/lib/automation/jobs";
 import { buildPreview, sendJobNow } from "@/lib/automation/runner";
-import { automationBuildingLabel, type AlertCard } from "@/lib/automation/messages";
+import { automationBuildingLabel } from "@/lib/automation/messages";
 import { computeNextWake } from "@/lib/automation/schedule";
 import { mergeAutomationSave, parseSaveFields, type AutomationSaveFields } from "@/lib/automation/save-merge";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
@@ -46,7 +46,7 @@ import type { ActivityChange } from "@/lib/activity-log-model";
  */
 
 /** `room_locked` — 청소 중 · 끝남 · 미룸 · 처리 끝 방이라 더할 수 없음. `room_in_use` — 배정 · 기록이 있는 방이라 뺄 수 없음(문서 45 A16). */
-type Fail = { ok: false; error: "forbidden" | "invalid" | "conflict" | "not_found" | "save_failed" | "no_destination" | "no_sample" | "room_locked" | "room_in_use" };
+type Fail = { ok: false; error: "forbidden" | "invalid" | "conflict" | "not_found" | "save_failed" | "no_destination" | "room_locked" | "room_in_use" };
 
 async function viewer() {
   // 화면을 옮기지 않고 「권한 없음」만 돌려준다 — 모바일 판매 캘린더 · 자동화도 같은 액션을 부른다.
@@ -87,7 +87,7 @@ export async function previewAutomationMessage(input: {
   jobKey: string;
   date: string;
   locale: string;
-}): Promise<{ ok: true; text: string; sampleId: string | null; card: AlertCard | null } | Fail> {
+}): Promise<{ ok: true; text: string; sampleId: string | null } | Fail> {
   const session = await viewer();
   if (!session) return { error: "forbidden", ok: false };
   if (!isAutomationJobKey(input.jobKey) || !isAutomationLocale(input.locale) || !isYmd(input.date)) {
@@ -98,7 +98,7 @@ export async function previewAutomationMessage(input: {
       date: input.date,
       locale: input.locale,
     });
-    return { card: preview.card ?? null, ok: true, sampleId: preview.sampleId, text: preview.text };
+    return { ok: true, sampleId: preview.sampleId, text: preview.text };
   } catch (error) {
     console.error("[automation] preview failed", error instanceof Error ? error.message : error);
     return { error: "save_failed", ok: false };
@@ -336,7 +336,7 @@ export async function saveAutomationJob(
       now,
     );
     const row = {
-      next_wake_at: AUTOMATION_JOB_KIND[jobKey] === "scheduled" ? (nextWake?.toISOString() ?? null) : null,
+      next_wake_at: nextWake?.toISOString() ?? null,
       retry_until: merged.retryUntil,
       send_time: merged.sendTime,
       settings: merged.settings as unknown as Json,
@@ -482,26 +482,20 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
   }
   const current = jobs[jobKey];
   const now = new Date();
-  const nextWake =
-    AUTOMATION_JOB_KIND[jobKey] === "scheduled"
-      ? computeNextWake(
-          {
-            ...current,
-            enabled,
-            recheckEveryMinutes: current.settings.resend.debounceMinutes,
-            recheckUntil: current.settings.resend.enabled ? current.settings.resend.until : null,
-          },
-          now,
-        )
-      : null;
+  const nextWake = computeNextWake(
+    {
+      ...current,
+      enabled,
+      recheckEveryMinutes: current.settings.resend.debounceMinutes,
+      recheckUntil: current.settings.resend.enabled ? current.settings.resend.until : null,
+    },
+    now,
+  );
   // **켜짐 관련 칸만** 고친다(2026-10-26). 전에는 위에서 읽은 줄 전체(보낼 시각 · 요일 · 설정)를 다시 써서, 그 사이 다른
   // 사람이 저장한 설정을 옛 값으로 덮었다. 줄이 아직 없을 때만(처음 켜기) 기본값으로 새로 넣는다.
   const toggled = {
     enabled,
-    // 이벤트형은 켠 순간부터 본다 — 켜기 전에 바뀐 예약으로 알림이 몰려 가지 않게.
-    // 이미 켜진 것을 다시 켜면(두 탭 · 두 번 누름) 그대로 둔다 — 되돌리면 그 사이 생긴 취소를 건너뛴다(2026-12-03 점검 4e).
-    ...(AUTOMATION_JOB_KIND[jobKey] === "event" && enabled && !current.enabled ? { event_cursor: now.toISOString() } : {}),
-    // 꺼짐 → 켜짐일 때만 켠 시각을 새로 적는다 — 취소 · 당일예약 알림은 이 뒤에 생긴 일만 보낸다.
+    // 꺼짐 → 켜짐일 때만 켠 시각을 새로 적는다.
     ...(enabled && !current.enabled ? { enabled_at: now.toISOString() } : {}),
     next_wake_at: nextWake?.toISOString() ?? null,
     updated_at: now.toISOString(),

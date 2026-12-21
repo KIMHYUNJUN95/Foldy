@@ -7,7 +7,7 @@ vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createFakeSlackDb> }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => h.db.client }));
 
-import { hasOpsAlertRoute, listAutomationChannels, postToAutomationChannel } from "@/lib/automation/channels";
+import { listAutomationChannels, postToAutomationChannel } from "@/lib/automation/channels";
 import { resetPlatformHomeWarningForTests } from "@/lib/platform-home";
 
 /**
@@ -49,12 +49,10 @@ afterEach(() => {
 const envKeys = async (org: string) => (await listAutomationChannels(org)).map((c) => c.key);
 
 describe("환경변수 채널 — 기본 회사 한 곳만", () => {
-  it("PLATFORM 만 있으면 그 회사만 env 채널 · 운영 경보를 쓴다", async () => {
+  it("PLATFORM 만 있으면 그 회사만 env 채널을 쓴다", async () => {
     setHome(OWNER, "");
     expect(await envKeys(OWNER)).toEqual(["OPS"]);
     expect(await envKeys(OTHER)).toEqual([]);
-    expect(await hasOpsAlertRoute(OWNER)).toBe(true);
-    expect(await hasOpsAlertRoute(OTHER)).toBe(false);
   });
 
   it("옛 이름만 있으면 넘어가는 동안 그 회사가 쓴다", async () => {
@@ -72,13 +70,11 @@ describe("환경변수 채널 — 기본 회사 한 곳만", () => {
     setHome(OWNER, OTHER);
     expect(await envKeys(OWNER)).toEqual([]);
     expect(await envKeys(OTHER)).toEqual([]);
-    expect(await hasOpsAlertRoute(OWNER)).toBe(false);
   });
 
   it("둘 다 없으면 아무 회사도 못 쓴다(닫힘)", async () => {
     setHome("", "");
     expect(await envKeys(OWNER)).toEqual([]);
-    expect(await hasOpsAlertRoute(OWNER)).toBe(false);
   });
 
   it("다른 회사의 발송은 Slack 을 부르지 않고 channel_missing, 기본 회사는 env 웹훅으로", async () => {

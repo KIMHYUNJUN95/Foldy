@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { MultiPick } from "@/components/admin/ops/automation-shared";
 import { useAutomationDraft } from "@/components/admin/ops/use-automation-live";
 import { MobileConfirm } from "@/components/mobile/mobile-confirm";
 import { useRouter } from "next/navigation";
@@ -258,7 +260,6 @@ export function MobileAutomationSettings({
   }, [justSaved]);
 
   const weekdayLabels = s.weekdayShort.split(",");
-  const timed = job.kind === "scheduled";
 
   const destinationFor = (channelKey: string) => draft.destinations.find((item) => item.channelKey === channelKey);
   const toggleLocale = (channelKey: string, itemLocale: AutomationLocale) => {
@@ -335,7 +336,7 @@ export function MobileAutomationSettings({
     }
     // 켜져 있고 바꾼 시각 · 받는 곳으로 지금이 발송 시간대면, 저장 직후 틱이 바로 보낸다 — 한 번 묻는다(PC 와 같은 조건).
     const sendsNow =
-      timed && job.enabled && draftGuard.ok && isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn }, new Date());
+      job.enabled && draftGuard.ok && isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn }, new Date());
     if (sendsNow) return setConfirming(true);
     doSave();
   };
@@ -423,101 +424,75 @@ export function MobileAutomationSettings({
     <div className={`maf maf-settings${view ? " is-view" : ""}`} data-unsaved-draft={dirty || undefined}>
       {view ? <div className="maf-ro">{s.viewOnly}</div> : null}
 
-      {timed ? (
-        <>
-          <TimeRow
-            display={draft.sendTime}
-            label={s.sendTime}
-            note={`${s.tokyo} · ${s.sendTimeNote}`}
-            onChange={(value) => setDraft((current) => ({ ...current, sendTime: value }))}
-            value={draft.sendTime}
-            view={view}
-          />
-          <div className="maf-row">
-            <span className="maf-l">{s.weekdays}</span>
-            <div className="maf-days">
-              {[1, 2, 3, 4, 5, 6, 7].map((day) => {
-                const on = draft.weekdays.includes(day);
-                return (
-                  <button
-                    aria-pressed={on}
-                    className={`maf-day${on ? " is-on" : ""}`}
-                    disabled={view}
-                    key={day}
-                    onClick={() => toggleWeekday(day)}
-                    type="button"
-                  >
-                    {weekdayLabels[day - 1] ?? day}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <TimeRow
-            display={fill(m.untilAt, { time: draft.retryUntil })}
-            label={s.retryUntil}
-            note={s.retryNote}
-            onChange={(value) => setDraft((current) => ({ ...current, retryUntil: value }))}
-            value={draft.retryUntil}
-            view={view}
-          />
-        </>
-      ) : (
-        <div className="maf-row">
-          <span className="maf-l">{s.eventWhen}</span>
-          <span className="maf-txt">{fill(s.eventNote, { trigger: copy.triggers[job.jobKey as keyof Copy["triggers"]] ?? "" })}</span>
+      <TimeRow
+        display={draft.sendTime}
+        label={s.sendTime}
+        note={`${s.tokyo} · ${s.sendTimeNote}`}
+        onChange={(value) => setDraft((current) => ({ ...current, sendTime: value }))}
+        value={draft.sendTime}
+        view={view}
+      />
+      <div className="maf-row">
+        <span className="maf-l">{s.weekdays}</span>
+        <div className="maf-days">
+          {[1, 2, 3, 4, 5, 6, 7].map((day) => {
+            const on = draft.weekdays.includes(day);
+            return (
+              <button
+                aria-pressed={on}
+                className={`maf-day${on ? " is-on" : ""}`}
+                disabled={view}
+                key={day}
+                onClick={() => toggleWeekday(day)}
+                type="button"
+              >
+                {weekdayLabels[day - 1] ?? day}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
+      <TimeRow
+        display={fill(m.untilAt, { time: draft.retryUntil })}
+        label={s.retryUntil}
+        note={s.retryNote}
+        onChange={(value) => setDraft((current) => ({ ...current, retryUntil: value }))}
+        value={draft.retryUntil}
+        view={view}
+      />
 
       {job.jobKey === "cleaning_list" ? resendBlock(s.resendCleaningLabel, s.resendCleaning) : null}
 
       {job.jobKey === "daily_report" ? (
         <div className="maf-row">
           <span className="maf-l">{s.channelsRule}</span>
-          <div className="maf-pills">
-            {DAILY_REPORT_CHANNELS.map((channel) => {
-              const on = draft.settings.channels.includes(channel);
-              return (
-                <button aria-pressed={on} className={`maf-pill${on ? " is-on" : ""}`} disabled={view} key={channel} onClick={() => toggleChannel(channel)} type="button">
-                  {s.channelNames[channel]}
-                </button>
-              );
-            })}
-          </div>
+          <MultiPick
+            ariaLabel={s.channelsRule}
+            cls="maf-msel"
+            disabled={view}
+            emptyLabel={copy.white.pickNone}
+            onToggle={(value) => toggleChannel(value as (typeof DAILY_REPORT_CHANNELS)[number])}
+            options={DAILY_REPORT_CHANNELS.map((channel) => ({ label: s.channelNames[channel], value: channel }))}
+            selected={draft.settings.channels}
+          />
         </div>
       ) : null}
 
-      {job.jobKey !== "failure_alert" && job.jobKey !== "cancel_alert" ? (
-        <div className="maf-row">
-          <span className="maf-l">{s.excluded}</span>
-          <div className="maf-pills">
-            {data.buildings.map((building) => {
-              const on = draft.settings.excludedProperties.includes(building.name);
-              return (
-                <button
-                  aria-pressed={on}
-                  className={`maf-pill${on ? " is-on" : ""}`}
-                  disabled={view}
-                  key={building.name}
-                  onClick={() => toggleExcluded(building.name)}
-                  type="button"
-                >
-                  {building.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
+      <div className="maf-row">
+        <span className="maf-l">{s.excluded}</span>
+        <MultiPick
+          ariaLabel={s.excluded}
+          cls="maf-msel"
+          disabled={view}
+          emptyLabel={copy.white.excludedNone}
+          onToggle={toggleExcluded}
+          options={data.buildings.map((building) => ({ label: building.label, value: building.name }))}
+          selected={draft.settings.excludedProperties}
+        />
+      </div>
 
       {job.jobKey === "daily_report" ? resendBlock(s.resendDailyLabel, s.resendDaily) : null}
 
-      {job.jobKey === "cancel_alert" || job.jobKey === "same_day_alert" || job.jobKey === "failure_alert" ? (
-        <div className="maf-row">
-          <span className="maf-l">{s.scopeLabel}</span>
-          <span className="maf-txt">{s.scope[job.jobKey]}</span>
-        </div>
-      ) : null}
       {job.jobKey === "cleaning_list" ? (
         <div className="maf-row">
           <span className="maf-l">{s.roomCodesLabel}</span>
@@ -584,6 +559,16 @@ export function MobileAutomationSettings({
         </div>
       ))}
       {data.envChannelsAllowed ? <span className="maf-note maf-hint">{s.channelHint}</span> : null}
+      <span className="maf-note maf-hint">
+        {copy.white.destGuide}{" "}
+        {data.canOpenChannels ? (
+          <Link className="maf-link" href="/mobile/settings/integrations">
+            {copy.white.openChannels}
+          </Link>
+        ) : (
+          copy.white.channelsNoAccess
+        )}
+      </span>
 
       <span className="maf-h">{s.history}</span>
       {job.logs.length === 0 ? (

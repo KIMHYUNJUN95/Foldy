@@ -32,9 +32,16 @@ describe("알림 카탈로그(24a)", () => {
     expect(CAPABILITY_KEYS.length).toBeGreaterThan(0);
   });
 
-  it("잠금(N3)은 직원 호출 · 긴급 수리 · 급여 승인 지연 · 지원 접근 요청 4종뿐", () => {
+  it("잠금은 직원 호출 · 긴급 수리 · 급여 승인 지연 · 지원 접근 요청 + 시스템 사건 2종(자동화 실패 · 시스템 경보)뿐", () => {
     expect([...LOCKED_EVENT_KEYS].sort()).toEqual(
-      ["checkin.staff_call", "maintenance.urgent", "payroll.approval_overdue", "platform_access.requested"].sort(),
+      [
+        "checkin.staff_call",
+        "maintenance.urgent",
+        "payroll.approval_overdue",
+        "platform_access.requested",
+        "system.automation_failed",
+        "system.health_alert",
+      ].sort(),
     );
   });
 

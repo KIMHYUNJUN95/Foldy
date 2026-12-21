@@ -10,6 +10,7 @@ import {
   rowTone,
   slackAutomationTone,
   slackTargetTone,
+  slackWorkspaceTone,
   worstTone,
   type SlackStatusLike,
 } from "@/lib/integrations/status-rules";
@@ -41,6 +42,15 @@ describe("slackTargetTone", () => {
   it("연결이 끊겼으면(앱 지움 · 오류) 채널과 상관없이 reconnect", () => {
     expect(slackTargetTone(view({ connection: { status: "needs_reconnect" } }), "daily_report")).toBe("reconnect");
     expect(slackTargetTone(view({ connection: { status: "error" } }), "daily_report")).toBe("reconnect");
+  });
+});
+
+describe("slackWorkspaceTone (「Slack 연결 관리」 줄)", () => {
+  it("연결 없음 → 꺼짐, 살아 있음 → 연결됨, 끊김 → 다시 연결", () => {
+    expect(slackWorkspaceTone(view())).toBe("off");
+    expect(slackWorkspaceTone(view({ connection: { status: "connected" } }))).toBe("connected");
+    expect(slackWorkspaceTone(view({ connection: { status: "needs_reconnect" } }))).toBe("reconnect");
+    expect(slackWorkspaceTone(view({ connection: { status: "error" } }))).toBe("reconnect");
   });
 });
 

@@ -11,6 +11,8 @@
 
 import "server-only";
 
+import { cache } from "react";
+
 import { postOpsAlert } from "@/lib/automation/channels";
 import { isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
 import { deleteOrgSecret, listOrgSecretLast4, readOrgSecret, writeOrgSecret } from "@/lib/org-secrets";
@@ -432,7 +434,16 @@ export type SlackIntegrationStatusView = {
   webhooks: Array<{ target: string; last4: string | null; updatedAt: string | null }>;
 };
 
+/**
+ * 한 번의 화면 그리기 안에서는 회사마다 한 번만 읽는다 — 설정 › 연결 화면이 연결 목록과 알림 채널 양쪽에서 같은 값을 부른다.
+ * (그리기 밖 — 서버 액션 · 테스트 — 에서는 React `cache` 가 기억하지 않아 매번 새로 읽는다. 쓰고 난 뒤 읽기가 낡지 않는다.)
+ */
 export async function readSlackIntegrationStatus(organizationId: string, oauthAvailable: boolean): Promise<SlackIntegrationStatusView> {
+  return { ...(await readSlackStatusOnce(organizationId)), oauthAvailable };
+}
+
+const readSlackStatusOnce = cache(async (organizationId: string): Promise<SlackIntegrationStatusView> => {
+  const oauthAvailable = false;
   const live = await loadLiveSlackIntegration(organizationId);
   const { data, error } = await db()
     .from("organization_slack_targets")
@@ -472,4 +483,4 @@ export async function readSlackIntegrationStatus(organizationId: string, oauthAv
       .map((ref) => ({ target: ref.purpose.slice("slack.webhook.".length), last4: ref.last4, updatedAt: ref.updatedAt }))
       .filter((w) => isSlackTarget(w.target)),
   };
-}
+});

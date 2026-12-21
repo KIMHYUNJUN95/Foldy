@@ -20,11 +20,11 @@ import type { Dictionary } from "@/lib/i18n";
 import { legacyReservationAmount } from "@/lib/ops-sales-summary";
 import { tokyoDateOf, ymdShift } from "@/lib/tokyo-date";
 import type { AutomationLocale, DailyReportChannel } from "@/lib/automation/jobs";
+import { RESERVATION_CHANNELS, reservationChannelOf } from "@/lib/notifications/settings-model";
 import {
   bookDateOf,
   channelNameOf,
   reservationNumberOf,
-  bookingInstantOf,
   cancelInstantOf,
   exactReferer,
   guestCountsOf,
@@ -135,6 +135,8 @@ export type DailyStats = {
   cancelRevenue: number;
   cancelUnknown: number;
   mtdNew: number;
+  /** 이 리포트가 센 예약 출처(회사 설정 순서가 아니라 제품 공용 순서). */
+  channels: DailyReportChannel[];
   newByChannel: Record<DailyReportChannel, number>;
   cancelByChannel: Record<DailyReportChannel, number>;
   newMonths: MonthCounts;
@@ -145,12 +147,9 @@ export type DailyStats = {
   cancelDetails: DailyDetail[];
 };
 
-/** 저쪽 `referer` 원문 → 채널. 정확히 같을 때만. */
-function channelOf(raw: AutomationReservation["raw"]): DailyReportChannel | null {
-  const referer = exactReferer(raw);
-  if (referer === "Airbnb") return "airbnb";
-  if (referer === "Booking.com") return "booking";
-  return null;
+/** 예약 원문의 출처 → 제품 공용 출처 네 갈래(알림 조건 · 판매 화면과 같은 규칙). */
+function channelOf(raw: AutomationReservation["raw"]): DailyReportChannel {
+  return reservationChannelOf(exactReferer(raw));
 }
 
 function isConfirmed(reservation: AutomationReservation): boolean {
@@ -201,14 +200,15 @@ export function computeDailyStats(input: {
 
   const stats: DailyStats = {
     buildings: [],
-    cancelByChannel: { airbnb: 0, booking: 0 },
+    cancelByChannel: { airbnb: 0, booking: 0, direct: 0, other: 0 },
+    channels: RESERVATION_CHANNELS.filter((channel) => allowed.has(channel)),
     cancelDetails: [],
     cancelMonths: new Map(),
     cancelRevenue: 0,
     cancelUnknown: 0,
     mtdMonths: new Map(),
     mtdNew: 0,
-    newByChannel: { airbnb: 0, booking: 0 },
+    newByChannel: { airbnb: 0, booking: 0, direct: 0, other: 0 },
     newDetails: [],
     newMonths: new Map(),
     reportDate,
@@ -224,7 +224,7 @@ export function computeDailyStats(input: {
     const propertyName = input.canonicalProperty(reservation.propertyName);
     if (excluded.has(propertyName)) continue;
     const channel = channelOf(reservation.raw);
-    if (!channel || !allowed.has(channel)) continue;
+    if (!allowed.has(channel)) continue;
     const amount = legacyReservationAmount(reservation.raw);
     const bookDate = bookDateOf(reservation.raw);
     const building = buildings.get(propertyName);
@@ -298,6 +298,8 @@ export function buildDailyReportMessage(input: {
   const { stats, copy, locale } = input;
   const d = copy.daily;
   const c = (n: number) => count(copy, n);
+  const channelBrief = (counts: Record<DailyReportChannel, number>) =>
+    stats.channels.map((channel) => `${d.channelNames[channel]} ${c(counts[channel])}`).join(" · ") || copy.emptyValue;
   // 폰 Slack 에서 한 줄이 넘치지 않게 — 요약은 건수 / 매출을 나누고, 건물은 「이름 + 매출」 아래에 예약 · 취소 줄(2026-10-07).
   const lines: string[] = [
     fill(d.title, { date: dayLabel(copy, stats.reportDate) }),
@@ -312,8 +314,8 @@ export function buildDailyReportMessage(input: {
             (stats.cancelUnknown > 0 ? fill(d.cancelUnknown, { n: stats.cancelUnknown }) : ""),
         ]
       : []),
-    fill(d.newChannels, { airbnb: c(stats.newByChannel.airbnb), booking: c(stats.newByChannel.booking) }),
-    fill(d.cancelChannels, { airbnb: c(stats.cancelByChannel.airbnb), booking: c(stats.cancelByChannel.booking) }),
+    fill(d.newChannels, { list: channelBrief(stats.newByChannel) }),
+    fill(d.cancelChannels, { list: channelBrief(stats.cancelByChannel) }),
     fill(d.newMonths, { list: monthBrief(copy, locale, stats.newMonths) || copy.emptyValue }),
     fill(d.cancelMonths, { list: monthBrief(copy, locale, stats.cancelMonths) || copy.emptyValue }),
     "",
@@ -656,23 +658,6 @@ export function isSameDayBooking(reservation: AutomationReservation, today: stri
   return legacyReservationAmount(reservation.raw) > 0;
 }
 
-/** 당일예약 알림 대상인가 + **켠 뒤에 들어온 예약**인가. 예약 시각을 모르면 켠 뒤 것으로 볼 수 없으니 보내지 않는다. */
-export function isSameDayBookingSince(reservation: AutomationReservation, today: string, sinceIso: string | null): boolean {
-  if (!isSameDayBooking(reservation, today)) return false;
-  if (!sinceIso) return true;
-  const booked = bookingInstantOf(reservation.raw);
-  return booked !== null && Date.parse(booked) >= Date.parse(sinceIso);
-}
-
-/** 취소 알림 대상인가 — 취소 상태이고 취소 시각이 `since` 이후(켜기 전 취소는 보내지 않는다). */
-export function isFreshCancellation(reservation: AutomationReservation, sinceIso: string): boolean {
-  if (reservation.status !== "cancelled") return false;
-  const instant = cancelInstantOf(reservation.raw, true);
-  if (!instant) return false;
-  const at = Date.parse(instant);
-  return Number.isFinite(at) && at >= Date.parse(sinceIso);
-}
-
 // ── 시스템 경보(2026-10-08) ───────────────────────────────────────────────
 
 /**
@@ -718,7 +703,7 @@ export type AutomationFailure =
   | { kind: "error"; jobKey: AutomationJobKeyLike; error: string }
   | { kind: "data_issue"; date: string; issues: CleaningDataIssue[] };
 
-type AutomationJobKeyLike = "daily_report" | "cleaning_list" | "cancel_alert" | "same_day_alert" | "failure_alert";
+type AutomationJobKeyLike = "daily_report" | "cleaning_list";
 
 export function buildFailureAlertText(copy: MessageCopy, failure: AutomationFailure, today: string | null): string {
   const f = copy.failure;

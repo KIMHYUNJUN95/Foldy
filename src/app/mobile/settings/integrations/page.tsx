@@ -1,9 +1,11 @@
 import { navTerms } from "@/lib/navigation-terms";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { SplitList } from "@/components/shell/split-list";
+import { AddChannelButton } from "@/components/integrations/add-channel-flow";
 import { IntegrationsList } from "@/components/integrations/integrations-list";
 import "@/components/integrations/integrations.css";
 import { getDictionary } from "@/lib/i18n";
+import { channelListRows, loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { SupportAccessRow } from "@/components/support-access/support-access-row";
@@ -14,7 +16,7 @@ import { requireIntegrationsSession } from "./gate";
 
 export const dynamic = "force-dynamic";
 
-// 모바일 설정 › 연결(PMS 0-C-3, 문서 56) — 목록 한 화면. 줄을 누르면 Slack / Beds24 상세.
+// 모바일 설정 › 연결(PMS 0-C-3, 문서 56) — 목록 한 화면. 줄을 누르면 알림 채널 / Slack / Beds24 상세(알림 채널 = 0-I ①).
 // 태블릿은 SplitList 로 목록 + 오른쪽 상세 칸(`integrations` 패턴), 폴드는 `wide` + integrations.css 폴드 규칙(가운데 640px 읽기 칸).
 export default async function MobileIntegrationsPage() {
   const navBadgesPromise = getMobileNavBadges();
@@ -26,6 +28,8 @@ export default async function MobileIntegrationsPage() {
     loadIntegrationsScreen(session.organization.id),
     showSupportAccess ? loadSupportAccessView(session) : Promise.resolve(null),
   ]);
+  const channelData = await loadChannelScreen(session, data.slack, data.slackFailed);
+  const canManage = session.capabilities.includes("integrations.manage");
   const supportPending = support?.ok ? support.view.pending.length : 0;
 
   return (
@@ -43,6 +47,24 @@ export default async function MobileIntegrationsPage() {
             beds24Failed={data.beds24Failed}
             automationTargetNames={data.automationTargets}
             hrefFor={{ slack: "/mobile/settings/integrations/slack", beds24: "/mobile/settings/integrations/beds24" }}
+            channels={{
+              rows: channelListRows(channelData),
+              hrefBase: "/mobile/settings/integrations/channels/",
+              failed: channelData.settings === null,
+              addSlot:
+                canManage && channelData.settings ? (
+                  <AddChannelButton
+                    targets={channelData.targetRows}
+                    takenSlackIds={channelData.takenSlackIds}
+                    bundles={channelData.settings.bundles}
+                    copy={copy}
+                    detailBase="/mobile/settings/integrations/channels/"
+                    eventTitles={channelData.eventTitles}
+                    slackHref="/mobile/settings/integrations/slack"
+                    slackLive={channelData.slackLive}
+                  />
+                ) : null,
+            }}
           />
           {/* Foldy 지원 접근(0-G G5) — 어드민 단계에게만. 대시보드로 가는 링크 없음. */}
           {showSupportAccess ? (

@@ -44,6 +44,12 @@ function slackConnectionLive(view: SlackStatusLike): boolean {
   return view.connection?.status === "connected";
 }
 
+/** Slack 워크스페이스 연결 자체 — 「Slack 연결 관리」 줄(0-I ①). */
+export function slackWorkspaceTone(view: SlackStatusLike): IntegrationTone {
+  if (slackConnectionBroken(view)) return "reconnect";
+  return slackConnectionLive(view) ? "connected" : "off";
+}
+
 /** Slack 알림 자리 하나(daily_report · ops_alert · automation.x). */
 export function slackTargetTone(view: SlackStatusLike, target: string): IntegrationTone {
   if (slackConnectionBroken(view)) return "reconnect";

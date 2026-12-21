@@ -61,26 +61,6 @@ export function countAutoResends(rows: Array<{ trigger: string; actor_id: string
   ).size;
 }
 
-/** 이벤트 알림 실패분 재시도 창 — 이 안의 실패는 재시도가 맡는다. */
-export const EVENT_RETRY_WINDOW_MS = 2 * 60 * 60 * 1000;
-
-/**
- * 이벤트 훑기가 건너뛸 「예약 | 채널」 — 이미 보낸 것 + 재시도 창 안에서 실패한 것(재시도가 맡는다, 2026-12-03 점검 4e).
- * 실패한 줄을 겹쳐 보기가 다시 보내면 재시도와 둘이 같은 알림을 두드린다.
- */
-export function eventPairsToSkip(
-  rows: Array<{ channel_key: string | null; rid: string | null; status: string; created_at: string }>,
-  now: Date,
-): Set<string> {
-  const floor = now.getTime() - EVENT_RETRY_WINDOW_MS;
-  const pairs = new Set<string>();
-  for (const row of rows) {
-    if (!row.rid || !row.channel_key) continue;
-    if (row.status === "sent" || (row.status === "failed" && Date.parse(row.created_at) >= floor)) pairs.add(`${row.rid}|${row.channel_key}`);
-  }
-  return pairs;
-}
-
 export type SentRunRow = {
   id: string;
   channel_key: string | null;

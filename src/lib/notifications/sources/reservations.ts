@@ -13,12 +13,16 @@ import "server-only";
  *   수기 예약은 바꾼 사람이 빠진다.
  * - 같은 사건(같은 예약 · 같은 날짜 변경)은 키로 한 번 — 수기 저장 뒤 같은 내용 웹훅이 다시 와도(바뀐 칸 없음) 다시 울리지 않는다.
  * - 알림에는 건물(정규 이름) · 방 · 날짜만 — 손님 이름은 싣지 않는다(잠금 화면 푸시).
+ * - 3순위 `reservation.cancelled`(0-I ①): 체크인이 오늘보다 뒤인 취소만, 그리고 취소 시각이 24시간 안일 때만(예전 취소 알림 자동화와
+ *   같은 규칙 — 시각을 모르면 알리지 않는다). 직원이 방금 누른 수기 취소는 지금 일어난 일로 본다.
+ *   「당일 취소」는 **채널에만** 같은 새 취소 규칙(24시간 · 시각 모름은 채널에 안 감 · 수기 취소는 바로) — 직원 알림은 예전 그대로 시각을 보지 않는다.
  * - 3순위 `reservation.new`(연결 묶음 3-b, 24a §3-3): 같은 배달에서 체크인이 회사 오늘보다 **뒤**인 새 확정 예약만 — 그 건물을 따라가기한
  *   사람 · 개인 설정에서 켠 사람(엔진). 오늘 체크인은 1순위 「당일 새 예약」 하나만(그 받는 사람이 3순위 볼 권한을 다 품는다), 지난 날짜는
  *   늦게 들어온 기록이라 알리지 않는다. 키는 예약마다 하나(`reservation_new:<예약>`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActivityChange } from "@/lib/activity-log-model";
+import { cancelInstantOf } from "@/lib/automation/reservation-fields";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { enqueueNotification, type EnqueueResult } from "@/lib/notifications/enqueue";
 import { loadBuildingFollowers } from "@/lib/notifications/sources/activity-feed";
@@ -50,7 +54,7 @@ export type ReservationNotice = {
 };
 
 export type PlannedReservationNotice = {
-  eventKey: "reservation.same_day_new" | "reservation.same_day_cancel" | "reservation.checkin_date_changed";
+  eventKey: "reservation.same_day_new" | "reservation.same_day_cancel" | "reservation.checkin_date_changed" | "reservation.cancelled";
   dedupeKey: string;
   payload: { [key: string]: string };
 };
@@ -108,7 +112,16 @@ export function planReservationNotice(notice: ReservationNotice, todayKey: strin
     };
   }
   if (notice.kind === "cancelled") {
-    if (checkIn !== todayKey) return null;
+    // 오늘 체크인이 아닌 취소는 3순위 「예약 취소」(0-I ① — 건물을 따라가는 사람 · 회사가 건 알림 채널).
+    // 체크인이 지난 예약의 취소는 늦게 들어온 기록 — 알리지 않는다.
+    if (!checkIn || checkIn < todayKey) return null;
+    if (checkIn !== todayKey) {
+      return {
+        eventKey: "reservation.cancelled",
+        dedupeKey: `reservation_cancelled:${reservationId}`,
+        payload: { ...place, checkInDate: checkIn },
+      };
+    }
     return {
       eventKey: "reservation.same_day_cancel",
       dedupeKey: `reservation_same_day_cancel:${reservationId}`,
@@ -126,6 +139,38 @@ export function planReservationNotice(notice: ReservationNotice, todayKey: strin
   };
 }
 
+/** 「예약 취소」로 알릴 취소 시각 창 — 예전 취소 알림 자동화와 같다(24시간). */
+export const RESERVATION_CANCEL_FRESH_MS = 24 * 60 * 60 * 1000;
+
+/** 순수 — 취소 시각(원본의 `cancelTime`, 없으면 수정 시각)이 창 안인가. 시각을 모르면 false(예전 `isFreshCancellation` 과 같다). */
+export function isFreshCancelInstant(rawPayload: unknown, now: Date): boolean {
+  const raw = rawPayload && typeof rawPayload === "object" && !Array.isArray(rawPayload) ? (rawPayload as Record<string, unknown>) : {};
+  const instant = cancelInstantOf(raw, true);
+  if (!instant) return false;
+  const at = Date.parse(instant);
+  return Number.isFinite(at) && at >= now.getTime() - RESERVATION_CANCEL_FRESH_MS;
+}
+
+/**
+ * 취소(「예약 취소」 · 「당일 취소」)를 알릴 만큼 새 취소인가. 직원이 방금 누른 취소(`actorUserId`)는 지금 일어난 일.
+ * Beds24 배달은 예약 원본의 취소 시각으로 본다 — 매일 정합 끝 다시 읽기처럼 오래전에 취소된 예약이 늦게 지나가도 울리지 않는다.
+ * 읽기 실패 · 시각 모름은 알리지 않는다.
+ */
+async function isFreshCancelNotice(service: Service, notice: ReservationNotice, now: Date): Promise<boolean> {
+  if (notice.actorUserId) return true;
+  const res = await service
+    .from("reservations")
+    .select("raw_payload")
+    .eq("organization_id", notice.organizationId)
+    .eq("id", notice.reservationId ?? "")
+    .maybeSingle();
+  if (res.error) {
+    console.error("[notifications] reservation cancel freshness read failed", { code: res.error.code ?? "unknown" });
+    return false;
+  }
+  return isFreshCancelInstant(res.data?.raw_payload, now);
+}
+
 export async function notifyReservationNotice(
   service: Service,
   notice: ReservationNotice,
@@ -140,17 +185,28 @@ export async function notifyReservationNotice(
   if (fresh) return notifyReservationNew(service, notice, fresh, now);
   const plan = planReservationNotice(notice, today);
   if (!plan) return null;
+  if (plan.eventKey === "reservation.cancelled" && !(await isFreshCancelNotice(service, notice, now))) return null;
+  // 당일 취소: 직원 알림은 예전 그대로(시각을 보지 않는다). 채널에만 「방금 취소」 규칙 — 예전 취소 알림 자동화가 채널에 걸던 것.
+  const skipChannels = plan.eventKey === "reservation.same_day_cancel" && !(await isFreshCancelNotice(service, notice, now));
   const catalog = notice.propertyName ? await getOrgBuildingCatalog(notice.organizationId) : null;
+  const buildingId = catalog && notice.propertyName ? (catalog.lookup(notice.propertyName)?.id ?? null) : null;
+  const followerUserIds =
+    plan.eventKey === "reservation.cancelled" && buildingId
+      ? await loadBuildingFollowers(service, notice.organizationId, buildingId, plan.eventKey)
+      : undefined;
   return enqueueNotification(service, {
     organizationId: notice.organizationId,
     eventKey: plan.eventKey,
     actorUserId: notice.actorUserId ?? null,
-    buildingId: catalog && notice.propertyName ? (catalog.lookup(notice.propertyName)?.id ?? null) : null,
+    followerUserIds,
+    buildingId,
+    buildingUnknown: plan.eventKey === "reservation.cancelled" && !buildingId ? true : undefined,
     href: "/mobile/calendar",
     sourceType: "reservation",
     sourceId: notice.reservationId,
     dedupeKey: plan.dedupeKey,
     payload: plan.payload,
+    skipChannels: skipChannels || undefined,
     now,
   });
 }

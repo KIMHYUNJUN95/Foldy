@@ -46,6 +46,16 @@ export const ORG_SECRET_PURPOSE_MAX_LENGTH = 100;
  */
 export const SLACK_TARGET_PATTERN = /^(daily_report|ops_alert|automation\.[a-z0-9_]{1,40})$/;
 
+/**
+ * 「채널 추가」가 Slack 채널 하나에 만드는 자리 — `automation.ch_<Slack 채널 id 소문자>`(Slack 채널 id 는 C · G · D 로 시작).
+ * 알림 채널 전용 자리라 자동화 받는 곳 목록에는 내지 않고, 알림 채널이 없어지면 같이 지운다.
+ */
+export const SLACK_CHANNEL_SLOT_PATTERN = /^automation\.ch_[cgd][a-z0-9]{6,31}$/;
+
+export function isSlackChannelSlot(target: string): boolean {
+  return SLACK_CHANNEL_SLOT_PATTERN.test(target);
+}
+
 /** automation_destinations.channel_key check(202610060003)와 같은 모양 — 40자 한도. */
 export const AUTOMATION_CHANNEL_KEY_PATTERN = /^[A-Z0-9_]{1,40}$/;
 

@@ -21,6 +21,7 @@
  * 3단계(2026-12-07) 끝: 「고침」 줄 0 — 고친 줄은 지우고, 남은 줄은 연결 단위 · 사람 단위 · 플랫폼 · 부모로 확인으로 다시 판정했다(천장 310 → 172 → 170).
  * 4단계 리뷰(2026-12-07): `if (orgId) q = q.eq(organization_id)` 처럼 **조건부로만** 붙는 조직 조건을 약한 조건으로 바꿔 21줄이 새로 드러남 → 천장 +21(169 → 190, 새 버그 아님 — 원래 「값이 없으면 전체」였던 크론 · 연결 · 플랫폼 길).
  * 4단계(2026-12-07): clearDeferredRefresh 에 회사 조건(천장 170 → 169).
+ * 0-I ①(2026-12-21): 자동화의 사건형 재시도 · 운영 경보 대신 보내기를 없앰(알림 채널로 옮김) → 177 → 175.
  * 4단계 마무리(2026-12-07): 감사 재분류 — 합류 막이 줄 2개 삭제(190 → 188) · 예전 주소 가격 웹훅 방 찾기를 기본 회사로 고정(188 → 187).
  * 0-J J3(2026-12-10): 세션이 개인 부여 · 차단 행을 더 읽지 않는다(권한 = 멤버십 단계) — identity-rows 의 그 줄 삭제(183 → 182).
  */
@@ -42,7 +43,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 177;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 175;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -106,8 +107,6 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/lib/automation/health.ts", table: "beds24_webhook_events", fn: "collectHealthAlerts", count: 3, verdict: "연결 단위", area: "나머지", reason: "Beds24 수신 기록은 조직 없이 쌓임 — 0-C 연결 단위로" },
   { file: "src/lib/automation/runner.ts", table: "automation_jobs", fn: "runAutomationTick", count: 1, verdict: "플랫폼", area: "나머지", reason: "자동화 크론 — 활성 조직 전부를 돈다(forEachOrganization 후보)" },
   { file: "src/lib/automation/runner.ts", table: "automation_runs", fn: "releaseStuckClaims", count: 2, verdict: "플랫폼", area: "나머지", reason: "자동화 크론 — 활성 조직 전부를 돈다(forEachOrganization 후보)" },
-  { file: "src/lib/automation/runner.ts", table: "automation_runs", fn: "retryFailedEventDeliveries", count: 1, verdict: "플랫폼", area: "나머지", reason: "자동화 크론 — 활성 조직 전부를 돈다(forEachOrganization 후보)" },
-  { file: "src/lib/automation/runner.ts", table: "automation_runs", fn: "sendOpsFallback", count: 1, verdict: "플랫폼", area: "나머지", reason: "자동화 크론 — 활성 조직 전부를 돈다(forEachOrganization 후보)" },
   { file: "src/lib/beds24/block-log.ts", table: "beds24_block_logs", fn: "recordBlockLog", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/block-write.ts", table: "room_block_snapshots", fn: "clearRoomBlock", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },
   { file: "src/lib/beds24/block-write.ts", table: "room_blocks", fn: "clearRoomBlock", count: 1, verdict: "연결 단위", area: "캘린더", reason: "Beds24 계정 단위 처리 — 0-C 에서 연결 → 조직" },

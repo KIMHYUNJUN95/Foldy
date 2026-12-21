@@ -352,3 +352,29 @@
   .adm .atw-tabs__bar[data-ready="1"], .adm .atw-switch, .adm .atw-switch i, .adm .atw-job, .adm .atw-btn, .adm .atw-seg > button, .adm .atw-day,
   .adm .atw-chip, .adm .atw-ck i { transition: none; }
 }
+
+/* ── 여러 개 고르는 선택 칸(예약 채널 · 빼는 건물) ── */
+.adm .atw-later__link { align-self: flex-start; color: var(--atw-v-ink); font-weight: 600; text-decoration: none; }
+.adm .atw-later__link:hover { text-decoration: underline; }
+.adm .atw-msel { position: relative; width: 100%; max-width: 360px; }
+.adm .atw-msel > summary {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; background: var(--atw-field);
+  font-size: 13px; color: var(--atw-ink2); cursor: pointer; list-style: none;
+}
+.adm .atw-msel > summary::-webkit-details-marker { display: none; }
+.adm .atw-msel > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm .atw-msel > summary > span.is-empty { color: var(--atw-faint); }
+.adm .atw-msel > summary > svg { flex: none; color: var(--atw-faint); transition: transform 160ms var(--atw-ease); }
+.adm .atw-msel[open] > summary > svg { transform: rotate(180deg); }
+.adm .atw-msel > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.adm .atw-msel.is-disabled > summary { opacity: .55; cursor: default; }
+.adm .atw-msel__menu {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; max-height: 280px; overflow-y: auto; padding: 6px;
+  border-radius: 12px; background: #fff; box-shadow: 0 12px 32px rgba(22, 20, 31, .14), 0 0 0 0.5px rgba(22, 20, 31, .08);
+  transform-origin: top center; animation: atw-msel-in 160ms var(--atw-ease) both;
+}
+.adm .atw-msel__opt { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--atw-ink2); cursor: pointer; }
+.adm .atw-msel__opt:hover { background: var(--atw-field); }
+.adm .atw-msel__opt input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); flex: none; }
+@keyframes atw-msel-in { from { opacity: 0; transform: scale(.97) translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .adm .atw-msel__menu { animation: none; } }

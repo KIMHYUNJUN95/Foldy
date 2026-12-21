@@ -238,14 +238,16 @@ export async function setSlackTargetChannel(
       );
     const channelLabel = typeof row.channel_name === "string" ? `#${row.channel_name}` : null;
     if (error) {
+      // 그 자리를 쓰는 알림 채널이 있고, 고른 Slack 채널을 이미 다른 알림 채널이 쓴다(notification_channels_external_key) — 자리도 바뀌지 않았다.
+      const failure = error.code === "23505" ? "already_added" : "save_failed";
       console.error("[slack] target save failed", { code: error.code, target });
       await logSlack(session, "integration.slack_target_channel", {
         targetLabel: target,
         result: "failed",
-        errorCode: "save_failed",
+        errorCode: failure,
         metadata: { target },
       });
-      return { ok: false, error: "save_failed" };
+      return { ok: false, error: failure };
     }
     await logSlack(session, "integration.slack_target_channel", {
       targetLabel: target,

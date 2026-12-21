@@ -1,104 +1,86 @@
 import "server-only";
 
 /**
- * 알림 Slack 보내기 — 사건 하나를 **그 회사가 고른 Slack 채널 한 곳**에 한 번 보낸다(사람마다 아님).
+ * 알림 채널 보내기(0-I ①) — 사건 하나를 **그 사건을 건 채널마다** 한 번 보낸다(사람마다 아님).
  *
- * - 어떤 사건이 어느 자리(target)로 가는지는 `SLACK_NOTIFICATION_ROUTES` 한 곳. 지금은 `guest_message.ai_handoff` → `ops_alert`(설정 › 연결 「운영 알림」).
- * - 받는 곳은 회사가 직접 연결한 것만 — 봇(OAuth + 자리 채널) 또는 회사 웹훅 비밀. 기본 회사 env 웹훅은 타지 않는다
- *   (연결 안 한 회사는 대기열 줄 자체를 만들지 않는다 → 실패 · 다시 시도가 쌓이지 않음).
- * - 대기열은 회사 단위 표 `notification_slack_queue`((회사, 사건, 출처) 고유) — 사람 알림 줄과 따로라
- *   알림 지움 · 계정 지움 · 받을 사람 0명 · 앱 안 알림 실패와 상관없이 남는다. 처리는 dispatch 크론의 Slack 단계(`runSlackQueue`).
- * - 보낼 때 출처가 이미 끝났으면(넘김 맡김 · 닫힘) 보내지 않고 skipped. 넘김은 대기열 쓰기가 실패해도 크론이 다시 채운다(`refillHandoffSlackQueue`).
- * - 보내기 결과는 `recordSlackOutcome` 으로 연결 · 자리 상태에 남기고, `slackErrorEffect` 로 다시 시도 / 영구 실패를 가른다
- *   (토큰 취소 → 연결 needs_reconnect · 채널 없음 → 자리 상태, 둘 다 영구 실패).
- * - 글은 회사 기본 언어(`organizations.default_locale`). 손님 글 · 이름은 넣지 않는다(공유 채널). 링크는 대시보드(`/admin`)만.
+ * - 어떤 사건이 어느 채널로 가는지는 회사 데이터다: `notification_channels`(제공자 + 주소 키) × `notification_channel_subscriptions`
+ *   (사건 · 건물 범위 · 언어 · 조건). 코드에 박힌 길은 없다. 대기열 줄은 `enqueueNotification` 의 `fanOutToChannels` 가 넣는다.
+ * - 대기열은 회사 단위 표 `notification_slack_queue`((회사, 채널, 사건, 키) 고유 — 이름은 예전 그대로) — 사람 알림 줄과 따로라
+ *   알림 지움 · 계정 지움 · 받을 사람 0명 · 앱 안 알림 실패와 상관없이 남는다. 처리는 dispatch 크론(`runSlackQueue`).
+ * - 제공자마다 보내는 법은 `CHANNEL_SENDERS` 한 곳(지금은 Slack 하나). 새 메신저는 여기에 한 줄 + 제공자 목록.
+ * - 보낼 때 채널 · 구독이 사라졌거나(회사가 끔) 받는 곳이 연결돼 있지 않으면 보내지 않고 skipped.
+ *   출처가 이미 끝난 사건(넘김 맡김 · 닫힘)은 사건별 덧붙임(`event-hooks.ts`)이 거른다. 넘김은 대기열 쓰기가 실패해도 크론이 다시 채운다.
+ * - 보내기 결과는 `recordSlackOutcome` 으로 연결 · 자리 상태에 남기고, `slackErrorEffect` 로 다시 시도 / 영구 실패를 가른다.
+ * - 글은 구독 언어(없으면 회사 기본 언어). 고정 문구 + 코드 라벨(건물 · 방 코드 · 날짜)뿐 — 손님 글 · 이름은 넣지 않는다. 링크는 대시보드(`/admin`)만.
  * - 토큰 · 웹훅 주소는 결과 · 로그에 넣지 않는다.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 import { appBaseUrlFromEnv } from "@/lib/beds24/webhook-url";
+import { getOrgBuildingNames } from "@/lib/buildings/catalog";
+import { EMPTY_BUILDING_NAMES, type BuildingNames } from "@/lib/buildings/catalog-model";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import { isSlackTarget } from "@/lib/org-integration-rules";
 import { readOrgLocale } from "@/lib/org-locale";
+import { channelEventHook } from "@/lib/notification-channels/event-hooks";
+import { QUEUE_SKIP_SOURCE_CLOSED, isChannelProvider, resolveChannelLocale, type ChannelProvider } from "@/lib/notification-channels/model";
 import { resolveAdminNotificationHref } from "@/lib/notifications/admin-href";
 import { catalogEntry } from "@/lib/notifications/catalog";
-import { getNotificationDisplay } from "@/lib/notifications/display";
+import { notificationSettingsCopy } from "@/lib/notifications/terms";
 import type { NotificationRow } from "@/lib/notifications/types";
-import {
-  postSlackBotMessage,
-  recordSlackOutcome,
-  resolveSlackDestination,
-  type SlackDestination,
-} from "@/lib/slack/destination";
+import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { sendSlackMessage } from "@/lib/slack/destination";
 import { slackErrorEffect } from "@/lib/slack/errors";
-import { postSlackWebhook } from "@/lib/slack/webhook";
+import { zonedToday } from "@/lib/zoned-date";
 
 type Service = SupabaseClient<Database>;
 type Payload = Record<string, unknown>;
-
-export type SlackNotificationRoute = {
-  target: string;
-  /** 제목 아래 한 줄 — 공유 채널이라 고정 문구 · 코드 라벨만(손님 글 · 이름 금지). */
-  detail?: (payload: Payload, dictionary: Dictionary) => string | null;
-  /** 보낼 때 아직 보낼 이유가 있는지(출처가 열려 있는지). false → skipped. 읽기 오류는 던진다(다시 시도). */
-  stillRelevant?: (service: Service, organizationId: string, sourceId: string) => Promise<boolean>;
-};
-
-export const SLACK_NOTIFICATION_ROUTES: Readonly<Record<string, SlackNotificationRoute>> = {
-  "guest_message.ai_handoff": {
-    target: "ops_alert",
-    detail: (payload, dictionary) => {
-      const reasons = dictionary.handoffs.reasons as Record<string, string>;
-      const code = typeof payload.reasonCode === "string" ? payload.reasonCode : "";
-      return dictionary.notificationSlack.reason.replace("{reason}", reasons[code] ?? dictionary.handoffs.reasons.other);
-    },
-    // 누가 맡았거나 닫혔으면 채널에 「넘긴 일」을 올리지 않는다.
-    stillRelevant: async (service, organizationId, sourceId) => {
-      const res = await service
-        .from("ai_handoffs")
-        .select("status")
-        .eq("organization_id", organizationId)
-        .eq("id", sourceId)
-        .maybeSingle();
-      if (res.error) throw new Error(`slack_source_read_failed:${res.error.code ?? "unknown"}`);
-      return res.data?.status === "open";
-    },
-  },
-};
-
-export function slackRouteFor(eventKey: unknown): SlackNotificationRoute | null {
-  if (typeof eventKey !== "string") return null;
-  const route = SLACK_NOTIFICATION_ROUTES[eventKey];
-  return route && isSlackTarget(route.target) ? route : null;
-}
-
-/** 회사가 직접 연결한 받는 곳만(봇 · 회사 웹훅). 기본 회사 env 웹훅은 「없음」. */
-export async function resolveNotificationSlackDestination(
-  organizationId: string,
-  target: string,
-): Promise<SlackDestination | null> {
-  const destination = await resolveSlackDestination(organizationId, target);
-  if (!destination || (destination.kind === "webhook" && destination.source === "env")) return null;
-  return destination;
-}
 
 function asPayload(value: unknown): Payload {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Payload) : {};
 }
 
 const escapeMrkdwn = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const PLACE_DATE_FIELDS = ["checkInDate", "checkOutDate", "workDate", "cleaningDate", "toDate"] as const;
 
-export type SlackNotificationMessage = { text: string; blocks: unknown[] };
+/** 장소 줄 — 건물(회사 데이터 이름을 그 언어로) · 방 코드 · 날짜. 손님 · 직원 이름 칸은 읽지 않는다. */
+function placeLine(payload: Payload, names: BuildingNames): string | null {
+  const buildingName = typeof payload.buildingName === "string" ? payload.buildingName.trim() : "";
+  const roomLabel = typeof payload.roomLabel === "string" ? payload.roomLabel.trim() : "";
+  const building = buildingName ? localizeBuildingName(buildingName, names) : "";
+  const room = roomLabel && roomLabel !== "-" ? localizeRoomPlaceLabel(roomLabel, names) : "";
+  const place = room && room !== building ? [building, room].filter(Boolean).join(" ") : building;
+  const dateField = PLACE_DATE_FIELDS.find((field) => typeof payload[field] === "string" && DATE_KEY.test(payload[field] as string));
+  const parts = [place, dateField ? (payload[dateField] as string) : ""].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
-export function buildSlackNotificationMessage(
+/** 사건 제목 — 알림 설정 화면이 그 사건에 쓰는 이름과 같은 값(제품 용어). 없으면 null. */
+export function channelEventTitle(dictionary: Dictionary, locale: Locale, eventKey: string): string | null {
+  const copy = notificationSettingsCopy(dictionary, locale);
+  const label = (copy.events as Record<string, unknown>)[eventKey] ?? (copy.b4.events as Record<string, unknown>)[eventKey];
+  return typeof label === "string" && label ? label : null;
+}
+
+export type ChannelNotificationMessage = { text: string; blocks: unknown[] };
+
+export function buildChannelNotificationMessage(
   row: Pick<NotificationRow, "type" | "payload" | "href">,
   locale: Locale,
   baseUrl: string | null,
-): SlackNotificationMessage {
+  context: { today: string; buildingNames?: BuildingNames },
+): ChannelNotificationMessage {
   const dictionary = getDictionary(locale);
   const payload = asPayload(row.payload);
-  const title = getNotificationDisplay(row, locale).title;
-  const detail = slackRouteFor(payload.eventKey)?.detail?.(payload, dictionary) ?? null;
+  const eventKey = typeof payload.eventKey === "string" ? payload.eventKey : "";
+  const title = channelEventTitle(dictionary, locale, eventKey) ?? dictionary.notificationSlack.fallbackTitle;
+  const detail = [
+    placeLine(payload, context.buildingNames ?? EMPTY_BUILDING_NAMES),
+    channelEventHook(eventKey)?.detail?.(payload, dictionary, { today: context.today }) ?? null,
+  ]
+    .filter((line): line is string => !!line)
+    .join("\n");
   const adminHref = resolveAdminNotificationHref(row.href ?? "", { type: row.type, payload: row.payload });
   const link = baseUrl && adminHref ? `${baseUrl}${adminHref}` : null;
 
@@ -114,71 +96,13 @@ export function buildSlackNotificationMessage(
       elements: [{ type: "mrkdwn", text: `<${link}|${escapeMrkdwn(dictionary.notificationSlack.openInDashboard)}>` }],
     });
   }
-  return { text: detail ? `${title} · ${detail}` : title, blocks };
-}
-
-export type SlackQueueResult = "queued" | "skipped" | "failed";
-
-export type SlackQueueInput = {
-  organizationId: string;
-  eventKey: string;
-  sourceType: string;
-  sourceId: string;
-  /** 글 재료 — id · 코드만(손님 글 · 이름 금지). `eventKey` 는 여기서 넣는다. */
-  payload?: Payload;
-  /** 앱 주소(`/mobile/...`). 보낼 때 대시보드 주소로 바꾼다. */
-  href?: string | null;
-};
-
-/**
- * 사건 하나의 Slack 대기열 줄 넣기. 앱 안 알림 결과와 상관없이 부른다(회사 단위 — 사람 줄에 붙이지 않음).
- * 길이 없는 사건 · 받는 곳 없는 회사는 조용히 건너뛴다. (회사, 사건, 출처) 고유라 여러 번 불러도 한 줄.
- */
-export async function queueSlackNotification(service: Service, input: SlackQueueInput): Promise<SlackQueueResult> {
-  const route = slackRouteFor(input.eventKey);
-  if (!route) return "skipped";
-  if (!(await resolveNotificationSlackDestination(input.organizationId, route.target))) return "skipped";
-
-  const res = await service.from("notification_slack_queue").upsert(
-    {
-      organization_id: input.organizationId,
-      event_key: input.eventKey,
-      source_type: input.sourceType,
-      source_id: input.sourceId,
-      target: route.target,
-      payload: { ...(input.payload ?? {}), eventKey: input.eventKey } as Database["public"]["Tables"]["notification_slack_queue"]["Insert"]["payload"],
-      href: input.href ?? null,
-    },
-    { onConflict: "organization_id,event_key,source_id", ignoreDuplicates: true },
-  );
-  if (res.error) {
-    console.error("[notifications] slack queue failed", { key: input.eventKey, code: res.error.code ?? "unknown" });
-    return "failed";
-  }
-  return "queued";
-}
-
-/** 넘김 열기에서 쓰는 글 재료 — `openOrMergeHandoff` 와 다시 채우기가 같은 모양을 쓴다. */
-export function handoffSlackQueueInput(handoff: {
-  id: string;
-  organization_id: string;
-  reason_code: string;
-  conversation_id: string | null;
-}): SlackQueueInput {
-  return {
-    organizationId: handoff.organization_id,
-    eventKey: "guest_message.ai_handoff",
-    sourceType: "ai_handoff",
-    sourceId: handoff.id,
-    payload: { handoffId: handoff.id, reasonCode: handoff.reason_code, conversationId: handoff.conversation_id },
-    href: `/mobile/handoffs/${handoff.id}`,
-  };
+  return { text: escapeMrkdwn(detail ? `${title} · ${detail.split("\n").join(" · ")}` : title), blocks };
 }
 
 /**
- * 넘김 열기 때 대기열 쓰기가 실패한 경우를 다시 넣는다. 후보 판정(1~15분 전에 열린 아직 open 인 넘김 · Slack 줄 없음 ·
- * 회사 받는 곳 있음)은 SQL `notification_slack_handoff_refill` 한 곳 — 틱도 같은 함수로 할 일을 본다.
- * 넣기 직전 `queueSlackNotification` 이 회사 받는 곳을 다시 확인한다. unique 라 멱등.
+ * 넘김 열기 때 대기열 쓰기가 실패한 경우를 다시 넣는다. 후보 판정(1~15분 전에 열린 아직 open 인 넘김 · 그 사건을 건 채널 ·
+ * 건물 범위 · 그 채널에 줄 없음)은 SQL `notification_slack_handoff_refill` 한 곳 — 틱도 같은 함수로 할 일을 본다.
+ * 키는 `enqueueNotification` 이 쓰는 것과 같다(`ai_handoff:<넘김>`) — unique 라 멱등.
  */
 export async function refillHandoffSlackQueue(service: Service): Promise<number> {
   const candidates = await service.rpc("notification_slack_handoff_refill", { p_limit: 200 });
@@ -188,56 +112,125 @@ export async function refillHandoffSlackQueue(service: Service): Promise<number>
   }
   let refilled = 0;
   for (const handoff of candidates.data ?? []) {
-    if ((await queueSlackNotification(service, handoffSlackQueueInput(handoff))) === "queued") refilled += 1;
+    // 내용 · 주소는 처음 넣을 때(`createHandoff` → `enqueueNotification`)와 같다 — 주소는 보낼 때 대시보드 주소로 바뀐다.
+    const row = {
+      payload: {
+        eventKey: "guest_message.ai_handoff",
+        handoffId: handoff.id,
+        reasonCode: handoff.reason_code,
+        conversationId: handoff.conversation_id,
+      } as Json,
+      href: `/mobile/handoffs/${handoff.id}`,
+    };
+    const res = await service
+      .from("notification_slack_queue")
+      .upsert(
+        {
+          organization_id: handoff.organization_id,
+          channel_id: handoff.channel_id,
+          event_key: "guest_message.ai_handoff",
+          dedupe_key: `ai_handoff:${handoff.id}`,
+          source_type: "ai_handoff",
+          source_id: handoff.id,
+          payload: row.payload,
+          href: row.href,
+        },
+        { onConflict: "organization_id,channel_id,event_key,dedupe_key", ignoreDuplicates: true },
+      )
+      .select("id");
+    if (res.error) {
+      console.error("[notifications] slack refill write failed", { code: res.error.code ?? "unknown" });
+      continue;
+    }
+    if ((res.data?.length ?? 0) > 0) {
+      refilled += res.data?.length ?? 0;
+      continue;
+    }
+    // 줄이 이미 있다 = 닫혀서 건너뛴 줄(RPC 가 그런 짝만 돌려준다) — 다시 열린 넘김이라 줄을 되살린다.
+    const revived = await service
+      .from("notification_slack_queue")
+      .update({ status: "queued", attempts: 0, next_attempt_at: new Date().toISOString(), locked_at: null, last_error: null, ...row })
+      .eq("organization_id", handoff.organization_id)
+      .eq("channel_id", handoff.channel_id)
+      .eq("event_key", "guest_message.ai_handoff")
+      .eq("dedupe_key", `ai_handoff:${handoff.id}`)
+      .eq("status", "skipped")
+      .eq("last_error", QUEUE_SKIP_SOURCE_CLOSED)
+      .select("id");
+    if (revived.error) console.error("[notifications] slack refill revive failed", { code: revived.error.code ?? "unknown" });
+    else refilled += revived.data?.length ?? 0;
   }
   return refilled;
 }
 
-async function deliver(
-  organizationId: string,
-  target: string,
-  destination: SlackDestination,
-  message: SlackNotificationMessage,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  if (destination.kind === "bot") {
-    const sent = await postSlackBotMessage(destination.token, destination.channelId, message);
-    await recordSlackOutcome(organizationId, target, { kind: "bot", integrationId: destination.integrationId }, sent.ok ? null : sent.reason);
-    return sent;
-  }
-  const sent = await postSlackWebhook(destination.url, message);
-  await recordSlackOutcome(organizationId, target, { kind: "webhook" }, sent.ok ? null : sent.reason);
-  return sent;
-}
+type SendResult = { ok: true } | { ok: false; reason: string };
+
+/** 제공자마다 보내는 법 — `ref` = 채널 줄의 제공자 쪽 주소 키. 받는 곳이 없으면 `not_configured`. */
+const CHANNEL_SENDERS: Readonly<Record<ChannelProvider, (organizationId: string, ref: string, message: ChannelNotificationMessage) => Promise<SendResult>>> = {
+  slack: async (organizationId, ref, message) => {
+    if (!isSlackTarget(ref)) return { ok: false, reason: "not_configured" };
+    // 회사가 직접 연결한 받는 곳만 — 기본 회사의 env 웹훅도 타지 않는다.
+    const sent = await sendSlackMessage(organizationId, ref, message, { allowEnv: false });
+    return sent.ok ? { ok: true } : sent;
+  },
+};
 
 type QueueRow = Database["public"]["Tables"]["notification_slack_queue"]["Row"];
 type Outcome = { result: "sent" } | { result: "skipped"; error: string } | { result: "error"; error: string; permanent: boolean };
 
-/** 줄 하나 보내기. 회사 id · 자리는 대기열 줄의 것만 쓴다. */
+/** 줄 하나 보내기. 회사 id · 채널은 대기열 줄의 것만 쓴다. */
 async function processQueueRow(service: Service, row: QueueRow, baseUrl: string | null): Promise<Outcome> {
-  const route = slackRouteFor(row.event_key);
-  if (!route || route.target !== row.target) return { result: "error", error: "slack_event_not_routed", permanent: true };
+  const entry = catalogEntry(row.event_key);
+  if (!entry?.channelEligible) return { result: "error", error: "channel_event_not_eligible", permanent: true };
 
-  if (route.stillRelevant) {
+  const [channel, subscription] = await Promise.all([
+    service
+      .from("notification_channels")
+      .select("provider, provider_ref")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.channel_id)
+      .maybeSingle(),
+    service
+      .from("notification_channel_subscriptions")
+      .select("locale")
+      .eq("organization_id", row.organization_id)
+      .eq("channel_id", row.channel_id)
+      .eq("event_key", row.event_key)
+      .maybeSingle(),
+  ]);
+  if (channel.error || subscription.error) {
+    return { result: "error", error: `channel_read_failed:${(channel.error ?? subscription.error)?.code ?? "unknown"}`, permanent: false };
+  }
+  // 넣은 뒤 회사가 그 사건을 껐거나 채널을 지웠다.
+  if (!channel.data || !subscription.data) return { result: "skipped", error: "channel_unsubscribed" };
+  if (!isChannelProvider(channel.data.provider)) return { result: "error", error: "channel_provider_unknown", permanent: true };
+
+  const payload = asPayload(row.payload);
+  const hook = channelEventHook(row.event_key);
+  if (hook?.stillRelevant) {
     try {
-      if (!(await route.stillRelevant(service, row.organization_id, row.source_id))) return { result: "skipped", error: "slack_source_closed" };
+      if (!(await hook.stillRelevant(service, row.organization_id, payload, row.source_id))) {
+        return { result: "skipped", error: QUEUE_SKIP_SOURCE_CLOSED };
+      }
     } catch (error) {
       return { result: "error", error: error instanceof Error ? error.message.slice(0, 120) : "slack_source_read_failed", permanent: false };
     }
   }
 
-  const destination = await resolveNotificationSlackDestination(row.organization_id, row.target);
-  if (!destination) return { result: "skipped", error: "slack_not_configured" };
-
-  const { defaultLocale } = await readOrgLocale(service, row.organization_id);
-  const message = buildSlackNotificationMessage(
-    { type: catalogEntry(row.event_key)?.legacyType ?? "guest_message_activity", payload: row.payload, href: row.href ?? "" },
-    defaultLocale,
+  const org = await readOrgLocale(service, row.organization_id);
+  const locale = resolveChannelLocale(subscription.data.locale, org.defaultLocale);
+  const buildingNames = typeof payload.buildingName === "string" ? await getOrgBuildingNames(row.organization_id, locale) : EMPTY_BUILDING_NAMES;
+  const message = buildChannelNotificationMessage(
+    { type: entry.legacyType ?? "integration_activity", payload: row.payload, href: row.href ?? "" },
+    locale,
     baseUrl,
+    { today: zonedToday(org.timezone), buildingNames },
   );
-  const sent = await deliver(row.organization_id, row.target, destination, message);
+  const sent = await CHANNEL_SENDERS[channel.data.provider](row.organization_id, channel.data.provider_ref, message);
   if (sent.ok) return { result: "sent" };
+  if (sent.reason === "not_configured") return { result: "skipped", error: "slack_not_configured" };
   const effect = slackErrorEffect(sent.reason);
-  console.warn("[notifications] slack send failed", { target: row.target, code: effect.code });
+  console.warn("[notifications] channel send failed", { provider: channel.data.provider, code: effect.code });
   return { result: "error", error: `slack:${effect.code}`, permanent: !effect.retryable };
 }
 
@@ -288,14 +281,22 @@ export async function runSlackQueue(
       } catch (error) {
         outcome = { result: "error", error: error instanceof Error ? error.message.slice(0, 120) : "slack_send_threw", permanent: false };
       }
-      const finished = await service.rpc("notification_slack_finish", {
-        p_id: row.id,
-        p_result: outcome.result,
-        p_error: outcome.result === "sent" ? undefined : outcome.error,
-        p_permanent: outcome.result === "error" ? outcome.permanent : false,
-      });
+      const finish = () =>
+        service.rpc("notification_slack_finish", {
+          p_id: row.id,
+          p_result: outcome.result,
+          p_error: outcome.result === "sent" ? undefined : outcome.error,
+          p_permanent: outcome.result === "error" ? outcome.permanent : false,
+        });
+      // 보낸 뒤 끝내기가 실패하면 10분 뒤 다시 집혀 같은 글이 또 나간다 — 한 번 더 해 본다.
+      let finished = await finish();
+      if (finished.error) finished = await finish();
       if (finished.error) {
-        console.error("[notifications] slack finish failed", { code: finished.error.code ?? "unknown" });
+        console.error("[notifications] slack finish failed after retry", {
+          id: row.id,
+          result: outcome.result,
+          code: finished.error.code ?? "unknown",
+        });
         continue;
       }
       if (finished.data === "sent") summary.sent += 1;

@@ -1366,6 +1366,18 @@ order by a.created_at desc;
   로컬도 같은 상태로 둔다). 되돌리기 = 고용 형태 함수 0101 정의 · 인덱스 지움 · organizations authenticated UPDATE 다시 줌.
   로컬에서 되돌리기(`false | true | 0`) → 다시 적용(`false | false | 1`) 확인(2026-12-14).
 
+### 0-I ① 알림 채널 — `202701220101` → `202701220102` → `202701220103` → `202701220104` (2026-12-21, **운영 미적용 · 커밋 전**)
+
+- **순서: 0101 → 0102 → 0103 → 0104, 그다음 바로 코드 배포**(대시보드 SQL 편집기, 사용자 컨펌 뒤). 0102 의 외래 키는 0101 의 고유 (`id`, `organization_id`) 가 있어야 한다. 0104(저장 함수 둘)가 없으면 새 코드의 「사건 켜기」 · 「건물 · 언어 저장」이 `save_failed` 로 끝난다(보내기는 그대로).
+- **0103 은 같은 Slack 채널을 가리키던 자리 여럿을 알림 채널 하나로 모은다(남길 순서: 이미 알림 채널인 자리 → `ops_alert` → `daily_report` → 이름 순서, 04 「알림 채널」). 두 번 돌려도 두 번째는 0줄**(0101 의 유니크 `notification_channels_external_key`). 적용 뒤 `select organization_id, external_id, count(*) from notification_channels where external_id is not null group by 1, 2 having count(*) > 1` 은 0줄이어야 한다.
+- **마이그레이션 뒤 15분 안에 코드를 배포한다.** 옛 코드는 새 대기열 모양(`channel_id` · `dedupe_key` 필수)에 줄을 넣지 못한다 — 그 사이 열린 넘김은 새 코드의 다시 채우기(1~15분 전에 열린 넘김)가 이어 준다. 15분을 넘기면 그 넘김은 Slack 으로 가지 않는다(앱 안 알림은 그대로).
+- **코드를 마이그레이션보다 먼저 배포하지 않는다** — 새 코드는 새 표 · 새 칸을 읽어 채널 알림이 조용해진다(직원 앱 알림은 그대로).
+- **배포 뒤 0103 을 다시 돌리지 않는다.** 구독 표에 줄이 있으면 데이터 옮기기를 건너뛰게 막아 두었지만(회사가 지운 채널 · 구독이 되살아나지 않게), 다시 돌릴 이유가 없다.
+- **바꾼 직후 한 번의 중복은 정상** — 계속되고 있던 시스템 경보는 새 키로 채널마다 한 번 다시 나간다.
+- **고객 1번(우리 회사)은 배포 뒤 설정 › 연결에서 운영 알림 채널을 한 번 고른다** — 서버 env 웹훅은 채널 알림에 쓰지 않아서, 고르기 전에는 시스템 경보 · 넘김이 Slack 으로 가지 않는다.
+- 로컬 Supabase 에 네 파일을 차례로 올려 확인했다(2026-12-21, `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < <파일>`). 처음 0103 은 `app_language = text` 비교 오류로 멈췄고(회사 기본 언어 칸은 enum) `::text` 로 고쳤다 — 시험 DB 도 같은 enum 을 쓰게 바꿨다.
+- 확인: `FOLDY_PGLITE_DIR=… npx vitest run src/lib/__tests__/notification-channels-sql`(네 파일을 차례로 두 번 올려 본다) · 역할 시험 `scripts/dev/notif-slack-queue-role-sim.sql`(로컬 Supabase 전용 · rollback).
+
 ### 0-J J6c 1단계 DB 준비 — `202701180101` → `202701180201` (2026-12-18, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 
 - `202701180101_j6c_trainer_employment_data.sql`(운영 미적용) — 현장 관리자 교육 담당 켜기 · 이력 없는 아르바이트(활성 · 초대됨 · 정지)에 시급 줄.

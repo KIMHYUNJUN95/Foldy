@@ -15,7 +15,7 @@
 
 import "server-only";
 
-import { isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
+import { isSlackChannelSlot, isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
 import { listOrgSecretLast4, readOrgSecret } from "@/lib/org-secrets";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 import { slackErrorEffect } from "@/lib/slack/errors";
@@ -100,7 +100,14 @@ async function loadTarget(organizationId: string, target: string): Promise<Targe
   }
 }
 
-export async function resolveSlackDestination(organizationId: string, target: string): Promise<SlackDestination | null> {
+/** `allowEnv: false` = 회사가 직접 연결한 받는 곳만(봇 · 회사 웹훅). 알림 채널은 기본 회사도 env 웹훅을 타지 않는다. */
+export type SlackDestinationOptions = { allowEnv?: boolean };
+
+export async function resolveSlackDestination(
+  organizationId: string,
+  target: string,
+  options: SlackDestinationOptions = {},
+): Promise<SlackDestination | null> {
   if (!usableOrganization(organizationId) || !isSlackTarget(target)) return null;
 
   // 1. 봇
@@ -118,7 +125,7 @@ export async function resolveSlackDestination(organizationId: string, target: st
   if (hook) return { kind: "webhook", source: "secret", url: hook };
 
   // 3. env — 기본 회사만
-  if (isPlatformHomeOrganization(organizationId)) {
+  if (options.allowEnv !== false && isPlatformHomeOrganization(organizationId)) {
     const name = slackEnvWebhookName(target);
     const url = name ? process.env[name]?.trim() : "";
     if (url) return { kind: "webhook", source: "env", url };
@@ -128,8 +135,8 @@ export async function resolveSlackDestination(organizationId: string, target: st
   return null;
 }
 
-export async function hasSlackDestination(organizationId: string, target: string): Promise<boolean> {
-  return (await resolveSlackDestination(organizationId, target)) !== null;
+export async function hasSlackDestination(organizationId: string, target: string, options: SlackDestinationOptions = {}): Promise<boolean> {
+  return (await resolveSlackDestination(organizationId, target, options)) !== null;
 }
 
 /** 봇 토큰으로 한 채널에 보낸다(시험 보내기 · 실제 보내기 공용). 결과 코드는 오류 표를 거친 값. */
@@ -156,8 +163,9 @@ export async function sendSlackMessage(
   organizationId: string,
   target: string,
   message: { text: string; blocks?: unknown[] },
+  options: SlackDestinationOptions = {},
 ): Promise<SlackMessageResult> {
-  const destination = await resolveSlackDestination(organizationId, target);
+  const destination = await resolveSlackDestination(organizationId, target, options);
   if (!destination) return { ok: false, reason: "not_configured" };
 
   if (destination.kind === "bot") {
@@ -288,7 +296,8 @@ export async function listOrgAutomationChannels(organizationId: string): Promise
         .like("target", "automation.%");
       if (error) console.error("[slack] automation targets read failed", { code: error.code });
       for (const row of ((data ?? []) as TargetRow[])) {
-        if (!isSlackTarget(row.target) || !botUsableTarget(row)) continue;
+        // 「채널 추가」가 만든 자리(automation.ch_<id>)는 알림 채널 것이다 — 자동화 받는 곳으로 내면 화면에 CH_<id> 가 그대로 보인다.
+        if (!isSlackTarget(row.target) || isSlackChannelSlot(row.target) || !botUsableTarget(row)) continue;
         const key = keyOf(row.target);
         if (!byKey.has(key)) byKey.set(key, { key, last4: row.channel_id.slice(-4), valid: true });
       }

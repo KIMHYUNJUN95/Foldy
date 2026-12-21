@@ -258,6 +258,13 @@ describe("setSlackTargetChannel", () => {
     fetchMock.api("conversations.info", { ok: true, channel: { id: "G1", name: "sec", is_private: true, is_member: false } });
     expect(await setSlackTargetChannel("ops_alert", "G1")).toEqual({ ok: true, status: "not_in_channel" });
   });
+  it("고른 Slack 채널을 이미 다른 알림 채널이 쓰면(DB 유니크 23505) already_added · 자리는 그대로", async () => {
+    connect();
+    fetchMock.api("conversations.info", { ok: true, channel: { id: "C2", name: "b" } });
+    h.db.writeErrors.set("organization_slack_targets", { code: "23505", message: 'duplicate key value violates unique constraint "notification_channels_external_key"' });
+    expect(await setSlackTargetChannel("daily_report", "C2")).toEqual({ ok: false, error: "already_added" });
+    expect(h.db.tables.organization_slack_targets).toHaveLength(0);
+  });
   it("다시 정하면 같은 줄을 고침(upsert)", async () => {
     connect();
     fetchMock.api("conversations.info", { ok: true, channel: { id: "C1", name: "a" } });

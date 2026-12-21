@@ -30,10 +30,11 @@ export function ServiceLogo({ kind, size = "row" }: { kind: "slack" | "beds24" |
       </span>
     );
   }
+  // suppressHydrationWarning — 모바일 공용 `ImageFadeIn` 이 수화 전에 `data-loaded` 를 붙인다(아래 ServiceVia 도 같다).
   return (
     <span className={`itg-logo is-${kind} is-${size}`} aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG, 이미지 최적화가 필요 없다 */}
-      <img src={LOGO_SRC[kind]} alt="" draggable={false} />
+      <img src={LOGO_SRC[kind]} alt="" draggable={false} suppressHydrationWarning />
     </span>
   );
 }
@@ -76,7 +77,7 @@ export function ServiceVia({ kind, name }: { kind: "slack" | "beds24"; name: str
   return (
     <span className="itg-via">
       {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG */}
-      <img src={LOGO_SRC[kind]} alt="" draggable={false} />
+      <img src={LOGO_SRC[kind]} alt="" draggable={false} suppressHydrationWarning />
       {name}
     </span>
   );

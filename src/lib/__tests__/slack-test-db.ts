@@ -21,6 +21,7 @@ export function createFakeSlackDb() {
   const failTables = new Set<string>();
   const failRpc = new Set<string>();
   const failWrites = new Set<string>(); // 이 표의 쓰기(update · insert · upsert · delete)만 실패
+  const writeErrors = new Map<string, { code: string; message: string }>(); // 이 표의 쓰기가 이 오류로 실패(유니크 23505 흉내)
   const calls: string[] = [];
   const rpcHandlers = new Map<string, (args: Record<string, unknown>) => { data: unknown; error: { code: string; message: string } | null }>();
   let seq = 0;
@@ -57,6 +58,7 @@ export function createFakeSlackDb() {
       calls.push(`${table}.${op}`);
       if (failTables.has(table)) return { data: null, error: { code: "XX000", message: "boom" } };
       if (op !== "select" && failWrites.has(table)) return { data: null, error: { code: "XX000", message: "write boom" } };
+      if (op !== "select" && writeErrors.has(table)) return { data: null, error: writeErrors.get(table)! };
       const rows = tables[table];
       if (!rows) return { data: null, error: { code: "42P01", message: "missing" } };
       const match = (r: Row) => filters.every((f) => f(r));
@@ -188,6 +190,7 @@ export function createFakeSlackDb() {
     failTables,
     failRpc,
     failWrites,
+    writeErrors,
     calls,
     rpcHandlers,
     putSecret(org: string, purpose: string, value: string) {
@@ -200,6 +203,7 @@ export function createFakeSlackDb() {
       failTables.clear();
       failRpc.clear();
       failWrites.clear();
+      writeErrors.clear();
       calls.length = 0;
     },
   };

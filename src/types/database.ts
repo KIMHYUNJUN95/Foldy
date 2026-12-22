@@ -13088,6 +13088,19 @@ export type Database = {
           summary: string
         }[]
       }
+      yura_memory_upsert: {
+        Args: {
+          p_conversation_id: string
+          p_covers_until: string
+          p_embed_model: string | null
+          p_embedding: string | null
+          p_expected_cleared_at: string | null
+          p_organization_id: string
+          p_summary: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
       yura_run_reserve: {
         Args: {
           p_day_start: string

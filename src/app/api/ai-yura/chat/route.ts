@@ -10,6 +10,7 @@ import {
 } from "@/lib/ai-yura/chat/chat-answer";
 import { checkYuraChatGate } from "@/lib/ai-yura/chat/chat-gate";
 import { callYuraModel } from "@/lib/ai-yura/chat/chat-llm";
+import { recallYuraMemories, refreshYuraMemoryFor } from "@/lib/ai-yura/chat/chat-memory";
 import { resolveYuraChatAccess } from "@/lib/ai-yura/chat/chat-server";
 import { appendYuraTurn, getYuraConversation } from "@/lib/ai-yura/chat/chat-store";
 import { yuraToolLoaders } from "@/lib/ai-yura/chat/chat-tool-loaders";
@@ -27,6 +28,8 @@ import { zonedToday } from "@/lib/zoned-date";
  * - 연결이 끊기면 모델 호출을 멈추고 예약을 정산한다. 답을 끝까지 만들지 못하면 질문도 답도 저장하지 않는다.
  * - 시간: 요청이 들어온 때부터 `ANSWER_BUDGET_MS` 안에 답 만들기(지난 글 · 문 · 모델 · 도구)를 끝낸다. 남은 시간(`maxDuration` 까지)은
  *   저장 · 정산 · 끝줄 몫이다. 화면이 먼저 떠나도 정산이 끝까지 돌도록 `after()` 에 맡긴다.
+ * - 기억(Y3 — 문서 §10): 회사 설정이 켜져 있으면 질문 앞에 내 지난 대화 메모를 찾아 지시문에 넣고, 답이 저장된 뒤 `after()` 에서
+ *   그 대화의 요약 한 줄을 새로 만든다(답을 늦추지 않는다 · 남은 시간이 모자라면 다음 답 뒤로 미룬다).
  */
 
 export const dynamic = "force-dynamic";
@@ -110,6 +113,8 @@ export async function POST(request: NextRequest) {
       },
       loaders: yuraToolLoaders,
       model: callYuraModel,
+      // 내 지난 대화 메모만(회사 · 사람은 세션 값). 회사 설정 「유라 기억」이 켜져 있을 때만 불린다.
+      recallMemories: ({ excludeConversationId, question: asked, signal }) => recallYuraMemories(db.service, owner, { excludeConversationId, question: asked, signal }),
       reserve: () =>
         reserveYuraRun(db.service, { kind: "yura_chat", now, organizationId: owner.organizationId, reserveMicroUsd: YURA_CHAT_RESERVE_MICRO_USD, userId: owner.userId }),
       saveTurn: (turn) => appendYuraTurn(db, owner, turn),
@@ -134,7 +139,16 @@ export async function POST(request: NextRequest) {
 
   // 화면이 읽기를 그만두거나 응답이 먼저 닫혀도 정산까지 끝낸다. after 를 못 쓰는 곳이어도 답은 그대로 — 던지지 않는다.
   try {
-    after(() => answering.then(() => undefined));
+    after(async () => {
+      const result = await answering;
+      if (!result.ok) return;
+      // 기억(Y3) — 답이 저장된 뒤에만, 답 흐름 밖에서. 문(동의 · AI 멈춤 · 기억 설정)은 안에서 다시 본다. 실패해도 답에는 영향이 없다.
+      try {
+        await refreshYuraMemoryFor(db.service, owner, result.conversationId, { deadlineAt: requestStartedAt + maxDuration * 1000 });
+      } catch {
+        console.error("[yura-memory] refresh threw");
+      }
+    });
   } catch {
     console.error("[yura-chat] settle-after-response schedule failed");
   }

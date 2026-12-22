@@ -59,6 +59,24 @@ describe("유라 채팅 문", () => {
     state.cap = "reached";
     expect(await gate()).toEqual({ ok: false, reason: "cap_reached" });
   });
+  it("한도를 빼고 보기(skipCap — 기억 저장 직전): 한도 0 · 다 씀 · 읽기 실패여도 통과, 한도는 읽지도 않는다", async () => {
+    const noCap = () => checkYuraChatGate({} as never, ORG, new Date("2026-12-22T00:00:00Z"), { skipCap: true });
+    for (const cap of ["zero", "reached", "throw"] as const) {
+      state.cap = cap;
+      state.seen.length = 0;
+      expect(await noCap()).toEqual({ memory: true, ok: true });
+      expect(state.seen.some((line) => line.startsWith("cap:"))).toBe(false);
+    }
+    // 동의 · 멈춤 · 기억 설정은 그대로 본다.
+    state.consent = "consent_required";
+    expect(await noCap()).toEqual({ ok: false, reason: "consent_required" });
+    state.consent = null;
+    state.orgSwitch = "off";
+    expect(await noCap()).toEqual({ ok: false, reason: "ai_off" });
+    state.orgSwitch = "on";
+    state.memory = false;
+    expect(await noCap()).toEqual({ memory: false, ok: true });
+  });
   it("확인하지 못하면 켜짐으로 보지 않는다", async () => {
     state.consent = "failed";
     expect(await gate()).toEqual({ ok: false, reason: "failed" });

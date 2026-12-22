@@ -12,10 +12,15 @@ import type { ModelUsage } from "@/lib/ai/providers/text-model";
 import { costMicroUsd } from "@/lib/guest-messages/ai-assist-model";
 import { FAKE_DRAFT_MODEL, GUEST_AI_CONFIG, isGuestAiFake } from "@/lib/guest-messages/ai-config";
 import type { YuraModel, YuraModelStep, YuraToolCall } from "./chat-answer";
+import type { YuraSummaryStep } from "./chat-memory";
 
 const MAX_TOKENS = 4000;
 /** 한 번의 모델 호출 한도. 질문 전체 한도(끊기)는 `answerYuraQuestion` 의 signal 이 맡는다. */
 const CALL_TIMEOUT_MS = 45_000;
+/** 기억 요약 한 번의 출력 한도(생각 포함) · 시간 한도. 답 흐름 밖(after)에서 돈다. */
+const SUMMARY_MAX_TOKENS = 2000;
+const SUMMARY_TIMEOUT_MS = 30_000;
+const FAKE_SUMMARY = "[fake] The user asked Yura questions in local test mode.";
 const FAKE_ANSWER = "[fake] Yura chat is running in local test mode.";
 
 const noUsage = (): ModelUsage => ({ costMicroUsd: 0, inputTokens: 0, model: GUEST_AI_CONFIG.draftModel, outputTokens: 0 });
@@ -105,3 +110,56 @@ export const callYuraModel: YuraModel = async (request): Promise<YuraModelStep> 
   // max_tokens(잘린 답 · 잘린 도구 입력) · refusal · 그 밖 — 도구를 돌리지 않고, 반쪽 답을 저장하지 않는다.
   return { costKnown: true, ok: false, reason: "failed", usage };
 };
+
+/**
+ * 기억 요약(문서 51b §10) — 도구 없이 글 하나만 받는다. 답과 같은 모델 · 요금표 · 키.
+ * 요약 글 · 대화 글은 로그에 남기지 않는다.
+ */
+export async function callYuraSummarizer(request: { system: string; text: string; signal?: AbortSignal }): Promise<YuraSummaryStep> {
+  if (isGuestAiFake()) return { ok: true, text: FAKE_SUMMARY, usage: { ...noUsage(), model: FAKE_DRAFT_MODEL } };
+  if (!process.env.ANTHROPIC_API_KEY?.trim()) return { costKnown: true, ok: false, reason: "unavailable", usage: noUsage() };
+
+  let response: Anthropic.Message;
+  let seenSoFar: (() => Anthropic.Message | undefined) | undefined;
+  try {
+    const stream = new Anthropic().messages.stream(
+      {
+        max_tokens: SUMMARY_MAX_TOKENS,
+        messages: [{ content: request.text, role: "user" }],
+        model: GUEST_AI_CONFIG.draftModel,
+        output_config: { effort: "low" },
+        system: request.system,
+        thinking: { type: "adaptive" },
+      },
+      { maxRetries: 1, signal: request.signal, timeout: SUMMARY_TIMEOUT_MS },
+    );
+    seenSoFar = () => stream.currentMessage;
+    response = await stream.finalMessage();
+  } catch (error) {
+    let partial: Anthropic.Message | undefined;
+    try {
+      partial = seenSoFar?.();
+    } catch {
+      partial = undefined;
+    }
+    const usage = partial?.usage ? toUsage(partial.usage) : noUsage();
+    if (request.signal?.aborted || error instanceof Anthropic.APIUserAbortError) return partial?.usage ? { costKnown: true, ok: false, reason: "aborted", usage } : { ok: false, reason: "aborted", usage };
+    if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
+      console.error("[yura-memory] Claude API key rejected");
+      return { costKnown: true, ok: false, reason: "unavailable", usage: noUsage() };
+    }
+    console.error(error instanceof Anthropic.APIError ? `[yura-memory] Claude API error ${error.status}` : "[yura-memory] Claude request failed");
+    // 흐름이 시작됐으면 그때까지의 사용량, HTTP 상태로 거절됐으면 0 이 확실하다. 그 밖은 모른다.
+    if (partial?.usage || (error instanceof Anthropic.APIError && typeof error.status === "number")) return { costKnown: true, ok: false, reason: "failed", usage };
+    return { ok: false, reason: "failed", usage };
+  }
+
+  const usage = toUsage(response.usage);
+  // 잘린 요약 · 거절은 저장하지 않는다(쓴 돈은 정산한다).
+  if (response.stop_reason !== "end_turn") return { costKnown: true, ok: false, reason: "failed", usage };
+  const text = response.content
+    .filter((block): block is Anthropic.TextBlock => block.type === "text")
+    .map((block) => block.text)
+    .join("");
+  return { ok: true, text, usage };
+}

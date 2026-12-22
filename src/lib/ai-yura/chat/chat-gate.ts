@@ -48,13 +48,21 @@ async function readCap(service: Service, organizationId: string, now: Date): Pro
  * 회사 id 는 세션에서 온 값만(`getYuraChatAccess().owner.organizationId`).
  * 판정 순서(51b §5-1): 동의 → 회사 AI 켜기 문 → 한도. 앞 단계가 막으면 뒤 단계를 읽지 못했어도 앞 단계의 이유를 준다
  * (동의를 거둔 회사는 켜기 문을 읽지 못해도 consent_required). 어느 단계든 읽지 못하면 그 자리에서 failed — 켜짐으로 보지 않는다.
+ *
+ * `skipCap` = 한도 단계를 빼고 본다(읽지도 않는다). 모델을 더 부르지 않는 자리에서만 쓴다 — 기억 저장 직전(§10-1 ⑤-1):
+ * 그 요약의 비용은 이미 정산됐으니, 그 정산으로 한도에 닿았다고 요약을 버리면 돈만 낸 셈이 된다.
  */
-export async function checkYuraChatGate(service: Service, organizationId: string, now = new Date()): Promise<YuraChatGate> {
+export async function checkYuraChatGate(
+  service: Service,
+  organizationId: string,
+  now = new Date(),
+  options: { skipCap?: boolean } = {},
+): Promise<YuraChatGate> {
   if (!hasAnthropicKey() && !isGuestAiFake()) return { ok: false, reason: "unavailable" };
   const [consent, orgSwitch, cap, memory] = await Promise.all([
     overseasBlock(service, organizationId),
     readOrgAiSwitch(service, organizationId),
-    readCap(service, organizationId, now),
+    options.skipCap ? null : readCap(service, organizationId, now),
     readYuraMemoryEnabled(service, organizationId),
   ]);
   if (consent === "consent_required") return { ok: false, reason: "consent_required" };

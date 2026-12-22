@@ -8,16 +8,19 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   after: vi.fn(),
+  embed: vi.fn(),
   gate: vi.fn(),
   locale: vi.fn(),
   model: vi.fn(),
   reserve: vi.fn(),
   settle: vi.fn(),
+  summarize: vi.fn(),
 }));
 vi.mock("@/lib/ai-yura/chat/chat-server", () => ({ resolveYuraChatAccess: mocks.access }));
 vi.mock("@/lib/ai-yura/chat/chat-gate", () => ({ checkYuraChatGate: mocks.gate }));
 vi.mock("@/lib/ai/run-budget", () => ({ reserveYuraRun: mocks.reserve, settleAiRun: mocks.settle }));
-vi.mock("@/lib/ai-yura/chat/chat-llm", () => ({ callYuraModel: mocks.model }));
+vi.mock("@/lib/ai-yura/chat/chat-llm", () => ({ callYuraModel: mocks.model, callYuraSummarizer: mocks.summarize }));
+vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: mocks.embed }));
 vi.mock("@/lib/ai-yura/chat/chat-tool-loaders", () => ({ yuraToolLoaders: {} }));
 vi.mock("@/lib/org-locale", () => ({ readOrgLocale: mocks.locale }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: mocks.after }));
@@ -33,10 +36,12 @@ const RUN = "40000000-0000-4000-8000-000000000001";
 const usage = { costMicroUsd: 1500, inputTokens: 100, model: "m", outputTokens: 20 };
 
 type Row = Record<string, unknown>;
-function signIn(conversations: Row[] = [], capabilities: string[] = []) {
-  const fake = createFakeSupabase({ yura_conversations: conversations, yura_messages: [] });
+type RpcHandlers = NonNullable<Parameters<typeof createFakeSupabase>[1]>;
+function signIn(conversations: Row[] = [], capabilities: string[] = [], rpcHandlers: RpcHandlers = {}) {
+  const fake = createFakeSupabase({ yura_conversations: conversations, yura_memories: [], yura_messages: [] }, rpcHandlers);
   const real = fake.client as unknown as { from: (t: string) => { insert: (payload: Row) => unknown } };
   const service = {
+    rpc: (name: string, args: unknown) => (fake.client as unknown as { rpc: (n: string, a: unknown) => unknown }).rpc(name, args),
     from: (table: string) => {
       const query = real.from(table);
       if (table !== "yura_conversations") return query;
@@ -65,6 +70,8 @@ beforeEach(() => {
   mocks.gate.mockResolvedValue({ memory: false, ok: true });
   mocks.reserve.mockResolvedValue({ ok: true, runId: RUN });
   mocks.settle.mockResolvedValue(undefined);
+  mocks.embed.mockResolvedValue([[0.1, 0.2]]);
+  mocks.summarize.mockResolvedValue({ ok: true, text: "짧은 답을 좋아한다", usage });
   mocks.locale.mockResolvedValue({ currencyCode: "USD", timezone: "America/New_York" });
   mocks.model.mockImplementation(async (request: { onText: (t: string) => void }) => {
     request.onText("안녕하세요");
@@ -260,5 +267,99 @@ describe("POST /api/ai-yura/chat — 답", () => {
     expect(fake.tables.yura_messages).toEqual([]);
     expect(fake.tables.yura_conversations).toEqual([]);
     expect(mocks.settle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/ai-yura/chat — 기억(Y3)", () => {
+  const afterTask = () => mocks.after.mock.calls[0][0] as () => Promise<unknown>;
+  const memoryOn = () => mocks.gate.mockResolvedValue({ memory: true, ok: true });
+
+  it("답이 저장된 뒤 after() 에서 그 대화의 기억을 만든다 — 회사 · 사람 · 대화는 세션 값, 종류는 yura_memory", async () => {
+    const fake = signIn([], [], { yura_memory_search: () => ({ data: [], error: null }), yura_memory_upsert: () => ({ data: true, error: null }) });
+    memoryOn();
+    const response = await post({ question: "hi", surface: "admin" });
+    await lines(response);
+    expect(mocks.summarize).not.toHaveBeenCalled();
+    await afterTask()();
+    expect(mocks.summarize).toHaveBeenCalledTimes(1);
+    expect(mocks.reserve.mock.calls.map((call) => (call[1] as Row).kind)).toEqual(["yura_chat", "yura_memory"]);
+    expect(mocks.reserve.mock.calls[1][1]).toMatchObject({ organizationId: ORG_A, userId: ANNA });
+    const upsert = fake.rpcCalls.find((call) => call.name === "yura_memory_upsert");
+    expect(upsert?.args).toMatchObject({ p_conversation_id: NEW_CID, p_organization_id: ORG_A, p_summary: "짧은 답을 좋아한다", p_user_id: ANNA });
+    expect(mocks.settle).toHaveBeenCalledTimes(2);
+    expect(mocks.settle.mock.calls[1][4]).toMatchObject({ promptVersion: "yura-memory-1", reasons: [] });
+  });
+
+  it("질문 앞에 내 기억만 찾는다 — 회사 · 사람은 세션 값, 찾은 메모는 지시문에 들어간다", async () => {
+    const fake = signIn([], [], {
+      yura_memory_search: () => ({ data: [{ conversation_id: BEN_CID, memory_id: "m", similarity: 0.9, summary: "표보다 글을 좋아한다" }], error: null }),
+      yura_memory_upsert: () => ({ data: true, error: null }),
+    });
+    memoryOn();
+    await lines(await post({ question: "hi", surface: "admin" }));
+    const search = fake.rpcCalls.find((call) => call.name === "yura_memory_search");
+    expect(search?.args).toMatchObject({ p_limit: 3, p_organization_id: ORG_A, p_user_id: ANNA });
+    expect((mocks.model.mock.calls[0][0] as { system: string }).system).toContain("표보다 글을 좋아한다");
+    expect(mocks.embed.mock.calls[0][1]).toBe("query");
+    // 답 흐름의 멈춤 신호가 Voyage 호출까지 간다(질문이 끊기면 임베딩도 멈춘다).
+    expect((mocks.embed.mock.calls[0][2] as { signal?: AbortSignal }).signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("기억 저장: 읽을 때 본 지운 시각을 함수에 넘긴다 · 요약 뒤 문을 한 번 더 본다", async () => {
+    const fake = signIn([], [], { yura_memory_search: () => ({ data: [], error: null }), yura_memory_upsert: () => ({ data: true, error: null }) });
+    memoryOn();
+    await lines(await post({ question: "hi", surface: "admin" }));
+    const before = mocks.gate.mock.calls.length;
+    await afterTask()();
+    expect(mocks.gate.mock.calls.length - before).toBe(2);
+    // 첫 확인은 한도까지, 저장 직전 확인은 한도를 빼고(이미 정산한 요약을 한도 때문에 버리지 않는다).
+    expect(mocks.gate.mock.calls[before][3]).toBeUndefined();
+    expect(mocks.gate.mock.calls[before + 1][3]).toEqual({ skipCap: true });
+    const upsert = fake.rpcCalls.find((call) => call.name === "yura_memory_upsert");
+    expect(upsert?.args).toHaveProperty("p_expected_cleared_at", null);
+  });
+
+  it("기억이 꺼져 있으면 찾지도 만들지도 않는다", async () => {
+    const fake = signIn();
+    await lines(await post({ question: "hi", surface: "admin" }));
+    await afterTask()();
+    expect(mocks.embed).not.toHaveBeenCalled();
+    expect(mocks.summarize).not.toHaveBeenCalled();
+    expect(fake.rpcCalls).toEqual([]);
+    expect(mocks.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it("답과 after() 사이에 기억 · 동의 · AI 가 꺼지면 모델을 부르지 않는다(문을 다시 본다)", async () => {
+    for (const second of [{ memory: false, ok: true }, { ok: false, reason: "consent_required" }, { ok: false, reason: "ai_off" }]) {
+      mocks.after.mockReset();
+      mocks.summarize.mockClear();
+      mocks.reserve.mockClear();
+      signIn([], [], { yura_memory_search: () => ({ data: [], error: null }) });
+      mocks.gate.mockReset();
+      mocks.gate.mockResolvedValueOnce({ memory: true, ok: true }).mockResolvedValueOnce(second);
+      await lines(await post({ question: "hi", surface: "admin" }));
+      await afterTask()();
+      expect(mocks.gate).toHaveBeenCalledTimes(2);
+      expect(mocks.summarize).not.toHaveBeenCalled();
+      expect(mocks.reserve).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("답이 실패하면 기억을 만들지 않는다", async () => {
+    signIn();
+    memoryOn();
+    mocks.model.mockResolvedValue({ costKnown: true, ok: false, reason: "failed", usage });
+    await lines(await post({ question: "hi", surface: "admin" }));
+    await afterTask()();
+    expect(mocks.summarize).not.toHaveBeenCalled();
+    expect(mocks.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it("기억 만들기가 던져도 after() 일은 던지지 않는다", async () => {
+    signIn([], [], { yura_memory_search: () => ({ data: [], error: null }) });
+    memoryOn();
+    mocks.summarize.mockRejectedValue(new Error("boom"));
+    await lines(await post({ question: "hi", surface: "admin" }));
+    await expect(afterTask()()).resolves.toBeUndefined();
   });
 });

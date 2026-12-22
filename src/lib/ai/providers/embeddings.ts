@@ -27,8 +27,17 @@ function clip(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;
 }
 
-/** 글 묶음 → 뜻 숫자(입력 순서). 키 없음 · 실패 · 모양 틀림이면 null. */
-export async function embedTexts(texts: readonly MaskedText[], inputType: "query" | "document"): Promise<number[][] | null> {
+const VOYAGE_TIMEOUT_MS = 20_000;
+
+/**
+ * 글 묶음 → 뜻 숫자(입력 순서). 키 없음 · 실패 · 모양 틀림이면 null.
+ * `options.signal` 을 주면 자체 시간 한도(20초)에 더해 그 신호로도 멈춘다(멈추면 null — 부른 쪽의 마감 · 끊김을 따른다).
+ */
+export async function embedTexts(
+  texts: readonly MaskedText[],
+  inputType: "query" | "document",
+  options: { signal?: AbortSignal } = {},
+): Promise<number[][] | null> {
   texts.forEach((text) => assertMasked(text, "embedTexts"));
   if (texts.length === 0) return [];
   const input = texts.map((text) => clip(text.text, GUEST_AI_CONFIG.embedMaxChars) || " ");
@@ -45,7 +54,7 @@ export async function embedTexts(texts: readonly MaskedText[], inputType: "query
         input_type: inputType,
         output_dimension: GUEST_AI_CONFIG.embedDim,
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(VOYAGE_TIMEOUT_MS)]) : AbortSignal.timeout(VOYAGE_TIMEOUT_MS),
     });
     if (!response.ok) {
       console.error(`[guest-ai] voyage error ${response.status}`);

@@ -66,17 +66,43 @@ function loaders(over: Partial<YuraToolLoaders> = {}) {
       calls.push("todayCounts");
       return { checkIns: 3, checkOuts: 5, date: "2026-12-22" };
     },
+    vacantGaps: async () => {
+      calls.push("vacantGaps");
+      return {
+        currencyCode: "USD",
+        gaps: [{ averagePrice: 120, checkOut: "2026-12-24", minStay: 2, nights: 2, openEnded: false, roomKey: "North House::201", start: "2026-12-22" }],
+        lastNight: "2027-01-20",
+        rooms: [{ key: "North House::201", propertyName: "North House", roomLabel: "201" }],
+        roomsWithoutRates: [],
+        start: "2026-12-22",
+        today: "2026-12-22",
+        urgent: [{ date: "2026-12-22", roomKey: "North House::201" }],
+        urgentDays: 3,
+        urgentExcluded: [],
+      };
+    },
+    vacantRooms: async () => {
+      calls.push("vacantRooms");
+      return {
+        blocks: [],
+        endExclusive: "2027-02-01",
+        from: "2026-12-01",
+        rooms: [{ key: "North House::201", propertyName: "North House", roomLabel: "201" }],
+        stays: [],
+        today: "2026-12-22",
+      };
+    },
     ...over,
   };
   return { calls, loaders: base };
 }
-const MANAGER = ["ops_admin.access", "ops_calendar.view", "cleaning.read_all", "guest_messages.view", "guest_messages.reply"];
+const MANAGER = ["admin_web.access", "ops_admin.access", "ops_calendar.view", "cleaning.read_all", "guest_messages.view", "guest_messages.reply"];
 const STAFF: string[] = [];
 
 describe("도구 목록", () => {
-  it("읽기 도구 6개 — 이름 · 설명 · 입력 모양이 있다", () => {
+  it("읽기 도구 8개 — 이름 · 설명 · 입력 모양이 있다", () => {
     expect(YURA_TOOL_DEFINITIONS.map((t) => t.name).sort()).toEqual(
-      ["cleaning_status", "find_reservations", "open_handoffs", "reservation_detail", "sales_summary", "today_arrivals_departures"].sort(),
+      ["cleaning_status", "find_reservations", "open_handoffs", "reservation_detail", "sales_summary", "today_arrivals_departures", "vacant_gaps", "vacant_rooms"].sort(),
     );
     for (const tool of YURA_TOOL_DEFINITIONS) {
       expect(tool.description.length).toBeGreaterThan(20);
@@ -92,6 +118,8 @@ describe("권한 — 서버가 먼저 본다", () => {
     ["reservation_detail", { reservationId: RES }],
     ["cleaning_status", {}],
     ["open_handoffs", {}],
+    ["vacant_rooms", {}],
+    ["vacant_gaps", {}],
   ])("권한 없는 사람의 %s 는 no_permission — 읽지도 않고 데이터도 없다", async (name, input) => {
     const { calls, loaders: l } = loaders();
     const result = await runYuraTool(name, input, ctx(STAFF, "mobile"), l);
@@ -143,6 +171,8 @@ describe("근거 — 묻는 화면 쪽 주소만", () => {
     ["reservation_detail", { reservationId: RES }, "/admin/ops/calendar", "/mobile/calendar"],
     ["cleaning_status", {}, "/admin/cleaning", "/mobile/cleaning"],
     ["open_handoffs", {}, "/admin/handoffs", "/mobile/handoffs"],
+    ["vacant_rooms", {}, "/admin/calendar", "/mobile/calendar"],
+    ["vacant_gaps", {}, "/admin/ops/calendar", "/mobile/ops/calendar"],
   ];
   it.each(cases)("%s", async (name, input, adminHref, mobileHref) => {
     const { loaders: l } = loaders();
@@ -262,9 +292,9 @@ describe("입력 · 실패", () => {
     const boom = async () => {
       throw new Error("db down with " + SECRET);
     };
-    const { loaders: l } = loaders({ cleaningDay: async () => null, handoffCounts: boom, salesSummary: boom, todayCounts: async () => null });
+    const { loaders: l } = loaders({ cleaningDay: async () => null, handoffCounts: boom, salesSummary: boom, todayCounts: async () => null, vacantGaps: async () => null, vacantRooms: boom });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    for (const name of ["cleaning_status", "open_handoffs", "sales_summary", "today_arrivals_departures"]) {
+    for (const name of ["cleaning_status", "open_handoffs", "sales_summary", "today_arrivals_departures", "vacant_gaps", "vacant_rooms"]) {
       const result = await runYuraTool(name, {}, ctx(MANAGER), l);
       expect(result).toEqual({ error: "failed", ok: false });
     }

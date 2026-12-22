@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -36,6 +36,8 @@ export const YURA_CHAT_TOOL_NAMES = [
   "reservation_detail",
   "cleaning_status",
   "open_handoffs",
+  "vacant_rooms",
+  "vacant_gaps",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -163,6 +165,8 @@ export const yuraChatDictionary = {
       reservation_detail: "예약 내용을 보는 중",
       cleaning_status: "청소 현황을 보는 중",
       open_handoffs: "넘긴 일을 보는 중",
+      vacant_rooms: "빈방을 보는 중",
+      vacant_gaps: "빈 구간을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -173,6 +177,7 @@ export const yuraChatDictionary = {
       sales: "판매 캘린더",
       cleaning: "청소",
       handoffs: "넘긴 일",
+      vacancy: "빈방",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -274,6 +279,8 @@ export const yuraChatDictionary = {
       reservation_detail: "予約内容を確認中",
       cleaning_status: "清掃状況を確認中",
       open_handoffs: "引き継ぎを確認中",
+      vacant_rooms: "空室を確認中",
+      vacant_gaps: "空き期間を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -284,6 +291,7 @@ export const yuraChatDictionary = {
       sales: "販売カレンダー",
       cleaning: "清掃",
       handoffs: "引き継ぎ",
+      vacancy: "空室",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -385,6 +393,8 @@ export const yuraChatDictionary = {
       reservation_detail: "Reading the reservation",
       cleaning_status: "Checking cleaning status",
       open_handoffs: "Checking handoffs",
+      vacant_rooms: "Checking vacant rooms",
+      vacant_gaps: "Checking open nights",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -395,6 +405,7 @@ export const yuraChatDictionary = {
       sales: "Sales calendar",
       cleaning: "Cleaning",
       handoffs: "Handoffs",
+      vacancy: "Vacant rooms",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

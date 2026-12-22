@@ -72,6 +72,36 @@ export type YuraReservationDetail = {
   price: number | null;
   commission: number | null;
 };
+/** 방 한 칸 — `key` 는 캘린더 줄의 키(건물 + 방), 이름 두 칸은 답에 쓸 값. */
+export type YuraRoomRef = { key: string; propertyName: string; roomLabel: string };
+/** 예약 캘린더가 읽은 그대로 — 손님 칸(이름 · 연락처 · 메모)은 없다. */
+export type YuraVacantRoomsSnapshot = {
+  /** 화면이 쓰는 오늘. */
+  today: string;
+  /** 예약 · 차단을 읽은 기간. 이 밖의 밤은 판정할 수 없다. */
+  from: string;
+  endExclusive: string;
+  rooms: YuraRoomRef[];
+  stays: Array<{ roomKey: string; checkInDate: string; checkOutDate: string }>;
+  blocks: Array<{ roomKey: string; startDate: string; endDate: string }>;
+};
+/** 판매 캘린더(오늘부터의 기간)의 임박 빈방 · 빈 구간 — 화면과 같은 판정의 결과. */
+export type YuraVacantGapsSnapshot = {
+  today: string;
+  start: string;
+  /** 읽은 기간의 마지막 밤(포함). */
+  lastNight: string;
+  currencyCode: string;
+  /** 읽은 기간에 가격이 하나도 없는 방(가격 없는 밤은 팔 수 없는 밤으로 보므로 빈 구간이 0 으로 나온다 — 판단할 수 없는 방). */
+  roomsWithoutRates: string[];
+  /** 회사가 「임박 빈방」에서 뺀 건물(방 키 앞부분과 같은 이름). */
+  urgentExcluded: string[];
+  /** 「임박」으로 보는 날 수(오늘 포함). */
+  urgentDays: number;
+  rooms: YuraRoomRef[];
+  urgent: Array<{ roomKey: string; date: string }>;
+  gaps: Array<{ roomKey: string; start: string; checkOut: string; nights: number; averagePrice: number | null; minStay: number | null; openEnded: boolean }>;
+};
 type Refusal<E extends string> = { ok: false; error: E };
 
 /** 실제 읽기 — 모두 이미 있는 서버 함수의 얇은 포장이다. null · throw = 읽기 실패. */
@@ -82,6 +112,10 @@ export type YuraToolLoaders = {
   reservationDetail(reservationId: string): Promise<{ ok: true; detail: YuraReservationDetail } | Refusal<"forbidden" | "not_found" | "failed">>;
   cleaningDay(session: AppSession, date: string): Promise<{ date: string; tasks: Array<{ building: string; status: string }> } | null>;
   handoffCounts(session: AppSession): Promise<{ unclaimed: number; mine: number; others: number; overdue: number } | null>;
+  /** null = 방 목록 또는 차단을 못 읽었다(숫자를 만들지 않는다). 방이 없는 회사는 `rooms` 가 빈 결과다. */
+  vacantRooms(session: AppSession): Promise<YuraVacantRoomsSnapshot | null>;
+  /** null = 방 목록 · 차단 · 요금 중 하나를 못 읽었다. */
+  vacantGaps(session: AppSession): Promise<YuraVacantGapsSnapshot | null>;
 };
 
 /** 모델에게 보내는 도구 한 개(이 세 칸만 나간다). */

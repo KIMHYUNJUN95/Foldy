@@ -16,8 +16,9 @@ import {
 } from "@/lib/room-label-normalization";
 import {
   buildGlobalExternalRoomToCanonical,
+  buildActiveRoomCatalog,
   buildPropertyRoomLookups,
-  getActiveRoomCatalog,
+  fetchRoomCatalogRows,
   getRawPayloadString,
   resolveReservationCanonicalRoomLabel,
 } from "@/lib/rooms";
@@ -215,8 +216,8 @@ export async function getAdminCalendarDashboardData(
   const operationalWindowEnd = `${shiftMonth(currentMonth, 2)}-01`;
 
   const supabase = await getSessionSupabaseClient(session);
-  const [roomCatalog, buildingInfoResult, reservationsResult, roomBlocksResult, notesInWindow] = await Promise.all([
-    getActiveRoomCatalog(session.organization.id, supabase),
+  const [roomRowsResult, buildingInfoResult, reservationsResult, roomBlocksResult, notesInWindow] = await Promise.all([
+    fetchRoomCatalogRows(session.organization.id, supabase),
     loadPropertyMapMeta(session),
     // 1,000행 상한을 넘으면 조용히 잘린다 — 페이지로 끝까지 읽는다(`read-all-pages.ts`).
     // `raw_payload` 는 쓰는 키만(`reservation-payload-slim.ts`) — 통째면 954행에 약 2MB 였다.
@@ -259,6 +260,12 @@ export async function getAdminCalendarDashboardData(
     throw new Error(reservationsResult.error.message);
   }
 
+  // `getActiveRoomCatalog` 와 같은 판정(못 읽으면 「판정 전」 = undefined)이되, 못 읽은 것과 방이 없는 회사를 가를 수 있게 오류를 남긴다.
+  const roomsLoadFailed = Boolean(roomRowsResult.error);
+  if (roomRowsResult.error) {
+    console.error("[admin-calendar] room read failed", roomRowsResult.error);
+  }
+  const roomCatalog = roomRowsResult.error ? undefined : buildActiveRoomCatalog(roomRowsResult.data);
   const roomLookups = buildPropertyRoomLookups(roomCatalog ?? []);
   const globalExternalRoomToCanonical = buildGlobalExternalRoomToCanonical(roomCatalog ?? []);
   const reservations: AdminCalendarReservation[] = [];
@@ -398,12 +405,16 @@ export async function getAdminCalendarDashboardData(
     isOutOfWindow,
     locale,
     nextMonth,
+    /** 예약 · 차단을 읽은 기간(이번 달 1일 ~ 다다음 달 1일 앞). 이 밖의 밤은 판정할 수 없다. */
+    operationalWindow: { endExclusive: operationalWindowEnd, start: operationalWindowStart },
     prevMonth,
     propertyOptions,
     reservationNotes,
     reservations,
     roomBlocks,
     roomRows,
+    /** 방 목록을 못 읽었다 — `roomRows` 가 비어도 「방이 없는 회사」가 아니다. 화면은 쓰지 않는다(유라 빈방 도구용). */
+    roomsLoadFailed,
     selectedMonth,
     selectedProperty: effectiveSelectedProperty,
     today,

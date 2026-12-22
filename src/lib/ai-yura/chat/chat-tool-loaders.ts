@@ -9,14 +9,18 @@ import "server-only";
 
 import { searchOpsReservations } from "@/actions/ops-calendar-search";
 import { loadReservationDetail } from "@/actions/ops-calendar";
+import { getAdminCalendarDashboardData, toJstDateString } from "@/lib/admin-calendar-dashboard";
 import { getAdminCleaningToday } from "@/lib/admin-cleaning";
 import { loadHandoffQueue } from "@/lib/ai-handoffs/server";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
 import { getHomeCheckInOutCounts } from "@/lib/home";
+import { getOpsCalendarData } from "@/lib/ops-calendar";
 import { combineSalesSummary, defaultSalesExcluded } from "@/lib/ops-sales-summary";
 import { getOpsSalesSummary } from "@/lib/ops-sales-summary-server";
+import { URGENT_VACANT_DAYS } from "@/lib/ops-urgent-vacant";
 import { readOrgLocale } from "@/lib/org-locale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { salesVacancyFromRows } from "../tools/sales-vacancy";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
 
 function pickMetrics(m: YuraSalesMetrics): YuraSalesMetrics {
@@ -125,5 +129,61 @@ export const yuraToolLoaders: YuraToolLoaders = {
     const queue = await loadHandoffQueue(getSupabaseServiceClient(), { organizationId: session.organization.id, userId: session.user.id });
     const { mine, others, overdue, unclaimed } = queue.counts;
     return { mine, others, overdue, unclaimed };
+  },
+
+  async vacantRooms(session) {
+    // 예약 캘린더(PC)가 읽는 그 함수. 건물을 고르지 않고 읽어 방 · 예약 · 차단 전체를 받는다(건물은 도구가 거른다).
+    const data = await getAdminCalendarDashboardData(session, {});
+    // 방 목록이나 차단을 못 읽었으면 「빈 회사」 · 「막힌 방 없음」으로 보인다 — 숫자를 만들지 않는다.
+    if (data.roomsLoadFailed || data.blocksLoadFailed) return null;
+    return {
+      blocks: data.roomBlocks.map((block) => ({ endDate: block.endDate, roomKey: block.roomKey, startDate: block.startDate })),
+      endExclusive: data.operationalWindow.endExclusive,
+      from: data.operationalWindow.start,
+      rooms: data.roomRows.map((room) => ({ key: room.key, propertyName: room.propertyName, roomLabel: room.displayRoomLabel })),
+      // 화면과 같은 거르기(취소 · 노쇼 빼기). 손님 이름 · 전화번호 · 인원은 여기서 버린다.
+      stays: data.reservations
+        .filter((reservation) => reservation.status !== "cancelled" && reservation.status !== "no_show")
+        .map((reservation) => ({ checkInDate: reservation.checkInDate, checkOutDate: reservation.checkOutDate, roomKey: reservation.roomKey })),
+      today: data.today,
+    };
+  },
+
+  async vacantGaps(session) {
+    // 판매 캘린더가 읽는 그 함수 — 30일 보기를 화면의 오늘부터 연다(화면 기본은 어제부터라 끝이 하루 짧다).
+    // 근거 링크가 같은 시작일을 넘기므로 링크로 연 화면과 숫자가 같다.
+    const [data, locale] = await Promise.all([
+      getOpsCalendarData(session, { mode: "rolling", start: toJstDateString(new Date()) }),
+      readOrgLocale(getSupabaseServiceClient(), session.organization.id),
+    ]);
+    if (data.roomsLoadFailed || data.readFailed.length > 0) return null;
+    const dates = data.days.map((day) => day.date);
+    const { gaps, roomsWithoutRates, urgent } = salesVacancyFromRows({
+      dates,
+      rows: data.rows,
+      today: data.today,
+      urgentVacantExcluded: data.urgentVacantExcluded,
+    });
+    return {
+      currencyCode: locale.currencyCode,
+      gaps: gaps.map((gap) => ({
+        averagePrice: gap.averagePrice,
+        checkOut: gap.checkOut,
+        minStay: gap.minStay,
+        nights: gap.nights,
+        openEnded: gap.openEnded,
+        roomKey: gap.roomKey,
+        start: gap.start,
+      })),
+      lastNight: dates[dates.length - 1] ?? data.window.start,
+      // 손님 이름이 든 예약 막대(`rows[].bars` · `stays`)는 넘기지 않는다 — 방 이름만.
+      rooms: data.rows.map((row) => ({ key: row.room.key, propertyName: row.room.propertyName, roomLabel: row.room.displayRoomLabel })),
+      roomsWithoutRates,
+      start: data.window.start,
+      today: data.today,
+      urgent: urgent.map((cell) => ({ date: cell.date, roomKey: cell.roomKey })),
+      urgentDays: URGENT_VACANT_DAYS,
+      urgentExcluded: data.urgentVacantExcluded,
+    };
   },
 };

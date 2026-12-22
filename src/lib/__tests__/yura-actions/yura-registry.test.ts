@@ -14,9 +14,9 @@ const untouchable = new Proxy({}, { get: (_target, name) => () => Promise.reject
 beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => undefined));
 
 describe("등록부", () => {
-  it("핵심 묶음이 맨 앞이고, 모델에 보내는 도구는 옮기기 전과 같은 6개 · 같은 순서다", () => {
+  it("핵심 묶음이 맨 앞이고, 모델에 보내는 도구는 옮기기 전의 6개가 같은 순서로 앞에 있고 새 도구는 뒤에만 붙는다", () => {
     expect(YURA_BUNDLES[0].key).toBe(YURA_CORE_BUNDLE_KEY);
-    expect(YURA_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual(["today_arrivals_departures", "sales_summary", "find_reservations", "reservation_detail", "cleaning_status", "open_handoffs"]);
+    expect(YURA_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual(["today_arrivals_departures", "sales_summary", "find_reservations", "reservation_detail", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps"]);
     expect(FROM_OLD_PATH).toBe(YURA_TOOL_DEFINITIONS);
   });
 
@@ -33,7 +33,7 @@ describe("등록부", () => {
 
   it("가드가 loader 인 도구는 권한 없는 세션에서 읽지 않고 no_permission", async () => {
     const guarded = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => tool.guard === "loader");
-    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs"]);
+    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps"]);
     for (const tool of guarded) {
       expect(await runYuraTool(tool.name, {}, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }
@@ -41,7 +41,7 @@ describe("등록부", () => {
 
   it("권한 키가 정해진 도구는 모두, 그 키가 없으면 읽지 않고 no_permission", async () => {
     const gated = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => Array.isArray(tool.capability));
-    expect(gated).toHaveLength(5);
+    expect(gated).toHaveLength(7);
     for (const tool of gated) {
       expect(await runYuraTool(tool.name, { query: "kim" }, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }

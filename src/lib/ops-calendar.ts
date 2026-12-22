@@ -1224,6 +1224,8 @@ export async function getOpsCalendarData(
      * 화면이 경고를 띄운다(`opsCalendarReadFailedText`). 빈 목록 = 다 읽었다.
      */
     readFailed: opsCalendarReadFailures({ blocksError: blocksResult.error, ratesError: ratesResult.error }),
+    /** 방 목록을 못 읽었다 — `rows` 가 비어도 「방이 없는 회사」가 아니다. 화면은 쓰지 않는다(유라 빈 구간 도구용). */
+    roomsLoadFailed: Boolean(roomRowsResult.error),
     /** 「예약 표시」 항목별 건수(보이는 객실 · 이 창). */
     statusCounts,
     /** 요금이 한 칸이라도 있는가. 하나도 없으면 화면이 「아직 안 들어옴」을 알린다. */

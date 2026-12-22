@@ -100,8 +100,32 @@ export function KeyboardInsetSync() {
     // iPhone 대화창은 키보드가 움직이는 동안 전체 목록을 다시 배치하지 않는다.
     let reply: HTMLElement | null = null;
     let slide: { foot: HTMLElement; body: HTMLElement | null; contentEdge: number | null; scroll: HTMLElement } | null = null;
+    // UIKit 전환 시작 신호가 있는 앱만 WebKit 합성기에 이동 전체를 맡긴다.
+    let motion: { start: number; height: number; duration: number; timestamp: number } | null = null;
+    let effects: Animation[] = [];
+    let initialEdge = 0;
+    let timeline: { start: number; end: number; duration: number; elapsed: number } | null = null;
+    // iOS 시뮬레이터에서 측정한 진행률. 실제 위치가 벗어나면 재생 시각을 보정한다.
+    const curve = [0, .052, .18, .32, .46, .58, .68, .76, .82, .866, .902,
+      .93, .95, .963, .974, .982, .988, .992, .995, .998, 1];
+    const cancelEffects = () => {
+      for (const effect of effects) effect.cancel();
+      effects = [];
+      timeline = null;
+    };
+    const onMotion = (event: Event) => {
+      const info = (event as CustomEvent).detail;
+      if (!info || !Number.isFinite(info.height) || info.height < 0 || info.height > innerHeight ||
+          !Number.isFinite(info.duration) || info.duration < 100 || info.duration > 1000 ||
+          !Number.isFinite(info.timestamp) || Math.abs(Date.now() - info.timestamp) > 120 ||
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      motion = { ...info, start: innerHeight - nativeHeight };
+      if (slide && moving) update();
+    };
     const stopSlide = () => {
+      cancelEffects();
       slide?.foot.style.removeProperty("transform");
+      slide?.foot.style.removeProperty("box-shadow");
       slide?.body?.style.removeProperty("transform");
       slide = null;
     };
@@ -143,6 +167,46 @@ export function KeyboardInsetSync() {
         if (slide) {
           // 탭 막대도 이동할 수 있어 변환되지 않은 스크롤 영역의 끝을 기준으로 삼는다.
           const edge = slide.scroll.getBoundingClientRect().bottom;
+          const plan = motion;
+          motion = null;
+          if (plan && typeof slide.foot.animate === "function" && Date.now() - plan.timestamp < 120) {
+            const reversing = effects.length > 0;
+            const start = reversing ? slide.foot.getBoundingClientRect().bottom : plan.start;
+            const end = innerHeight - plan.height;
+            cancelEffects();
+            initialEdge = edge;
+            // 전환 중 입력창이 몇 px 앞서도 뒤쪽 말풍선이 비치지 않도록 아래를 덮는다.
+            slide.foot.style.boxShadow = "0 56px 0 #fff";
+            const elapsed = reversing ? 0 : Math.min(24, Math.max(0, Date.now() - plan.timestamp));
+            timeline = { start, end, duration: plan.duration, elapsed };
+            const animate = (element: HTMLElement, limit: number) => {
+              const frames = curve.map(progress => {
+                const bottom = Math.min(edge, start + (end - start) * progress);
+                return { transform: `translate3d(0,${Math.min(0, bottom - limit)}px,0)` };
+              });
+              effects.push(element.animate(frames, {
+                duration: plan.duration, delay: -elapsed, fill: "both",
+              }));
+            };
+            animate(slide.foot, edge);
+            if (slide.body) animate(slide.body, slide.contentEdge ?? edge);
+          }
+          if (effects.length) {
+            const drift = Math.abs(slide.foot.getBoundingClientRect().bottom - Math.min(edge, visibleBottom));
+            if (timeline && edge === initialEdge) {
+              if (drift < 24) return;
+              const { start, end, duration, elapsed } = timeline;
+              const progress = (visibleBottom - start) / (end - start);
+              const index = curve.findIndex(value => value >= progress);
+              if (index > 0 && progress > 0 && progress < 1) {
+                const part = (progress - curve[index - 1]) / (curve[index] - curve[index - 1]);
+                const time = duration * (index - 1 + part) / (curve.length - 1) - elapsed;
+                for (const effect of effects) effect.currentTime = time;
+                return;
+              }
+            }
+            cancelEffects();
+          }
           const offset = visibleBottom - edge;
           slide.foot.style.transform = `translate3d(0,${Math.min(0, offset)}px,0)`;
           if (slide.body) {
@@ -152,6 +216,7 @@ export function KeyboardInsetSync() {
           return;
         }
       }
+      if (!moving && !event) motion = null;
       const pinned = slide?.body ? slide.scroll : null;
       stopSlide();
       if (!keyboardOpen && !moving) reply = null;
@@ -202,6 +267,7 @@ export function KeyboardInsetSync() {
           window.dispatchEvent(new Event(signal));
         })
       : undefined;
+    if (stop) window.addEventListener("foldy:keyboard-motion", onMotion);
     host.addEventListener(signal, readHeight);
     readHeight();
     parentView?.addEventListener("resize", update);
@@ -215,6 +281,7 @@ export function KeyboardInsetSync() {
       clearTimeout(timer);
       clearSpace();
       stopSlide();
+      window.removeEventListener("foldy:keyboard-motion", onMotion);
       stop?.();
       host.removeEventListener(signal, readHeight);
       if (!frame) delete shared.foldyKeyboardFrame;

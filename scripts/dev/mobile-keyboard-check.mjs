@@ -356,6 +356,41 @@ try {
       console.log("keyboard trace", trace);
       assert.deepEqual(trace.map(row => row[2]), [112,210,306,172,328,245,128,80]);
       for (const i of [0,1,2,3,5,6]) assert.deepEqual(trace[i].slice(0,2),trace[7].slice(0,2));
+      const motion = await field.evaluate(async el => {
+        const foot = el.closest(".gm-mfoot");
+        const frame = (height, moving) => window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+          detail: { height, moving },
+        }));
+        const plan = height => window.dispatchEvent(new CustomEvent("foldy:keyboard-motion", {
+          detail: { height, duration: 383, timestamp: Date.now() },
+        }));
+        el.focus();
+        plan(328);
+        frame(0, true);
+        const animation = foot.getAnimations()[0];
+        if (!animation) throw Error("Missing keyboard animation");
+        await animation.ready;
+        animation.currentTime = 120;
+        const mid = Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+        frame(mid, true);
+        plan(0);
+        const replacement = foot.getAnimations()[0];
+        const reversed = replacement !== animation && animation.playState === "idle";
+        frame(0, false);
+        const stopped = foot.getAnimations().length === 0 && !foot.style.transform;
+        plan(328);
+        frame(0, true);
+        frame(328, false);
+        const open = Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+        el.blur();
+        plan(0);
+        frame(328, true);
+        const closing = foot.getAnimations().length;
+        frame(0, false);
+        return {mid, reversed, stopped, open, closing, end:foot.getAnimations().length};
+      });
+      assert.ok(motion.mid > 80 && motion.mid < 328);
+      assert.deepEqual({...motion,mid:0},{mid:0,reversed:true,stopped:true,open:328,closing:1,end:0});
       const overlap = await field.evaluate(el => {
         const scroll = document.querySelector("[data-shell-scroll]");
         const foot = el.closest(".gm-mfoot");

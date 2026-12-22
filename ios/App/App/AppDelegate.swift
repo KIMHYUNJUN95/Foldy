@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 enum SwipeRatePolicy {
     static func preferred(maximum: Int, lowPower: Bool) -> Int? {
@@ -23,6 +24,21 @@ struct KeyboardSample: Equatable {
         // iOS 16은 키보드를 닫아도 가이드가 홈 표시줄만큼 남는다.
         height = bounded.isFinite && bounded > safeBottom ? Int(bounded.rounded()) : 0
         self.moving = moving
+    }
+}
+
+struct KeyboardMotion: Equatable {
+    let height: Int
+    let duration: Int
+
+    init?(frame: CGRect, viewport: CGRect, seconds: Double) {
+        guard seconds.isFinite, seconds >= 0.001, seconds <= 1.5,
+              !viewport.isEmpty, !frame.isNull,
+              [frame.minX, frame.minY, frame.maxX, frame.maxY, viewport.height].allSatisfy({ $0.isFinite }),
+              frame.minX <= viewport.minX + 1, frame.maxX >= viewport.maxX - 1,
+              frame.maxY >= viewport.maxY - 1, frame.minY > viewport.minY else { return nil }
+        height = Int(max(0, viewport.maxY - frame.minY).rounded())
+        duration = Int((seconds * 1000).rounded())
     }
 }
 
@@ -178,6 +194,7 @@ private final class KeyboardProbe: UIView, WKScriptMessageHandler {
     private var completionRequested = false
     private var pending: KeyboardSample?
     private var last: KeyboardSample?
+    private var motion: KeyboardMotion?
 
     static func install(_ web: WKWebView, server: URL, scene: UIWindowScene) {
         if let probe = web.subviews.compactMap({ $0 as? KeyboardProbe }).first {
@@ -274,6 +291,19 @@ private final class KeyboardProbe: UIView, WKScriptMessageHandler {
     @objc private func begin(_ note: Notification) {
         guard let scene = keyboardScene(note), !UIAccessibility.isReduceMotionEnabled else { return }
         let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+        // 화면 끝에 붙은 iPhone 키보드만 시작 시 목표와 시간을 한 번 알린다.
+        // 기존 위치 전송의 응답을 기다리면 전환 첫 프레임을 놓칠 수 있다.
+        if scene.traitCollection.userInterfaceIdiom == .phone, let web,
+           let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+           let seconds = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber,
+           let next = KeyboardMotion(frame: web.convert(frame, from: scene.screen.coordinateSpace),
+                                     viewport: web.bounds, seconds: seconds.doubleValue),
+           motion?.height != next.height {
+            motion = next
+            let timestamp = Int(Date().timeIntervalSince1970 * 1000)
+            let script = "window.dispatchEvent(new CustomEvent('foldy:keyboard-motion',{detail:{height:\(next.height),duration:\(next.duration),timestamp:\(timestamp)}}));void 0"
+            web.evaluateJavaScript(script, completionHandler: nil)
+        }
         completionRequested = false
         deadline = CACurrentMediaTime() + min(1.5, max(0.15, duration + 0.1))
         if link == nil {
@@ -310,6 +340,7 @@ private final class KeyboardProbe: UIView, WKScriptMessageHandler {
     @objc private func pause() {
         link?.invalidate()
         link = nil
+        motion = nil
         pending = nil
         last = nil
     }
@@ -317,6 +348,7 @@ private final class KeyboardProbe: UIView, WKScriptMessageHandler {
     @objc private func settle() {
         link?.invalidate()
         link = nil
+        motion = nil
         publish(moving: false)
     }
 

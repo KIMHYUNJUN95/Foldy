@@ -356,6 +356,51 @@ try {
       console.log("keyboard trace", trace);
       assert.deepEqual(trace.map(row => row[2]), [112,210,306,172,328,245,128,80]);
       for (const i of [0,1,2,3,5,6]) assert.deepEqual(trace[i].slice(0,2),trace[7].slice(0,2));
+      // 지연된 과거 위치가 재생 시각을 되돌리지 않아야 한다. 열기·닫기 양쪽을 검사한다.
+      const delayed = await field.evaluate(async el => {
+        const foot = el.closest(".gm-mfoot");
+        const send = (name, detail) => window.dispatchEvent(new CustomEvent("foldy:keyboard-" + name, {detail}));
+        const frame = (height, moving) => send("frame", {height, moving});
+        const read = () => Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+        const results = [];
+        el.focus();
+        for (const target of [328, 0]) {
+          send("motion", {height:target, duration:383, timestamp:Date.now()});
+          frame(328-target, true);
+          const animation = foot.getAnimations()[0];
+          await animation.ready;
+          animation.pause();
+          await animation.ready;
+          const rates = [];
+          const apply = animation.updatePlaybackRate.bind(animation);
+          animation.updatePlaybackRate = rate => { rates.push(rate); apply(rate); };
+          for (const lag of [32,24,16,12,8]) {
+            animation.currentTime = 100 - lag;
+            const sample = read();
+            animation.currentTime = 100;
+            const before = read();
+            frame(sample, true);
+            results.push([target, lag, read() - before, animation.currentTime]);
+          }
+          if (rates.length < 2 || rates[0] !== 0.96 || rates.at(-1) !== 1 ||
+              rates.some(rate => rate < 0.88 || rate > 1.12)) throw Error("Unexpected correction " + rates);
+          const current = read();
+          frame(current, true);
+          frame(target ? 50 : 300, true);
+          results.push([target, "old", read() - current, animation.currentTime]);
+          // 방향 변경 알림이 없어도 두 번 연속 반대로 이동하면 실제 위치로 복귀한다.
+          if (target) {
+            frame(180, true);
+            frame(135, true);
+            frame(110, true);
+            if (foot.getAnimations().length || read() !== 110) throw Error("Missed reversal without a motion event");
+          }
+          frame(target, false);
+        }
+        return results;
+      });
+      console.log("delayed frames", delayed);
+      assert.ok(delayed.every(([, , delta, clock]) => delta === 0 && clock === 100));
       const motion = await field.evaluate(async el => {
         const foot = el.closest(".gm-mfoot");
         const frame = (height, moving) => window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {

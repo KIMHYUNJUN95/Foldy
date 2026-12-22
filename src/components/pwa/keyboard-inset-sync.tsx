@@ -107,8 +107,9 @@ export function KeyboardInsetSync() {
     let timeline: {
       start: number; end: number; duration: number; elapsed: number;
       edge: number; tabbar?: string; positions: number[];
+      lastBottom: number; reverseBottom?: number; driftSign: number; rate: number;
     } | null = null;
-    // iOS 시뮬레이터에서 측정한 진행률. 실제 위치가 벗어나면 재생 시각을 보정한다.
+    // iOS 시뮬레이터에서 측정한 진행률. 오차가 이어질 때만 재생 속도를 조금씩 바꾼다.
     const curve = [0, .052, .18, .32, .46, .58, .68, .76, .82, .866, .902,
       .93, .95, .963, .974, .982, .988, .992, .995, .998, 1];
     const cancelEffects = () => {
@@ -196,7 +197,10 @@ export function KeyboardInsetSync() {
             slide.foot.style.boxShadow = "0 56px 0 #fff";
             const elapsed = reversing ? 0 : Math.min(24, Math.max(0, Date.now() - plan.timestamp));
             const positions = curve.map(progress => Math.min(edge, start + (end - start) * progress));
-            timeline = { start, end, duration: plan.duration, elapsed, positions, edge, tabbar };
+            timeline = {
+              start, end, duration: plan.duration, elapsed, positions, edge, tabbar,
+              lastBottom: start, driftSign: 0, rate: 1,
+            };
             const animate = (element: HTMLElement, limit: number) => {
               const frames = positions.map(bottom => {
                 return { transform: `translate3d(0,${Math.min(0, bottom - limit)}px,0)` };
@@ -208,28 +212,40 @@ export function KeyboardInsetSync() {
             animate(slide.foot, edge);
             if (slide.body) animate(slide.body, slide.contentEdge ?? edge);
           }
-          if (effects.length) {
-            if (timeline && edge === timeline.edge) {
-              const { start, end, duration, elapsed, positions } = timeline;
-              // 합성 중인 입력창의 레이아웃을 매번 읽지 않고 같은 키프레임을 시간으로 보간한다.
+          if (timeline && edge === timeline.edge) {
+            const { start, end, duration, elapsed, positions } = timeline;
+            const direction = Math.sign(end - start);
+            const bottom = visibleBottom;
+            const distance = (bottom - timeline.lastBottom) * direction;
+            if (distance < 0) {
+              // 시작 신호가 빠진 반전도 복구한다. 한 번 늦은 값이나 중복 값은 무시한다.
+              const previous = timeline.reverseBottom;
+              timeline.reverseBottom = bottom;
+              if (previous === undefined || (bottom - previous) * direction >= 0 || distance > -12) return;
+              // 두 번 연속 반대로 움직인 경우 아래에서 실제 위치를 직접 따른다.
+            } else {
+              timeline.reverseBottom = undefined;
+              if (distance === 0) return;
+              timeline.lastBottom = bottom;
               const clock = effects[0].currentTime;
-              if (typeof clock === "number") {
-                const step = Math.max(0, Math.min(1, (clock + elapsed) / duration)) * (curve.length - 1);
-                const i = Math.min(Math.floor(step), curve.length - 2);
-                const expected = positions[i] + (positions[i + 1] - positions[i]) * (step - i);
-                if (Math.abs(expected - Math.min(edge, visibleBottom)) < 24) return;
-              } else if (effects[0].pending) return;
-              const progress = (visibleBottom - start) / (end - start);
-              const index = curve.findIndex(value => value >= progress);
-              if (index > 0 && progress > 0 && progress < 1) {
-                const part = (progress - curve[index - 1]) / (curve[index] - curve[index - 1]);
-                const time = duration * (index - 1 + part) / (curve.length - 1) - elapsed;
-                for (const effect of effects) effect.currentTime = time;
-                return;
+              if (typeof clock !== "number") return;
+              const step = Math.max(0, Math.min(1, (clock + elapsed) / duration)) * (curve.length - 1);
+              const i = Math.min(Math.floor(step), curve.length - 2);
+              const expected = positions[i] + (positions[i + 1] - positions[i]) * (step - i);
+              const drift = (Math.min(edge, bottom) - expected) * direction;
+              const sign = Math.abs(drift) >= 24 ? Math.sign(drift) : 0;
+              // 단발성 지연은 무시한다. 같은 쪽으로 두 번 이상 벌어질 때만 속도를 조절한다.
+              const target = sign && sign === timeline.driftSign ? 1 + sign * 0.12 : 1;
+              timeline.driftSign = sign;
+              const rate = timeline.rate + Math.max(-0.04, Math.min(0.04, target - timeline.rate));
+              if (rate !== timeline.rate && typeof effects[0].updatePlaybackRate === "function") {
+                timeline.rate = rate;
+                for (const effect of effects) effect.updatePlaybackRate(rate);
               }
+              return;
             }
-            cancelEffects();
           }
+          if (effects.length) cancelEffects();
           const offset = visibleBottom - edge;
           slide.foot.style.transform = `translate3d(0,${Math.min(0, offset)}px,0)`;
           if (slide.body) {

@@ -7,11 +7,14 @@
  */
 
 import Link from "next/link";
+import { flushSync } from "react-dom";
+import { editNativeReply, observeNativeReply, supportsNativeReply } from "./native-reply";
 import {
   memo,
   useCallback,
   useEffect,
   useId,
+  useSyncExternalStore,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -962,6 +965,14 @@ function StaffComposer({
   const keyRef = useRef<string>(newIdempotencyKey());
   /** 지금 키로 보낸(보내려던) 글. */
   const keyBodyRef = useRef<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const editor = useRef<AbortController | null>(null);
+  const cancelEditor = useCallback(() => {
+    if (!editor.current) return;
+    editor.current.abort();
+    editor.current = null;
+    setEditing(false);
+  }, []);
   const inputId = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const channel = channelName(row.channel, copy);
@@ -1076,6 +1087,7 @@ function StaffComposer({
       setDraftText(null);
     },
     onSentElsewhere: () => {
+      if (mode === "reply") cancelEditor();
       setReplyText("");
       setDraftText(null);
     },
@@ -1411,6 +1423,68 @@ function StaffComposer({
           : hint;
   const sendDisabled =
     pending || !canSendWithPhotos(text, photos, mode) || tooLong || sendBlocked || (mode === "reply" && Boolean(row.replyBlock));
+  const updateText = (next: string) => {
+    if (mode === "note") return setNoteText(next);
+    setReplyText(next);
+    if (aiDraft && !next.trim()) {
+      aiTextRef.current = null;
+      assist.discard();
+    }
+  };
+
+  const available = useSyncExternalStore(observeNativeReply, supportsNativeReply, () => false);
+  const [webOnly, setWebOnly] = useState(false);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const eligible = available && variant === "phone" && !blocked && !aiLoading && !slotsLeft.length &&
+    !pending && preview.kind === "none" && !photosApi.items.length && !photosApi.compressing;
+  const native = eligible && !webOnly;
+  // StaffComposer is keyed by organization, user and conversation. Also invalidate
+  // outstanding callbacks on permission, recipient, language or editing-mode changes.
+  useLayoutEffect(() => {
+    window.addEventListener("pagehide", cancelEditor);
+    window.addEventListener("popstate", cancelEditor);
+    return () => {
+      window.removeEventListener("pagehide", cancelEditor);
+      window.removeEventListener("popstate", cancelEditor);
+      cancelEditor();
+    };
+  }, [native, mode, target, row.channel, cancelEditor]);
+
+  const openEditor = async () => {
+    if (!native || editor.current) return;
+    const controller = new AbortController();
+    editor.current = controller;
+    const path = location.pathname;
+    const current = () => !controller.signal.aborted && editor.current === controller && location.pathname === path;
+    setEditing(true);
+    try {
+      const result = await editNativeReply({
+        id: newIdempotencyKey(), text, label,
+        placeholder: mode === "note" ? copy.notePlaceholder : copy.replyPlaceholder,
+        sendLabel: mode === "note" ? copy.saveNote : target ? copy.previewTitle : (sendLabel ?? copy.send),
+        doneLabel: copy.confirmCancel, canSend: eligible, maxLength: limit,
+      }, controller.signal, next => { if (current()) updateText(next); });
+      if (!result || !current()) return;
+      // Send through the existing button after React has committed the final IME text.
+      // This keeps slot checks, translation previews and idempotency in one place.
+      flushSync(() => {
+        updateText(result.text);
+        setEditing(false);
+      });
+      if (current() && result.send && result.text.trim() && inputRef.current?.value === result.text) {
+        sendButton.current?.click();
+      }
+    } catch {
+      if (current()) {
+        flushSync(() => { setWebOnly(true); setEditing(false); });
+        inputRef.current?.focus({ preventScroll: true });
+      }
+    } finally {
+      if (editor.current === controller) editor.current = null;
+      if (!editor.current) setEditing(false);
+    }
+  };
+
   const photoButton = (v: "pc" | "phone") =>
     photoChannelOk && !row.replyBlock ? (
       <PhotoAddButton variant={v} copy={copy} disabled={photoAddLocked || !photos.canAdd} onFiles={addPhotos} />
@@ -1483,7 +1557,7 @@ function StaffComposer({
     ) : null;
 
   return (
-    <div ref={composerRootRef} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} data-dropzone={dropEnabled ? "" : undefined} {...dragHandlers}>
+    <div ref={composerRootRef} style={editing ? { visibility: "hidden" } : undefined} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} data-dropzone={dropEnabled ? "" : undefined} {...dragHandlers}>
       {dropActive ? (
         <div className="gm-drop" aria-hidden="true">
           <span className="gm-drop__text">{copy.photoDropHere}</span>
@@ -1633,19 +1707,7 @@ function StaffComposer({
                 placeholder={
                   mode === "note" ? copy.notePlaceholder : copy.replyPlaceholder
                 }
-                onChange={(event) => {
-                  const next = event.target.value;
-                  if (mode === "note") {
-                    setNoteText(next);
-                    return;
-                  }
-                  setReplyText(next);
-                  // 초안을 다 지우면 버림으로 기록하고 처음 상태(추천 칩)로.
-                  if (aiDraft && !next.trim()) {
-                    aiTextRef.current = null;
-                    assist.discard();
-                  }
-                }}
+                onChange={(event) => updateText(event.target.value)}
                 onScroll={syncHighlight}
                 onPaste={(event) => {
                   // 사진 붙이기(⌘V · Ctrl+V · 모바일 길게 눌러 붙여넣기 — 2026-12-02 모바일도). 글이 함께 있으면 글은 그대로 들어간다.
@@ -1654,9 +1716,15 @@ function StaffComposer({
                   if (!event.clipboardData.getData("text/plain")) event.preventDefault();
                   addPhotos(files);
                 }}
-                readOnly={aiLoading}
+                readOnly={aiLoading || native}
+                onClick={native ? openEditor : undefined}
                 aria-busy={aiLoading || undefined}
                 onKeyDown={(event) => {
+                  if (native && event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void openEditor();
+                    return;
+                  }
                   const action = replyKeyAction(
                     {
                       key: event.key,
@@ -1681,6 +1749,7 @@ function StaffComposer({
             {variant === "phone" ? (
               <button
                 type="button"
+                ref={sendButton}
                 className="gm-send-round"
                 aria-label={
                   mode === "note"
@@ -1758,6 +1827,11 @@ function StaffComposer({
             // 폰 · 폴드 · 태블릿: 번역 언어는 도구 줄이 아니라 입력 칸 아래 자기 줄에(가로로 넘기지 않게) — 안내 글과 같은 줄, 좁으면 안내가 아래로.
             <div className="gm-composer__langline">
               {targetSelect}
+              {eligible ? (
+                <button type="button" className="gm-chipbtn" onClick={() => setWebOnly(value => !value)}>
+                  {webOnly ? copy.useNativeEditor : copy.useWebEditor}
+                </button>
+              ) : null}
               <span className="gm-hint gm-composer__hint">
                 {preview.kind === "loading" ? copy.translating : hintWithPhotos}
               </span>

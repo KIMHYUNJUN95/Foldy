@@ -1,5 +1,6 @@
 // PLAYWRIGHT_PATH=/path/to/playwright-core node scripts/dev/mobile-keyboard-check.mjs
 // 실제 Composer와 키보드 동기화. 외부 전송 없이 VisualViewport 변화 및 iOS 앱 키보드 이벤트를 모의한다.
+import { checkNativeReply } from "./native-reply-check.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -7,6 +8,7 @@ import { build } from "vite";
 import { mocks as baseMocks } from "./guest-composer-mocks.mjs";
 const mocks = {
   ...baseMocks,
+  "@capacitor/core": "export const registerPlugin=()=>window.nativeBridge; export const Capacitor=window.Capacitor; export class WebPlugin {}",
   "@/components/guest-messages/composer-inserts": `export function InsertTools({onInsert}) {
     window.testInsert = onInsert;
     return null;
@@ -31,6 +33,12 @@ const entry = `
   import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
   import { Composer } from "@/components/guest-messages/gm-parts";
   import "@/components/guest-messages/guest-messages.css";
+  import { composerDrafts, notifyDraftSent } from "@/lib/guest-messages/composer-draft";
+  if (window.nativeBridge) {
+    const scope="local:restored:local";
+    composerDrafts.set(scope,"restored draft");
+    window.sentElsewhere=()=>notifyDraftSent(scope,"restored draft",{});
+  }
   const d = getDictionary(window.lang);
   const root = createRoot(document.querySelector("#root"));
   window.form = () => root.render(h("div",null,h(KeyboardInsetSync),h("div",{style:{height:900}}),h("input",{type:"search"})));
@@ -478,6 +486,41 @@ try {
       });
       assert.ok(motion.mid > 80 && motion.mid < 328);
       assert.deepEqual({...motion,mid:0},{mid:0,reversed:true,stopped:true,open:328,closing:1,end:0});
+      // 대화 상세에서는 탭 자리를 비우지 않는다. blur 뒤에도 닫기 신호에서 즉시 시작한다.
+      const dismissal = await field.evaluate(async el => {
+        const foot = el.closest(".gm-mfoot");
+        const scroll = foot.closest("[data-shell-scroll]");
+        const send = (name, detail) => window.dispatchEvent(new CustomEvent("foldy:keyboard-" + name, {detail}));
+        const plan = () => send("motion", {height:0, duration:383, timestamp:Date.now()});
+        const frame = (height, moving) => send("frame", {height, moving});
+        const read = () => Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+        scroll.dataset.tabbar = "hidden";
+        el.focus();
+        frame(328, false);
+        el.blur();
+        plan();
+        await new Promise(resolve => setTimeout(resolve, 210));
+        const restored = read();
+        plan();
+        const first = foot.getAnimations()[0];
+        if (!first) throw Error("Closing waited for a keyboard frame");
+        plan();
+        frame(328, true);
+        if (foot.getAnimations()[0] !== first) throw Error("Closing restarted");
+        await first.ready;
+        first.pause();
+        await first.ready;
+        const offsets = [115,153,191,300].map(ms => { first.currentTime = ms; return read(); });
+        frame(0, false);
+        const end = read();
+        delete scroll.dataset.tabbar;
+        return {restored, offsets, end};
+      });
+      console.log("keyboard dismissal", dismissal);
+      assert.equal(dismissal.restored, 328);
+      assert.equal(dismissal.end, 0);
+      assert.ok(dismissal.offsets.every((v,i,a) => v > 0 && v < (i ? a[i-1] : 328)));
+      assert.ok(dismissal.offsets[1] < 80);
       const overlap = await field.evaluate(el => {
         const scroll = document.querySelector("[data-shell-scroll]");
         const foot = el.closest(".gm-mfoot");
@@ -506,6 +549,7 @@ try {
     await page.close();
   }
   // 태블릿 오른쪽 상세 칸은 iframe 자체의 viewport가 줄어들지 않는다.
+  await checkNativeReply(browser, output);
   const outer=await browser.newPage({viewport:{width:1024,height:768},hasTouch:true});
   await outer.evaluate(()=>{
     window.lang="ko";

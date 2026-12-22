@@ -124,11 +124,13 @@ export function KeyboardInsetSync() {
       clearTimeout(firstFrame);
       firstFrame = undefined;
     };
-    const abortOpening = () => {
+    const abortPendingSlide = () => {
       if (firstFrame === undefined) return;
       clearFirstFrame();
       motion = null;
-      stopSlide();
+      // 닫기 준비로 풀어 둔 뷰포트 높이와 대화 하단 위치도 복원한다.
+      if (nativeHeight) update();
+      else stopSlide();
     };
     const onMotion = (event: Event) => {
       const info = (event as CustomEvent).detail;
@@ -136,18 +138,21 @@ export function KeyboardInsetSync() {
           !Number.isFinite(info.duration) || info.duration < 100 || info.duration > 1000 ||
           !Number.isFinite(info.timestamp) || Math.abs(Date.now() - info.timestamp) >= 120 ||
           window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      if (info.height > 0 && timeline && timeline.start > timeline.end &&
-          timeline.end === innerHeight - info.height) return;
-      abortOpening();
+      if (timeline && timeline.end === innerHeight - info.height &&
+          (!info.height || timeline.start > timeline.end)) return;
+      abortPendingSlide();
       const field = document.activeElement;
       motion = { ...info, start: innerHeight - nativeHeight };
       if (slide && moving) update();
-      else if (!moving && !nativeHeight && info.height > 0 && innerWidth < 600 &&
-          !document.hidden && !vv.offsetTop &&
-          field?.matches(textField) && !field.matches(":disabled,[readonly],[inputmode=none]") &&
-          field.closest("[data-shell-scroll] .gm-mthread .gm-mfoot")) {
+      else if (!moving && innerWidth < 600 && !document.hidden && !vv.offsetTop) {
+        // blur 이후에도 마지막 답장창을 유지해 닫기 첫 프레임을 기다리지 않는다.
+        const closing = nativeHeight > 0 && info.height === 0 && reply?.isConnected;
+        const opening = !nativeHeight && info.height > 0 && field?.matches(textField) &&
+          !field.matches(":disabled,[readonly],[inputmode=none]") &&
+          field.closest("[data-shell-scroll] .gm-mthread .gm-mfoot");
+        if (!opening && !closing) return;
         // 전환이 취소돼 위치 신호가 아예 오지 않아도 입력창을 원래 자리에 돌려놓는다.
-        firstFrame = setTimeout(abortOpening, 140);
+        firstFrame = setTimeout(abortPendingSlide, 140);
         update();
       }
     };
@@ -160,7 +165,7 @@ export function KeyboardInsetSync() {
     };
 
     const update = (event?: Event) => {
-      if (event?.type === "focusout") abortOpening();
+      if (!nativeHeight && event?.type === "focusout") abortPendingSlide();
       const viewport = parentView ?? vv;
       const hostHeight = host.innerHeight;
       const origin = parentView && frame ? frame.getBoundingClientRect().top : 0;
@@ -338,7 +343,7 @@ export function KeyboardInsetSync() {
       : undefined;
     if (stop) {
       window.addEventListener("foldy:keyboard-motion", onMotion);
-      document.addEventListener("visibilitychange", abortOpening);
+      document.addEventListener("visibilitychange", abortPendingSlide);
     }
     host.addEventListener(signal, readHeight);
     readHeight();
@@ -354,7 +359,7 @@ export function KeyboardInsetSync() {
       clearSpace();
       stopSlide();
       clearFirstFrame();
-      document.removeEventListener("visibilitychange", abortOpening);
+      document.removeEventListener("visibilitychange", abortPendingSlide);
       window.removeEventListener("foldy:keyboard-motion", onMotion);
       stop?.();
       host.removeEventListener(signal, readHeight);

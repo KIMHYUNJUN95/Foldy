@@ -14,6 +14,8 @@ import { KeyboardResize } from "@capacitor/keyboard";
 const serverUrl = process.env.CAP_SERVER_URL ?? "https://stay-ops-two.vercel.app";
 
 const config: CapacitorConfig = {
+  // 답장 본문과 초안이 네이티브 브리지 점검 로그에 남지 않도록 한다.
+  loggingBehavior: "none",
   appId: "com.harutokyo.foldy",
   appName: "Foldy",
   webDir: "capacitor-www",

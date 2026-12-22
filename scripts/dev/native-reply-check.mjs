@@ -1,0 +1,100 @@
+// Real StaffComposer, fake Capacitor + send action. No network, including translation.
+import assert from "node:assert/strict";
+
+export async function checkNativeReply(browser, output) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", r => r.request().isNavigationRequest()
+    ? r.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="root"></div>'})
+    : r.abort());
+  await page.goto("https://localhost/mobile/messages/local");
+  await page.evaluate(() => {
+    window.lang="ko";
+    window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"ios",isPluginAvailable:name=>name==="NativeReply"};
+    window.sent=[];
+    window.unexpected=async payload => {
+      window.sent.push(payload.body);
+      return {ok:false,errorKey:"unexpected"};
+    };
+    window.edits=[];
+    window.dismissed=[];
+    window.nativeBridge={
+      addListener:async (_,fn) => {
+        window.change=fn;
+        return {remove:async()=>{if(window.change===fn) window.change=null}};
+      },
+      edit:options => new Promise((resolve,reject)=>{
+        window.edits.push(options);
+        window.finish=(text,send)=>resolve({id:options.id,text,send});
+        window.fail=()=>reject(Error("unavailable"));
+      }),
+      dismiss:async ({id})=>{window.dismissed.push(id)},
+    };
+  });
+  for (const file of output) if (file.type==="chunk") await page.addScriptTag({content:file.code});
+  const field=page.locator(".gm-field__input");
+  const open=async n=>{
+    await field.tap();
+    await page.waitForFunction(n=>window.edits.length===n,n);
+  };
+  await open(1);
+  await page.evaluate(()=>{
+    window.change({id:"other",text:"wrong"});
+    window.change({id:window.edits[0].id,text:"안녕하세요"});
+    window.finish("안녕하세요 日本語",false);
+  });
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"안녕하세요 日本語");
+  await open(2);
+  assert.equal(await page.evaluate(()=>window.edits[1].text),"안녕하세요 日本語");
+  await page.evaluate(()=>window.finish("최종 입력 🙂",true));
+  await page.waitForFunction(()=>window.sent.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.sent),["최종 입력 🙂"]);
+  await open(3);
+  await page.evaluate(()=>{window.writer="new";window.draw()});
+  await page.waitForFunction(()=>window.dismissed.length===1);
+  await page.evaluate(()=>window.finish("stale",true));
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"");
+  await open(4);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
+  await field.waitFor();
+  await page.evaluate(()=>window.finish("cancelled",true));
+  assert.equal(await field.inputValue(),"");
+  await page.locator("select").first().selectOption({index:1});
+  await open(5);
+  await page.evaluate(()=>window.finish("번역 전 확인",true));
+  await page.locator(".gm-preview").waitFor();
+  assert.equal(await page.locator(".gm-preview textarea").inputValue(),"Translation");
+  assert.equal(await page.evaluate(()=>window.sent.length),1);
+  await page.locator(".gm-preview button").first().tap();
+  await page.locator(".gm-tools [aria-pressed]").tap();
+  await open(6);
+  await page.evaluate(()=>window.finish("메모",false));
+  await field.waitFor();
+  assert.equal(await field.inputValue(),"메모");
+  await page.locator(".gm-tools [aria-pressed]").tap();
+  assert.equal(await field.inputValue(),"번역 전 확인");
+  await page.locator(".gm-composer__langline button").tap();
+  assert.ok(await field.isEditable());
+  await page.locator(".gm-composer__langline button").tap();
+  await open(7);
+  await page.evaluate(()=>window.fail());
+  await page.waitForFunction(()=>!document.querySelector(".gm-field__input").readOnly);
+  await field.fill("web");
+  assert.equal(await field.inputValue(),"web");
+  assert.deepEqual(await page.evaluate(()=>window.sent),["최종 입력 🙂"]);
+  await page.evaluate(()=>{window.writer="restored";window.draw()});
+  await page.waitForFunction(()=>document.querySelector(".gm-field__input")?.value==="restored draft");
+  await open(8);
+  await page.evaluate(()=>window.sentElsewhere());
+  await field.waitFor();
+  await page.evaluate(()=>window.finish("restored draft",true));
+  assert.equal(await field.inputValue(),"");
+  assert.deepEqual(await page.evaluate(()=>window.sent),["최종 입력 🙂"]);
+  assert.deepEqual(errors,[]);
+  await page.close();
+  console.log("Native reply draft, explicit send, account isolation and web fallback passed");
+}

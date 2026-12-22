@@ -18,6 +18,7 @@ type ActiveItem = NonNullable<Parameters<typeof MobileShell>[0]["activeItem"]>;
 // 처음 여는 화면만 경로로 판단한다. 할 일·버그 등록은 하단 메뉴를 그대로 쓴다.
 function hidesBottomNav(pathname: string) {
   const path = pathname.replace(/\/$/, "");
+  if (/^\/mobile\/messages\/[^/]+$/.test(path)) return path !== "/mobile/messages/candidates";
   if (path === "/mobile/unavailable") return true;
   if (/^\/mobile\/attendance\/(capture|correction(\/status)?|leave\/(new|done|cancel-done|exception))$/.test(path)) return true;
   if (/^\/mobile\/board\/[^/]+(\/edit)?$/.test(path)) return path !== "/mobile/board/reports";

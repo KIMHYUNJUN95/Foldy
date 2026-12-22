@@ -30,7 +30,7 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
   if (!result.ok && result.errorKey === "not_found") notFound();
 
   return (
-    <MobileShell activeItem="messages" badges={badges} title={dict.guestMessages.title}>
+    <MobileShell hideBottomNav={result.ok} activeItem="messages" badges={badges} title={dict.guestMessages.title}>
       {result.ok ? (
         <MobileThreadScreen
           key={id}

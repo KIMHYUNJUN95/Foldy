@@ -30,7 +30,7 @@ const mocks = {
   import "@/components/guest-messages/guest-messages.css";
   window.chat=()=>{
     const d=getDictionary("ko");
-    createRoot(document.querySelector("#root")).render(h(MobileShell,{title:"QA",activeItem:"messages"},
+    createRoot(document.querySelector("#root")).render(h(MobileShell,{title:"QA",activeItem:"messages",hideBottomNav:true},
       h("div",{className:"gm-root gm-mthread"},h(KeyboardInsetSync),
         h("div",{className:"gm-mthread__body",style:{minHeight:2500,background:"lavender"}},"Long message"),
         h("div",{className:"gm-mfoot"},h(Composer,{
@@ -133,12 +133,14 @@ try {
         assert.equal(filter, "none");
         assert.ok(Math.abs(actual-expected)<1, JSON.stringify({expected,actual}));
       };
-      await checkEdge(92);
+      assert.equal(await p.locator(".tabbar").count(), 0);
+      assert.equal(await scroll.getAttribute("data-tabbar"), "hidden");
+      await checkEdge(34);
       await scroll.evaluate(el => {
         const foot = el.querySelector(".gm-mfoot");
         window.maxGap = 0;
         function sample() {
-          // 키보드 뒤로 가려진 영역은 제외하되 닫은 뒤에는 하단바까지 전부 검사한다.
+          // 키보드 뒤로 가려진 영역은 제외하되 닫은 뒤에는 안전 영역까지 전부 검사한다.
           const edge = Math.min(el.getBoundingClientRect().bottom, visualViewport.height + visualViewport.offsetTop,
             innerHeight - (window.foldyKeyboardFrame?.height ?? 0));
           window.maxGap = Math.max(window.maxGap, edge - foot.getBoundingClientRect().bottom);
@@ -159,13 +161,13 @@ try {
       await keyboard(0);
       await checkEdge(34);
       await scroll.evaluate(el => el.scrollTop = 160);
-      await checkEdge(92);
+      await checkEdge(34);
       assert.equal(await field.inputValue(),"draft");
       await scroll.evaluate(el => el.scrollTop = 600);
       await wait(90);
       await scroll.evaluate(el => el.scrollTop = 150);
-      await checkEdge(92);
-      // 하단바 전환이 끝나기 전에 키보드가 열리고 닫혀도 초안과 하단 경계를 지킨다.
+      await checkEdge(34);
+      // 스크롤 도중에 키보드가 열리고 닫혀도 초안과 하단 경계를 지킨다.
       for (let cycle = 0; cycle < 6; cycle++) {
         await scroll.evaluate(el => el.scrollTop = 620);
         await wait(cycle % 2 ? 25 : 100);
@@ -177,7 +179,7 @@ try {
         await scroll.evaluate(el => el.scrollTop = 130);
         await wait(90);
       }
-      await checkEdge(92);
+      await checkEdge(34);
       assert.equal(await field.inputValue(), "draft");
       assert.equal(await field.evaluate(el => el === document.activeElement), false);
       // iOS 앱은 visualViewport가 그대로인 상태에서 시작과 끝만 알려준다.
@@ -195,7 +197,7 @@ try {
               await new Promise(requestAnimationFrame);
               const y = edge();
               values.push(y);
-              if (reduced || (interrupt ? y >= 235 : y === (action === "Show" ? 320 : 92))) break;
+              if (reduced || (interrupt ? y >= 235 : y === (action === "Show" ? 320 : 34))) break;
             } while (performance.now() < deadline);
             if (!interrupt) fire("Did", action);
             return values;
@@ -207,14 +209,14 @@ try {
         for (const [index, values] of samples.entries()) {
           const opening = direction === "Show" && index === 0;
           const sign = opening ? 1 : -1;
-          assert.ok(values.every((y, i) => y >= 92 && y <= 320 &&
+          assert.ok(values.every((y, i) => y >= 34 && y <= 320 &&
             (!i || (y - values[i - 1]) * sign >= -1)), JSON.stringify(values));
           if (!reduced) {
             const middle = values.filter(y => y !== values[0] && y !== values.at(-1));
             assert.ok(new Set(middle).size >= 2, JSON.stringify(values));
           }
           if (reverse && opening) assert.ok(values.at(-1) >= 235 && values.at(-1) < 320);
-          else assert.equal(values.at(-1), opening ? 320 : 92);
+          else assert.equal(values.at(-1), opening ? 320 : 34);
         }
       };
       await field.focus();
@@ -237,7 +239,7 @@ try {
         await scroll.evaluate(el => el.scrollTop = el.scrollHeight);
         await checkEdge(34);
         await scroll.evaluate(el => el.scrollTop = 0);
-        await checkEdge(92);
+        await checkEdge(34);
       }
       await p.emulateMedia({reducedMotion:"no-preference"});
       await c.send("Emulation.setSafeAreaInsetsOverride", {insets:{}});

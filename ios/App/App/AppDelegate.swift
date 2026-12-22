@@ -63,6 +63,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         for window in scene.windows {
             guard let controller = window.rootViewController as? CAPBridgeViewController,
                   let webView = controller.webView, let server = controller.bridge?.config.serverURL else { continue }
+            NativeReplyPlugin.install(controller, web: webView)
             KeyboardProbe.install(webView, server: server, scene: scene)
             let handlers = webView.configuration.userContentController
             handlers.removeScriptMessageHandler(forName: SwipeRateHandler.name)

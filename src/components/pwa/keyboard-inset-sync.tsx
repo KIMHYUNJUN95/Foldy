@@ -103,12 +103,17 @@ export function KeyboardInsetSync() {
     // UIKit 전환 시작 신호가 있는 앱만 WebKit 합성기에 이동 전체를 맡긴다.
     let motion: { start: number; height: number; duration: number; timestamp: number } | null = null;
     let effects: Animation[] = [];
-    let initialEdge = 0;
-    let timeline: { start: number; end: number; duration: number; elapsed: number } | null = null;
+    let edgeObserver: ResizeObserver | undefined;
+    let timeline: {
+      start: number; end: number; duration: number; elapsed: number;
+      edge: number; tabbar?: string; positions: number[];
+    } | null = null;
     // iOS 시뮬레이터에서 측정한 진행률. 실제 위치가 벗어나면 재생 시각을 보정한다.
     const curve = [0, .052, .18, .32, .46, .58, .68, .76, .82, .866, .902,
       .93, .95, .963, .974, .982, .988, .992, .995, .998, 1];
     const cancelEffects = () => {
+      edgeObserver?.disconnect();
+      edgeObserver = undefined;
       for (const effect of effects) effect.cancel();
       effects = [];
       timeline = null;
@@ -165,8 +170,10 @@ export function KeyboardInsetSync() {
           }
         }
         if (slide) {
-          // 탭 막대도 이동할 수 있어 변환되지 않은 스크롤 영역의 끝을 기준으로 삼는다.
-          const edge = slide.scroll.getBoundingClientRect().bottom;
+          // 평소에는 저장한 경계를 사용한다. 탭 전환·화면 이동·크기 변경 시만 다시 측정한다.
+          const tabbar = slide.scroll.dataset.tabbar;
+          const edge = edgeObserver && timeline && !motion && !event && timeline.tabbar === tabbar
+            ? timeline.edge : slide.scroll.getBoundingClientRect().bottom;
           const plan = motion;
           motion = null;
           if (plan && typeof slide.foot.animate === "function" && Date.now() - plan.timestamp < 120) {
@@ -174,14 +181,24 @@ export function KeyboardInsetSync() {
             const start = reversing ? slide.foot.getBoundingClientRect().bottom : plan.start;
             const end = innerHeight - plan.height;
             cancelEffects();
-            initialEdge = edge;
+            if (typeof ResizeObserver !== "undefined") {
+              const target = slide.scroll;
+              edgeObserver = new ResizeObserver((_, observer) => {
+                if (edgeObserver !== observer || !moving || !target.isConnected) return;
+                if (target.getBoundingClientRect().bottom !== edge) {
+                  cancelEffects();
+                  update();
+                }
+              });
+              edgeObserver.observe(target, { box: "border-box" });
+            }
             // 전환 중 입력창이 몇 px 앞서도 뒤쪽 말풍선이 비치지 않도록 아래를 덮는다.
             slide.foot.style.boxShadow = "0 56px 0 #fff";
             const elapsed = reversing ? 0 : Math.min(24, Math.max(0, Date.now() - plan.timestamp));
-            timeline = { start, end, duration: plan.duration, elapsed };
+            const positions = curve.map(progress => Math.min(edge, start + (end - start) * progress));
+            timeline = { start, end, duration: plan.duration, elapsed, positions, edge, tabbar };
             const animate = (element: HTMLElement, limit: number) => {
-              const frames = curve.map(progress => {
-                const bottom = Math.min(edge, start + (end - start) * progress);
+              const frames = positions.map(bottom => {
                 return { transform: `translate3d(0,${Math.min(0, bottom - limit)}px,0)` };
               });
               effects.push(element.animate(frames, {
@@ -192,10 +209,16 @@ export function KeyboardInsetSync() {
             if (slide.body) animate(slide.body, slide.contentEdge ?? edge);
           }
           if (effects.length) {
-            const drift = Math.abs(slide.foot.getBoundingClientRect().bottom - Math.min(edge, visibleBottom));
-            if (timeline && edge === initialEdge) {
-              if (drift < 24) return;
-              const { start, end, duration, elapsed } = timeline;
+            if (timeline && edge === timeline.edge) {
+              const { start, end, duration, elapsed, positions } = timeline;
+              // 합성 중인 입력창의 레이아웃을 매번 읽지 않고 같은 키프레임을 시간으로 보간한다.
+              const clock = effects[0].currentTime;
+              if (typeof clock === "number") {
+                const step = Math.max(0, Math.min(1, (clock + elapsed) / duration)) * (curve.length - 1);
+                const i = Math.min(Math.floor(step), curve.length - 2);
+                const expected = positions[i] + (positions[i + 1] - positions[i]) * (step - i);
+                if (Math.abs(expected - Math.min(edge, visibleBottom)) < 24) return;
+              } else if (effects[0].pending) return;
               const progress = (visibleBottom - start) / (end - start);
               const index = curve.findIndex(value => value >= progress);
               if (index > 0 && progress > 0 && progress < 1) {

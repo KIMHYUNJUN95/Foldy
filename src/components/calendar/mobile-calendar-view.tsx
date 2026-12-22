@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { createCalendarRowCache } from "@/lib/mobile-calendar-row-cache";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -616,6 +617,7 @@ export function MobileCalendarView({
     if (!grid) return;
     // 행은 48px 고정. 경계 앞뒤 한 줄만 더 준비하고, 화면 밖 객실의 막대는 건드리지 않는다.
     const rows = grid.getElementsByClassName("mcw-row");
+    const barsFor = createCalendarRowCache();
     const labels = dates.map((date) => formatDateLabel(date, locale));
     let frame = 0;
     const update = () => {
@@ -629,15 +631,14 @@ export function MobileCalendarView({
       // 별도 텍스트 노드만 바꿔 전체 예약표의 React 렌더를 피한다.
       if (rangeRef.current && rangeRef.current.textContent !== range) rangeRef.current.textContent = range;
       for (let i = start; i < end; i++) {
-        rows[i].querySelectorAll<HTMLElement>(".mcw-bar[data-l]").forEach((bar) => {
-          const x = Number(bar.dataset.l);
-          const w = Number(bar.dataset.w);
-          if (x + w < left || x > left + width) return;
+        for (const { bar, left: x, width: w } of barsFor(rows[i])) {
+          if (x + w < left || x > left + width) continue;
           const maxWidth = barLabelMaxWidth({ barLeft: x, barRight: x + w, visibleLeft: left });
           const padding = maxWidth === null ? "" : Math.max(8, w - 8 - maxWidth) + "px";
           if (bar.style.paddingLeft !== padding) bar.style.paddingLeft = padding;
-          bar.toggleAttribute("data-squeezed", maxWidth !== null && maxWidth < 24);
-        });
+          const squeezed = maxWidth !== null && maxWidth < 24;
+          if (bar.hasAttribute("data-squeezed") !== squeezed) bar.toggleAttribute("data-squeezed", squeezed);
+        }
       }
     };
     const schedule = () => {

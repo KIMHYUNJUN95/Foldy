@@ -381,15 +381,21 @@ export function MobileThreadScreen({
   // 업무 만들기(6단계, 시안 R2PhoneTask) — 종류 시트 → 만들기 시트. 「손님 말 고르기」를 누르면 시트를 닫고 대화에서 말을 고른다.
   const [taskKind, setTaskKind] = useState<LinkTargetType | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const togglePick = useCallback((id: string) => {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
   const [selecting, setSelecting] = useState(false);
   // 만들기 칸에 쓰던 값 — 「손님 말 고르기」로 시트가 닫혔다 다시 열려도 잇는다(만들거나 시트를 닫으면 비운다).
   const taskDraftRef = useRef<TaskFormDraft | null>(null);
   const subId = useId();
   const nameId = useId();
 
-  const afterChange = () => {
-    controller.refresh();
-  };
+  const notifyThread = useCallback((message: string) => notify(message), [notify]);
   const afterSend = () => {
     follow.follow();
     controller.refresh();
@@ -462,13 +468,6 @@ export function MobileThreadScreen({
     }
     setSheet("task");
   };
-  const togglePick = (id: string) =>
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   const startSelecting = () => {
     setSheet("none");
     setSelecting(true);
@@ -533,8 +532,8 @@ export function MobileThreadScreen({
           canReply={canReply}
           translateAll={viewLang !== null}
           viewLang={viewLang}
-          notify={(message) => notify(message)}
-          onChanged={afterChange}
+          notify={notifyThread}
+          onChanged={refreshThread}
           surface="mobile"
           selectable={selecting}
           pickedIds={picked}

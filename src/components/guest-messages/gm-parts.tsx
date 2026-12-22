@@ -8,6 +8,7 @@
 
 import Link from "next/link";
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -16,6 +17,8 @@ import {
   useRef,
   useState,
   useTransition,
+  type Dispatch,
+  type SetStateAction,
   type DragEvent,
   type ReactNode,
   type RefObject,
@@ -80,7 +83,7 @@ import { blockingSlots, fitFieldHeight, sendFailureView } from "@/components/gue
 import type { AssistSimilar } from "@/lib/guest-messages/ai-assist-types";
 import { useSession } from "@/components/providers/session-provider";
 import { remainingComposerText, useComposerDraft } from "@/components/guest-messages/use-composer-draft";
-import { MessageBodyView } from "@/components/guest-messages/message-body-view";
+import { MessageBodyView as MessageBody } from "@/components/guest-messages/message-body-view";
 import { messagePlainText, messageTextForTranslation } from "@/lib/guest-messages/message-body";
 import { TaskLinkLine } from "@/components/guest-messages/task-create";
 import { insertLanguageFor } from "@/lib/guest-messages/guest-info-model";
@@ -275,6 +278,131 @@ export function ThreadMetaLine({
 
 // ── 대화 ─────────────────────────────────────────────────────────────────────
 
+const MessageBodyView = memo(MessageBody);
+
+// 전체 대화는 검색과 스크롤 기준점 유지를 위해 남겨 두고 번역·선택이 바뀐 말만 다시 그린다.
+const GuestMessageRow = memo(function GuestMessageRow({
+  m, copy, locale, cached, state, translateAll, original, picked, consentNote,
+  onTogglePick, setShowOriginal, translate,
+}: {
+  m: InboxMessage;
+  copy: GmCopy;
+  locale: string;
+  cached?: string;
+  state?: TranslationState;
+  translateAll: boolean;
+  original: boolean;
+  picked: boolean;
+  consentNote: boolean;
+  onTogglePick?: (id: string) => void;
+  setShowOriginal: Dispatch<SetStateAction<Record<string, boolean>>>;
+  translate: (id: string, manual?: boolean) => Promise<GuestMessageErrorKey | null>;
+}) {
+  const translated =
+    cached ?? (state?.status === "ok" ? state.text : null);
+  const wantsTranslation =
+    translateAll ||
+    Boolean(translated) ||
+    state?.status === "loading";
+  const showingTranslation =
+    Boolean(translated) && wantsTranslation && !original;
+  // 본문은 조각(글 · 링크 · 사진)으로 그린다 — HTML 을 그대로 보이지 않게(47 §5-8).
+  const shownText = showingTranslation ? translated : null;
+  const ariaText = onTogglePick && (
+    messagePlainText(shownText ?? m.body).text ||
+    (m.images.length > 0 ? copy.photoLabel : copy.attachmentOnly));
+  const bubbleBody = (interactive: boolean) => (
+    <MessageBodyView
+      body={m.body}
+      textOverride={shownText}
+      images={m.images}
+      copy={copy}
+      interactive={interactive}
+      emptyText={copy.attachmentOnly}
+    />
+  );
+  return (
+    <div
+      className="gm-msg gm-msg--guest"
+      data-picked={picked ? "" : undefined}
+    >
+      {onTogglePick ? (
+        // 업무에 붙일 말 고르기 — 고른 말은 옅은 보라 바탕(테두리 · 왼쪽 막대 대신, 시각 규칙).
+        <button
+          type="button"
+          className="gm-bubble gm-bubble--guest gm-bubble--pick"
+          aria-pressed={picked}
+          aria-label={`${copy.taskSelectAria}: ${ariaText}`}
+          onClick={() => {
+            haptic("light");
+            onTogglePick(m.id);
+          }}
+        >
+          {bubbleBody(false)}
+        </button>
+      ) : (
+        <div className="gm-bubble gm-bubble--guest">{bubbleBody(true)}</div>
+      )}
+      <span className="gm-msg__foot">
+        {picked ? (
+          <b className="gm-msg__picked">{copy.taskSelectedTag} ·</b>
+        ) : null}
+        {formatTime(m.sentAt, locale)}
+        {m.attachmentCount > 0
+          ? ` · ${fill(copy.attachments, { n: m.attachmentCount })}`
+          : ""}
+        {state?.status === "loading" ? (
+          <> · {copy.translating}</>
+        ) : null}
+        {state?.status === "error" && (state.errorKey !== "translation_consent" || consentNote) ? (
+          <>
+            {" "}
+            ·{" "}
+            {translationFailureText(state.errorKey, copy)}
+          </>
+        ) : null}
+        {translated ? (
+          <>
+            {" · "}
+            {showingTranslation ? `${copy.translatedTag} · ` : null}
+            <button
+              type="button"
+              className="gm-link"
+              onClick={() =>
+                setShowOriginal((prev) => ({
+                  ...prev,
+                  [m.id]: showingTranslation,
+                }))
+              }
+            >
+              {showingTranslation
+                ? copy.viewOriginal
+                : copy.viewTranslation}
+            </button>
+          </>
+        ) : state?.status !== "loading" && messageTextForTranslation(m.body) ? (
+          <>
+            {" · "}
+            <button
+              type="button"
+              className="gm-link"
+              onClick={() => {
+                setShowOriginal((prev) => ({
+                  ...prev,
+                  [m.id]: false,
+                }));
+                void translate(m.id, true);
+              }}
+            >
+              {copy.translateOne}
+            </button>
+          </>
+        ) : null}
+      </span>
+    </div>
+  );
+});
+
 export function ThreadMessages({
   thread,
   copy,
@@ -467,125 +595,26 @@ export function ThreadMessages({
             }
             if (m.direction === "internal") {
               return (
-                <div className="gm-msg gm-msg--note" key={m.id}>
-                  <div className="gm-bubble gm-bubble--note">
-                    <MessageBodyView body={m.body} images={m.images} copy={copy} />
-                  </div>
-                  <span className="gm-msg__foot">
-                    <LockGlyph />
-                    {copy.internalNote}
-                    {m.authorName ? ` · ${m.authorName}` : ""} ·{" "}
-                    {formatTime(m.sentAt, locale)}
-                  </span>
-                </div>
+                <InternalNote key={m.id} m={m} copy={copy} locale={locale} />
               );
             }
             if (m.direction === "guest") {
-              const state = translations[tkey(m.id)];
-              const translated =
-                cached[m.id] ?? (state?.status === "ok" ? state.text : null);
-              const wantsTranslation =
-                translateAll ||
-                Boolean(translated) ||
-                state?.status === "loading";
-              const showingTranslation =
-                Boolean(translated) && wantsTranslation && !showOriginal[m.id];
-              const picked = Boolean(pickedIds?.has(m.id));
-              // 본문은 조각(글 · 링크 · 사진)으로 그린다 — HTML 을 그대로 보이지 않게(47 §5-8).
-              const shownText = showingTranslation ? translated : null;
-              const ariaText =
-                messagePlainText(shownText ?? m.body).text ||
-                (m.images.length > 0 ? copy.photoLabel : copy.attachmentOnly);
-              const bubbleBody = (interactive: boolean) => (
-                <MessageBodyView
-                  body={m.body}
-                  textOverride={shownText}
-                  images={m.images}
-                  copy={copy}
-                  interactive={interactive}
-                  emptyText={copy.attachmentOnly}
-                />
-              );
               return (
-                <div
-                  className="gm-msg gm-msg--guest"
+                <GuestMessageRow
                   key={m.id}
-                  data-picked={picked ? "" : undefined}
-                >
-                  {selectable && onTogglePick ? (
-                    // 업무에 붙일 말 고르기 — 고른 말은 옅은 보라 바탕(테두리 · 왼쪽 막대 대신, 시각 규칙).
-                    <button
-                      type="button"
-                      className="gm-bubble gm-bubble--guest gm-bubble--pick"
-                      aria-pressed={picked}
-                      aria-label={`${copy.taskSelectAria}: ${ariaText}`}
-                      onClick={() => {
-                        haptic("light");
-                        onTogglePick(m.id);
-                      }}
-                    >
-                      {bubbleBody(false)}
-                    </button>
-                  ) : (
-                    <div className="gm-bubble gm-bubble--guest">{bubbleBody(true)}</div>
-                  )}
-                  <span className="gm-msg__foot">
-                    {picked ? (
-                      <b className="gm-msg__picked">{copy.taskSelectedTag} ·</b>
-                    ) : null}
-                    {formatTime(m.sentAt, locale)}
-                    {m.attachmentCount > 0
-                      ? ` · ${fill(copy.attachments, { n: m.attachmentCount })}`
-                      : ""}
-                    {state?.status === "loading" ? (
-                      <> · {copy.translating}</>
-                    ) : null}
-                    {state?.status === "error" && (state.errorKey !== "translation_consent" || consentNotes.has(m.id)) ? (
-                      <>
-                        {" "}
-                        ·{" "}
-                        {translationFailureText(state.errorKey, copy)}
-                      </>
-                    ) : null}
-                    {translated ? (
-                      <>
-                        {" · "}
-                        {showingTranslation ? `${copy.translatedTag} · ` : null}
-                        <button
-                          type="button"
-                          className="gm-link"
-                          onClick={() =>
-                            setShowOriginal((prev) => ({
-                              ...prev,
-                              [m.id]: showingTranslation,
-                            }))
-                          }
-                        >
-                          {showingTranslation
-                            ? copy.viewOriginal
-                            : copy.viewTranslation}
-                        </button>
-                      </>
-                    ) : state?.status !== "loading" && messageTextForTranslation(m.body) ? (
-                      <>
-                        {" · "}
-                        <button
-                          type="button"
-                          className="gm-link"
-                          onClick={() => {
-                            setShowOriginal((prev) => ({
-                              ...prev,
-                              [m.id]: false,
-                            }));
-                            void translate(m.id, true);
-                          }}
-                        >
-                          {copy.translateOne}
-                        </button>
-                      </>
-                    ) : null}
-                  </span>
-                </div>
+                  m={m}
+                  copy={copy}
+                  locale={locale}
+                  cached={cached[m.id]}
+                  state={translations[tkey(m.id)]}
+                  translateAll={translateAll}
+                  original={Boolean(showOriginal[m.id])}
+                  picked={Boolean(pickedIds?.has(m.id))}
+                  consentNote={consentNotes.has(m.id)}
+                  onTogglePick={selectable ? onTogglePick : undefined}
+                  setShowOriginal={setShowOriginal}
+                  translate={translate}
+                />
               );
             }
             return (
@@ -611,6 +640,26 @@ export function ThreadMessages({
     </div>
   );
 }
+
+const InternalNote = memo(function InternalNote({ m, copy, locale }: {
+  m: InboxMessage;
+  copy: GmCopy;
+  locale: string;
+}) {
+  return (
+    <div className="gm-msg gm-msg--note">
+      <div className="gm-bubble gm-bubble--note">
+        <MessageBodyView body={m.body} images={m.images} copy={copy} />
+      </div>
+      <span className="gm-msg__foot">
+        <LockGlyph />
+        {copy.internalNote}
+        {m.authorName ? ` · ${m.authorName}` : ""} ·{" "}
+        {formatTime(m.sentAt, locale)}
+      </span>
+    </div>
+  );
+});
 
 function LockGlyph() {
   return (
@@ -666,7 +715,7 @@ function AlertGlyph() {
   );
 }
 
-function HostMessage({
+const HostMessage = memo(function HostMessage({
   conversationId,
   message,
   copy,
@@ -836,7 +885,7 @@ function HostMessage({
       ) : null}
     </div>
   );
-}
+});
 
 // ── 답장 칸 ───────────────────────────────────────────────────────────────────
 

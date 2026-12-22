@@ -23,7 +23,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startCaptureAttempt } from "@/lib/attendance-capture";
-import jsQR from "jsqr";
+import { startQrScanner } from "./qr-scanner";
 import "./attendance.css";
 import "./clock-done.css";
 import { AIc, AttIcon } from "./att-icons";
@@ -169,20 +169,15 @@ export function AttendanceCapture({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const attemptRef = useRef<ReturnType<typeof startCaptureAttempt<Gps>> | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const stopScanner = useRef<(() => void) | null>(null);
   const submittedRef = useRef(false);
-  // 최신 스캔 틱을 쥐고 있어, rAF 루프가 선언되기 전에 콜백을 참조하는 일이 없다.
-  const scanTickRef = useRef<() => void>(() => {});
-
   const isOut = activeMode === "out";
   const isQrLanding = qrToken !== null;
   const tokyoTime = useTokyoClock(isQrLanding);
 
   const stopCamera = useCallback(() => {
-    if (rafRef.current != null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+    stopScanner.current?.();
+    stopScanner.current = null;
     attemptRef.current?.stop();
     attemptRef.current = null;
   }, []);
@@ -228,39 +223,6 @@ export function AttendanceCapture({
     [stopCamera],
   );
 
-  const scanTick = useCallback(() => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      rafRef.current = requestAnimationFrame(() => scanTickRef.current());
-      return;
-    }
-    const w = video.videoWidth;
-    const h = video.videoHeight;
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) {
-      rafRef.current = requestAnimationFrame(() => scanTickRef.current());
-      return;
-    }
-    ctx.drawImage(video, 0, 0, w, h);
-    const img = ctx.getImageData(0, 0, w, h);
-    const code = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
-    if (code && code.data) {
-      // 새 QR 은 URL 을 담고 예전에 인쇄한 것은 토큰만 담는다 — 둘 다 받는다. 그 밖은 모두
-      // 그대로 전달해서 서버가 익숙한 "QR 인식 실패" 시트로 답하게 한다.
-      void submit(extractAttendanceToken(code.data) ?? code.data, mode);
-      return;
-    }
-    rafRef.current = requestAnimationFrame(() => scanTickRef.current());
-  }, [mode, submit]);
-
-  // rAF 루프가 항상 최신 scanTick 을 가리키게 한다.
-  useEffect(() => {
-    scanTickRef.current = scanTick;
-  }, [scanTick]);
-
   const startScanning = useCallback(async () => {
     const attempt = beginAttempt();
     try {
@@ -273,14 +235,25 @@ export function AttendanceCapture({
             await video.play();
           }
         },
-        () => { rafRef.current = requestAnimationFrame(() => scanTickRef.current()); },
+        () => {
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          if (!video || !canvas) throw new Error("Camera preview unavailable");
+          stopScanner.current = startQrScanner(video, canvas, data => {
+            // 새 URL과 이전 인쇄물의 토큰을 모두 허용하고 서버에서 검증한다.
+            void submit(extractAttendanceToken(data) ?? data, mode);
+          }, () => {
+            stopCamera();
+            setCameraError(true);
+          });
+        },
       );
     } catch {
       if (attemptRef.current !== attempt) return;
       stopCamera();
       setCameraError(true);
     }
-  }, [beginAttempt, stopCamera]);
+  }, [beginAttempt, mode, stopCamera, submit]);
 
   useEffect(() => {
     if (phase !== "scanning") return;

@@ -46,6 +46,9 @@
   font-size: 16px;
 }
 .mm__scroll {
+  /* 펼침 중 목록 바깥의 헤더와 고정 메뉴까지 다시 배치하지 않는다. */
+  contain: layout paint;
+  overflow-anchor: none;
   min-height: 0;
   flex: 1;
   overflow-y: auto;
@@ -90,6 +93,8 @@
   transform: rotate(90deg);
 }
 .mm__sub {
+  /* 외곽 격자만 접고, 안쪽 링크는 본래 높이로 배치한 상태에서 잘라 보여 준다. */
+  overflow: clip;
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows var(--dur-expand) var(--ease-panel);
@@ -98,7 +103,8 @@
   grid-template-rows: 1fr;
 }
 .mm__sub nav {
-  overflow: hidden;
+  align-self: start;
+  contain: layout;
   min-height: 0;
 }
 .mm__sub .mm__row {

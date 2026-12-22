@@ -170,6 +170,14 @@ export function matches(
   });
 }
 
+function revealGroup(group: HTMLElement | null) {
+  const list = group?.parentElement;
+  if (!group?.isConnected || !list || !group.querySelector(".mm__group[aria-expanded=true]")) return;
+  const top = group.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  const delta = Math.min(top, Math.max(0, top + group.offsetHeight - list.clientHeight));
+  if (delta) list.scrollTop += delta;
+}
+
 export function MobileMenuPanel({
   activeItem,
   badges,
@@ -375,7 +383,13 @@ export function MobileMenuPanel({
                     type="button"
                     aria-label={summary ? `${g.label}, ${summary}` : undefined}
                     aria-expanded={visible}
-                    onClick={() => setExpanded(visible ? "" : g.id)}
+                    onClick={(event) => {
+                      setExpanded(visible ? "" : g.id);
+                      if (!visible && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                        const group = event.currentTarget.parentElement;
+                        requestAnimationFrame(() => revealGroup(group));
+                      }
+                    }}
                   >
                     {g.label}
                     {summary && <span aria-hidden="true" className="mm__dot" />}
@@ -388,20 +402,7 @@ export function MobileMenuPanel({
                         event.propertyName !== "grid-template-rows"
                       )
                         return;
-                      // Keep the opened group visible without scrolling the page behind the drawer.
-                      const group = event.currentTarget.parentElement;
-                      const list = group?.parentElement;
-                      if (!group || !list) return;
-                      const top =
-                        group.getBoundingClientRect().top -
-                        list.getBoundingClientRect().top;
-                      list.scrollTop += Math.min(
-                        top,
-                        Math.max(
-                          0,
-                          top + group.offsetHeight - list.clientHeight,
-                        ),
-                      );
+                      revealGroup(event.currentTarget.parentElement);
                     }}
                     inert={!visible}
                     className={cn("mm__sub", visible && "is-open")}

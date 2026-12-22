@@ -1,5 +1,7 @@
 "use client";
 
+import { scheduleTextZoom } from "@/lib/resume-text-zoom";
+
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { hasNativePlugin, IN_APP_BROWSER_OPTIONS, isNativeApp, nativePlatform } from "@/lib/native-app";
@@ -42,16 +44,19 @@ const TEXT_ZOOM_MAX = 1.35;
  * (globals.css). Android WebView 는 기본으로 기기 글자 크기를 통째로 따라가(textZoom) CSS 로 막을 수 없으므로 그쪽은 100% 로 되돌린다.
  * iOS 플러그인의 set 도 body 의 text-size-adjust 를 쓰는 같은 방식이다.
  */
-async function syncTextZoom() {
+async function syncTextZoom(current: () => boolean) {
   if (!hasNativePlugin("TextZoom")) return;
   try {
     const { TextZoom } = await import("@capacitor/text-zoom");
     const { value } = await TextZoom.getPreferred();
+    if (!current()) return;
     const clamped = Math.min(TEXT_ZOOM_MAX, Math.max(TEXT_ZOOM_MIN, Number.isFinite(value) ? value : 1));
     if (nativePlatform() === "android") await TextZoom.set({ value: 1 });
+    if (!current()) return;
     const pct = `${Math.round(clamped * 100)}%`;
-    document.body.style.setProperty("-webkit-text-size-adjust", pct);
-    document.body.style.setProperty("text-size-adjust", pct);
+    for (const key of ["-webkit-text-size-adjust", "text-size-adjust"]) {
+      if (document.body.style.getPropertyValue(key) !== pct) document.body.style.setProperty(key, pct);
+    }
   } catch {
     // 실패하면 WebView 기본값 그대로 — 기능에는 영향 없음
   }
@@ -154,7 +159,7 @@ export function NativeShellBridge() {
     }
 
     // 6. 기기 글자 크기
-    void syncTextZoom();
+    const zoom = scheduleTextZoom(syncTextZoom);
 
     // 7. 화면 가리기 — 새로고침 · 비정상 종료로 켜진 채 남지 않게 시작 때 한 번 끈다(켠 화면이 있으면 건드리지 않는다).
     resetPrivacyScreenOnStart();
@@ -166,7 +171,7 @@ export function NativeShellBridge() {
     void (async () => {
       if (!hasNativePlugin("App")) return;
       const { App } = await import("@capacitor/app");
-      const resume = await App.addListener("resume", () => void syncTextZoom());
+      const resume = await App.addListener("resume", zoom.resume);
       if (disposed) void resume.remove();
       else removeResume = () => void resume.remove();
       let lastEscapeAt = 0;
@@ -212,6 +217,7 @@ export function NativeShellBridge() {
       document.removeEventListener("contextmenu", onContextMenu, true);
       window.open = originalOpen;
       removeBack?.();
+      zoom.dispose();
       removeResume?.();
     };
   }, []);

@@ -372,7 +372,16 @@ try {
         await animation.ready;
         animation.currentTime = 120;
         const mid = Math.round(innerHeight - foot.getBoundingClientRect().bottom);
+        let reads = 0;
+        const list = foot.closest("[data-shell-scroll]");
+        const listRect = list.getBoundingClientRect.bind(list);
+        list.getBoundingClientRect = () => { reads++; return listRect(); };
+        const measure = foot.getBoundingClientRect.bind(foot);
+        foot.getBoundingClientRect = () => { reads++; return measure(); };
         frame(mid, true);
+        delete foot.getBoundingClientRect;
+        delete list.getBoundingClientRect;
+        if (reads) throw Error("Measured the animated reply on a normal keyboard frame");
         plan(0);
         const replacement = foot.getAnimations()[0];
         const reversed = replacement !== animation && animation.playState === "idle";
@@ -386,6 +395,11 @@ try {
         plan(0);
         frame(328, true);
         const closing = foot.getAnimations().length;
+        const listHeight = list.style.height;
+        list.style.height = "700px";
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (foot.getAnimations().length) throw Error("Animation survived a resized scroll area");
+        list.style.height = listHeight;
         frame(0, false);
         return {mid, reversed, stopped, open, closing, end:foot.getAnimations().length};
       });

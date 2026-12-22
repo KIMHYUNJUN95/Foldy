@@ -50,6 +50,17 @@ const IGNORE_SELECTOR = "[data-snapshot-ignore]";
 const MARGIN = 48;
 const snapshots = new Map<number, ScreenSnapshot>();
 
+function remember(index: number, snapshot: ScreenSnapshot) {
+  snapshots.delete(index);
+  snapshots.set(index, snapshot);
+  while (snapshots.size > MAX_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value as number);
+}
+
+// 같은 기록 번호에 연속으로 맡기면 최신 복제본만 직렬화한다. 사용자 전환 시 예약도 무효화한다.
+let pendingWrites = new Map<number, ScreenSnapshot>();
+const invalidated = new Set<number>();
+const serialized = new Map<number, StoredSnapshot | null>();
+
 type Viewport = { top: number; bottom: number; left: number; right: number };
 
 function isOutside(rect: DOMRect, view: Viewport): boolean {
@@ -217,28 +228,62 @@ function writeStored(entries: StoredSnapshot[]) {
       // 계속 줄인다.
     }
   }
+  // 용량 부족으로 교체에 실패해도 오래된 복제본은 되살리지 않는다.
+  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* 저장소가 막힌 환경 */ }
 }
 
 /** 맡긴 복제본을 한가할 때 HTML 로 저장한다. */
-function persist(index: number, url: string, node: HTMLElement) {
+function persist(index: number, snapshot: ScreenSnapshot | null) {
   if (suspended || !owner) return;
   const idle = window.requestIdleCallback ?? ((callback: () => void) => window.setTimeout(callback, 200));
   const who = owner;
-  idle(() => {
-    // 기다리는 사이 로그아웃 · 사용자가 바뀌었으면 쓰지 않는다.
-    if (suspended || who !== owner) return;
-    const html = node.outerHTML;
-    if (html.length > MAX_STORED_CHARS) return;
-    const entries = readStored().filter((entry) => entry.index !== index && entry.owner === who);
-    entries.push({ html, index, owner: who, url });
-    writeStored(entries.slice(-MAX_STORED));
-  });
+  const batch = pendingWrites;
+  const schedule = invalidated.size === 0;
+  invalidated.add(index);
+  batch.delete(index);
+  serialized.delete(index);
+  if (snapshot) batch.set(index, snapshot);
+  while (batch.size > MAX_STORED) {
+    const oldest = batch.keys().next().value as number;
+    batch.delete(oldest);
+    serialized.delete(oldest);
+  }
+  if (!schedule) return;
+  const step = () => {
+    // 로그아웃 뒤 같은 계정으로 돌아와도 이전 예약을 되살리지 않는다.
+    if (suspended || who !== owner || batch !== pendingWrites || !invalidated.size) return;
+    // 한 번에 한 화면만 직렬화한다. 대기 중 교체된 번호는 새 복제본을 다시 읽는다.
+    for (const [key, value] of batch) {
+      if (serialized.has(key)) continue;
+      const html = value.node.outerHTML;
+      serialized.set(key, html.length <= MAX_STORED_CHARS ? { html, index: key, owner: who, url: value.url } : null);
+      break;
+    }
+    if (serialized.size < batch.size) {
+      idle(step);
+      return;
+    }
+    // 전체 묶음이 준비되면 저장소는 한 번만 읽고 쓴다.
+    const entries = readStored().filter((entry) => !invalidated.has(entry.index) && entry.owner === who);
+    for (const key of batch.keys()) {
+      const entry = serialized.get(key);
+      if (entry) entries.push(entry);
+    }
+    serialized.clear();
+    batch.clear();
+    invalidated.clear();
+    if (entries.length) writeStored(entries.slice(-MAX_STORED));
+    else {
+      try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* 저장소가 막힌 환경 */ }
+    }
+  };
+  idle(step);
 }
 
 /** 저장해 둔 HTML 로 복제본을 되살린다(`index` 가 null 이면 그 주소의 가장 최근 것). 스크립트는 들어 있지 않지만 혹시 몰라 걷어 낸다. */
 function restoreStored(index: number | null, url: string): ScreenSnapshot | null {
   const entry = readStored()
-    .filter((item) => (index === null || item.index === index) && item.url === url && item.owner === owner)
+    .filter((item) => !invalidated.has(item.index) && (index === null || item.index === index) && item.url === url && item.owner === owner)
     .pop();
   if (!entry) return null;
   const template = document.createElement("template");
@@ -261,6 +306,10 @@ function restoreStored(index: number | null, url: string): ScreenSnapshot | null
  * `trackScreen` 까지는 새로 저장하지 않는다(로그아웃으로 떠나는 화면이 마지막으로 맡기는 복제본도 버린다).
  */
 export function clearSwipeSnapshots(): void {
+  invalidated.clear();
+  serialized.clear();
+  pendingWrites.clear();
+  pendingWrites = new Map();
   snapshots.clear();
   owner = "";
   suspended = true;
@@ -275,6 +324,10 @@ export function clearSwipeSnapshots(): void {
 function adoptOwner(ownerId: string) {
   suspended = false;
   if (ownerId === owner) return;
+  invalidated.clear();
+  serialized.clear();
+  pendingWrites.clear();
+  pendingWrites = new Map();
   snapshots.clear();
   owner = ownerId;
   const stored = readStored();
@@ -291,6 +344,7 @@ function adoptOwner(ownerId: string) {
 /** `ownerId` — 지금 사용자(저장본을 사용자별로 가른다). */
 export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
   adoptOwner(ownerId);
+  const session = pendingWrites;
   let latest: Omit<ScreenSnapshot, "url"> | null = null;
   let stale = true;
   let lastBuiltAt = -Infinity;
@@ -314,7 +368,7 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
     timer = 0;
     idleHandle = idle(() => {
       idleHandle = 0;
-      if (!stale || !root.isConnected || suspended || owner !== ownerId) return;
+      if (!stale || !root.isConnected || suspended || session !== pendingWrites || owner !== ownerId) return;
       // 관성 스크롤이 이어지거나 손짓으로 판이 움직이는 동안은 마지막 위치를 기다린다.
       if (
         performance.now() - lastScrollAt < RECAPTURE_DELAY_MS ||
@@ -383,18 +437,18 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
   return {
     commit(index, url) {
       // 로그아웃 중 — 떠나는 화면을 맡기지 않는다.
-      if (suspended || owner !== ownerId) return;
+      if (suspended || session !== pendingWrites || owner !== ownerId) return;
       // 아직 전달 안 된 변경(같은 커밋 직전의 것)도 센다.
       if (isContentChange(observer.takeRecords())) stale = true;
       if (stale || !latest) build();
       if (!latest) {
+        persist(index, null);
         snapshots.delete(index);
         return;
       }
-      snapshots.delete(index);
-      snapshots.set(index, { ...latest, url });
-      while (snapshots.size > MAX_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value as number);
-      persist(index, url, latest.node);
+      const snapshot = { ...latest, url };
+      remember(index, snapshot);
+      persist(index, snapshot);
     },
     dispose() {
       observer.disconnect();
@@ -409,10 +463,11 @@ export function trackScreen(root: HTMLElement, ownerId: string): ScreenCapture {
 
 /** 기록 번호 `index` 의 밑그림 — 주소가 다르면(그 번호에 다른 화면이 들어섰으면) 없다. 메모리에 없으면 저장본에서 되살린다. */
 export function getSnapshot(index: number, url: string): ScreenSnapshot | null {
-  const snapshot = snapshots.get(index);
+  const snapshot = pendingWrites.get(index) ?? snapshots.get(index);
   if (snapshot) return snapshot.url === url ? snapshot : null;
+  if (invalidated.has(index)) return null;
   const stored = restoreStored(index, url);
-  if (stored) snapshots.set(index, stored);
+  if (stored) remember(index, stored);
   return stored;
 }
 
@@ -428,5 +483,6 @@ export function restoreSnapshotScroll(snapshot: ScreenSnapshot): void {
 export function getSnapshotByUrl(url: string): ScreenSnapshot | null {
   let found: ScreenSnapshot | null = null;
   for (const snapshot of snapshots.values()) if (snapshot.url === url) found = snapshot;
+  for (const snapshot of pendingWrites.values()) if (snapshot.url === url) found = snapshot;
   return found ?? restoreStored(null, url);
 }

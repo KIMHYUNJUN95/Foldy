@@ -138,7 +138,10 @@ try {
         const foot = el.querySelector(".gm-mfoot");
         window.maxGap = 0;
         function sample() {
-          window.maxGap = Math.max(window.maxGap, el.getBoundingClientRect().bottom - foot.getBoundingClientRect().bottom);
+          // 키보드 뒤로 가려진 영역은 제외하되 닫은 뒤에는 하단바까지 전부 검사한다.
+          const edge = Math.min(el.getBoundingClientRect().bottom, visualViewport.height + visualViewport.offsetTop,
+            innerHeight - (window.foldyKeyboardFrame?.height ?? 0));
+          window.maxGap = Math.max(window.maxGap, edge - foot.getBoundingClientRect().bottom);
           window.frame = requestAnimationFrame(sample);
         }
         sample();
@@ -320,6 +323,18 @@ try {
         await p.setViewportSize({width:320, height:844});
         await p.locator("[data-reveal-handle]:visible").tap();
         await wait(480);
+        const groups = p.locator(".reveal-menu .mm__group");
+        assert.ok(await groups.count() >= 2);
+        await groups.first().tap();
+        await wait(100);
+        await groups.nth(1).evaluate(el => el.click());
+        await wait(400);
+        const sizes = await p.locator(".reveal-menu .mm__sub").evaluateAll(items =>
+          items.map(el => [el.offsetHeight, el.querySelector("nav").offsetHeight, el.inert]));
+        assert.equal(sizes[0][0], 0);
+        assert.ok(sizes[0][2] && sizes[1][0] > 0 && sizes[1][0] === sizes[1][1] && !sizes[1][2]);
+        await groups.nth(1).evaluate(el => el.click());
+        await wait(400);
         await touch("Start", 220, 360);
         await touch("Move", 110, 360);
         await p.waitForSelector("[data-dragging-menu]");

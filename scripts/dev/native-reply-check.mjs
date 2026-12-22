@@ -7,7 +7,7 @@ export async function checkNativeReply(browser, output) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", r => r.request().isNavigationRequest()
-    ? r.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><div id="root"></div>'})
+    ? r.fulfill({contentType:"text/html",body:'<meta name="viewport" content="width=device-width"><style>body{margin:0} [data-shell-scroll]{overflow:auto;height:100dvh;--tabbar-h:80px}</style><div data-shell-scroll><div id="root" data-shell-column></div></div>'})
     : r.abort());
   await page.goto("https://localhost/mobile/messages/local");
   await page.evaluate(() => {
@@ -51,7 +51,26 @@ export async function checkNativeReply(browser, output) {
     assert.equal(await page.evaluate(()=>window.fieldFocus),before,"Web input took focus before native editor");
     await page.waitForFunction(n=>window.edits.length===n,n);
   };
+  const footer = page.locator(".gm-mfoot");
+  await footer.evaluate(el => {
+    const status = document.createElement("div");
+    status.className = "gm-aistatus gm-aistatus--line";
+    status.dataset.status = "human_active";
+    status.textContent = "Staff";
+    el.prepend(status);
+    const scroll = el.closest("[data-shell-scroll]");
+    scroll.scrollTop = scroll.scrollHeight;
+  });
+  const heights = () => footer.evaluate(el => [
+    el.offsetHeight, el.querySelector(".gm-aistatus").offsetHeight,
+    el.querySelector(".gm-composer").offsetHeight,
+  ]);
+  const normal = await heights();
+  assert.ok(normal.every(value => value > 0));
   await open(1);
+  await field.waitFor({state:"hidden"});
+  console.log("Reply footer, status, composer before and during native editing", normal, await heights());
+  assert.deepEqual(await heights(),[0,0,0]);
   await page.evaluate(()=>{
     window.change({id:"other",text:"wrong"});
     window.change({id:window.edits[0].id,text:"안녕하세요"});
@@ -59,6 +78,11 @@ export async function checkNativeReply(browser, output) {
   });
   await field.waitFor();
   assert.equal(await field.inputValue(),"안녕하세요 日本語");
+  assert.deepEqual(await heights(),normal);
+  assert.ok(await footer.evaluate(el=>{
+    const scroll=el.closest("[data-shell-scroll]");
+    return Math.abs(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop)<2;
+  }),"Dismissal lost the end of the conversation");
   assert.ok(await page.locator(".gm-send-round").evaluate(el=>{
     const box=el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
@@ -74,9 +98,18 @@ export async function checkNativeReply(browser, output) {
   await page.evaluate(()=>window.finish("stale",true));
   await field.waitFor();
   assert.equal(await field.inputValue(),"");
+  const shell = page.locator("[data-shell-scroll]");
+  const readingTop = await shell.evaluate(el => {
+    el.scrollTop = el.scrollHeight - el.clientHeight - 115;
+    return el.scrollTop;
+  });
+  assert.ok(readingTop > 0);
   await open(4);
+  await field.waitFor({state:"hidden"});
+  assert.deepEqual(await heights(),[0,0,0]);
   await page.evaluate(()=>window.dispatchEvent(new Event("pagehide")));
   await field.waitFor();
+  assert.ok(Math.abs(await shell.evaluate(el => el.scrollTop) - readingTop) < 2, "Lost reading position");
   await page.evaluate(()=>window.finish("cancelled",true));
   assert.equal(await field.inputValue(),"");
   await page.locator("select").first().selectOption({index:1});

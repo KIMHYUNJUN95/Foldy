@@ -543,6 +543,7 @@
 /* 답장 칸 위 상태 한 줄 — 조용한 회색 글 + 글 버튼. */
 .gm-aistatus { margin-bottom: 8px; }
 .gm-aistatus--line { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; font-size: 13px; line-height: 1.45; color: var(--gm-muted); }
+.gm-mfoot .gm-aistatus--line[data-status="human_active"] { min-height: 20px; margin-bottom: 0; }
 .gm-aistatus__text { min-width: 0; flex: 1; }
 
 /* 근거 칩 — 회색 알약, 누르면 0.97(공용 누름 규칙). 지운 항목은 흐리게. */
@@ -699,6 +700,8 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--key
 .gm-mthread .gm-bubble--host,
 .gm-mthread .gm-bubble--note { border-radius: 18px 18px 6px 18px; }
 /* 스크롤 영역 끝에 붙인다. 하단바 높이는 위에서 이미 제외했다. */
+/* The native editor owns the entire footer, including the separate AI status line. */
+.gm-mfoot:has(.gm-composer--phone[data-native-editing]) { display: none; }
 .gm-mfoot {
   position: sticky;
   bottom: 0;
@@ -1481,6 +1484,7 @@ button.gm-photo:focus-visible { outline: 2px solid var(--gm-primary); outline-of
 
 /* ── AI 답장 도우미(49 §8-5, 승인 시안) — 답장 칸 바로 위 한 줄. 테두리 · 색 알약 · 세로선 없음, 보라는 AI 것에만. ── */
 .ax-assist { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gm-composer--phone .ax-assist:empty { display: none; }
 .ax-sugs { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .ax-sugs::-webkit-scrollbar { display: none; }
 .ax-sugs__lead { flex: none; margin-right: 2px; font-size: 12px; color: var(--gm-muted); }

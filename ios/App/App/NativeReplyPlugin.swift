@@ -2,6 +2,20 @@ import UIKit
 import WebKit
 import Capacitor
 
+// Undo belongs to one editing session, never to the hosting window.
+private final class ReplyTextView: UITextView {
+    private let history = UndoManager()
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: textContainer)
+        let height = heightAnchor.constraint(equalToConstant: 94)
+        height.priority = .defaultHigh
+        height.isActive = true
+    }
+
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+    override var undoManager: UndoManager? { history }
+}
+
 @objc(NativeReplyPlugin)
 final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
     let identifier = "NativeReplyPlugin"
@@ -32,7 +46,9 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
     private var call: CAPPluginCall?
     private var source: URL?
     private var overlay: UIView?
-    private weak var input: UITextView?
+    private var reusableInput: ReplyTextView?
+    private weak var input: ReplyTextView?
+    private var selectionPending = false
     private weak var submit: UIButton?
     private var closing = false
     private var pendingSend = false
@@ -78,7 +94,7 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
         panel.accessibilityViewIsModal = true
         panel.overrideUserInterfaceStyle = .light
         let backdrop = UIControl()
-        backdrop.backgroundColor = UIColor.black.withAlphaComponent(0.12)
+        backdrop.backgroundColor = .clear
         backdrop.addTarget(self, action: #selector(finish), for: .touchUpInside)
         let bar = UIStackView()
         bar.axis = .vertical
@@ -103,7 +119,8 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
         let sendButton = button(send, #selector(sendTapped))
         submit = sendButton
         let tools = UIStackView(arrangedSubviews: [button(done, #selector(finish)), title, sendButton])
-        let field = UITextView()
+        let field = reusableInput ?? ReplyTextView(frame: .zero, textContainer: nil)
+        reusableInput = nil
         input = field
         field.backgroundColor = .secondarySystemBackground
         field.layer.cornerRadius = 14
@@ -112,6 +129,7 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
         field.textContainerInset = .init(top: 10, left: 8, bottom: 10, right: 8)
         field.accessibilityLabel = request.getString("placeholder")
         field.text = lastText
+        field.undoManager?.removeAllActions()
         field.delegate = self
         bar.addArrangedSubview(tools)
         bar.addArrangedSubview(field)
@@ -119,8 +137,6 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
         panel.addSubview(backdrop)
         panel.addSubview(bar)
         for item in [panel, backdrop, bar] { item.translatesAutoresizingMaskIntoConstraints = false }
-        let height = field.heightAnchor.constraint(equalToConstant: 94)
-        height.priority = .defaultHigh
         NSLayoutConstraint.activate([
             panel.topAnchor.constraint(equalTo: window.topAnchor),
             panel.bottomAnchor.constraint(equalTo: window.bottomAnchor),
@@ -134,7 +150,7 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
             bar.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             bar.bottomAnchor.constraint(equalTo: panel.keyboardLayoutGuide.topAnchor),
-            tools.heightAnchor.constraint(equalToConstant: 44), height
+            tools.heightAnchor.constraint(equalToConstant: 44)
         ])
         window.layoutIfNeeded()
         navigation = webView?.observe(\.url, options: [.new]) { [weak self] _, _ in
@@ -160,15 +176,20 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
 
     func textViewDidChangeSelection(_ textView: UITextView) {
         // IMEs can remove the marked range after the final text change.
-        DispatchQueue.main.async { [weak self, weak textView] in
-            guard let self, let textView, self.input === textView else { return }
-            self.textViewDidChange(textView)
+        guard !closing, !selectionPending, let panel = overlay, input === textView else { return }
+        selectionPending = true
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let self, let panel, self.overlay === panel, self.selectionPending,
+                  let field = self.input else { return }
+            self.textViewDidChange(field)
         }
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        guard !closing, input === textView else { return }
+        selectionPending = false
         submit?.isEnabled = valid
-        guard !closing, let id = call?.getString("id"), textView.markedTextRange == nil,
+        guard let id = call?.getString("id"), textView.markedTextRange == nil,
               trustedURL == source, lastText != textView.text else { return }
         lastText = textView.text
         notifyListeners("change", data: ["id": id, "text": lastText])
@@ -214,7 +235,22 @@ final class NativeReplyPlugin: CAPPlugin, CAPBridgedPlugin, UITextViewDelegate {
         reload = nil
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardDidHideNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIScene.didEnterBackgroundNotification, object: nil)
-        input?.delegate = nil
+        selectionPending = false
+        if let field = input {
+            field.delegate = nil
+            input = nil
+            field.unmarkText()
+            field.removeFromSuperview()
+            field.text = ""
+            field.selectedRange = NSRange(location: 0, length: 0)
+            field.setContentOffset(.zero, animated: false)
+            field.accessibilityLabel = nil
+            field.undoManager?.removeAllActions()
+            // Never recycle an interrupted IME or a responder still relinquishing focus.
+            if deliver && !field.isFirstResponder && field.markedTextRange == nil {
+                reusableInput = field
+            }
+        }
         overlay?.removeFromSuperview()
         overlay = nil
         lastText = ""

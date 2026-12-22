@@ -121,6 +121,28 @@ try {
     }
     const field=page.locator(".gm-field__input");
     await field.waitFor().catch(e=>{throw Error(failures.join(",")||e.message)});
+    const spacing = await page.locator(".gm-tools").evaluate(tools => {
+      const status = document.createElement("div");
+      status.className = "gm-aistatus gm-aistatus--line";
+      status.dataset.status = "human_active";
+      status.innerHTML = '<span class="gm-aistatus__text">Staff</span>';
+      tools.closest(".gm-composer").parentElement.before(status);
+      const assist = document.createElement("div");
+      assist.className = "ax-assist";
+      tools.before(assist);
+      const button = tools.querySelector(".gm-chipbtn").getBoundingClientRect();
+      const gap = button.top + button.height / 2 - status.firstChild.getBoundingClientRect().bottom;
+      const hidden = getComputedStyle(assist).display === "none";
+      assist.textContent = "Draft";
+      const visible = assist.offsetHeight > 0;
+      assist.remove();
+      status.remove();
+      return {gap, hidden, visible, height:button.height};
+    });
+    console.log(width, "reply spacing", spacing);
+    assert.ok(spacing.hidden && spacing.visible && spacing.height >= 44);
+    // Button centre to bottom of status line, including half the icon height.
+    assert.ok(spacing.gap >= 21 && spacing.gap <= 25);
     if (width === 430) {
       const changes = await page.evaluate(() => {
         const heights = [];

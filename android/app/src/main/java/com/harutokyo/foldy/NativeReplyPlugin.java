@@ -33,6 +33,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.WebViewListener;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.List;
+import java.util.function.Predicate;
 
 /** 입력과 키보드만 담당한다. 권한, 번역, 발송은 웹의 기존 경로에서 다시 확인한다. */
 @CapacitorPlugin(name = "NativeReply")
@@ -102,6 +103,29 @@ public final class NativeReplyPlugin extends Plugin {
         return Math.round(value * getContext().getResources().getDisplayMetrics().density);
     }
 
+    // IME가 같은 메인 루프에서 글자와 조합 범위를 함께 바꿔도 마지막 상태만 읽는다.
+    static final class Update implements Runnable {
+        private final Runnable action;
+        private boolean pending;
+
+        Update(Runnable action) { this.action = action; }
+
+        void schedule(Predicate<Runnable> post) {
+            if (!pending) pending = post.test(this);
+        }
+
+        void cancel(Predicate<Runnable> remove) {
+            if (pending) remove.test(this);
+            pending = false;
+        }
+
+        @Override public void run() {
+            if (!pending) return;
+            pending = false;
+            action.run();
+        }
+    }
+
     private final class Editor {
         final PluginCall call;
         final String id;
@@ -115,17 +139,24 @@ public final class NativeReplyPlugin extends Plugin {
                     // 자동 교정은 글자 변경 없이도 조합 범위를 만들 수 있다.
                     @Override public boolean setComposingRegion(int start, int end) {
                         boolean result = super.setComposingRegion(start, end);
-                        post(Editor.this::changed);
+                        scheduleChange();
                         return result;
                     }
                     @Override public boolean finishComposingText() {
                         boolean result = super.finishComposingText();
-                        post(Editor.this::changed);
+                        scheduleChange();
                         return result;
                     }
                 };
             }
         };
+        final Update update = new Update(this::changed);
+        final Predicate<Runnable> postUpdate = field::post;
+
+        void scheduleChange() {
+            if (active == this) update.schedule(postUpdate);
+        }
+
         final Button send = new Button(dialog.getContext());
         final LinearLayout panel = new LinearLayout(dialog.getContext());
         final LinearLayout bar = new LinearLayout(dialog.getContext());
@@ -159,17 +190,22 @@ public final class NativeReplyPlugin extends Plugin {
         void changed() {
             if (active != this) return;
             if (!path.equals(trustedPath())) { abort(); return; }
-            Editable value = field.getText();
-            String text = value.toString();
+            if (composing()) {
+                send.setEnabled(false);
+                send.setAlpha(0.45f);
+                return;
+            }
+            String text = field.getText().toString();
             send.setEnabled(allowed(text));
             send.setAlpha(send.isEnabled() ? 1f : 0.45f);
-            if (composing() || previous.equals(text)) return;
+            if (previous.equals(text)) return;
             previous = text;
             notifyListeners("change", payload(text));
         }
 
         void release() {
             active = null;
+            update.cancel(field::removeCallbacks);
             // WebViewListener 호출 중에는 리스너 목록을 바꾸지 않는다.
             bridge.getWebView().post(() -> bridge.removeWebViewListener(navigation));
             dialog.dismiss();
@@ -214,7 +250,8 @@ public final class NativeReplyPlugin extends Plugin {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             WindowCompat.setDecorFitsSystemWindows(window, false);
             FrameLayout root = new FrameLayout(dialog.getContext());
-            root.setBackgroundColor(0x22000000);
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            root.setBackgroundColor(Color.TRANSPARENT);
             root.setOnClickListener(v -> finish(false));
             bar.setClickable(true);
             bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -254,7 +291,7 @@ public final class NativeReplyPlugin extends Plugin {
             field.addTextChangedListener(new TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                public void afterTextChanged(Editable value) { field.post(Editor.this::changed); }
+                public void afterTextChanged(Editable value) { scheduleChange(); }
             });
             changed();
             bar.addView(done);

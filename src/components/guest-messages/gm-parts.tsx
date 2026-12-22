@@ -1050,6 +1050,7 @@ function StaffComposer({
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
+    if (editing) return;
     if (!aiSized) {
       el.style.height = "";
       return;
@@ -1067,8 +1068,8 @@ function StaffComposer({
       minLines: variant === "pc" ? 4 : 5,
       maxLines: variant === "pc" ? 10 : 8,
     })}px`;
-  }, [aiSized, aiLoading, text, variant]);
-  useLayoutEffect(syncHighlight, [aiDraft, text, mode, variant]);
+  }, [aiSized, aiLoading, text, variant, editing]);
+  useLayoutEffect(syncHighlight, [aiDraft, text, mode, variant, editing]);
   // 초안 상태와 상관없이 글 기준 — 다시 만들기 실패 · 상태가 바뀌어도 남은 자리 표시는 손님에게 못 나간다.
   const slotsLeft = mode === "reply" ? blockingSlots(text, aiDraft?.placeholders) : [];
 
@@ -1450,12 +1451,29 @@ function StaffComposer({
     };
   }, [native, mode, target, row.channel, cancelEditor]);
 
+  // Collapsing the sticky web footer can clamp scrollTop. Restore the same
+  // conversation before paint, following new messages only if already at the end.
+  const readingPosition = useRef<{ scroll: HTMLElement; top: number; follow: boolean } | null>(null);
+  useLayoutEffect(() => {
+    if (editing || !readingPosition.current) return;
+    const { scroll, top, follow } = readingPosition.current;
+    readingPosition.current = null;
+    if (scroll.contains(composerRootRef.current)) {
+      scroll.scrollTop = follow ? scroll.scrollHeight : top;
+    }
+  }, [editing]);
+
   const openEditor = async () => {
     if (!native || editor.current) return;
     const controller = new AbortController();
     editor.current = controller;
     const path = location.pathname;
     const current = () => !controller.signal.aborted && editor.current === controller && location.pathname === path;
+    const scroll = composerRootRef.current?.closest<HTMLElement>("[data-shell-scroll]");
+    if (scroll) {
+      const top = scroll.scrollTop;
+      readingPosition.current = { scroll, top, follow: scroll.scrollHeight - scroll.clientHeight - top <= 2 };
+    }
     setEditing(true);
     try {
       const result = await editNativeReply({
@@ -1557,7 +1575,7 @@ function StaffComposer({
     ) : null;
 
   return (
-    <div ref={composerRootRef} style={editing ? { visibility: "hidden" } : undefined} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} data-dropzone={dropEnabled ? "" : undefined} {...dragHandlers}>
+    <div ref={composerRootRef} data-native-editing={editing ? "" : undefined} className={`gm-composer gm-composer--${variant}`} data-mode={mode} data-drop={dropActive ? "" : undefined} data-dropzone={dropEnabled ? "" : undefined} {...dragHandlers}>
       {dropActive ? (
         <div className="gm-drop" aria-hidden="true">
           <span className="gm-drop__text">{copy.photoDropHere}</span>

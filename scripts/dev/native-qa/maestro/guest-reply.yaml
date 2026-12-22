@@ -1,0 +1,26 @@
+appId: com.harutokyo.foldy
+name: Native guest reply draft round trip (Korean QA only)
+---
+- assertVisible: "FOLDY-QA-LOCAL"
+- assertVisible: "QA-STATUS"
+- assertVisible: "답장"
+- assertNotVisible: "돌아가기"
+- repeat:
+    times: 3
+    commands:
+      - assertVisible: "FOLDY-QA-LOCAL"
+      - tapOn: "답장"
+      - assertVisible: "돌아가기"
+      - assertVisible: "답장을 쓰세요"
+      - assertNotVisible: "QA-STATUS"
+      - inputText: "FoldyQA77"
+      - tapOn: "돌아가기"
+      - assertVisible: "QA-STATUS"
+      - assertVisible: "답장, FoldyQA77"
+      - tapOn: "답장, FoldyQA77"
+      - assertVisible: "돌아가기"
+      - assertVisible: "FoldyQA77"
+      - eraseText: 9
+      - tapOn: "돌아가기"
+      - assertVisible: "답장"
+      - assertNotVisible: "돌아가기"

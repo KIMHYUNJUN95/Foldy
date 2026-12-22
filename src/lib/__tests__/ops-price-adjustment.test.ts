@@ -4,6 +4,7 @@ import {
   buildAdjustmentPreview,
   computeAdjustedPrice,
   findAdjustmentWarnings,
+  isSendableAdjustment,
   percentFromAmount,
   PERCENT_PRESETS,
   type AdjustmentCellInput,
@@ -140,5 +141,29 @@ describe("findAdjustmentWarnings", () => {
   it("평범한 조정에는 경고가 없다", () => {
     const preview = buildAdjustmentPreview(CELLS, { kind: "percent", percent: 10 });
     expect(findAdjustmentWarnings(preview)).toEqual([]);
+  });
+});
+
+describe("isSendableAdjustment — 서버가 거절할 값은 화면에서 막는다", () => {
+  const ok = (input: Parameters<typeof isSendableAdjustment>[0]) =>
+    isSendableAdjustment(input, buildAdjustmentPreview(CELLS, input));
+
+  it.each([
+    [{ kind: "percent", percent: -99 }, true],
+    [{ kind: "percent", percent: -100 }, false],
+    [{ kind: "percent", percent: 1000 }, true],
+    [{ kind: "percent", percent: 1001 }, false],
+    [{ amount: 1, kind: "amount" }, true],
+    [{ amount: 0, kind: "amount" }, false],
+    [{ amount: 10_000_000, kind: "amount" }, true],
+    [{ amount: 10_000_001, kind: "amount" }, false],
+  ] as const)("%o → %s", (input, expected) => {
+    expect(ok(input)).toBe(expected);
+  });
+
+  it("퍼센트 자체는 범위 안이어도 결과가 상한을 넘으면 막는다", () => {
+    const input = { kind: "percent", percent: 900 } as const;
+    const preview = buildAdjustmentPreview([{ date: "2026-10-01", price: 2_000_000, roomKey: "A", roomLabel: "201" }], input);
+    expect(isSendableAdjustment(input, preview)).toBe(false);
   });
 });

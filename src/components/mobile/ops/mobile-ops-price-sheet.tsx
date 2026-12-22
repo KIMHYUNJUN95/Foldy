@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { submitPriceChange, type PriceChangeCell, type PriceChangeError } from "@/actions/ops-calendar";
 import type { PanelCell, PanelCopy, PanelScopeSummary } from "@/components/admin/ops/ops-price-panel";
 import type { OpsWriteOutcome, RunOpsWrite } from "@/components/admin/ops/ops-write-tracker";
@@ -8,10 +8,12 @@ import {
   amountFromPercent,
   buildAdjustmentPreview,
   findAdjustmentWarnings,
+  isSendableAdjustment,
   percentFromAmount,
   PERCENT_PRESETS,
   type AdjustmentInput,
 } from "@/lib/ops-price-adjustment";
+import { parsePercentField, percentView, togglePercentSign, type PercentField } from "@/lib/ops-percent-input";
 import { MswField, MswSuccess, mdWeekday, useSuccessThen } from "@/components/mobile/ops/mobile-ops-form";
 import { useBuildingName } from "@/components/shared/building-names";
 
@@ -55,6 +57,8 @@ export type MobilePriceSheetCopy = PanelCopy & {
   mwPctHint: string;
   mwPctInFlight: string;
   mwPctCustom: string;
+  /** 「±」 단추 이름 — 켜짐(`aria-pressed`) = 할인. */
+  mwPctSign: string;
   mwChangeHead: string;
   mwChangedCells: string;
   mwOfCells: string;
@@ -100,6 +104,10 @@ function errorText(copy: PanelCopy, code: PriceChangeError): string {
       return copy.errNoWritableRoom;
     case "invalid_values":
       return copy.errInvalidValues;
+    case "past_date":
+      return copy.errPastDate;
+    case "too_many_cells":
+      return copy.errTooManyCells;
     default:
       return copy.errEnqueueFailed;
   }
@@ -165,6 +173,9 @@ export function MobileOpsPriceSheet({
   const [input, setInput] = useState<AdjustmentInput | null>(null);
   const [amountText, setAmountText] = useState("");
   const [percentText, setPercentText] = useState("");
+  /** 지금 % 가 칸에 직접 친 값인가(프리셋 단추가 아니라). 값이 아니라 **넣은 방법**으로 가른다 — 「50」의 「5」가 프리셋이 되지 않게. */
+  const [percentTyped, setPercentTyped] = useState(false);
+  const percentInputRef = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -205,12 +216,14 @@ export function MobileOpsPriceSheet({
   const roomCount = listBuildings.reduce((sum, building) => sum + building.rooms.length, 0);
   // 버튼 숫자 — 입력 전에는 「바꿀 수 있는 칸」(요금 있는 칸), 입력 뒤에는 실제로 바뀌는 칸.
   const goCount = input ? preview.changedCount : preview.rows.length;
+  const blocked = input !== null && hasPriced && !isSendableAdjustment(input, preview);
   const canGo =
-    input !== null && preview.changedCount > 0 && !pending && !(input.kind === "percent" && priceInFlight);
+    input !== null && !blocked && preview.changedCount > 0 && !pending && !(input.kind === "percent" && priceInFlight);
   const danger = warnings.length > 0;
 
   const onAmount = (text: string) => {
     setAmountText(text);
+    setPercentTyped(false);
     setError(null);
     const amount = Number.parseInt(text.replace(/[^\d]/g, ""), 10);
     if (!Number.isFinite(amount)) {
@@ -222,13 +235,36 @@ export function MobileOpsPriceSheet({
     const percent = percentFromAmount(preview.currentAverage, amount);
     setPercentText(percent === null ? "" : String(percent));
   };
-  const onPercent = (value: number) => {
-    if (priceInFlight) return;
+  const applyPercent = (value: number) => {
     setError(null);
-    setPercentText(String(value));
     setInput({ kind: "percent", percent: value });
     const amount = amountFromPercent(preview.currentAverage, value);
     setAmountText(amount === null ? "" : String(amount));
+  };
+  const onPreset = (value: number) => {
+    if (priceInFlight) return;
+    setPercentTyped(false);
+    setPercentText(String(value));
+    applyPercent(value);
+  };
+  /** 직접 % — 친 글자를 그대로 둔다. 숫자가 아직 없으면(빈 칸 · `-`) 금액도 비운다. */
+  const onPercentField = (field: PercentField) => {
+    if (priceInFlight) return;
+    setPercentTyped(true);
+    setPercentText(field.text);
+    if (field.percent !== null) applyPercent(field.percent);
+    else {
+      setInput(null);
+      setAmountText("");
+    }
+  };
+  /** 프리셋 단추로 고른 동안엔 칸을 비운다(단추가 이미 보라). 직접 친 값 · 금액에서 나온 % 만 보인다. */
+  const pctView = percentView({ percent: input?.kind === "percent" ? input.percent : null, text: percentText, typed: percentTyped });
+  const onPercentSign = () => {
+    const field = togglePercentSign(percentText);
+    onPercentField(field);
+    // 숫자를 기다리는 상태면 바로 칠 수 있게 — 이미 숫자가 있으면 키보드를 새로 띄우지 않는다.
+    if (field.text === "-") percentInputRef.current?.focus();
   };
   const clearInput = () => {
     setInput(null);
@@ -273,7 +309,6 @@ export function MobileOpsPriceSheet({
   const range = (min: number, max: number) => (min === max ? yen(min) : `${yen(min)} – ${yen(max)}`);
   const warningText = (warning: string) =>
     warning === "zero" ? copy.warnZero : warning === "huge_drop" ? copy.warnDrop : copy.warnRise;
-  const pctOn = input?.kind === "percent" && !PERCENT_PRESETS.some((preset) => preset === input.percent);
   const sub = [scopeSummary?.dates, (cells.length === 1 ? copy.mSelCountOne : copy.mSelCount).replace("{n}", String(cells.length))].filter(Boolean).join(" · ");
 
   return (
@@ -384,35 +419,43 @@ export function MobileOpsPriceSheet({
             <div className="msw-step-sub">
               <div className="msw-sec">
                 <span>{copy.mwPctTitle}</span>
-                {/* 직접 % — 기존 퍼센트 입력칸(프리셋 밖의 값). */}
-                <label className={`msw-pctin${pctOn ? " on" : ""}`}>
-                  <input
-                    aria-label={copy.panelPercent}
-                    autoComplete="off"
+                {/* 직접 % — 프리셋 밖의 값. 아이폰 숫자 키패드에는 「-」 가 없어 「±」 단추로 할인을 넣는다(2026-12-22). */}
+                <span className="msw-pct">
+                  <button
+                    aria-label={copy.mwPctSign}
+                    aria-pressed={pctView.fieldText.startsWith("-")}
+                    className="msw-pctsign"
                     disabled={percentDisabled}
-                    enterKeyHint="done"
-                    inputMode="numeric"
-                    onChange={(event) => {
-                      const value = Number.parseInt(event.target.value.replace(/[^\d-]/g, ""), 10);
-                      if (Number.isFinite(value)) onPercent(value);
-                      else {
-                        setPercentText(event.target.value);
-                        setInput(null);
-                      }
-                    }}
-                    onKeyDown={blurOnEnter}
-                    placeholder={copy.mwPctCustom}
-                    // 칸 폭은 44px 이 기본 — 영어 「Custom」은 그보다 길어 「Custc」로 잘렸다. 자리표시 글자 수만큼만 넓힌다(2026-10-23).
-                    style={{ width: `max(44px, ${copy.mwPctCustom.length}ch + 6px)` }}
-                    // 프리셋을 누른 동안엔 비운다(프리셋 버튼이 이미 보라) — 직접 값 · 금액에서 나온 % 만 보인다.
-                    value={input?.kind === "percent" && !pctOn ? "" : percentText}
-                  />
-                  <span>%</span>
-                </label>
+                    onClick={onPercentSign}
+                    // 치던 중에 눌러도 키보드가 내려가지 않게 — 포커스를 입력칸에 둔다.
+                    onPointerDown={(event) => event.preventDefault()}
+                    onMouseDown={(event) => event.preventDefault()}
+                    type="button"
+                  >
+                    ±
+                  </button>
+                  <label className={`msw-pctin${pctView.fieldOn ? " on" : ""}`}>
+                    <input
+                      aria-label={copy.panelPercent}
+                      autoComplete="off"
+                      disabled={percentDisabled}
+                      enterKeyHint="done"
+                      inputMode="numeric"
+                      onChange={(event) => onPercentField(parsePercentField(event.target.value))}
+                      onKeyDown={blurOnEnter}
+                      placeholder={copy.mwPctCustom}
+                      ref={percentInputRef}
+                      // 칸 폭은 44px 이 기본 — 영어 「Custom」은 그보다 길어 「Custc」로 잘렸다. 자리표시 글자 수만큼만 넓힌다(2026-10-23).
+                      style={{ width: `max(44px, ${copy.mwPctCustom.length}ch + 6px)` }}
+                      value={pctView.fieldText}
+                    />
+                    <span>%</span>
+                  </label>
+                </span>
               </div>
               <div className="msw-grid">
                 {PERCENT_PRESETS.map((preset) => {
-                  const on = input?.kind === "percent" && input.percent === preset;
+                  const on = pctView.activePreset === preset;
                   return (
                     <button
                       aria-pressed={on}
@@ -420,14 +463,14 @@ export function MobileOpsPriceSheet({
                       disabled={percentDisabled}
                       key={preset}
                       // 같은 프리셋을 다시 누르면 푼다(2026-10-01 사용자 요청).
-                      onClick={() => (on ? clearInput() : onPercent(preset))}
+                      onClick={() => (on ? clearInput() : onPreset(preset))}
                       type="button"
                     >
                       {signedPercent(preset)}
                     </button>
                   );
                 })}
-                <button className="msw-opt mute" disabled={!input} onClick={clearInput} type="button">
+                <button className="msw-opt mute" disabled={!input && percentText === ""} onClick={clearInput} type="button">
                   {copy.mpClearInput}
                 </button>
               </div>
@@ -440,6 +483,11 @@ export function MobileOpsPriceSheet({
             )}
             {input !== null && hasPriced && preview.changedCount === 0 && (
               <div className="msw-alert warn">{copy.panelNoChange}</div>
+            )}
+            {blocked && (
+              <div className="msw-alert" role="alert">
+                {copy.errInvalidValues}
+              </div>
             )}
             {warnings.map((warning) => (
               <div className="msw-alert" key={warning} role="alert">

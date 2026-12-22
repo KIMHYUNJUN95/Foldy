@@ -16,6 +16,7 @@ import {
   amountFromPercent,
   buildAdjustmentPreview,
   findAdjustmentWarnings,
+  isSendableAdjustment,
   percentFromAmount,
   PERCENT_PRESETS,
   type AdjustmentInput,
@@ -113,6 +114,8 @@ export type SpwCopy = {
   localeTag: string;
   /** 「지우기」 — 모바일 가격 시트와 같은 문구. */
   mpClearInput: string;
+  /** 반영 중인 가격 칸이 섞여 % 를 막을 때 — 모바일 가격 시트와 같은 문구. */
+  mwPctInFlight: string;
   /** 「{n}박」 · 「{from} → {to}」 — 최소숙박 · 차단 목록. */
   minStay: string;
   change: string;
@@ -378,6 +381,7 @@ export function OpsPricePanel({
   onClear,
   onFinished,
   onSwitchMode,
+  pendingPriceKeys,
   runWrite,
   scopeSummary,
 }: {
@@ -392,6 +396,11 @@ export function OpsPricePanel({
   onFinished?: () => void;
   /** 패널 위 「가격 · 최소숙박 · 차단」 탭(2026-10-16 화이트 리디자인). 넘겨야 탭이 그려진다. */
   onSwitchMode?: (mode: SpwMode) => void;
+  /**
+   * 아직 반영 중인 가격 칸(`roomKey|date`). 화면의 「현재가」는 보낸 값이지만 서버는 % 를 **저장된 값**으로 다시 계산해
+   * 두 번째 % 가 묻힌다 — 이런 칸이 섞이면 % 조정을 막는다(모바일과 같다, 2026-12-22). 금액 직접 입력은 그대로.
+   */
+  pendingPriceKeys: ReadonlySet<string>;
   /** 격자가 흐린 값 → 접수 → 반영 대기 → 데이터 다시 받기를 맡는다(`ops-write-tracker.ts`). */
   runWrite: RunOpsWrite;
   scopeSummary: PanelScopeSummary | null;
@@ -449,6 +458,14 @@ export function OpsPricePanel({
       ? percentFromAmount(preview.currentAverage, preview.newAverage)
       : null;
 
+  const priceInFlight = useMemo(
+    () => cells.some((cell) => pendingPriceKeys.has(`${cell.roomKey}|${cell.date}`)),
+    [cells, pendingPriceKeys],
+  );
+  const percentBlocked = input?.kind === "percent" && priceInFlight;
+  /** 서버가 거절할 값(0엔 이하 · 상한 초과 · % 범위 밖) — 보내기 전에 막는다. */
+  const invalid = input !== null && preview.rows.length > 0 && !isSendableAdjustment(input, preview);
+
   /** 금액을 쓰면 % 배지가 따라온다 — 모드 토글을 없앤 대가다. */
   const onAmount = (text: string) => {
     setAmountText(text);
@@ -465,6 +482,7 @@ export function OpsPricePanel({
 
   /** 퍼센트를 누르거나 쓰면 금액칸이 **평균 기준으로** 채워진다(적용은 칸마다 다르다). */
   const onPercent = (value: number) => {
+    if (priceInFlight) return;
     setPercentText(String(value));
     setInput({ kind: "percent", percent: value });
     const amount = amountFromPercent(preview.currentAverage, value);
@@ -503,7 +521,7 @@ export function OpsPricePanel({
   };
 
   const apply = () => {
-    if (!input) return;
+    if (!input || percentBlocked || invalid) return;
     const rows = preview.rows;
     const cellsToSend = toRequestCells();
     const sentInput = input;
@@ -622,7 +640,7 @@ export function OpsPricePanel({
             {copy.spwBack}
           </button>
           {/* 버튼은 짧게 — 「몇 칸 반영」만(2026-09-29 사용자 요청). 채널로 그대로 나가므로 빨강. */}
-          <button className="spw-btn is-danger" disabled={pending} onClick={apply} type="button">
+          <button className="spw-btn is-danger" disabled={pending || percentBlocked || invalid} onClick={apply} type="button">
             {copy.panelConfirmBody.replace("{count}", String(preview.changedCount))}
           </button>
         </div>
@@ -700,7 +718,7 @@ export function OpsPricePanel({
             <input
               aria-label={copy.panelPercent}
               autoComplete="off"
-              disabled={!hasSelection}
+              disabled={!hasSelection || priceInFlight}
               enterKeyHint="done"
               inputMode="numeric"
               onChange={(event) => {
@@ -709,6 +727,8 @@ export function OpsPricePanel({
                 else {
                   setPercentText(event.target.value);
                   setInput(null);
+                  // 모바일과 같게 — % 를 지우면 그 % 로 채운 금액도 비운다.
+                  setAmountText("");
                 }
               }}
               onKeyDown={blurOnEnter}
@@ -732,7 +752,7 @@ export function OpsPricePanel({
                 <button
                   aria-pressed={on}
                   className={`spw-chip${on ? " on" : ""}`}
-                  disabled={!hasSelection}
+                  disabled={!hasSelection || priceInFlight}
                   key={preset}
                   // 같은 프리셋을 다시 누르면 푼다(2026-10-01 사용자 요청) — 입력도 같이 비운다.
                   onClick={() => (on ? clearInput() : onPercent(preset))}
@@ -753,6 +773,12 @@ export function OpsPricePanel({
           </div>
         </div>
 
+        {priceInFlight && hasSelection && (
+          <p className="spw-note is-warn" role="status">
+            {copy.mwPctInFlight}
+          </p>
+        )}
+
         {/* 채널 규칙을 화면에 적어 둔다 — 「왜 부킹닷컴은 안 바뀌지?」가 나오지 않게. */}
         <p className="spw-note">{copy.panelChannelNote}</p>
 
@@ -761,6 +787,7 @@ export function OpsPricePanel({
           <p className="spw-note is-warn">{copy.panelExcluded.replace("{count}", String(preview.skippedNoPrice))}</p>
         )}
         {input !== null && preview.changedCount === 0 && <p className="spw-note is-warn">{copy.panelNoChange}</p>}
+        {invalid && <p className="spw-note is-danger">{copy.errInvalidValues}</p>}
         {warnings.map((warning) => (
           <p className="spw-note is-danger" key={warning}>
             {warningText(warning)}
@@ -796,7 +823,7 @@ export function OpsPricePanel({
         </button>
         <button
           className="spw-btn is-primary"
-          disabled={!input || preview.changedCount === 0 || pending}
+          disabled={!input || preview.changedCount === 0 || pending || percentBlocked || invalid}
           onClick={() => setConfirming(true)}
           type="button"
         >

@@ -265,6 +265,24 @@ textarea.msw-in { min-height: 64px; padding: 12px 14px; line-height: 1.45; resiz
 .msw-pctin.on { background: var(--msw-violet-bg); }
 .msw-pctin.on input,
 .msw-pctin.on span { color: var(--msw-violet-deep); }
+/* 「±」 — 보이는 36, 누르는 자리는 위 · 아래 · 왼쪽으로 44(입력칸 쪽으로는 넓히지 않는다). */
+.msw-pct { display: inline-flex; align-items: center; gap: 6px; }
+.msw .msw-pctsign {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: 9px;
+  background: var(--msw-fill);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--msw-soft);
+}
+.msw .msw-pctsign::after { content: ""; position: absolute; inset: -4px 0 -4px -8px; }
+.msw .msw-pctsign[aria-pressed="true"] { background: var(--msw-violet-bg); color: var(--msw-violet-deep); }
+.msw .msw-pctsign:disabled { opacity: 0.45; }
 
 /* ── 안내 · 경고 ── */
 .msw-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--msw-faint); text-align: center; }

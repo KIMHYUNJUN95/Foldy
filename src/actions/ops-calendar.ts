@@ -88,6 +88,8 @@ import {
 } from "@/lib/ops-booking-move";
 import {
   buildAdjustmentPreview,
+  hasOnlySendablePrices,
+  isValidAdjustmentInput,
   type AdjustmentInput,
   type AdjustmentCellInput,
 } from "@/lib/ops-price-adjustment";
@@ -175,8 +177,6 @@ export type PriceChangeCell = {
  * 격자 전체를 실수로 고르거나 조작된 요청이 큐를 수만 칸으로 채우는 것은 막는다.
  */
 const MAX_WRITE_CELLS = 10_000;
-/** 가격 상한(엔) — 자릿수를 잘못 넣은 값이 채널로 나가지 않게. 하한은 1엔(0 · 음수는 Beds24 에서 「가격 없음」과 같다). */
-const MAX_PRICE_YEN = 10_000_000;
 const WRITE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -195,19 +195,6 @@ function validateWriteCells(
   }
   if ((cells as Array<{ date: string }>).some((cell) => cell.date < today)) return "past_date";
   return null;
-}
-
-/** 가격 입력 검사 — 종류 · 금액(1엔~상한) · 퍼센트(-100% 초과 — 0엔이 되면 안 된다). */
-function isValidAdjustmentInput(input: unknown): input is AdjustmentInput {
-  if (!input || typeof input !== "object") return false;
-  const value = input as { kind?: unknown; amount?: unknown; percent?: unknown };
-  if (value.kind === "amount") {
-    return typeof value.amount === "number" && Number.isFinite(value.amount) && value.amount >= 1 && value.amount <= MAX_PRICE_YEN;
-  }
-  if (value.kind === "percent") {
-    return typeof value.percent === "number" && Number.isFinite(value.percent) && value.percent > -100 && value.percent <= 1000;
-  }
-  return false;
 }
 
 /** 보기(읽기) — 판매 캘린더를 볼 수 있으면 된다(`ops_calendar.view`, 핫픽스 2026-12-11 — 예전 `ops_admin.access`). */
@@ -314,7 +301,7 @@ export async function submitPriceChange(args: {
     return { error: "no_priced_cells", ok: false };
   }
   // 퍼센트로 깎다 반올림해 0엔이 되거나, 상한을 넘는 칸이 하나라도 있으면 **통째로** 거절한다 — 일부만 보내면 확인 화면과 다르다.
-  if (preview.rows.some((row) => !Number.isInteger(row.newPrice) || row.newPrice < 1 || row.newPrice > MAX_PRICE_YEN)) {
+  if (!hasOnlySendablePrices(preview)) {
     return { error: "invalid_values", ok: false };
   }
 

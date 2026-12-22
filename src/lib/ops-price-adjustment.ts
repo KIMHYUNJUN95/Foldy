@@ -148,3 +148,29 @@ export function findAdjustmentWarnings(preview: AdjustmentPreview): AdjustmentWa
   }
   return warnings;
 }
+
+/** 가격 상한(엔) — 자릿수를 잘못 넣은 값이 채널로 나가지 않게. 하한은 1엔(0 · 음수는 Beds24 에서 「가격 없음」과 같다). */
+export const MAX_PRICE_YEN = 10_000_000;
+
+/** 가격 입력 검사 — 종류 · 금액(1엔~상한) · 퍼센트(-100% 초과 — 0엔이 되면 안 된다). */
+export function isValidAdjustmentInput(input: unknown): input is AdjustmentInput {
+  if (!input || typeof input !== "object") return false;
+  const value = input as { kind?: unknown; amount?: unknown; percent?: unknown };
+  if (value.kind === "amount") {
+    return typeof value.amount === "number" && Number.isFinite(value.amount) && value.amount >= 1 && value.amount <= MAX_PRICE_YEN;
+  }
+  if (value.kind === "percent") {
+    return typeof value.percent === "number" && Number.isFinite(value.percent) && value.percent > -100 && value.percent <= 1000;
+  }
+  return false;
+}
+
+/** 새 가격이 모두 보낼 수 있는 값인가(1엔 ~ 상한의 정수). 하나라도 아니면 서버가 통째로 거절한다. */
+export function hasOnlySendablePrices(preview: AdjustmentPreview): boolean {
+  return preview.rows.every((row) => Number.isInteger(row.newPrice) && row.newPrice >= 1 && row.newPrice <= MAX_PRICE_YEN);
+}
+
+/** 화면이 보내기 전에 보는 것 — 서버(`submitPriceChange`)와 **같은 두 검사**라 거절될 값은 버튼에서 막힌다. */
+export function isSendableAdjustment(input: AdjustmentInput, preview: AdjustmentPreview): boolean {
+  return isValidAdjustmentInput(input) && hasOnlySendablePrices(preview);
+}

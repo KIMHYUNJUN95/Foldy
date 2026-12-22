@@ -1055,6 +1055,8 @@ export function OpsCalendarGrid({
    * 끝나서 새로고침 전까지 옛 값이었다(2026-09-28).
    */
   const [pendingPrices, setPendingPrices] = useState<Map<string, PendingValue>>(new Map());
+  /** 반영 중인 가격 칸 — 가격 패널이 이 칸이 섞이면 % 조정을 막는다(미리보기 ≠ 서버 재계산, 모바일과 같다). */
+  const pendingPriceKeys = useMemo(() => new Set(pendingPrices.keys()), [pendingPrices]);
   /** 최소 숙박일도 같다 — 예전에는 가격만 먼저 그려서 「1박으로」가 새로고침 전까지 안 보였다. */
   const [pendingMinStay, setPendingMinStay] = useState<Map<string, PendingValue>>(new Map());
   /** 반영이 끝난 쓰기. **서버 데이터가 새로 도착하면** 이들의 흐린 값을 거둔다. */
@@ -3178,6 +3180,7 @@ export function OpsCalendarGrid({
                 copy={copy}
                 onApplied={(sent) => removeSentCells(sent, "price")}
                 onClear={clearSelection}
+                pendingPriceKeys={pendingPriceKeys}
                 runWrite={runWrite}
                 scopeSummary={scopeSummary}
               />

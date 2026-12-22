@@ -22,8 +22,12 @@ export type YuraMessageRole = "user" | "assistant";
 
 /** 물을 때 보고 있던 화면 — 가리키는 값만(업무 데이터 사본을 넣지 않는다). */
 export type YuraMessageContext = { kind: string; id?: string; path?: string };
-/** 근거 카드 — 가리키는 값만. 답할 때마다 지금 권한으로 다시 읽는다(Y2). */
-export type YuraEvidenceRef = { kind: string; id: string };
+/**
+ * 근거 카드 — 가리키는 값만(업무 데이터 사본을 넣지 않는다). 답할 때마다 지금 권한으로 다시 읽는다.
+ * kind = 무엇의 근거인지(화면이 이름을 붙인다) · label = 그 근거의 범위(날짜 · 달 등) · href + params = 열 화면(앱 안의 관리자 · 모바일 화면만) ·
+ * id = 가리키는 한 건. href 나 id 중 하나는 있어야 한다.
+ */
+export type YuraEvidenceRef = { kind: string; id?: string; label?: string; href?: string; params?: Record<string, string> };
 
 export type YuraMessage = {
   id: string;
@@ -111,15 +115,46 @@ export function normalizeYuraContext(raw: unknown): YuraMessageContext | null | 
   return { kind, ...(id !== undefined ? { id } : {}), ...(path !== undefined ? { path } : {}) };
 }
 
+/** 근거가 여는 화면 — 앱 안의 관리자 · 모바일 화면 경로만(바깥 주소 · API · 쿼리 문자열 · 위로 가기 없음). */
+const EVIDENCE_HREF = /^\/(admin|mobile)(\/[A-Za-z0-9_-]+)*$/;
+const EVIDENCE_PARAM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const EVIDENCE_PARAMS_MAX = 8;
+
+function normalizeEvidenceParams(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > EVIDENCE_PARAMS_MAX) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    if (!EVIDENCE_PARAM_KEY.test(key) || !shortText(value)) return undefined;
+    out[key] = value;
+  }
+  return out;
+}
+
+/** undefined = 모양이 틀림. 아는 칸만 남긴다 — 본문 사본 같은 그 밖의 값은 저장하지 않는다. */
 export function normalizeYuraEvidence(raw: unknown): YuraEvidenceRef[] | undefined {
   if (raw === null || raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > YURA_CHAT_LIMITS.evidenceMax) return undefined;
   const out: YuraEvidenceRef[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") return undefined;
-    const { kind, id } = item as Record<string, unknown>;
-    if (!shortText(kind) || !shortText(id)) return undefined;
-    out.push({ id, kind });
+    const { kind, id, label, href, params } = item as Record<string, unknown>;
+    if (!shortText(kind)) return undefined;
+    if (id !== undefined && !shortText(id)) return undefined;
+    if (label !== undefined && !shortText(label)) return undefined;
+    if (href !== undefined && !(shortText(href) && EVIDENCE_HREF.test(href))) return undefined;
+    // 화면을 여는 근거는 이름(범위)이 있어야 한다. 화면도 id 도 없으면 가리키는 것이 없다.
+    if (href !== undefined ? label === undefined : id === undefined) return undefined;
+    const cleanParams = params === undefined ? undefined : normalizeEvidenceParams(params);
+    if (params !== undefined && (cleanParams === undefined || href === undefined)) return undefined;
+    out.push({
+      ...(href !== undefined ? { href } : {}),
+      ...(id !== undefined ? { id } : {}),
+      kind,
+      ...(label !== undefined ? { label } : {}),
+      ...(cleanParams !== undefined ? { params: cleanParams } : {}),
+    });
   }
   return out;
 }

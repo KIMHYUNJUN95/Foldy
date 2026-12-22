@@ -1149,6 +1149,8 @@ export type Database = {
           signature: Json
           tone: string
           updated_at: string
+          yura_daily_limit_per_user: number
+          yura_guard_percent: number
           yura_memory_enabled: boolean
         }
         Insert: {
@@ -1183,6 +1185,8 @@ export type Database = {
           signature?: Json
           tone?: string
           updated_at?: string
+          yura_daily_limit_per_user?: number
+          yura_guard_percent?: number
           yura_memory_enabled?: boolean
         }
         Update: {
@@ -1217,6 +1221,8 @@ export type Database = {
           signature?: Json
           tone?: string
           updated_at?: string
+          yura_daily_limit_per_user?: number
+          yura_guard_percent?: number
           yura_memory_enabled?: boolean
         }
         Relationships: []
@@ -1247,6 +1253,7 @@ export type Database = {
           reference_chunk_hashes: string[]
           reference_chunk_ids: string[]
           provider: string | null
+          user_id: string | null
         }
         Insert: {
           confidence?: number | null
@@ -1273,6 +1280,7 @@ export type Database = {
           reference_chunk_hashes?: string[]
           reference_chunk_ids?: string[]
           provider?: string | null
+          user_id?: string | null
         }
         Update: {
           confidence?: number | null
@@ -1299,6 +1307,7 @@ export type Database = {
           reference_chunk_hashes?: string[]
           reference_chunk_ids?: string[]
           provider?: string | null
+          user_id?: string | null
         }
         Relationships: []
       }
@@ -11423,6 +11432,7 @@ export type Database = {
           last_message_at: string
           memory_cleared_at: string | null
           organization_id: string
+          orphaned_at: string | null
           title: string
           updated_at: string
           user_id: string
@@ -11435,6 +11445,7 @@ export type Database = {
           last_message_at?: string
           memory_cleared_at?: string | null
           organization_id: string
+          orphaned_at?: string | null
           title?: string
           updated_at?: string
           user_id: string
@@ -11447,6 +11458,7 @@ export type Database = {
           last_message_at?: string
           memory_cleared_at?: string | null
           organization_id?: string
+          orphaned_at?: string | null
           title?: string
           updated_at?: string
           user_id?: string
@@ -13048,6 +13060,10 @@ export type Database = {
           title_hit: boolean
         }[]
       }
+      yura_cleanup_orphans: {
+        Args: { p_days?: number; p_now?: string }
+        Returns: Json
+      }
       yura_memory_forget: {
         Args: {
           p_memory_id: string
@@ -13071,6 +13087,19 @@ export type Database = {
           similarity: number
           summary: string
         }[]
+      }
+      yura_run_reserve: {
+        Args: {
+          p_day_start: string
+          p_kind: string
+          p_org_cap_micro_usd: number
+          p_organization_id: string
+          p_platform_cap_micro_usd: number
+          p_reserve_micro_usd: number
+          p_since: string
+          p_user_id: string
+        }
+        Returns: Json
       }
     }
     Enums: {

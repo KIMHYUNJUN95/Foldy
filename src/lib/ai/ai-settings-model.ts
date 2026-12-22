@@ -68,7 +68,8 @@ export function aiUsagePercent(input: { spentMicroUsd: number | null; capMicroUs
   return Math.min(100, Math.max(1, Math.floor((spent * 100) / cap)));
 }
 
-export type AiUsageCounts = { drafts: number; kbCandidates: number; testChats: number };
+/** `yuraChats` · `yuraMemories` = 「유라에게 묻기」 질문 · 기억 요약(51b). 숫자만 — 화면 줄은 Y4 가 그린다. */
+export type AiUsageCounts = { drafts: number; kbCandidates: number; testChats: number; yuraChats: number; yuraMemories: number };
 export type AiUsageSummary = {
   /** 한도 중 쓴 만큼(0~100). 한도를 모르거나 0 이면 null(횟수만 보인다). */
   percent: number | null;

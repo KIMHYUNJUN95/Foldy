@@ -369,7 +369,7 @@ describe("설정 › AI 화면 값(51a §12-1)", () => {
     spent = { org: 0, platform: 0 };
     const page = await actions.getAiSettingsPage();
     if (!page.ok) throw new Error(page.error);
-    expect(page.usage).toEqual({ percent: 0, counts: { drafts: 0, kbCandidates: 0, testChats: 0 } });
+    expect(page.usage).toEqual({ percent: 0, counts: { drafts: 0, kbCandidates: 0, testChats: 0, yuraChats: 0, yuraMemories: 0 } });
     expect(page.state.pausedAt).toBeNull();
   });
 
@@ -386,10 +386,16 @@ describe("설정 › AI 화면 값(51a §12-1)", () => {
       { id: "r2", organization_id: ORG, kind: "test_chat", eval_set_id: null, created_at: THIS_MONTH },
       { id: "r3", organization_id: ORG, kind: "test_chat", eval_set_id: "set-1", created_at: THIS_MONTH },
       { id: "r4", organization_id: ORG_B, kind: "test_chat", eval_set_id: null, created_at: THIS_MONTH },
+      // 「유라에게 묻기」(51b Y2) — 질문과 기억 요약은 저마다 한 줄로 센다(시험 채팅 · 지식베이스에 섞이지 않는다).
+      { id: "y1", organization_id: ORG, kind: "yura_chat", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "y2", organization_id: ORG, kind: "yura_chat", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "y3", organization_id: ORG, kind: "yura_memory", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "y4", organization_id: ORG_B, kind: "yura_chat", eval_set_id: null, created_at: THIS_MONTH },
+      { id: "y5", organization_id: ORG, kind: "yura_chat", eval_set_id: null, created_at: "2000-01-15T00:00:00Z" },
     );
     const page = await actions.getAiSettingsPage();
     if (!page.ok) throw new Error(page.error);
-    expect(page.usage.counts).toEqual({ drafts: 2, kbCandidates: 2, testChats: 1 });
+    expect(page.usage.counts).toEqual({ drafts: 2, kbCandidates: 2, testChats: 1, yuraChats: 2, yuraMemories: 1 });
     expect(page.usage.percent).toBe(30); // 30.86% — 내림(다 차기 전에 100%로 보이지 않게)
     expect(JSON.stringify(page)).not.toMatch(/1234567|4000000/);
   });

@@ -222,6 +222,71 @@ export async function appendYuraMessage(
   return done(toMessage(data));
 }
 
+/**
+ * 질문 + 답을 **한 번의 쓰기**로 붙인다(Y2) — 둘 다 들어가거나 둘 다 안 들어간다. 답을 끝까지 만든 뒤에만 부른다.
+ * 대화가 없으면(첫 질문) 여기서 만들고, 글 저장이 실패하면 방금 만든 대화를 다시 지운다 — 빈 대화가 남지 않는다.
+ * `aiRunId` 는 서버가 만든 사용 기록만 — 화면 입력을 넘기지 않는다.
+ */
+export async function appendYuraTurn(
+  db: YuraChatDb,
+  owner: YuraOwner,
+  input: { conversationId?: unknown; question: unknown; context?: unknown; answer: unknown; evidence?: unknown; aiRunId?: string | null },
+): Promise<YuraResult<{ conversationId: string; created: boolean; user: YuraMessage; assistant: YuraMessage }>> {
+  const question = normalizeYuraContent(input.question, "user");
+  const answer = normalizeYuraContent(input.answer, "assistant");
+  const context = normalizeYuraContext(input.context);
+  const evidence = normalizeYuraEvidence(input.evidence);
+  if (question === null || answer === null || context === undefined || evidence === undefined) return fail("invalid");
+  if (input.aiRunId != null && !isUuid(input.aiRunId)) return fail("invalid");
+  if (input.conversationId != null && !isUuid(input.conversationId)) return fail("invalid");
+  const title = normalizeYuraTitle(question) ?? "";
+
+  let conversationId: string;
+  let created = false;
+  let needsTitle = false;
+  if (input.conversationId != null) {
+    const found = await findOwnConversation(db, owner, input.conversationId);
+    if (found.error) {
+      logFailure("turn:find", found.error);
+      return fail("failed");
+    }
+    if (!found.data) return fail("not_found");
+    conversationId = found.data.id;
+    needsTitle = found.data.title === "";
+  } else {
+    const made = await createYuraConversation(db, owner, { title });
+    if (!made.ok) return made;
+    conversationId = made.data.id;
+    created = true;
+  }
+
+  // 회사 값은 줄마다 그대로 적는다 — 조직 조건 검사(lint)가 눈으로 볼 수 있게.
+  const base = { conversation_id: conversationId, user_id: owner.userId };
+  const { data, error } = await db.service
+    .from("yura_messages")
+    .insert([
+      { ...base, organization_id: owner.organizationId, ai_run_id: null, content: question, context: context as Json, evidence: [] as Json, role: "user" },
+      { ...base, organization_id: owner.organizationId, ai_run_id: input.aiRunId ?? null, content: answer, context: null, evidence: evidence as Json, role: "assistant" },
+    ])
+    .select(MESSAGE_COLUMNS);
+  const user = data?.find((row) => row.role === "user");
+  const assistant = data?.find((row) => row.role === "assistant");
+  if (error || !user || !assistant) {
+    logFailure("turn", error);
+    if (created) {
+      const removed = await deleteYuraConversation(db, owner, conversationId);
+      if (!removed.ok) logFailure("turn:cleanup", null);
+    }
+    return fail("failed");
+  }
+  if (needsTitle) {
+    // 제목 붙이기가 실패해도 글은 이미 저장됐다 — 다음 질문 때 다시 해 본다.
+    const titled = await updateOwn(db, owner, conversationId, { title });
+    if (!titled.ok && titled.error === "failed") logFailure("turn:title", null);
+  }
+  return done({ assistant: toMessage(assistant), conversationId, created, user: toMessage(user) });
+}
+
 type ConversationPatch = Partial<Pick<Database["public"]["Tables"]["yura_conversations"]["Update"], "title" | "archived_at" | "favorited_at">>;
 
 async function updateOwn(db: YuraChatDb, owner: YuraOwner, conversationId: string, patch: ConversationPatch): Promise<YuraResult<YuraConversation>> {

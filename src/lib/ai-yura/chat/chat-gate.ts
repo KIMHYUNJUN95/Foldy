@@ -2,7 +2,7 @@
 //
 // 새 권한 길을 만들지 않는다 — 회사 AI 의 기존 판정을 그대로 쓴다:
 //   국외 처리 동의(`overseasBlock`) → 회사 AI 켜기 문(`readOrgAiSwitch`: 켜짐 + 멈추지 않음) → 회사 · 플랫폼 한도(`guestAiCapsFor` · `assistCapReached`).
-// 실제 한도 차감은 모델을 부를 때 `ai_run_reserve`(kind 'yura_chat' · 'yura_memory')가 한다 — 여기는 읽기만.
+// 실제 한도 차감은 모델을 부를 때 `yura_run_reserve`(kind 'yura_chat' · 'yura_memory' — 보호선 · 사람별 하루 한도 포함, §5-4)가 한다 — 여기는 읽기만.
 
 import "server-only";
 

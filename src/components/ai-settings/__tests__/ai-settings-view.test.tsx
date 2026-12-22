@@ -29,7 +29,7 @@ const state = (over: Partial<AiSettingsViewState> = {}): AiSettingsViewState => 
 
 const LOCALE_TAG = { ko: "ko-KR", ja: "ja-JP", en: "en-US" } as const;
 
-function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6 }) {
+function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6, yuraChats: 0, yuraMemories: 0 }) {
   const d = getDictionary(locale);
   const html = renderToStaticMarkup(
     <AiSettingsView

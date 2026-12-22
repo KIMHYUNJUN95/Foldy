@@ -45,6 +45,7 @@ import {
   setYuraConversationFavorite,
   setYuraMemoryEnabled,
 } from "@/lib/ai-yura/chat/chat-store";
+import { logActivityAfterResponse } from "@/lib/activity-log";
 import { canManageYura } from "@/lib/ai-yura/yura-access";
 
 export type YuraPage<T> = { items: T[]; nextCursor: string | null };
@@ -175,7 +176,22 @@ export async function getYuraMemoryEnabledAction(): Promise<YuraResult<{ enabled
 
 export async function setYuraMemoryEnabledAction(input: { enabled: boolean }): Promise<YuraResult<{ enabled: boolean }>> {
   const { enabled } = fields(input);
-  return withAccess(typeof enabled === "boolean", ({ capabilities, db, owner }) =>
-    setYuraMemoryEnabled(db.service, { capabilities, owner }, enabled as boolean),
-  );
+  return withAccess(typeof enabled === "boolean", async ({ actorName, capabilities, db, owner }) => {
+    // 쓰기 전 값 — 이미 같은 값이면 로그를 남기지 않는다. 바꿀 수 없는 사람은 읽지도 않는다(아래에서 forbidden). 못 읽었으면(null) 바뀐 것으로 본다.
+    const before = canManageYura(capabilities) ? await readYuraMemoryEnabled(db.service, owner.organizationId) : null;
+    const result = await setYuraMemoryEnabled(db.service, { capabilities, owner }, enabled as boolean);
+    // 실제로 바뀐 때만 남긴다 — 「AI 답장 멈춤 · 다시 켬」과 같은 기능 · 같은 대상(회사 AI 설정)으로. 기억 자체는 건드리지 않는다.
+    if (result.ok && before !== result.data.enabled) {
+      await logActivityAfterResponse({
+        action: result.data.enabled ? "guest_ai.yura_memory_on" : "guest_ai.yura_memory_off",
+        actorName,
+        actorUserId: owner.userId,
+        feature: "guest_messages",
+        organizationId: owner.organizationId,
+        targetId: owner.organizationId,
+        targetType: "ai_org_settings",
+      });
+    }
+    return result;
+  });
 }

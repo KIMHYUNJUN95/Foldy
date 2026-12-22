@@ -10,7 +10,13 @@ import { getCurrentAppSession, type AppSession } from "@/lib/session";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
-export type YuraChatAccess = { owner: YuraOwner; capabilities: readonly Capability[]; db: YuraChatDb };
+export type YuraChatAccess = {
+  owner: YuraOwner;
+  /** 활동 로그에 적을 이름(세션의 사용자 이름) — 권한 판정에는 쓰지 않는다. */
+  actorName: string | null;
+  capabilities: readonly Capability[];
+  db: YuraChatDb;
+};
 
 /**
  * 지금 로그인한 사람의 유라 채팅 접근. null = forbidden(세션 없음 · 운영자 지원 보기) — 부르는 쪽은 `forbidden` 결과를 돌려준다
@@ -38,6 +44,7 @@ export async function resolveYuraChatAccess(): Promise<
   if (!owner) return { status: "forbidden" };
   return {
     access: {
+      actorName: session.user.name ?? null,
       capabilities: session.capabilities,
       db: { read: await getSessionSupabaseClient(session), service: getSupabaseServiceClient() },
       owner,

@@ -1,29 +1,23 @@
 "use client";
 
 /**
- * 떠 있는 유라가 읽는 서버 한 장 — 문서(창) 하나에 하나. 화면 전환으로 셸이 다시 그려져도 다시 묻지 않게 모듈에 둔다.
- * 보일 때만 `YURA_MOTION.pollMs` 마다 다시 읽고, 창으로 돌아오면 오래됐으면 바로 읽는다.
+ * 떠 있는 유라 · 「유라에게 묻기」 입구가 읽는 서버 한 장 — 문서(창) 하나에 하나. 화면 전환으로 셸이 다시 그려져도 다시 묻지 않게 모듈에 둔다.
+ * 창이 보일 때만 `YURA_MOTION.pollMs` 마다 다시 읽고(유라가 보이는 사람만 — `yuraSnapshotPolls`), 창으로 돌아오면 오래됐으면 바로 읽는다.
  */
 
 import { useEffect, useSyncExternalStore } from "react";
 import { endYuraChat } from "@/components/ai/yura-chat/yura-chat-owner";
 import { YURA_MOTION } from "@/components/ai/yura-motion";
-import { keepYuraSnapshotWhileHeld, readYuraSnapshotOutcome, type YuraSnapshot } from "@/components/ai/yura-float-model";
+import { readYuraSnapshotOutcome, settleYuraSnapshotRead, yuraChatShouldEnd, yuraSnapshotPolls, type YuraSnapshot } from "@/components/ai/yura-float-model";
 
-type Entry = { owner: string; value: YuraSnapshot; at: number } | null;
+/** `retry` = 마지막 조회가 실패했다(들고 있는 값은 그 전에 받은 것이거나 숨김) — 제대로 받을 때까지 주기로 다시 읽는다. */
+type Entry = { owner: string; value: YuraSnapshot; at: number; retry: boolean } | null;
 
 let entry: Entry = null;
 let inFlight: { owner: string; promise: Promise<void> } | null = null;
 /** 다른 사람 요청이 도는 중에 사람이 바뀌면 — 끝나는 대로 이 사람 것을 바로 다시 묻는다. */
 let queuedOwner: string | null = null;
-/** 「유라에게 묻기」가 열려 있는 사람 — 그동안은 조회 실패로 온 숨김 한 장이 보이는 한 장을 덮지 않는다(`keepYuraSnapshotWhileHeld`). */
-let heldOwner: string | null = null;
 const listeners = new Set<() => void>();
-
-/** 채팅이 열리면 그 사람(`owner`)으로, 닫히면 `null` 로 부른다. */
-export function holdYuraSnapshot(owner: string | null) {
-  heldOwner = owner;
-}
 
 function emit() {
   listeners.forEach((fn) => fn());
@@ -41,15 +35,17 @@ function load(owner: string): Promise<void> {
     return inFlight.promise;
   }
   const promise = fetchSnapshot()
-    .then(({ answered, value }) => {
+    .then((outcome) => {
       const previous = entry?.owner === owner ? entry.value : null;
-      entry = { owner, value: keepYuraSnapshotWhileHeld(previous, value, heldOwner === owner, answered), at: Date.now() };
-      // 서버가 제대로 답한 숨김(AI 끔 · 권한 회수) — 층이 내려가니 채팅도 닫고 흐르던 답을 끊는다(다시 켜도 저절로 안 열린다).
-      if (answered && !value.visible) endYuraChat();
+      // 조회 실패(503 · 로그인 HTML · 깨진 응답)는 마지막 좋은 한 장을 덮지 않는다 — 다음 주기에 다시 읽는다.
+      entry = { owner, ...settleYuraSnapshotRead(previous, outcome), at: Date.now() };
+      // 서버가 제대로 답한 숨김(AI 끔 · 회사에서 빠짐) — 물을 수도 없게 됐으니 채팅을 닫고 흐르던 답을 끊는다(다시 켜도 저절로 안 열린다).
+      if (yuraChatShouldEnd(outcome.answered, outcome.value)) endYuraChat();
       emit();
     })
     .catch(() => {
-      /* 네트워크가 끊기면 지난 한 장 그대로(처음이면 안 보임) — 응답이 이상하면 위에서 숨김 한 장 */
+      // 네트워크가 끊기면 지난 한 장 그대로(처음이면 안 보임) — 다음 주기에 다시 읽는다. 값이 그대로라 알리지 않는다.
+      if (entry?.owner === owner) entry = { ...entry, retry: true };
     })
     .finally(() => {
       inFlight = null;
@@ -70,7 +66,8 @@ function subscribe(fn: () => void) {
 
 /**
  * `owner` = 사람 · 회사 — 바뀌면 지난 사람의 한 장은 쓰지 않는다.
- * `enabled` = 셸이 세션으로 먼저 거르는 값(스태프는 서버에 묻지도 않는다). 실제 판정은 서버 한 장의 `visible`.
+ * `enabled` = 맨 위 창인가(칸 안에서는 묻지 않는다). 스태프도 묻는다 — 「유라에게 묻기」 입구(`chat`)는 권한과 따로라서(Y4b).
+ * 실제 판정은 서버 한 장의 `visible`(떠 있는 유라) · `chat`(묻기 입구).
  */
 export function useYuraSnapshot(owner: string, enabled: boolean): YuraSnapshot | null {
   const current = useSyncExternalStore(
@@ -86,25 +83,33 @@ export function useYuraSnapshot(owner: string, enabled: boolean): YuraSnapshot |
       if (force || stale) void load(owner);
     };
     refresh(false);
-    const timer = window.setInterval(() => refresh(true), YURA_MOTION.pollMs);
-    const onVisible = () => refresh(false);
-    document.addEventListener("visibilitychange", onVisible);
+    // 주기 읽기는 유라가 보이는 사람만(기다리는 손님 숫자). 채팅 줄만 필요한 스태프 · AI 가 꺼진 회사는 첫 읽기 + 창 복귀 때만.
+    // 마지막 조회가 실패했으면 제대로 받을 때까지 누구든 계속 읽는다.
+    const timer = window.setInterval(() => {
+      const mine = entry?.owner === owner ? entry : null;
+      if (yuraSnapshotPolls(mine?.value ?? null, mine?.retry)) refresh(true);
+    }, YURA_MOTION.pollMs);
+    const onReturn = () => refresh(false);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
     };
   }, [owner, enabled]);
   if (!enabled || !current || current.owner !== owner) return null;
   return current.value;
 }
 
-/** 읽기만(묻지 않음) — 셸 메뉴의 「유라 다시 보이기」처럼 진입(`YuraFloat`)이 이미 묻고 있는 한 장을 같이 볼 때. */
-export function useYuraSnapshotPeek(owner: string, enabled: boolean): YuraSnapshot | null {
-  const current = useSyncExternalStore(
+/**
+ * 읽기만(묻지 않음) — 셸 메뉴 줄(「유라에게 묻기」 = `chat` · 「유라 다시 보이기」 = `visible`)이 진입(`YuraFloat`)이 이미 묻고 있는 한 장을 같이 볼 때.
+ * 한 장 전체가 아니라 불리언 하나만 돌려준다 — 다시 읽을 때마다 새 한 장이 와도 값이 같으면 셸이 다시 그려지지 않는다.
+ */
+export function useYuraSnapshotFlag(owner: string, enabled: boolean, flag: "chat" | "visible"): boolean {
+  return useSyncExternalStore(
     subscribe,
-    () => entry,
-    () => null,
+    () => enabled && entry?.owner === owner && entry.value[flag],
+    () => false,
   );
-  if (!enabled || !current || current.owner !== owner) return null;
-  return current.value;
 }

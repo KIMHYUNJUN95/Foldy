@@ -23,10 +23,13 @@ const START: State = { enabled: true, items: [], more: false, nextCursor: null, 
 export function YuraMemoryView({
   t,
   locale,
+  timeZone,
   onToast,
 }: {
   t: YuraChatDictionary;
   locale: Locale;
+  /** 회사 시간대 — 기억을 고친 때를 이 시간대로 적는다. */
+  timeZone: string;
   onToast: (text: string, tone?: "error") => void;
 }) {
   const [state, setState] = useState<State>(START);
@@ -135,7 +138,7 @@ export function YuraMemoryView({
               <div className="yc-mem__head">
                 <span className="yc-mem__from">{t.memoryFrom.replace("{name}", item.conversationTitle.trim() || t.untitled)}</span>
                 <time className="yc-mem__when" dateTime={item.updatedAt}>
-                  {formatYuraWhen(item.updatedAt, locale)}
+                  {formatYuraWhen(item.updatedAt, locale, timeZone)}
                 </time>
               </div>
               <p className="yc-mem__text">{item.summary}</p>

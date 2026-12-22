@@ -6,8 +6,13 @@ import type { Capability } from "@/config/capabilities";
 
 vi.mock("server-only", () => ({}));
 
-const h = vi.hoisted(() => ({ access: null as unknown }));
+const h = vi.hoisted(() => ({ access: null as unknown, logged: [] as unknown[] }));
 vi.mock("@/lib/ai-yura/chat/chat-server", () => ({ getYuraChatAccess: async () => h.access }));
+vi.mock("@/lib/activity-log", () => ({
+  logActivityAfterResponse: async (entry: unknown) => {
+    h.logged.push(entry);
+  },
+}));
 
 import {
   deleteYuraConversationAction,
@@ -73,7 +78,7 @@ const NOT_FOUND = { error: "not_found", ok: false };
 /** 안나(회사 A)로 로그인. 같은 가짜 DB 에 벤의 줄도 있다 — 가르는 것은 서버가 붙인 조건뿐이다(RLS 없음). */
 function signIn(tables: Record<string, Row[]> = {}, capabilities: Capability[] = [], rpc: Parameters<typeof createFakeSupabase>[1] = {}) {
   const fake = createFakeSupabase({ ai_org_settings: [], yura_conversations: [], yura_memories: [], yura_messages: [], ...tables }, rpc);
-  h.access = { capabilities, db: { read: fake.client, service: fake.client }, owner: { organizationId: ORG_A, userId: ANNA } };
+  h.access = { actorName: "안나", capabilities, db: { read: fake.client, service: fake.client }, owner: { organizationId: ORG_A, userId: ANNA } };
   return fake;
 }
 
@@ -92,6 +97,7 @@ const seed = () =>
 
 beforeEach(() => {
   h.access = null;
+  h.logged = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -310,6 +316,57 @@ describe("회사 설정 「유라 기억」", () => {
       expect.objectContaining({ organization_id: ORG_A, yura_memory_enabled: false }),
     ]);
     expect(await getYuraMemoryEnabledAction()).toMatchObject({ data: { enabled: false } });
+  });
+  it("끄기 · 켜기는 활동 로그에 남는다(Y4b) — 누가 · 어느 회사 · 무엇을", async () => {
+    signIn({}, ["guest_messages.manage"]);
+    await setYuraMemoryEnabledAction({ enabled: false });
+    await setYuraMemoryEnabledAction({ enabled: true });
+    const base = { actorName: "안나", actorUserId: ANNA, feature: "guest_messages", organizationId: ORG_A, targetId: ORG_A, targetType: "ai_org_settings" };
+    expect(h.logged).toEqual([
+      { ...base, action: "guest_ai.yura_memory_off" },
+      { ...base, action: "guest_ai.yura_memory_on" },
+    ]);
+  });
+  it("끄면 이미 있는 기억은 지우지 않는다(Y4b) — 설정 칸만 바뀐다", async () => {
+    const fake = signIn({ yura_memories: [memory(1, ANNA), memory(5, BEN)] }, ["guest_messages.manage"]);
+    await setYuraMemoryEnabledAction({ enabled: false });
+    expect(fake.tables.yura_memories).toHaveLength(2);
+    expect(fake.rpcCalls).toEqual([]);
+  });
+  it("바꾸지 못한 시도(권한 없음 · 틀린 값)는 로그에 남기지 않는다(Y4b)", async () => {
+    signIn({}, ["guest_messages.view"]);
+    await setYuraMemoryEnabledAction({ enabled: false });
+    signIn({}, ["guest_messages.manage"]);
+    await setYuraMemoryEnabledAction({ enabled: "off" as never });
+    expect(h.logged).toEqual([]);
+  });
+  it("쓰기에 실패하면 failed — 로그에 남기지 않는다(Y4b)", async () => {
+    const fake = signIn({}, ["guest_messages.manage"]);
+    // 설정 표에 쓰는 것만 실패하는 DB(읽기는 된다).
+    const service = {
+      ...fake.client,
+      from: (table: string) => {
+        const query = fake.client.from(table as never);
+        return table === "ai_org_settings" ? Object.assign(query, { upsert: async () => ({ data: null, error: { code: "XX000", message: "write failed" } }) }) : query;
+      },
+    };
+    h.access = { ...h.access!, db: { read: fake.client, service: service as never } };
+    expect(await setYuraMemoryEnabledAction({ enabled: false })).toEqual({ error: "failed", ok: false });
+    expect(h.logged).toEqual([]);
+    expect(fake.tables.ai_org_settings).toEqual([]);
+  });
+  it("이미 같은 값이면 로그에 남기지 않는다(Y4b) — 실제로 바뀐 때만", async () => {
+    // 꺼 둔 회사에서 또 끄기.
+    signIn({ ai_org_settings: [{ organization_id: ORG_A, yura_memory_enabled: false }] }, ["guest_messages.manage"]);
+    expect(await setYuraMemoryEnabledAction({ enabled: false })).toEqual({ data: { enabled: false }, ok: true });
+    expect(h.logged).toEqual([]);
+    // 설정 줄이 없는 새 회사(기본 켜짐)에서 켜기.
+    signIn({}, ["guest_messages.manage"]);
+    expect(await setYuraMemoryEnabledAction({ enabled: true })).toEqual({ data: { enabled: true }, ok: true });
+    expect(h.logged).toEqual([]);
+    // 그 뒤 끄면 남는다.
+    await setYuraMemoryEnabledAction({ enabled: false });
+    expect(h.logged.map((entry) => (entry as { action: string }).action)).toEqual(["guest_ai.yura_memory_off"]);
   });
   it("참 · 거짓이 아닌 값은 invalid", async () => {
     const fake = signIn({}, ["guest_messages.manage"]);

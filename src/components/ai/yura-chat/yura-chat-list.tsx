@@ -20,6 +20,7 @@ const Row = memo(function Row({
   selected,
   renaming,
   locale,
+  timeZone,
   t,
   detail,
   onOpen,
@@ -31,6 +32,7 @@ const Row = memo(function Row({
   selected: boolean;
   renaming: boolean;
   locale: Locale;
+  timeZone: string;
   t: YuraChatDictionary;
   detail?: ReactNode;
   onOpen: (id: string) => void;
@@ -108,7 +110,7 @@ const Row = memo(function Row({
         </span>
         {detail}
         <time className="yc-row__when" dateTime={item.lastMessageAt}>
-          {formatYuraWhen(item.lastMessageAt, locale)}
+          {formatYuraWhen(item.lastMessageAt, locale, timeZone)}
         </time>
       </button>
       <YcMenu label={t.rowMenu.replace("{name}", name)} items={items} className="yc-icon-btn yc-row__more">
@@ -121,6 +123,7 @@ const Row = memo(function Row({
 export function YuraList({
   t,
   locale,
+  timeZone,
   active,
   archived,
   search,
@@ -137,6 +140,8 @@ export function YuraList({
 }: {
   t: YuraChatDictionary;
   locale: Locale;
+  /** 회사 시간대 — 줄의 시각을 이 시간대로 적는다. */
+  timeZone: string;
   active: YuraListLoad;
   archived: YuraListLoad;
   search: YuraSearchState;
@@ -164,7 +169,7 @@ export function YuraList({
     },
     [onRename],
   );
-  const rowProps = { locale, onAction, onOpen, onRenameEnd, onRenameStart: setRenamingId, t };
+  const rowProps = { locale, onAction, timeZone, onOpen, onRenameEnd, onRenameStart: setRenamingId, t };
 
   const rows = (items: readonly YuraConversation[]) =>
     items.map((item) => (

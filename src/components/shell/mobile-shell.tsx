@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import type { ReactNode, UIEvent } from "react";
-import { Bell, Eye, Plus } from "lucide-react";
+import { Bell, Eye, MessageCircle, Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { mobileDrawerItems, MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
@@ -47,6 +47,7 @@ import { OfflinePill } from "@/components/shell/offline-pill";
 import { AppBadgeSync } from "@/components/notifications/app-badge-sync";
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import { useNavBadges } from "@/components/shared/nav-badge-overrides";
+import { useYuraChatEntry } from "@/components/ai/yura-chat-entry";
 import { YuraFloat } from "@/components/ai/yura-float";
 import { useYuraRestore } from "@/components/ai/yura-restore";
 
@@ -797,6 +798,9 @@ export function MobileShell({
     Boolean(session?.capabilities.includes("guest_messages.view")),
   );
 
+  // 「유라에게 묻기」 메뉴 줄 — 손님 메시지 권한과 상관없이 회사 AI 가 켜져 있으면(서버 한 장의 chat). 51b §12-1.
+  const yuraChat = useYuraChatEntry(session?.user.id ?? "", session?.organization?.id ?? "");
+
   // 떠 있는 유라가 셸 머리(스크롤) · 메뉴(열림 ~ 닫히는 움직임 끝)를 따라 숨게 — html 속성 두 개로만 알린다.
   useEffect(() => {
     const root = document.documentElement;
@@ -819,9 +823,14 @@ export function MobileShell({
   const locale = session.user.preferredLanguage;
   const dictionary = getDictionary(locale);
   // 서랍(폰 · 폴드 레일의 햄버거)과 태블릿 사이드바(서랍 없음)가 같은 줄을 쓴다.
-  const yuraActionItems = yuraRestore.visible
-    ? [{ id: "yura-restore", label: dictionary.guestMessages.assist.yura.float.showAgain, icon: Eye, onSelect: yuraRestore.restore }]
-    : [];
+  const yuraActionItems = [
+    ...(yuraChat.visible
+      ? [{ id: "yura-chat", label: dictionary.guestMessages.assist.yura.float.askYura, icon: MessageCircle, onSelect: yuraChat.open }]
+      : []),
+    ...(yuraRestore.visible
+      ? [{ id: "yura-restore", label: dictionary.guestMessages.assist.yura.float.showAgain, icon: Eye, onSelect: yuraRestore.restore }]
+      : []),
+  ];
   // 회사 바꾸기(PMS 0-B UI) — 서버가 실은 목록(2곳 이상일 때만 줄 · 시트가 그려진다).
   const orgSwitchData: MobileOrgSwitchData = {
     copy: {
@@ -918,7 +927,8 @@ export function MobileShell({
       {/* 하단 탭 저장 실패 알림 — 셸(당겨서 새로고침으로 transform 이 걸리는 판) 밖에 두어 화면 기준으로 고정한다. */}
       {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} text={dictionary.common.bottomNavSaveFailed} /> : null}
 
-      {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」. */}
+      {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」.
+          유라가 안 보이는 스태프도 회사 AI 가 켜져 있으면 메뉴 줄로 여는 채팅은 여기서 붙는다. */}
       <YuraFloat
         surface="mobile"
         userId={session.user.id}

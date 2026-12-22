@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createYuraDeferQueue,
@@ -6,7 +8,7 @@ import {
   yuraMustDefer,
   YURA_DEFAULT_PREFS,
   YURA_HIDDEN_SNAPSHOT,
-  keepYuraSnapshotWhileHeld,
+  settleYuraSnapshotRead,
   parseYuraPrefs,
   shouldShowBubble,
   yuraEventsBetween,
@@ -25,6 +27,10 @@ import {
   yuraFloatSize,
   yuraHideZoneR,
   yuraRestoreVisible,
+  yuraChatEntryVisible,
+  yuraSnapshotPolls,
+  yuraChatRefocusTarget,
+  yuraChatShouldEnd,
   isSameYuraSpot,
   stepYuraHome,
   yuraRestSpot,
@@ -87,7 +93,7 @@ describe("말풍선 규칙", () => {
 });
 
 describe("서버 한 장 → 사건", () => {
-  const base: YuraSnapshot = { visible: true, manage: false, awaiting: 1, longWait: null, latestWaitingAt: "2026-12-14T01:00:00Z" };
+  const base: YuraSnapshot = { visible: true, chat: true, manage: false, awaiting: 1, longWait: null, latestWaitingAt: "2026-12-14T01:00:00Z" };
 
   it("숨김 한 장이면 사건 없음", () => {
     expect(yuraEventsBetween(null, YURA_HIDDEN_SNAPSHOT)).toEqual([]);
@@ -554,21 +560,34 @@ describe("폰 탭 바 중앙 편집 버튼 비켜 놓기", () => {
   });
 });
 
-describe("keepYuraSnapshotWhileHeld — 채팅이 열려 있는 동안 조회 실패", () => {
+// 2차 리뷰 1 — 조회 실패(503 · 로그인 HTML · 깨진 JSON)는 마지막 좋은 한 장을 덮지 않는다(채팅이 열려 있든 아니든). 다음 주기에 다시 읽는다.
+describe("settleYuraSnapshotRead — 조회 실패는 마지막 좋은 한 장을 덮지 않는다", () => {
   const shown = { ...YURA_HIDDEN_SNAPSHOT, visible: true };
-  it("채팅이 열려 있고 조회가 실패(비-200 · 읽기 실패)했으면 직전의 보이는 한 장을 둔다", () => {
-    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, true, false)).toBe(shown);
+  const unread = { answered: false, value: YURA_HIDDEN_SNAPSHOT };
+  it("실패했으면 직전의 한 장을 그대로 두고, 다시 읽을 것으로 표시한다", () => {
+    expect(settleYuraSnapshotRead(shown, unread)).toEqual({ retry: true, value: shown });
+    expect(settleYuraSnapshotRead(shown, unread).value).toBe(shown);
   });
-  it("서버가 제대로 답한 숨김(200 + visible:false — AI 꺼짐 · 권한 회수)은 채팅이 열려 있어도 따른다", () => {
-    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, true, true)).toBe(YURA_HIDDEN_SNAPSHOT);
+  it("처음 읽기부터 실패면 숨김 한 장 — 그래도 다시 읽을 것으로 표시한다", () => {
+    expect(settleYuraSnapshotRead(null, unread)).toEqual({ retry: true, value: YURA_HIDDEN_SNAPSHOT });
   });
-  it("채팅이 닫혀 있으면 숨김 한 장을 그대로 따른다", () => {
-    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, false, false)).toBe(YURA_HIDDEN_SNAPSHOT);
+  it("서버가 제대로 답한 숨김(200 + visible:false — AI 꺼짐 · 권한 회수)은 그대로 따른다", () => {
+    expect(settleYuraSnapshotRead(shown, { answered: true, value: YURA_HIDDEN_SNAPSHOT })).toEqual({ retry: false, value: YURA_HIDDEN_SNAPSHOT });
   });
-  it("보이는 새 한 장은 늘 새것으로 바꾼다 · 직전 것이 없으면 온 것을 쓴다", () => {
-    const next = { ...shown };
-    expect(keepYuraSnapshotWhileHeld(shown, next, true, true)).toBe(next);
-    expect(keepYuraSnapshotWhileHeld(null, YURA_HIDDEN_SNAPSHOT, true, false)).toBe(YURA_HIDDEN_SNAPSHOT);
+  it("제대로 답한 새 한 장은 늘 새것으로 바꾼다", () => {
+    const next = { ...shown, awaiting: 3 };
+    expect(settleYuraSnapshotRead(shown, { answered: true, value: next })).toEqual({ retry: false, value: next });
+  });
+  it("다시 읽을 것으로 표시된 한 장은 유라가 안 보여도 주기로 읽는다", () => {
+    expect(yuraSnapshotPolls(YURA_HIDDEN_SNAPSHOT, true)).toBe(true);
+    expect(yuraSnapshotPolls({ ...YURA_HIDDEN_SNAPSHOT, chat: true }, true)).toBe(true);
+    expect(yuraSnapshotPolls(YURA_HIDDEN_SNAPSHOT, false)).toBe(false);
+  });
+  it("한 장을 읽는 곳(yura-snapshot.ts)이 이 판정으로 정한다 — 네트워크가 끊겨도 다시 읽을 것으로 표시", () => {
+    const src = readFileSync(path.resolve("src/components/ai/yura-snapshot.ts"), "utf8");
+    expect(src).toContain("settleYuraSnapshotRead(previous, outcome)");
+    expect(src).toMatch(/yuraSnapshotPolls\(mine\?\.value \?\? null, mine\?\.retry\)/);
+    expect(src).toMatch(/\.catch\(\(\) => \{[^}]*retry: true/);
   });
 });
 
@@ -587,5 +606,71 @@ describe("readYuraSnapshotOutcome — 서버가 답한 것과 못 읽은 것을 
     ]) {
       expect(await readYuraSnapshotOutcome(res)).toEqual({ answered: false, value: YURA_HIDDEN_SNAPSHOT });
     }
+  });
+});
+
+// ── Y4b — 「유라에게 묻기」 입구는 떠 있는 유라와 따로(손님 메시지 권한이 없어도 회사 AI 가 켜져 있으면) ──
+describe("Y4b — 서버 한 장의 chat(물을 수 있나)", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const askOnly = { ...YURA_HIDDEN_SNAPSHOT, chat: true };
+
+  it("숨김 한 장은 물을 수도 없다", () => {
+    expect(YURA_HIDDEN_SNAPSHOT.chat).toBe(false);
+  });
+  it("유라는 안 보여도(visible:false) chat:true 는 그대로 읽는다 — 손님 숫자 같은 다른 칸은 받지 않는다", async () => {
+    expect(await readYuraSnapshotOutcome(json({ visible: false, chat: true, awaiting: 9, manage: false }))).toEqual({ answered: true, value: askOnly });
+  });
+  it("chat 이 없거나 참이 아니면 물을 수 없다(예전 서버 응답 포함)", async () => {
+    expect((await readYuraSnapshotOutcome(json({ visible: false }))).value).toBe(YURA_HIDDEN_SNAPSHOT);
+    expect((await readYuraSnapshotOutcome(json({ visible: false, chat: "yes" }))).value).toBe(YURA_HIDDEN_SNAPSHOT);
+    expect((await readYuraSnapshotOutcome(json({ visible: true, manage: false }))).value.chat).toBe(false);
+  });
+  it("보이는 한 장도 chat 을 같이 싣는다", async () => {
+    expect((await readYuraSnapshotOutcome(json({ visible: true, chat: true }))).value).toMatchObject({ visible: true, chat: true });
+  });
+  it("메뉴 줄은 chat 이 참일 때만 보인다 — 한 장이 아직 없으면 안 보인다", () => {
+    expect(yuraChatEntryVisible(askOnly)).toBe(true);
+    expect(yuraChatEntryVisible({ ...askOnly, visible: true })).toBe(true);
+    expect(yuraChatEntryVisible(YURA_HIDDEN_SNAPSHOT)).toBe(false);
+    expect(yuraChatEntryVisible({ ...YURA_HIDDEN_SNAPSHOT, visible: true })).toBe(false);
+    expect(yuraChatEntryVisible(null)).toBe(false);
+  });
+  it("조회가 실패하면 물을 수만 있던 한 장도 그대로 둔다 — 제대로 답한 숨김은 따른다", () => {
+    expect(settleYuraSnapshotRead(askOnly, { answered: false, value: YURA_HIDDEN_SNAPSHOT }).value).toBe(askOnly);
+    expect(settleYuraSnapshotRead(askOnly, { answered: true, value: YURA_HIDDEN_SNAPSHOT }).value).toBe(YURA_HIDDEN_SNAPSHOT);
+  });
+  it("채팅을 닫을 때 — 서버가 제대로 답했고 유라도 안 보이고 물을 수도 없을 때만", () => {
+    expect(yuraChatShouldEnd(true, YURA_HIDDEN_SNAPSHOT)).toBe(true);
+    expect(yuraChatShouldEnd(true, askOnly)).toBe(false);
+    expect(yuraChatShouldEnd(true, { ...YURA_HIDDEN_SNAPSHOT, visible: true })).toBe(false);
+    expect(yuraChatShouldEnd(false, YURA_HIDDEN_SNAPSHOT)).toBe(false);
+  });
+});
+
+describe("Y4b 리뷰 3 — 1분마다 다시 읽을 사람", () => {
+  it("유라가 보이는 사람만 주기로 다시 읽는다(기다리는 손님 숫자). 아직 한 장이 없으면 읽는다", () => {
+    expect(yuraSnapshotPolls({ ...YURA_HIDDEN_SNAPSHOT, chat: true, visible: true })).toBe(true);
+    expect(yuraSnapshotPolls(null)).toBe(true);
+  });
+  it("유라가 안 보이는 사람(스태프 — 채팅 줄만 · 회사 AI 꺼짐)은 주기로 읽지 않는다 — 첫 읽기와 창으로 돌아올 때만", () => {
+    expect(yuraSnapshotPolls({ ...YURA_HIDDEN_SNAPSHOT, chat: true })).toBe(false);
+    expect(yuraSnapshotPolls(YURA_HIDDEN_SNAPSHOT)).toBe(false);
+  });
+});
+
+describe("Y4b 리뷰 9 — PC 패널을 닫은 뒤 초점", () => {
+  it("사이드바 줄로 열었으면 그 줄로 — 유라가 숨어 있든 아니든", () => {
+    for (const hiddenToday of [true, false]) {
+      for (const hiddenNow of [true, false]) {
+        expect(yuraChatRefocusTarget({ hiddenNow, hiddenToday, origin: "entry" })).toBe("entry");
+      }
+    }
+  });
+  it("유라 판으로 열었으면 유라 버튼으로 — 잠깐 숨어 있으면 다시 나타날 때까지 기다린다", () => {
+    expect(yuraChatRefocusTarget({ hiddenNow: false, hiddenToday: false, origin: "yura" })).toBe("yura");
+    expect(yuraChatRefocusTarget({ hiddenNow: true, hiddenToday: false, origin: "yura" })).toBe("wait");
+  });
+  it("유라 판으로 연 뒤 오늘 숨겼으면 기다리지 않고 줄로(유라는 오늘 다시 안 나타난다)", () => {
+    expect(yuraChatRefocusTarget({ hiddenNow: true, hiddenToday: true, origin: "yura" })).toBe("entry");
   });
 });

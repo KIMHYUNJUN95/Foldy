@@ -449,7 +449,8 @@ export async function readYuraMemoryEnabled(service: Client, organizationId: str
 
 /**
  * 회사 설정 「유라 기억」 켜기 · 끄기 — AI 설정을 바꿀 수 있는 사람만(`guest_messages.manage`, 설정 › AI 와 같은 문).
- * 끄면 새 기억을 만들지도, 답에 쓰지도 않는다. 이미 있는 기억은 각자 「기억 보기」에서 지운다.
+ * 끄면 새 기억을 만들지도, 답에 쓰지도 않는다. 이미 있는 기억은 **지우지 않는다**(이 칸만 바꾼다) — 다시 켜면 이어서 쓰고,
+ * 꺼져 있는 동안에도 각자 「기억 보기」에서 보고 지울 수 있다. 활동 로그는 부르는 액션(`setYuraMemoryEnabledAction`)이 남긴다.
  */
 export async function setYuraMemoryEnabled(
   service: Client,

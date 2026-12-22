@@ -4,6 +4,7 @@
 // yura-float-layer.tsx 가 필요할 때만 불러온다(next/dynamic) — 평소 화면 묶음에 들어가지 않는다.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { yuraChatDictionary, yuraChatLocale } from "@/lib/yura-chat-i18n";
 import { YuraChat } from "@/components/ai/yura-chat/yura-chat";
@@ -25,6 +26,9 @@ export default function YuraChatHost({
   // 화면 언어는 서버가 <html lang> 에 적어 둔다 — 이 묶음은 브라우저에서만 돈다(ssr: false).
   const [locale] = useState(() => yuraChatLocale(document.documentElement.lang));
   const label = yuraChatDictionary[locale].panelLabel;
+  // 회사 시간대 — 루트 레이아웃이 서버에서 읽어(`getOrgLocale`) 세션과 함께 내려 준 값. 여기서 DB 를 읽지 않는다.
+  // 못 읽었으면(null) 전체 로그 화면과 같이 UTC 로 적는다 — 보는 기기의 시간대나 특정 도시로 몰래 떨어지지 않는다.
+  const timeZone = useSession().orgClock?.timeZone ?? "UTC";
 
   if (surface === "mobile") {
     return (
@@ -35,13 +39,13 @@ export default function YuraChatHost({
       >
         {({ close, dragHandleProps }) => (
           <div className="yc-frame">
-            <YuraChat surface="mobile" manage={manage} locale={locale} onClose={close} headerProps={dragHandleProps} />
+            <YuraChat surface="mobile" manage={manage} locale={locale} timeZone={timeZone} onClose={close} headerProps={dragHandleProps} />
           </div>
         )}
       </BottomSheet>
     );
   }
-  return <AdminPanel label={label} manage={manage} locale={locale} onClose={onClose} />;
+  return <AdminPanel label={label} manage={manage} locale={locale} timeZone={timeZone} onClose={onClose} />;
 }
 
 /** 관리자 머리줄과, 그 안에서 펼쳐지는 것들(모두 `role="dialog"` · `role="listbox"` 로 그려진다). */
@@ -56,11 +60,13 @@ function AdminPanel({
   label,
   manage,
   locale,
+  timeZone,
   onClose,
 }: {
   label: string;
   manage: boolean;
   locale: ReturnType<typeof yuraChatLocale>;
+  timeZone: string;
   onClose: () => void;
 }) {
   const [closing, setClosing] = useState(false);
@@ -121,7 +127,7 @@ function AdminPanel({
       data-resumed={resumed ? "" : undefined}
       data-under={under ? "" : undefined}
     >
-      <YuraChat surface="admin" manage={manage} locale={locale} onClose={close} />
+      <YuraChat surface="admin" manage={manage} locale={locale} timeZone={timeZone} onClose={close} />
     </div>,
     document.body,
   );

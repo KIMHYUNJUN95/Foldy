@@ -102,10 +102,122 @@ export function appendYuraPage<T extends { id: string }>(items: readonly T[], pa
 
 /**
  * 목록을 다시 읽을 때(다시 붙을 때 · 창으로 돌아올 때 · 답이 끝난 뒤) 한 번에 읽을 줄 수 — 들고 있던 만큼(적어도 한 쪽, 많아도 서버 한도).
- * 받은 것으로 목록을 통째로 바꾼다: 첫 쪽만 바꾸고 뒤쪽을 남기면 맨 위에 새 줄이 생겼을 때 밀려난 줄이 빠진다(offset 방식).
+ * 받은 창은 `mergeYuraFreshWindow` 로 합친다: 서버 한도(100줄)보다 많이 들고 있었으면 창 뒤의 줄은 그대로 남고, 「더 보기」가 창 끝부터 다시 맞춘다.
  */
 export function yuraRefreshLimit(held: number, fallback: number = YURA_CHAT_LIMITS.listDefault, max: number = YURA_CHAT_LIMITS.listMax): number {
   return Math.min(Math.max(held, fallback), max);
+}
+
+/**
+ * 목록 응답 순서 번호 — 목록을 읽을 때마다 `next()` 로 번호를 받고, 응답이 오면 `accept(번호)` 가 참일 때만 화면에 쓴다.
+ * 이미 더 나중 요청의 응답을 썼으면 거짓(늦게 온 옛 응답이 새 목록을 덮지 않게). 화면(붙은 채팅)마다 하나.
+ */
+export function createYuraListSeq(): { next: () => number; accept: (seq: number) => boolean; applied: () => number } {
+  let issued = 0;
+  let applied = 0;
+  return {
+    accept(seq) {
+      if (seq < applied) return false;
+      applied = seq;
+      return true;
+    },
+    /** 화면에 마지막으로 반영된 번호 — 「더 보기」가 기다리는 동안 목록이 바뀌었는지 볼 때(`readYuraMoreInOrder`). */
+    applied: () => applied,
+    next: () => ++issued,
+  };
+}
+
+/**
+ * 순서를 지켜 목록을 읽는다 — 보낼 때 번호를 받고, 답이 오면 화면에 써도 되는지(`apply`) 같이 돌려준다.
+ * 읽었는데 더 나중 요청의 응답이 이미 반영됐으면 `apply` 는 거짓. 못 읽은 응답은 순서를 차지하지 않는다(오류 칸을 보일지는 화면이 정한다).
+ * 화면의 목록 읽기(처음 읽기 · 목록 다시 열기 · 다시 읽기)는 모두 이것으로 읽는다.
+ */
+export async function readYuraListInOrder<R extends { ok: boolean }>(
+  seq: ReturnType<typeof createYuraListSeq>,
+  read: () => Promise<R>,
+): Promise<{ apply: boolean; result: R }> {
+  const mine = seq.next();
+  const result = await read();
+  return { apply: !result.ok || seq.accept(mine), result };
+}
+
+/**
+ * 「더 보기」를 읽는다 — 기다리는 동안 목록이 다시 읽혀 반영됐으면(`apply` 거짓) 받은 쪽을 버린다.
+ * 다시 읽으면 「다음 위치」가 창 끝으로 내려가므로, 그 전 위치로 읽어 온 쪽을 붙이면 줄이 어긋난다(150줄 · 위치 150 → 100 으로 내려갔는데
+ * 150 부터의 쪽을 붙이면 100~149 를 건너뛴다). 버린 뒤에는 새 위치에서 「더 보기」를 다시 누르면 된다.
+ * 「더 보기」 자신은 순서를 차지하지 않는다(그 전에 보낸 다시 읽기가 뒤에 와도 반영된다). 못 읽은 것은 화면이 알린다(`apply` 참).
+ */
+export async function readYuraMoreInOrder<R extends { ok: boolean }>(
+  seq: ReturnType<typeof createYuraListSeq>,
+  read: () => Promise<R>,
+): Promise<{ apply: boolean; result: R }> {
+  const base = seq.applied();
+  const result = await read();
+  return { apply: !result.ok || seq.applied() === base, result };
+}
+
+const yuraTime = (iso: string) => {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+/**
+ * 서버 목록 순서(보관 안 한 목록 — `listYuraConversations`): 즐겨찾기 먼저 → 마지막 말한 때 내림차순 → id 내림차순.
+ * `a` 가 `b` 보다 뒤에 오면 양수.
+ */
+function compareYuraServerOrder(a: YuraConversation, b: YuraConversation): number {
+  const fav = Number(Boolean(b.favoritedAt)) - Number(Boolean(a.favoritedAt));
+  if (fav !== 0) return fav;
+  const time = yuraTime(b.lastMessageAt) - yuraTime(a.lastMessageAt);
+  if (time !== 0) return time;
+  return b.lastMessageAt.localeCompare(a.lastMessageAt) || b.id.localeCompare(a.id);
+}
+
+/**
+ * 다시 읽은 창(맨 위부터 `yuraRefreshLimit` 줄)을 들고 있던 목록에 합친다.
+ * - 서버에 더 없으면(다음 위치 없음) 받은 것이 전부다 — 통째로 바꾼다.
+ * - 더 있으면: 창 + 「창의 마지막 줄보다 뒤에 오는, 창에 없는」 들고 있던 줄. 창 뒤로 밀려난 줄 · 「더 보기」로 읽어 둔 줄이 남는다
+ *   (100줄 넘게 보던 목록이 다시 읽을 때마다 100줄로 줄지 않는다). 창 범위 안인데 창에 없는 줄은 사라진 것(삭제 · 보관)이라 뺀다.
+ * - 다음 위치는 늘 서버가 준 것(창 끝)이다. 창 뒤에 남긴 줄은 서버와 맞춰 보지 않은 줄이라(다른 기기에서 지웠거나 순서가 바뀌었을 수
+ *   있다) 줄 수로 위치를 잡으면 「더 보기」가 대화를 건너뛴다 — 「더 보기」가 창 끝부터 다시 읽어 `appendYuraOrderedPage` 로 맞춘다.
+ */
+export function mergeYuraFreshWindow(
+  held: readonly YuraConversation[],
+  fresh: { items: YuraConversation[]; nextCursor: string | null },
+): { items: YuraConversation[]; nextCursor: string | null } {
+  const last = fresh.items.at(-1);
+  if (fresh.nextCursor === null || !last) return { items: fresh.items, nextCursor: fresh.nextCursor };
+  const inWindow = new Set(fresh.items.map((item) => item.id));
+  const tail = held.filter((item) => !inWindow.has(item.id) && compareYuraServerOrder(item, last) > 0);
+  return { items: tail.length === 0 ? fresh.items : [...fresh.items, ...tail], nextCursor: fresh.nextCursor };
+}
+
+/**
+ * 「더 보기」로 받은 쪽을 보관 안 한 목록에 넣는다 — 서버 순서로 제자리에.
+ * - 받은 쪽의 첫 줄보다 앞에 오는 들고 있던 줄 + 받은 쪽 + 받은 쪽의 마지막 줄보다 뒤에 오는 들고 있던 줄.
+ * - 같은 id 는 받은 것으로 바꾼다. 받은 쪽 범위 안인데 받은 쪽에 없는 줄은 서버에 없는 줄(다른 기기에서 지움 · 보관 · 자리 옮김)이라 뺀다.
+ * - 마지막 쪽이면(다음 위치 없음) 그 뒤의 줄도 서버에 없는 줄이다 — 뺀다. 마지막 쪽이 비어 왔으면(창 뒤가 통째로 지워짐) 읽기 시작한
+ *   위치(`offset` — 그 앞까지가 서버와 맞춘 줄) 뒤를 전부 뺀다.
+ * 뒤쪽을 들고 있지 않은 보통 목록에서는 그냥 이어 붙이기와 같다(한 칸 밀려 겹친 줄은 하나만).
+ */
+export function appendYuraOrderedPage(
+  held: readonly YuraConversation[],
+  page: { items: readonly YuraConversation[]; nextCursor: string | null },
+  offset?: number,
+): YuraConversation[] {
+  const first = page.items[0];
+  const last = page.items.at(-1);
+  if (!first || !last) {
+    const cut = page.nextCursor === null && offset !== undefined && Number.isInteger(offset) && offset >= 0;
+    return cut ? held.slice(0, offset) : [...held];
+  }
+  const inPage = new Set(page.items.map((item) => item.id));
+  const rest = held.filter((item) => !inPage.has(item.id));
+  return [
+    ...rest.filter((item) => compareYuraServerOrder(item, first) < 0),
+    ...page.items,
+    ...(page.nextCursor === null ? [] : rest.filter((item) => compareYuraServerOrder(item, last) > 0)),
+  ];
 }
 
 /** 보관값(다시 붙을 때 먼저 보이는 직전 목록 · 대화)은 담을 때의 주인 것만 — 사람 · 회사가 다르면 없는 것으로 본다. */
@@ -233,15 +345,41 @@ export function reduceYuraStream(view: YuraStreamView, event: YuraStreamEvent): 
 
 // ── 표시 ───────────────────────────────────────────────────────────────────
 
-/** 목록 · 기억의 날짜 — 오늘이면 시각, 올해면 월 · 일, 아니면 연 · 월 · 일. 보는 사람 기기의 시간대. */
-export function formatYuraWhen(iso: string, locale: string, now: Date = new Date()): string {
+const DAY_KEY: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digit", year: "numeric" };
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", hourCycle: "h23", minute: "2-digit" };
+const MONTH_DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric" };
+const FULL_DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric", year: "numeric" };
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** 날짜 틀 — (언어 · 시간대 · 모양)마다 한 번만 만든다(목록 줄마다 새로 만들면 느리다). */
+const yuraZoneFormat = (locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
+  const key = `${locale}|${timeZone}|${JSON.stringify(options)}`;
+  let format = zoneFormats.get(key);
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat(locale, { ...options, timeZone });
+    } catch {
+      // 읽을 수 없는 시간대(빈 값 · Intl 이 모르는 이름) — 던지지 않고 UTC 로.
+      format = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+    }
+    zoneFormats.set(key, format);
+  }
+  return format;
+};
+
+/**
+ * 목록 · 기억의 날짜 — 오늘이면 시각, 올해면 월 · 일, 아니면 연 · 월 · 일. **회사 시간대**(`timeZone` — 서버가 읽은
+ * `organizations.timezone`)로 적고 「오늘」 · 「올해」도 그 시간대로 가른다. 보는 기기의 시간대는 쓰지 않는다.
+ */
+export function formatYuraWhen(iso: string, locale: string, timeZone: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const sameDay =
-    date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-  if (sameDay) return new Intl.DateTimeFormat(locale, { hour: "2-digit", hourCycle: "h23", minute: "2-digit" }).format(date);
-  if (date.getFullYear() === now.getFullYear()) return new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric" }).format(date);
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", year: "numeric" }).format(date);
+  // "2026-12-22" — 그 시간대의 날짜.
+  const day = yuraZoneFormat("en-CA", timeZone, DAY_KEY);
+  const [dateKey, nowKey] = [day.format(date), day.format(now)];
+  if (dateKey === nowKey) return yuraZoneFormat(locale, timeZone, CLOCK).format(date);
+  if (dateKey.slice(0, 4) === nowKey.slice(0, 4)) return yuraZoneFormat(locale, timeZone, MONTH_DAY).format(date);
+  return yuraZoneFormat(locale, timeZone, FULL_DAY).format(date);
 }
 
 /** 찾기 결과 조각에서 찾는 말 자리를 나눈다(굵게 그릴 부분). 대소문자 무시, 첫 자리만. */

@@ -85,7 +85,10 @@ export function MobileSideNav({
   userRole,
   session = null,
 }: {
-  /** 링크가 아닌 한 번 누르기 줄(「유라 다시 보이기」) — 사이드바 고정 줄 묶음 안. 레일은 햄버거 서랍(`MobileMenuPanel`)이 같은 줄을 보여 준다. */
+  /**
+   * 링크가 아닌 한 번 누르기 줄(「유라에게 묻기」 · 「유라 다시 보이기」) — 사이드바 고정 줄 묶음 안, 태블릿 접힌 레일은 아래 묶음의 아이콘 버튼.
+   * 폴드 레일은 햄버거 서랍(`MobileMenuPanel`)이 같은 줄을 보여 준다.
+   */
   actionItems?: {
     id: string;
     label: string;
@@ -270,6 +273,20 @@ export function MobileSideNav({
         <span className="min-h-2 flex-1" />
         <div className="hidden flex-col tablet:flex">
           {pinnedItems.map((item) => railLink(item))}
+          {/* 한 번 누르기 줄(「유라에게 묻기」 · 「유라 다시 보이기」) — 접힌 레일에서도 펼치지 않고 누른다. 순서는 펼친 사이드바와 같다(고정한 메뉴 → 유라 → 버그 신고). */}
+          {actionItems.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              data-rail-action={item.id}
+              title={item.label}
+              aria-label={item.label}
+              className="relative grid size-11 place-items-center rounded-xl text-[#6b6878]"
+              onClick={item.onSelect}
+            >
+              <item.icon className="size-[21px]" aria-hidden="true" />
+            </button>
+          ))}
           {railLink(mobileNavBugs)}
         </div>
         <Link

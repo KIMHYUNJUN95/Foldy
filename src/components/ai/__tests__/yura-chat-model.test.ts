@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   appendYuraPage,
@@ -298,11 +300,40 @@ describe("findYuraNewConversation — 끝 줄을 못 받은 새 대화 찾기", 
   });
 });
 
-describe("formatYuraWhen — 자정은 00시", () => {
+describe("formatYuraWhen — 회사 시간대로 적는다(Y4b)", () => {
   it("오늘이면 0~23시로 적는다(24:05 가 아니라 00:05)", () => {
-    const at = new Date(2026, 11, 22, 0, 5);
-    expect(formatYuraWhen(at.toISOString(), "ja", new Date(2026, 11, 22, 9, 0))).toBe("00:05");
-    expect(formatYuraWhen(at.toISOString(), "en", new Date(2026, 11, 22, 9, 0))).toBe("00:05");
+    // 도쿄 12-22 00:05 · 지금 도쿄 12-22 09:00
+    const now = new Date("2026-12-22T00:00:00Z");
+    expect(formatYuraWhen("2026-12-21T15:05:00Z", "ja", "Asia/Tokyo", now)).toBe("00:05");
+    expect(formatYuraWhen("2026-12-21T15:05:00Z", "en", "Asia/Tokyo", now)).toBe("00:05");
+  });
+
+  it("시각은 보는 기기가 아니라 넘겨받은 시간대의 것", () => {
+    const now = new Date("2026-12-22T00:00:00Z");
+    // 같은 순간이 뉴욕에서는 12-21 10:05, 지금은 12-21 19:00 — 같은 날이라 시각.
+    expect(formatYuraWhen("2026-12-21T15:05:00Z", "en", "America/New_York", now)).toBe("10:05");
+  });
+
+  it("「오늘」은 그 시간대의 날짜로 가른다", () => {
+    // 도쿄 12-21 23:00 에 말했고 지금은 도쿄 12-22 01:00 — 도쿄로는 어제, UTC 로는 같은 날.
+    const iso = "2026-12-21T14:00:00Z";
+    const now = new Date("2026-12-21T16:00:00Z");
+    expect(formatYuraWhen(iso, "en", "Asia/Tokyo", now)).toBe("12/21");
+    expect(formatYuraWhen(iso, "en", "UTC", now)).toBe("14:00");
+  });
+
+  it("「올해」도 그 시간대의 해로 가른다", () => {
+    // 도쿄 2026-01-01 01:00 = UTC 2025-12-31 16:00
+    const iso = "2025-12-31T16:00:00Z";
+    const now = new Date("2026-06-01T03:00:00Z");
+    expect(formatYuraWhen(iso, "en", "Asia/Tokyo", now)).toBe("1/1");
+    expect(formatYuraWhen(iso, "en", "UTC", now)).toBe("12/31/2025");
+  });
+
+  it("읽을 수 없는 시간대는 던지지 않고 UTC 로 적는다", () => {
+    const now = new Date("2026-12-21T16:00:00Z");
+    expect(formatYuraWhen("2026-12-21T14:00:00Z", "en", "Not/AZone", now)).toBe("14:00");
+    expect(formatYuraWhen("2026-12-21T14:00:00Z", "en", "", now)).toBe("14:00");
   });
 });
 
@@ -516,5 +547,318 @@ describe("고치기 4차 — 목록 다시 읽기: 들고 있던 줄 수만큼 �
 
   it("주인 표시 함수는 서버 · 화면이 같이 쓰는 한 곳(chat-model)에 있다", () => {
     expect(serverOwnerKey).toBe(yuraChatOwnerKey);
+  });
+});
+
+// ── Y4b(2026-12-22) — 목록 응답 순서 · 100줄 넘는 목록 ─────────────────────
+import { appendYuraOrderedPage, createYuraListSeq, mergeYuraFreshWindow, readYuraListInOrder, readYuraMoreInOrder } from "@/components/ai/yura-chat/yura-chat-model";
+
+describe("Y4b — 목록 응답 순서 번호: 늦게 온 옛 응답은 버린다", () => {
+  it("번호는 부를 때마다 커진다", () => {
+    const seq = createYuraListSeq();
+    const a = seq.next();
+    const b = seq.next();
+    expect(b).toBeGreaterThan(a);
+  });
+
+  it("차례대로 오면 다 받는다", () => {
+    const seq = createYuraListSeq();
+    const a = seq.next();
+    expect(seq.accept(a)).toBe(true);
+    const b = seq.next();
+    expect(seq.accept(b)).toBe(true);
+  });
+
+  it("나중 요청이 먼저 반영됐으면 앞선 요청의 응답은 버린다", () => {
+    const seq = createYuraListSeq();
+    const older = seq.next();
+    const newer = seq.next();
+    expect(seq.accept(newer)).toBe(true);
+    expect(seq.accept(older)).toBe(false);
+  });
+
+  it("앞선 요청이 먼저 오면 둘 다 받는다(뒤 것이 덮는다)", () => {
+    const seq = createYuraListSeq();
+    const older = seq.next();
+    const newer = seq.next();
+    expect(seq.accept(older)).toBe(true);
+    expect(seq.accept(newer)).toBe(true);
+  });
+
+  it("화면마다 따로 센다", () => {
+    const one = createYuraListSeq();
+    const two = createYuraListSeq();
+    one.accept(one.next());
+    one.accept(one.next());
+    expect(two.accept(two.next())).toBe(true);
+  });
+});
+
+describe("Y4b — 다시 읽은 창 + 그 뒤에 들고 있던 줄", () => {
+  /** 최근 순으로 줄 세운 대화 — 번호가 작을수록 최근(서버 순서: 즐겨찾기 → 마지막 말한 때 → id, 모두 내림차순). */
+  const at = (n: number) => new Date(Date.UTC(2026, 11, 22, 12, 0, 0) - n * 60_000).toISOString();
+  const row = (n: number, patch: Partial<YuraConversation> = {}) => conversation(`c${String(n).padStart(3, "0")}`, { lastMessageAt: at(n), ...patch });
+  const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
+  const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => row(from + i));
+
+  /** 서버 목록(순서대로)에서 한 쪽을 읽는다 — offset 방식 그대로. */
+  const serverPage = (all: YuraConversation[], offset: number, limit: number) => ({
+    items: all.slice(offset, offset + limit),
+    nextCursor: offset + limit < all.length ? String(offset + limit) : null,
+  });
+
+  it("서버에 더 없으면(다음 위치 없음) 받은 것으로 통째로 바꾼다", () => {
+    const held = range(0, 5);
+    const fresh = { items: [row(0), row(2), row(4)], nextCursor: null };
+    const out = mergeYuraFreshWindow(held, fresh);
+    expect(ids(out.items)).toEqual(ids(fresh.items));
+    expect(out.nextCursor).toBeNull();
+  });
+
+  it("150줄을 들고 있다가 100줄만 다시 읽어도 뒤 50줄이 남는다 — 「더 보기」 위치는 창 끝(서버가 준 것)", () => {
+    const held = range(0, 150);
+    const out = mergeYuraFreshWindow(held, { items: range(0, 100), nextCursor: "100" });
+    expect(ids(out.items)).toEqual(ids(held));
+    expect(out.nextCursor).toBe("100");
+  });
+
+  it("맨 위에 새 줄이 생겨 창 밖으로 밀려난 줄도 빠지지 않는다", () => {
+    const held = range(0, 150);
+    const brandNew = conversation("new", { lastMessageAt: new Date(Date.UTC(2026, 11, 22, 13)).toISOString() });
+    const out = mergeYuraFreshWindow(held, { items: [brandNew, ...range(0, 99)], nextCursor: "100" });
+    expect(ids(out.items)).toEqual(["new", ...ids(held)]);
+    expect(out.nextCursor).toBe("100");
+  });
+
+  it("창 안에서 사라진 줄(다른 기기에서 지움 · 보관)은 남기지 않는다", () => {
+    const held = range(0, 150);
+    // 서버에서 c001 이 사라져 창이 c100 까지 당겨졌다.
+    const window = [...range(0, 1), ...range(2, 101)];
+    const out = mergeYuraFreshWindow(held, { items: window, nextCursor: "100" });
+    expect(ids(out.items)).not.toContain("c001");
+    expect(out.items).toHaveLength(149);
+    expect(out.nextCursor).toBe("100");
+  });
+
+  it("뒤쪽 줄이 맨 위로 올라오면(다른 기기에서 이어 말함) 한 번만 남는다", () => {
+    const held = range(0, 150);
+    const moved = row(120, { lastMessageAt: new Date(Date.UTC(2026, 11, 22, 13)).toISOString() });
+    const out = mergeYuraFreshWindow(held, { items: [moved, ...range(0, 99)], nextCursor: "100" });
+    expect(out.items.filter((item) => item.id === "c120")).toHaveLength(1);
+    expect(out.items[0]).toBe(moved);
+    expect(out.items).toHaveLength(150);
+  });
+
+  it("즐겨찾기는 시각이 오래돼도 창 앞쪽 — 창에 없으면 사라진 것으로 본다", () => {
+    const fav = row(140, { favoritedAt: at(0) });
+    const held = [fav, ...range(0, 140), ...range(141, 150)];
+    // 서버 창에 즐겨찾기가 없다(다른 기기에서 지움) — 시각만 보면 경계 뒤지만 즐겨찾기는 경계 앞이다.
+    const out = mergeYuraFreshWindow(held, { items: range(0, 100), nextCursor: "100" });
+    expect(ids(out.items)).not.toContain(fav.id);
+  });
+
+  it("들고 있던 것이 창보다 적으면 받은 그대로(다음 위치도 서버 것)", () => {
+    const out = mergeYuraFreshWindow(range(0, 3), { items: range(0, 50), nextCursor: "50" });
+    expect(out.items).toHaveLength(50);
+    expect(out.nextCursor).toBe("50");
+  });
+
+  // 리뷰(2026-12-22): 창 뒤 줄은 서버와 맞춰 보지 않은 줄이다 — 「더 보기」가 창 끝부터 다시 읽어 맞춘다.
+  it("창 뒤 줄이 다른 기기에서 지워져도 「더 보기」가 대화를 건너뛰지 않는다(150줄 보유 → 120번째 삭제)", () => {
+    const server = [...range(0, 119), ...range(120, 200)]; // c119 가 지워졌다
+    const held = range(0, 150);
+    const merged = mergeYuraFreshWindow(held, serverPage(server, 0, 100));
+    expect(merged.nextCursor).toBe("100");
+    const page = serverPage(server, Number(merged.nextCursor), 50);
+    const out = appendYuraOrderedPage(merged.items, page);
+    // 지워진 줄은 빠지고, 원래 151번째(c150)가 빠짐없이 들어온다 — 서버의 앞 150줄과 같다.
+    expect(ids(out)).toEqual(ids(server.slice(0, 150)));
+    expect(page.nextCursor).toBe("150");
+  });
+
+  it("즐겨찾기를 풀어 창 밖으로 내려간 줄은 「더 보기」에서 제자리로 돌아온다", () => {
+    const fav = row(130, { favoritedAt: at(0) });
+    const held = [fav, ...range(0, 130), ...range(131, 150)];
+    const server = range(0, 200); // 다른 기기에서 즐겨찾기를 풀었다 — c130 은 131번째로
+    const merged = mergeYuraFreshWindow(held, serverPage(server, 0, 100));
+    const out = appendYuraOrderedPage(merged.items, serverPage(server, 100, 50));
+    expect(ids(out)).toEqual(ids(server.slice(0, 150)));
+    expect(out.find((item) => item.id === "c130")?.favoritedAt).toBeNull();
+  });
+
+  it("「더 보기」로 받은 쪽보다 뒤에 있는 줄은 남는다(250줄 보유 → 한 쪽씩 맞춰 간다)", () => {
+    const server = range(0, 300);
+    const merged = mergeYuraFreshWindow(range(0, 250), serverPage(server, 0, 100));
+    const out = appendYuraOrderedPage(merged.items, serverPage(server, 100, 50));
+    expect(ids(out)).toEqual(ids(range(0, 250)));
+  });
+
+  it("겹치는 줄은 새로 받은 것으로 바뀐다(이름이 바뀐 줄)", () => {
+    const server = [...range(0, 110), row(110, { title: "새 이름" }), ...range(111, 200)];
+    const merged = mergeYuraFreshWindow(range(0, 150), serverPage(server, 0, 100));
+    const out = appendYuraOrderedPage(merged.items, serverPage(server, 100, 50));
+    expect(out).toHaveLength(150);
+    expect(out[110].title).toBe("새 이름");
+  });
+
+  it("마지막 쪽이면(다음 위치 없음) 그 뒤에 들고 있던 줄은 서버에 없는 줄이다 — 뺀다", () => {
+    const server = range(0, 120); // 뒤 30줄이 다른 기기에서 지워졌다
+    const merged = mergeYuraFreshWindow(range(0, 150), serverPage(server, 0, 100));
+    const page = serverPage(server, 100, 50);
+    expect(page.nextCursor).toBeNull();
+    expect(ids(appendYuraOrderedPage(merged.items, page))).toEqual(ids(server));
+  });
+
+  it("뒤쪽을 들고 있지 않은 보통 목록은 그냥 이어 붙는다 — 한 칸 밀려 겹친 줄은 하나만", () => {
+    const server = [conversation("new", { lastMessageAt: new Date(Date.UTC(2026, 11, 22, 13)).toISOString() }), ...range(0, 120)];
+    // 50줄을 읽은 뒤 맨 위에 새 대화가 생겼다 — 다음 쪽(offset 50)의 첫 줄이 이미 있는 c049.
+    const out = appendYuraOrderedPage(range(0, 50), serverPage(server, 50, 50));
+    expect(ids(out)).toEqual(ids(range(0, 99)));
+  });
+
+  it("빈 쪽인데 뒤에 더 있다고 하면 그대로", () => {
+    const held = range(0, 50);
+    expect(appendYuraOrderedPage(held, { items: [], nextCursor: "50" }, 50)).toEqual(held);
+  });
+
+  // 2차 리뷰 3 — 마지막 쪽이 비어 와도(창 뒤가 통째로 지워짐) 그 뒤에 남겨 둔 줄은 서버에 없는 줄이다.
+  it("빈 마지막 쪽이면 읽기 시작한 위치 뒤의 꼬리를 뺀다 — 지워진 줄이 남지 않는다", () => {
+    const held = range(0, 150);
+    const out = appendYuraOrderedPage(held, { items: [], nextCursor: null }, 100);
+    expect(ids(out)).toEqual(ids(range(0, 100)));
+  });
+
+  it("창 뒤가 통째로 지워진 흐름 — 다시 읽은 뒤 「더 보기」가 빈 마지막 쪽을 받으면 서버와 같아진다", () => {
+    const server = range(0, 100);
+    const merged = mergeYuraFreshWindow(range(0, 150), { items: server, nextCursor: "100" });
+    expect(merged.items).toHaveLength(150);
+    const out = appendYuraOrderedPage(merged.items, { items: [], nextCursor: null }, Number(merged.nextCursor));
+    expect(ids(out)).toEqual(ids(server));
+  });
+});
+
+// 리뷰(2026-12-22) — 순서 번호 배선: 화면(yura-chat.tsx)의 목록 읽기 세 곳(처음 읽기 · 목록 다시 열기 · 다시 읽기)이 모두 이 함수로 읽는다.
+describe("Y4b — 순서를 지켜 목록 읽기: 늦게 온 옛 응답은 화면 목록에 반영되지 않는다", () => {
+  type Page = { ok: true; items: string[] } | { ok: false };
+  const deferred = () => {
+    let resolve!: (page: Page) => void;
+    const promise = new Promise<Page>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  /** 화면 흉내 — 받아도 된다고 할 때만 목록을 바꾼다(화면이 하는 그대로). */
+  const screen = () => {
+    const seq = createYuraListSeq();
+    const state = { list: ["처음"] };
+    const read = async (request: Promise<Page>) => {
+      const { apply, result } = await readYuraListInOrder(seq, () => request);
+      if (apply && result.ok) state.list = result.items;
+      return apply;
+    };
+    return { read, state };
+  };
+
+  it("먼저 보낸 요청이 나중에 와도 새 목록을 덮지 않는다", async () => {
+    const { read, state } = screen();
+    const [older, newer] = [deferred(), deferred()];
+    const first = read(older.promise);
+    const second = read(newer.promise);
+    newer.resolve({ items: ["새 목록"], ok: true });
+    expect(await second).toBe(true);
+    expect(state.list).toEqual(["새 목록"]);
+    older.resolve({ items: ["옛 목록"], ok: true });
+    expect(await first).toBe(false);
+    expect(state.list).toEqual(["새 목록"]);
+  });
+
+  it("차례대로 오면 둘 다 반영된다", async () => {
+    const { read, state } = screen();
+    const [older, newer] = [deferred(), deferred()];
+    const first = read(older.promise);
+    const second = read(newer.promise);
+    older.resolve({ items: ["옛 목록"], ok: true });
+    await first;
+    expect(state.list).toEqual(["옛 목록"]);
+    newer.resolve({ items: ["새 목록"], ok: true });
+    await second;
+    expect(state.list).toEqual(["새 목록"]);
+  });
+
+  it("못 읽은 응답은 순서를 차지하지 않는다 — 그보다 먼저 보낸 요청의 응답이 뒤에 와도 받는다", async () => {
+    const { read, state } = screen();
+    const [older, newer] = [deferred(), deferred()];
+    const first = read(older.promise);
+    const second = read(newer.promise);
+    newer.resolve({ ok: false });
+    expect(await second).toBe(true); // 오류 칸을 보일지는 화면이 정한다
+    older.resolve({ items: ["옛 목록"], ok: true });
+    expect(await first).toBe(true);
+    expect(state.list).toEqual(["옛 목록"]);
+  });
+
+  it("화면의 목록 읽기는 모두 이 함수를 거친다 — 순서 번호를 따로 쓰는 곳이 없다", () => {
+    const source = readFileSync(path.resolve("src/components/ai/yura-chat/yura-chat.tsx"), "utf8");
+    expect(source.match(/readYuraListInOrder\(/g)).toHaveLength(3);
+    expect(source).not.toMatch(/[sS]eq\.(next|accept|applied)\(/);
+  });
+});
+
+// 2차 리뷰 2 — 「더 보기」도 순서 번호를 거친다: 기다리는 동안 목록이 다시 읽혀(다음 위치가 창 끝으로 내려감) 반영됐으면 그 응답은 버린다.
+describe("Y4b — 「더 보기」 도중 목록이 다시 읽히면 그 응답은 버린다", () => {
+  type Page = { ok: true; items: string[] } | { ok: false };
+  const deferred = () => {
+    let resolve!: (page: Page) => void;
+    const promise = new Promise<Page>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it("더 보기를 누른 뒤에 보낸 다시 읽기가 먼저 반영되면 버린다", async () => {
+    const seq = createYuraListSeq();
+    const [more, refresh] = [deferred(), deferred()];
+    const moreRead = readYuraMoreInOrder(seq, () => more.promise);
+    const refreshRead = readYuraListInOrder(seq, () => refresh.promise);
+    refresh.resolve({ items: ["새 창"], ok: true });
+    expect((await refreshRead).apply).toBe(true);
+    more.resolve({ items: ["옛 위치의 쪽"], ok: true });
+    expect((await moreRead).apply).toBe(false);
+  });
+
+  it("더 보기를 누르기 전에 보낸 다시 읽기가 기다리는 동안 반영돼도 버린다(150줄 · 위치 150 → 100 으로 내려간 경우)", async () => {
+    const seq = createYuraListSeq();
+    const [refresh, more] = [deferred(), deferred()];
+    const refreshRead = readYuraListInOrder(seq, () => refresh.promise);
+    const moreRead = readYuraMoreInOrder(seq, () => more.promise);
+    refresh.resolve({ items: ["새 창"], ok: true });
+    expect((await refreshRead).apply).toBe(true);
+    more.resolve({ items: ["옛 위치의 쪽"], ok: true });
+    expect((await moreRead).apply).toBe(false);
+  });
+
+  it("그 사이 다시 읽기가 없었으면(또는 못 읽었으면) 받는다", async () => {
+    const seq = createYuraListSeq();
+    expect((await readYuraMoreInOrder(seq, async (): Promise<Page> => ({ items: ["다음 쪽"], ok: true }))).apply).toBe(true);
+    const [more, refresh] = [deferred(), deferred()];
+    const moreRead = readYuraMoreInOrder(seq, () => more.promise);
+    const refreshRead = readYuraListInOrder(seq, () => refresh.promise);
+    refresh.resolve({ ok: false });
+    await refreshRead;
+    more.resolve({ items: ["다음 쪽"], ok: true });
+    expect((await moreRead).apply).toBe(true);
+  });
+
+  it("더 보기는 순서를 차지하지 않는다 — 그 전에 보낸 다시 읽기가 뒤에 와도 반영된다. 못 읽은 더 보기는 화면이 알린다", async () => {
+    const seq = createYuraListSeq();
+    const refresh = deferred();
+    const refreshRead = readYuraListInOrder(seq, () => refresh.promise);
+    expect((await readYuraMoreInOrder(seq, async (): Promise<Page> => ({ ok: false }))).apply).toBe(true);
+    await readYuraMoreInOrder(seq, async (): Promise<Page> => ({ items: ["다음 쪽"], ok: true }));
+    refresh.resolve({ items: ["새 창"], ok: true });
+    expect((await refreshRead).apply).toBe(true);
+  });
+
+  it("화면의 더 보기는 이 함수로 읽고(보관함도 자기 번호로), 읽기 시작한 위치를 넘겨 꼬리를 정리한다", () => {
+    const source = readFileSync(path.resolve("src/components/ai/yura-chat/yura-chat.tsx"), "utf8");
+    expect(source).toContain("readYuraMoreInOrder(seq, ");
+    expect(source).toContain('const seq = which === "active" ? listSeq : archiveSeq;');
+    expect(source).toMatch(/appendYuraOrderedPage\(state\.items, result\.data, Number\(state\.nextCursor/);
   });
 });

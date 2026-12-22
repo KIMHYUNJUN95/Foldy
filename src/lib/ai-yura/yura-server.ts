@@ -2,11 +2,13 @@
 
 import "server-only";
 
-import { isOrgAiOn } from "@/lib/ai/org-settings-server";
+import { isOrgAiOn, overseasBlock } from "@/lib/ai/org-settings-server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { YURA_HIDDEN_SNAPSHOT, type YuraSnapshot } from "@/components/ai/yura-float-model";
-import { canManageYura, canSeeYura, orgGuestAiEnabled } from "@/lib/ai-yura/yura-access";
+import { hasYuraModelKey } from "@/lib/ai-yura/chat/chat-gate";
+import { yuraOwnerFromSession } from "@/lib/ai-yura/chat/chat-model";
+import { canAskYura, canManageYura, canSeeYura, orgGuestAiEnabled } from "@/lib/ai-yura/yura-access";
 import { countAwaitingOrNull } from "@/lib/guest-messages/inbox-server";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
@@ -29,6 +31,31 @@ export async function isOrgGuestAiEnabled(service: AnyClient, organizationId: st
     return orgGuestAiEnabled({ hasAssistKey: true, orgCapMicroUsd: caps.orgCapMicroUsd, orgSwitchOn });
   } catch {
     return false;
+  }
+}
+
+/**
+ * 유라 한 장이 보는 회사 문 두 개를 한 번에 읽는다 — `enabled`(떠 있는 유라: `isOrgGuestAiEnabled` 와 같은 규칙) ·
+ * `ask`(「유라에게 묻기」 입구: `canAskYura`, 질문 문 `checkYuraChatGate` 와 같은 회사 조건). 읽기 실패는 닫힌 쪽.
+ * 동의는 물을 수 있는 사람(`member`)일 때만 읽는다.
+ */
+async function readYuraDoors(service: AnyClient, organizationId: string, member: boolean): Promise<{ ask: boolean; enabled: boolean }> {
+  const hasModelKey = hasYuraModelKey();
+  const needAsk = member && hasModelKey;
+  if (!needAsk && !hasVoyageKey()) return { ask: false, enabled: false };
+  try {
+    const [settings, orgSwitchOn, consent] = await Promise.all([
+      getOrgSettings(service, organizationId),
+      isOrgAiOn(service, organizationId),
+      needAsk ? overseasBlock(service, organizationId) : ("failed" as const),
+    ]);
+    const { orgCapMicroUsd } = resolveGuestAiCaps(settings.guestAiMonthlyCapMicroUsd, guestAiMonthlyCapMicroUsd());
+    return {
+      ask: canAskYura({ consentOk: consent === null, hasModelKey, member, orgCapMicroUsd, orgSwitchOn }),
+      enabled: orgGuestAiEnabled({ hasAssistKey: hasVoyageKey(), orgCapMicroUsd, orgSwitchOn }),
+    };
+  } catch {
+    return { ask: false, enabled: false };
   }
 }
 
@@ -87,23 +114,26 @@ export async function readWaitingEdges(
 /**
  * 떠 있는 유라 한 장 — GET `/api/yura/snapshot` 이 부른다(모바일 · 대시보드 공용).
  * 보이기는 여기서: `guest_messages.view` 단계 AND 회사 AI 켜짐, 아니면 숨김 한 장(redirect 없음). 조직 id 는 세션에서만.
+ * `chat`(「유라에게 묻기」 입구)은 따로: 그 회사 사람 AND 질문 문과 같은 회사 조건(`canAskYura`) — 스태프는 `visible:false, chat:true` 로 간다(Y4b).
  * 숫자는 세션(RLS) 클라이언트, 회사 설정은 service 클라이언트. 던지지 않는다 — 실패한 숫자는 null.
  */
 export async function readYuraSnapshot(): Promise<YuraSnapshot> {
   const session = await getCurrentAppSession().catch(() => null);
   if (!session || !hasOrganizationContext(session)) return YURA_HIDDEN_SNAPSHOT;
-  // 스태프는 회사 설정도 읽지 않고 바로 숨김.
-  if (!canSeeYura(session.capabilities, true)) return YURA_HIDDEN_SNAPSHOT;
+  // 물을 수 있는 사람(그 회사 사람)인가 — 손님 메시지 권한과 상관없다. 유라를 볼 수도, 물을 수도 없으면 회사 설정도 읽지 않는다.
+  const member = yuraOwnerFromSession(session) !== null;
+  if (!member && !canSeeYura(session.capabilities, true)) return YURA_HIDDEN_SNAPSHOT;
   const organizationId = session.organization.id;
-  const enabled = await isOrgGuestAiEnabled(getSupabaseServiceClient(), organizationId);
-  if (!canSeeYura(session.capabilities, enabled)) return YURA_HIDDEN_SNAPSHOT;
+  const { ask: chat, enabled } = await readYuraDoors(getSupabaseServiceClient(), organizationId, member);
+  // 스태프(유라는 안 보임) — 물을 수 있는지만 싣고 손님 숫자는 읽지 않는다.
+  if (!canSeeYura(session.capabilities, enabled)) return chat ? { ...YURA_HIDDEN_SNAPSHOT, chat } : YURA_HIDDEN_SNAPSHOT;
   const manage = canManageYura(session.capabilities);
   try {
     const db = await getSessionSupabaseClient(session);
     const now = new Date();
     const [awaiting, edges] = await Promise.all([countAwaitingOrNull(db, organizationId, now), readWaitingEdges(db, organizationId, now)]);
-    return { visible: true, manage, awaiting, longWait: edges?.longWait ?? null, latestWaitingAt: edges?.latestWaitingAt ?? null };
+    return { visible: true, chat, manage, awaiting, longWait: edges?.longWait ?? null, latestWaitingAt: edges?.latestWaitingAt ?? null };
   } catch {
-    return { visible: true, manage, awaiting: null, longWait: null, latestWaitingAt: null };
+    return { visible: true, chat, manage, awaiting: null, longWait: null, latestWaitingAt: null };
   }
 }

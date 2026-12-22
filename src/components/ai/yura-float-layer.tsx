@@ -65,10 +65,12 @@ import {
   type YuraSnapshot,
   type YuraArea,
   type YuraSurface,
+  yuraChatEntryVisible,
+  yuraChatRefocusTarget,
 } from "@/components/ai/yura-float-model";
 import { YURA_MOTION, yuraMotionVars } from "@/components/ai/yura-motion";
 import { useYuraConversation } from "@/components/ai/yura-conversation";
-import { holdYuraSnapshot } from "@/components/ai/yura-snapshot";
+import { focusYuraChatEntry } from "@/components/ai/yura-chat-entry";
 import { selectYuraOpenFor, useYuraChatSession, yuraChatStore } from "@/components/ai/yura-chat/yura-chat-store";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useToastMotion } from "@/components/shell/use-toast-motion";
@@ -684,26 +686,24 @@ export function YuraFloatLayer({
   const hidden =
     prefs.hidden || (!drag && !panelOpen && (scrollHidden || sheetOpen || typing === "field"));
 
-  // 채팅이 열려 있는 동안 서버 한 장 조회가 한 번 실패해도(숨김 한 장) 이 층 · 채팅이 사라지지 않게 잡아 둔다.
-  useEffect(() => {
-    if (!chatOpen) return;
-    holdYuraSnapshot(owner);
-    return () => holdYuraSnapshot(null);
-  }, [chatOpen, owner]);
-
   // 대시보드 패널을 닫으면(Esc · 닫기 단추) 초점이 <body> 로 떨어진다 — 패널을 연 판은 이미 닫혔으니, 그 판을 연 유라로 돌려준다.
   // 유라는 패널(role="dialog")이 사라진 뒤에야 다시 나타나므로, 나타난 다음에 준다. 그 사이 다른 곳을 눌렀으면 건드리지 않는다.
   const closeChat = useCallback(() => {
     chatRefocus.current = surface === "admin";
     yuraChatStore.close();
   }, [surface]);
+  // 연 곳으로 돌려준다(`yuraChatRefocusTarget`): 사이드바 줄로 열었으면 그 줄(접힌 레일은 펼치지 않는다), 유라 판으로 열었으면 유라 버튼.
+  // 유라를 오늘 숨긴 상태에서도 같다 — 기다리지 않고 줄로 가며 표시는 내린다.
   useEffect(() => {
-    if (chatOpen || hidden || !chatRefocus.current) return;
+    if (chatOpen || !chatRefocus.current) return;
+    const target = yuraChatRefocusTarget({ hiddenNow: hidden, hiddenToday: prefs.hidden, origin: yuraChatStore.origin() });
+    if (target === "wait") return;
     chatRefocus.current = false;
     const focused = document.activeElement;
     if (focused && focused !== document.body) return;
-    yfRef.current?.querySelector<HTMLElement>(".yf__btn")?.focus({ preventScroll: true });
-  }, [chatOpen, hidden]);
+    if (target === "entry") focusYuraChatEntry();
+    else yfRef.current?.querySelector<HTMLElement>(".yf__btn")?.focus({ preventScroll: true });
+  }, [chatOpen, hidden, prefs.hidden]);
 
   const face: YuraState = drag
     ? grabbing
@@ -1119,10 +1119,14 @@ export function YuraFloatLayer({
       atLeftCorner={isSameYuraSpot(area, home, YURA_HOME_BOTTOM_LEFT)}
       onResetHome={() => goHome(null)}
       onLeftCorner={() => goHome(YURA_HOME_BOTTOM_LEFT)}
-      onAsk={() => {
-        setPanelOpen(false);
-        yuraChatStore.open(owner);
-      }}
+      onAsk={
+        yuraChatEntryVisible(snapshot)
+          ? () => {
+              setPanelOpen(false);
+              yuraChatStore.open(owner, "yura");
+            }
+          : undefined
+      }
       onHideToday={() => {
         setPanelOpen(false);
         hideToday();
@@ -1301,8 +1305,8 @@ function FloatPanelBody({
   atLeftCorner: boolean;
   onResetHome: () => void;
   onLeftCorner: () => void;
-  /** 「유라에게 묻기」 화면을 연다(이 판은 닫힌다). */
-  onAsk: () => void;
+  /** 「유라에게 묻기」 화면을 연다(이 판은 닫힌다). 물을 수 없는 사람(운영자 지원 보기 — 서버 한 장 `chat:false`)은 없음 = 줄도 없다. */
+  onAsk?: () => void;
   onHideToday: () => void;
 }) {
   const f = copy.float;
@@ -1324,12 +1328,14 @@ function FloatPanelBody({
         </div>
       </div>
 
-      <button type="button" className="yfp-ask" onClick={onAsk}>
-        <span>{askLabel}</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </button>
+      {onAsk ? (
+        <button type="button" className="yfp-ask" onClick={onAsk}>
+          <span>{askLabel}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </button>
+      ) : null}
 
       {awaiting !== null ? (
         awaiting > 0 ? (

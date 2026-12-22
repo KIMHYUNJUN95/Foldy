@@ -1,0 +1,955 @@
+# 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
+
+> 상태: **계획 · 구현 전** (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-assistant.md) · [51a](./51a-ai-assistant-design.md).
+> 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
+> 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
+
+## 0. 한눈에
+
+- 지금 유라의 도구는 읽기 6개뿐이다(`src/lib/ai-yura/chat/chat-tools.ts:98-146`, 권한 판정 `:186-327`). 「오늘 빈방」 같은 질문에 답하지 못한다 — 빈방을 주는 서버 읽기 함수가 아예 없다(§8 Y5-1).
+- 목표: 화면에서 사람이 할 수 있는 일은 유라에게 말로도 시킬 수 있다. 단, **그 사람이 화면에서 할 수 있는 만큼만.**
+- 세 단계: **Y5 = 모든 읽기** → **Y6 = 위험 낮음 · 중간 쓰기** → **Y7 = 위험 높음 쓰기.**
+- 분류 결과(610개): 읽기 95 · 낮음 155 · 중간 112 · 높음 61 · 유라가 안 함 187 (§4).
+- 번호 주의: 51b 와 `chat-tools.ts` 머리말에는 「쓰는 도구는 Y5(확인 카드)」라고 적혀 있다. 이번 결정으로 **Y5 = 읽기, 확인 카드는 Y6** 으로 바뀐다. 코드 주석은 Y5 구현 때 같이 고친다.
+
+## 1. 목표와 원칙 7개
+
+### 1-1. 목표
+
+유라는 「Foldy 를 보고 일을 할 수 있는 AI」다(01 결정 로그 2026-12-15). 채팅 틀(Y1~Y4)은 끝났고, 이제 볼 수 있는 범위와 할 수 있는 일을 Foldy 전체로 넓힌다. 유라가 권한을 넓히는 길이 되면 안 되므로, 넓히는 방식 자체를 원칙으로 묶는다.
+
+### 1-2. 원칙과 이유
+
+| # | 원칙 | 이유 |
+| --- | --- | --- |
+| 1 | 유라는 **그 사람의 세션으로, 화면이 부르는 것과 같은 서버 액션 · 같은 lib 본체**를 부른다. 유라만의 권한 길을 만들지 않는다. | 권한 판정이 두 벌이면 반드시 어긋난다. 화면에서 막힌 일이 유라로 되면 그게 곧 사고다. 지금 권한을 보는 곳이 세 가지(세션 · DB 다시 읽기 · DB 함수)라서, 유라가 「미리 따로」 판정하면 근태 · 급여 · 주문에서 화면과 결론이 달라질 수 있다(§5-2). |
+| 2 | **읽기는 바로, 쓰기는 항상 확인 카드.** | 읽기는 틀려도 다시 물으면 되지만 쓰기는 남는다. 모델은 잘못 알아듣거나, 손님 메시지 · 리뷰 같은 바깥 글에 섞인 지시를 따를 수 있다. 사람이 누르는 단계가 있으면 그 둘 다 카드에서 걸린다. 01 결정 로그(2026-12-15) 「3단계 확인 카드에서 사람이 실행 · 손님에게 보내기는 항상 사람이 누름」과 같은 방향이다. |
+| 3 | 쓰기는 **위험 3단계** — 낮음: 확인 카드 + 되돌리기 / 중간: 카드에 바꾸기 전 → 후 / 높음: 한 번 더 확인 + 회사 설정이 허락할 때만. | 모든 쓰기를 똑같이 무겁게 만들면 아무도 안 쓰고, 똑같이 가볍게 만들면 예약 취소도 한 번에 나간다. 되돌릴 수 있는가 · 바깥(손님 · Beds24 · 돈)으로 나가는가로 무게를 나눈다. |
+| 4 | 활동 로그에 **「유라로 실행」** 이 남는다. 한 사람은 여전히 그 사람이다. | 책임은 누른 사람에게 있지만, 나중에 「왜 이렇게 됐지」를 볼 때 손으로 한 것과 유라로 한 것이 구분돼야 한다. 지금은 그런 표시가 없다(§6-3 — 새로 설계). |
+| 5 | **회사마다 묶음별 스위치.** | 판매하는 제품이다. 회사마다 AI 에 맡기고 싶은 범위가 다르고, 어떤 회사는 읽기만 쓰고 싶어 한다. 스위치는 회사 데이터로 둔다(규칙 11). |
+| 6 | **새 기능은 도구 등록을 강제**하는 테스트. | 「모든 조작」은 한 번 맞추고 끝나는 일이 아니다. 새 서버 액션이 생길 때 유라 쪽을 잊으면 다시 「유라가 이건 못 해요」가 된다. 테스트가 「등록하든가, 왜 빼는지 적든가」를 강제한다(§7). |
+| 7 | **질문마다 필요한 묶음만 싣고, 프롬프트 캐싱**으로 비용을 잡는다. | 도구 200개 남짓을 매 질문에 다 실으면 한 질문 비용이 지금의 몇 배가 된다. 질문 하나에 미리 잡아 두는 돈은 8센트다(`YURA_CHAT_RESERVE_MICRO_USD = 80_000`, `chat-answer.ts:34`). 그 안에 들어와야 한다(§2-4). |
+
+### 1-3. 제품 영향 (규칙 11)
+
+- 다른 회사가 오늘 가입해도 그대로 동작해야 한다 → 도구 설명 · 지시문에 건물 이름 · 직원 이름 · 도쿄 · 엔화를 적지 않는다. 날짜는 회사 시간대(Y4b 에서 정리 중), 돈은 회사 통화.
+- 빈 회사(첫날 데이터 없음)에서 모든 읽기 도구는 「아직 없어요」를 돌려준다. 오류가 아니다.
+- 회사별 켜고 끄기(§6-1) · 사용량 · 한도(지금 있는 보호선 80% · 사람당 하루 50번)를 그대로 쓴다.
+- D11 기능 스위치(`src/config/features.ts:14` — 채용 · 할 일 · 업무일지 · 제안함)가 꺼진 회사에서는 그 묶음이 유라에게도 없다.
+
+## 2. 도구 구조
+
+### 2-1. 지금 구조와 바뀌는 점
+
+지금: `YURA_TOOL_DEFINITIONS`(도구 설명) + `HANDLERS`(순수 함수) + 주입되는 `YuraToolLoaders`. `runYuraTool` 은 예외를 던지지 않고 `no_permission | invalid_input | not_found | failed` 를 돌려준다. 질문 하나에 도구 호출은 최대 6번(`chat-answer.ts:35`), 제한 시간 45초.
+
+바뀌는 점: 도구가 6개에서 200개 남짓으로 늘어나므로 한 파일에 둘 수 없다. **묶음 등록부**를 두고, 묶음마다 파일을 나눈다.
+
+### 2-2. 묶음 등록부
+
+제안 위치: `src/lib/ai-yura/tools/registry.ts`(등록부) + `src/lib/ai-yura/tools/<묶음>/`(도구 설명 · 실행 · 로더). 이름은 구현 때 정한다.
+
+**묶음 한 개가 가지는 것**
+
+| 칸 | 뜻 |
+| --- | --- |
+| `key` | 묶음 이름(영문 식별자). 회사 스위치 · 사용량 집계의 키. |
+| `featureKey` | D11 기능 스위치에 묶인 묶음이면 그 키(`tasks` 등). 꺼진 회사에는 없다. |
+| `anyCapability` | 이 중 하나도 없으면 묶음을 아예 싣지 않는다(도구 설명도 모델에 안 보임). 본인 것 묶음은 비워 둔다. |
+| `keywords` | ko · ja · en 낱말 — 묶음 고르기의 첫 단계(§2-3). 회사 고유 낱말은 넣지 않는다. |
+| `surfaces` | `admin` · `mobile` 중 어디서 쓰는가. |
+| `tools` | 아래 도구 목록. |
+
+**도구 한 개가 가지는 것**
+
+| 칸 | 뜻 |
+| --- | --- |
+| `name` · `description` · `input_schema` | 모델에 보이는 것. 설명은 짧게(비용). |
+| `action` | 부르는 서버 액션 또는 lib 본체(`파일#함수`). §7 테스트가 이 값으로 맞춘다. |
+| `risk` | `read` · `low` · `medium` · `high`. (`never` 는 도구가 아니라 §7 의 제외 목록에 산다.) |
+| `capability` | 화면과 같은 권한 키. **미리 거르는 용도일 뿐, 최종 판정은 `action` 안의 가드가 한다**(원칙 1). |
+| `permissionSource` | `session` · `db` · `rpc` · `own`(본인 것). `db` · `rpc` 는 미리 거르기가 틀릴 수 있다는 표시(§5-2). |
+| `guard` | `in-action`(액션이 판정) · `in-lib`(lib 이 판정) · `loader`(유라 로더가 판정해야 함 — 가드 없는 lib 읽기). `loader` 는 테스트에서 권한 없는 경우를 반드시 가진다. |
+| `undo` | 되돌리는 도구 이름(없으면 비움). `low` 는 반드시 있거나, 없는 이유를 적는다. |
+| `outside` | 바깥으로 나가는 것: `guest`(손님) · `beds24` · `channel`(Slack 등) · `staff_notify` · `money` · `none`. 카드 문구와 위험 판정에 쓴다. |
+| `secretOutput` | 결과에 비밀값이 들어갈 수 있으면 `true` — 로더가 그 칸을 빼고 넘긴다(§5-6). |
+| `card` | 확인 카드에 무엇을 어떻게 보일지(제목 키 · 줄 목록 · 전 → 후 칸). 서버가 만든다. |
+
+**「절대 안 함」 표시**는 등록부가 아니라 제외 목록(`YURA_EXCLUDED_ACTIONS`)에 이유 코드와 함께 둔다. 도구가 없으니 모델이 부를 방법 자체가 없다. 이유 코드: `forbidden`(절대 금지) · `secret`(비밀값) · `file_in`(사진 · 파일이 입력) · `file_out`(결과가 파일) · `screen_only`(화면 보조) · `replaced`(같은 일을 하는 다른 액션을 씀) · `platform`(운영자 전용) · `auth`(로그인 · 가입).
+
+### 2-3. 질문마다 어떤 묶음을 싣는가
+
+세 가지 방법을 견줬다.
+
+| 방법 | 좋은 점 | 나쁜 점 |
+| --- | --- | --- |
+| 분류 모델을 먼저 한 번 부름 | 고르기가 정확 | 질문마다 호출 1번 · 1~2초가 더 든다. 틀리면 답이 통째로 틀린다. |
+| 낱말로 고름 | 공짜 · 빠름 | 3개 언어 · 돌려 말하기에 약하다. |
+| 다 실음 | 놓치는 것 없음 | 비싸다(§2-4). 도구가 많을수록 모델이 잘못 고른다. |
+
+**추천: 셋을 섞는다.**
+
+1. **늘 싣는 핵심 묶음**(작게, 8개 안쪽): 오늘 입 · 퇴실 수, 예약 찾기 · 상세, 빈방, 청소 현황, 넘긴 일 수(지금 6개) + **`load_bundle`**(묶음 더 싣기) + 「내가 할 수 있는 일」 안내.
+2. **첫 고르기는 공짜로**: 질문의 낱말 + 지금 보고 있는 화면(`YuraToolContext.context`) + 이 대화에서 이미 실은 묶음. 최대 2개.
+3. **모자라면 모델이 부른다**: 핵심 묶음의 `load_bundle(key)`. 시스템 지시문에 「이 사람이 쓸 수 있는 묶음 목록」을 한 줄씩(이름 + 한 줄 설명) 적어 둔다. 모델이 부르면 다음 단계부터 그 묶음의 도구가 실린다.
+4. **한 번 실은 묶음은 그 대화가 끝날 때까지 뺀다 하지 않는다**(더하기만). 캐시가 깨지지 않게 하려는 것이다(§2-5).
+5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · 지원 보기 세션. **권한 없는 묶음은 이름도 모델에 보이지 않는다.**
+
+`load_bundle` 도 도구 호출 한 번으로 센다. 그래서 최대 6번을 8번으로 늘릴지는 §9 질문 13.
+
+### 2-4. 토큰 · 비용 어림
+
+아래 숫자는 **어림**이다. 모델 단가는 코드에서 찾지 못했다(`GUEST_AI_CONFIG` 에 묶여 있음 — 확인 필요). 도구 설명 하나를 180~250 토큰으로 잡았다.
+
+| 경우 | 단계마다 들어가는 도구 설명 | 질문 하나(최대 6단계) |
+| --- | --- | --- |
+| 지금(6개) | 약 1.3천 토큰 | 약 8천 |
+| 전부 실음(약 230개) | 약 5만 | 약 30만 — 지금의 30배 남짓 |
+| 핵심 + 묶음 2개(약 30개) | 약 6~7천 | 약 4만 |
+| 위 + 캐싱(둘째 단계부터 캐시 읽기) | 처음 1번만 제값, 나머지는 약 1/10 값 | 제값으로 치면 약 1만 남짓 |
+
+- 결론: 「전부 실음」은 8센트 안에 들어오기 어렵다. 「핵심 + 묶음 + 캐싱」이면 지금보다 조금 비싼 정도에 머문다.
+- 답 길이 · 도구 결과 크기가 더 큰 몫이 될 수 있다 → 읽기 도구는 **줄 수 상한 + 요약 칸**을 기본으로 한다(예: 목록 20줄 + 「그 밖에 N건」).
+- 묶음 완료 기준마다 **실제 질문 10개의 평균 비용**을 재서 적는다(§8 검사).
+
+### 2-5. 프롬프트 캐싱 순서
+
+지금 `src/lib/ai-yura/chat/*.ts` 에는 캐싱 표시(`cache_control`)가 없다 — 새 작업이다.
+
+캐시는 앞에서부터 같은 부분까지만 다시 쓰인다. 그래서 **잘 안 바뀌는 것을 앞에** 둔다.
+
+1. 도구 설명 — 핵심 묶음(늘 같음) → 실은 묶음(등록부 순서로 고정, 더하기만) → **캐시 끊는 점 ①**
+2. 시스템 지시문 중 고정 부분(유라의 성격 · 규칙 · 답하는 법) → **캐시 끊는 점 ②**
+3. 바뀌는 부분: 회사 · 사람 · 오늘 날짜 · 쓸 수 있는 묶음 목록 · 비슷한 기억 3개
+4. 대화(지난 차례) → **캐시 끊는 점 ③**(직전 차례까지)
+5. 이번 질문 · 도구 결과
+
+- 날짜 · 사람 이름을 ②에 넣으면 캐시가 사람마다 · 날마다 깨진다. 반드시 ③으로.
+- 묶음을 빼거나 순서를 바꾸면 ① 뒤가 전부 깨진다 → §2-3 의 「더하기만」.
+- 모델 회사에 따라 캐시 방식 · 최소 길이 · 유지 시간이 다르다. 유라 모델 설정은 손님 답장과 같이 쓰고 다른 모델 회사가 붙을 수 있으므로(연동은 넓게 — 메모), 캐싱은 **모델 연결부 한 곳**에만 둔다. 세부는 Y5-0 에서 확인 필요.
+- 이미 열려 있는 질문 「② 프롬프트 캐싱」(yura-chat 작업 메모)은 이 절로 닫는다.
+
+## 3. 확인 카드 흐름
+
+### 3-1. 큰 흐름
+
+1. 모델이 쓰기 도구를 부른다 → 서버는 **실행하지 않고 「제안」 한 줄을 저장**한 뒤, 모델에게 「카드를 띄웠다」만 돌려준다.
+2. 채팅에 확인 카드가 뜬다. **카드 내용은 서버가 저장된 입력값으로 만든다.** 모델이 쓴 글을 카드에 그대로 싣지 않는다(모델이 「객실 차단」이라 말하고 실제 입력은 「예약 취소」인 일을 막는다).
+3. 사람이 「실행」을 누른다 → 카드 전용 서버 액션이 저장된 입력값으로 원래 서버 액션을 부른다. **모델은 「실행」을 누를 수 없다** — 확인은 도구가 아니다.
+4. 결과가 카드에 적히고, 다음 차례에 모델이 그 결과를 안다.
+
+### 3-2. 카드에 보이는 것
+
+| 위험 | 카드 | 누르기 |
+| --- | --- | --- |
+| 낮음 | 무엇을 · 어디에(대상 이름) · 바깥 영향 한 줄(「참여자에게 알림이 가요」) | 「실행」 한 번 → 끝난 뒤 「되돌리기」 |
+| 중간 | 위 + **바꾸기 전 → 후** 표(칸마다) + 영향 받는 사람 · 건수 | 「실행」 한 번. 되돌릴 수 있으면 「되돌리기」, 없으면 「되돌릴 수 없어요」를 미리 적음 |
+| 높음 | 위 + 바깥으로 나가는 것(손님 · Beds24 · 돈)을 맨 위에 굵게 + 되돌릴 수 있는지 | 「실행」 → **한 번 더 확인**(대상 이름을 다시 보여 주는 둘째 단계). 회사 설정이 꺼져 있으면 카드 대신 「이 회사에서는 유라로 할 수 없어요 — 화면에서 해 주세요」 + 화면 링크 |
+
+- 여러 건을 한 번에 바꾸는 조작(일괄 배정 · 여러 개 삭제)은 **건수와 처음 몇 줄 + 「모두 보기」** 를 보인다.
+- 손님에게 보내는 글은 카드에서 **고칠 수 있다**. 고치면 고친 글이 나간다(제안 줄도 고친 값으로 다시 저장).
+- 화면 규칙: 모바일은 공용 `BottomSheet`, PC 는 유라 패널 안 카드. 「꾹 눌러 확정」은 화면에서 그렇게 쓰는 조작(연차 승인)에만 같은 방식으로 맞춘다. 시안이 먼저다(§8 Y6-0).
+
+### 3-3. 만료와 다시 쓰기 막기
+
+제안 한 줄(새 표, 이름 예: `yura_action_proposals`)이 가지는 것: 회사 · 사람 · 대화 · 도구 이름 · 입력값(그대로) · 입력값 지문 · 바꾸기 전 값 · 위험 · 상태(`pending → executed | failed | expired | cancelled | undone`) · 만료 시각 · 되돌리기 마감 시각 · 결과.
+
+- **한 번만**: 「실행」은 `pending` 이고 만료 전인 줄을 `executing` 으로 바꾸는 **한 문장**으로 시작한다. 바뀐 줄이 0개면 이미 썼거나 끝난 것이다. 두 번 누르기 · 두 기기에서 누르기가 여기서 걸린다.
+- **사람 · 회사에 묶임**: 줄의 사람 = 지금 로그인한 사람, 줄의 회사 = 지금 활성 회사. 다르면 거절. 다른 사람이 카드 주소를 알아도 못 누른다. RLS 도 본인 줄만.
+- **입력값에 묶임**: 실행에 쓰는 값은 **표에 저장된 값**이다. 화면이 보내는 값이 아니다. 화면은 제안 번호만 보낸다.
+- **만료**: 낮음 · 중간 10분, 높음 5분(추천 — §9 질문 6). 지나면 카드가 「시간이 지났어요 — 다시 말해 주세요」로 바뀐다.
+- 손님 답장처럼 원래 액션이 같은 요청 번호(중복 막기 키)를 받는 경우, 제안 번호를 그 값으로 넘긴다.
+- 지원 보기 세션은 제안을 만들 수도, 누를 수도 없다(§5-5).
+
+### 3-4. 되돌리기
+
+- **낮음**: 등록부의 `undo` 도구를 그대로 부른다. 카드에 「되돌리기」가 **10분** 남는다(추천). 그 뒤에는 화면에서 하면 된다.
+- 되돌리기도 같은 권한 판정 · 활동 로그(「유라로 되돌림」)를 거친다. 되돌리기 자체는 확인 카드 없이 한 번에 한다(급여 마감 · 교통비의 「한 번 클릭 + 실행 취소」와 같은 방향).
+- **중간**: 반대 조작이 있으면 같은 방식. 없으면 카드에 미리 「되돌릴 수 없어요」.
+- **높음**: 가격 · 차단은 지금 있는 되돌리기 3종(`revertPriceJob` · `revertBeds24Change` · `revertBlockChange`)으로 잇는다. 예약 취소 · 손님에게 보낸 글 · 삭제는 되돌리기가 없다 → 카드에 굵게.
+
+### 3-5. 실패와 일부만 된 경우
+
+| 경우 | 카드에 적는 말(뜻) |
+| --- | --- |
+| 권한 없음 | 「이 일은 권한이 없어요.」 권한 이름은 적지 않는다. |
+| 대상이 그 사이 바뀜(중간 · 높음에서 바꾸기 전 값이 다름) | 「그 사이 값이 바뀌었어요.」 새 값으로 카드를 다시 만든다. 실행하지 않는다. |
+| 대상이 없어짐 | 「찾을 수 없어요.」 |
+| 바깥(Beds24 · Slack)이 실패 | 「보내지 못했어요. 바뀐 것은 없어요.」 또는 원래 액션이 돌려준 상태 그대로(대기 중 · 다시 시도). |
+| 됐는지 알 수 없음(시간 초과) | 「됐는지 확인하지 못했어요 — 화면에서 확인해 주세요」 + 링크. **자동으로 다시 하지 않는다**(손님에게 두 번 나가는 것을 막음). |
+| 여러 건 중 일부만 됨 | 「12건 중 9건 됨 · 3건 안 됨」 + 안 된 건의 이름과 이유. 된 9건의 되돌리기는 따로 제공. |
+
+- 원래 액션이 `redirect()` 를 던지는 종류(가드 C · D)는 유라가 **그대로 부르지 않는다**(§5-3). 실패가 「결과」가 아니라 「예외」로 오기 때문이다.
+- 실패한 제안도 표에 남는다(무엇을 하려다 안 됐는지).
+
+### 3-6. 제안과 실행 사이에 권한이 바뀌면
+
+- 「실행」을 누르는 순간 **세션을 새로 읽고**, 원래 액션이 자기 가드로 다시 판정한다. 제안 때의 판정은 믿지 않는다.
+- 단계가 내려갔거나 · 회사에서 빠졌거나 · 정지됐으면 → 「권한이 바뀌어 실행하지 않았어요.」
+- 회사 스위치가 그 사이 꺼졌으면 → 「이 회사에서는 지금 유라로 할 수 없어요.」
+- 회사 AI 가 멈췄거나 · 국외 처리 동의가 거둬졌으면 → 실행하지 않는다(쓰기도 `checkYuraChatGate` 를 다시 지난다).
+- 활성 회사가 바뀌었으면(회사 전환) → 거절. 제안은 만든 회사에서만 쓸 수 있다.
+
+## 4. 위험 기준과 전체 분류
+
+### 4-1. 기준
+
+| 등급 | 기준 | 유라가 하는 방식 |
+| --- | --- | --- |
+| **읽기** | 아무것도 바꾸지 않는다. 비용이 드는 읽기(번역 등)는 유라가 직접 하므로 쓰지 않는다. | 바로 실행 |
+| **낮음** | 본인 것이거나 안쪽 기록 한 건 · 바깥으로 나가는 것이 없거나 참여자 알림 정도 · 반대 조작이나 다시 저장으로 되돌릴 수 있다. | 확인 카드 + 되돌리기 |
+| **중간** | 남의 기록 · 급여 근거 · 여러 사람 알림 · 회사 설정 · Beds24 읽기 크레딧을 건드린다. 되돌리기가 번거롭거나 없지만 잃는 것은 안쪽에 머문다. | 카드에 전 → 후 |
+| **높음** | 손님에게 나간다 · Beds24 에 쓴다 · 돈이 확정된다 · 되돌릴 수 없는 삭제 · 한 번에 많이 바뀐다 · 현장이 멈춘다. | 한 번 더 확인 + 회사 설정이 켜져 있을 때만 |
+| **안 함** | 도구를 만들지 않는다. 이유는 §2-2 의 코드 8가지. 「화면에서 해 주세요」 + 링크로 안내한다. | — |
+
+- **급여 계산 방식은 고정이다.** 유라는 계산 규칙 · 식을 바꾸지 않는다. 급여에서 유라가 하는 쓰기는 「입력값 · 상태」뿐이고 그것도 전부 높음이다.
+- 표의 「가드」 칸: **A** = `getCurrentAppSession()` + 결과로 `forbidden` / **B** = `getAdminSessionForApi()`(`src/lib/admin-session.ts:11`, 401 · 403 결과) / **C** = `requireAdminSession()`(`:32`, 막히면 `redirect()`) / **D** = `FormData` 입력 + `redirect()` 로 끝남. C · D 는 유라가 그대로 못 부른다 → lib 본체나 같은 일을 하는 A · B 액션을 쓴다.
+- 「위험」 칸의 **안 함** 뒤 괄호는 이유: 금지 · 비밀 · 사진 · 파일 · 화면 · 대체 · 운영자 · 로그인.
+
+### 4-2. 합계
+
+| 영역 | 읽기 | 낮음 | 중간 | 높음 | 안 함 | 합 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 운영 (§4-3 ~ §4-21) | 59 | 74 | 50 | 45 | 53 | 281 |
+| 사람 · 설정 (§4-22 ~ §4-33) | 36 | 81 | 62 | 16 | 134 | 329 |
+| **합** | **95** | **155** | **112** | **61** | **187** | **610** |
+
+두 조사에 겹쳐 있던 22개(내 근무 6 · 판매 캘린더 설정 2 · AI 설정 14)는 운영 쪽에 한 번만 셌다. 「안 함」 187 가운데 절대 금지는 §5-7 의 목록이고, 나머지는 사진 · 파일 · 비밀값 · 화면 보조 · 같은 일의 다른 액션으로 대체다.
+
+### 4-3. 판매 캘린더 · 가격 (22) — `src/actions/ops-calendar.ts` 외
+
+읽기 가드 `requireOpsReader`(:214) · 쓰기 `requireOpsWriter`(:227).
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| loadRoomAvailability (864) · loadReservationDetail (1279) · loadReservationMoveTargets (1706) · loadReservationMoveMonth (1770) · loadOpsChangeHistory (2285) | ops-calendar.ts | A · `ops_calendar.view` | 읽기 | 상세는 지금도 씀. 돈 칸은 `ops_admin.access` 있을 때만 |
+| loadOpsSalesSummary (2728) | 〃 | A · view + `ops_admin.access`(:2734) | 읽기 | 지금도 씀 |
+| searchOpsReservations (54) · loadOpsReservationPlacement (179) | ops-calendar-search.ts | A · `ops_calendar.view` | 읽기 | 둘째는 「화면에서 보기」 링크용 |
+| submitPriceChange (281) · submitMinStayChange (394) | ops-calendar.ts | A · `ops_calendar.write` | 높음 | Beds24 가격 쓰기(대기열). 되돌리기 `revertPriceJob` |
+| submitRoomBlock (794) · submitRoomUnblock (802) | 〃 | 〃 | 높음 | 판매 멈춤 · 다시 열기. 되돌리기 `revertBlockChange` |
+| submitManualBooking (917) | 〃 | 〃 | 높음 | Beds24 예약 생성. 전화번호는 하이픈 구분 |
+| submitReservationEdit (1349) · submitReservationMove (1864) | 〃 | 〃 | 높음 | Beds24 갱신. 되돌리기 `revertBeds24Change`(추정 — 확인 필요) |
+| submitReservationCancel (2144) | 〃 | 〃 | 높음 | **되돌리기 없음.** Y7 에서도 맨 마지막(§9 질문 4) |
+| revertPriceJob (2578) · revertBeds24Change (2618) · revertBlockChange (2655) | 〃 | 〃 | 높음 | 그 자체가 Beds24 쓰기 |
+| sendPendingPriceJobs (2688) | 〃 | 〃 | 높음 | 한 번에 많이 나감 — 건수를 카드에 |
+| setPropertyRule (71) | src/app/admin/settings/sales-calendar/actions.ts | B · `canWriteOpsCalendar` | 중간 | 매출 숫자가 보이는 방식이 바뀜 |
+| setRoomsLarge (111) | 〃 | 〃 | 낮음 | |
+
+### 4-4. 예약 캘린더 (4) — `src/app/admin/calendar/actions.ts`
+
+| 액션 (줄) | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| loadBuildingGuestInfoAction (163) | B 만 | 읽기 | |
+| saveReservationInternalNoteAction (39) | B 만 — 전용 키 없음 | 낮음 | 가드가 넓다(§5-4). 유라에 싣기 전에 의도 확인 |
+| savePropertyOperationInfoAction (75) | B + `property_info.edit` | 중간 | |
+| saveBuildingGuestInfoAction (119) | B + `property_info.edit` | 중간 | AI 손님 답장의 근거가 바뀜 |
+
+### 4-5. OTA 링크 · 룸 링크 (10)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| loadRoomOtaLinks (47) | src/actions/ops-ota-links.ts | A · `ops_calendar.view` + `room_links.access` | 읽기 | |
+| connectRoomOtaLink (70) · connectBookingHostLink (143) | 〃 | 〃 | 낮음 | |
+| saveRoomListingLink (36) · saveBuildingListingLink (42) · renameManualBuilding (117) · addManualRoom (178) · renameManualRoom (271) | src/app/admin/ops/room-links/actions.ts | **C** · `room_links.access` | 낮음 | lib 본체(`src/lib/room-links-write.ts`)로 |
+| deleteManualBuilding (156) · deleteManualRoom (314) | 〃 | **C** | 높음 | 바로 지워짐. 건물은 방 · 링크까지 같이 |
+
+### 4-6. 자동화 (10) — `src/actions/ops-automation.ts`
+
+보기 가드(:51) = B + `ops_admin.access`. 관리 가드(:60) = 그 위에 `automation.manage`(매니저에게 없음).
+
+| 액션 (줄) | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| loadAutomationLive (75) · previewAutomationMessage (86) · loadAutomationRunMessage (108) · loadAssigneeBoard (140) | 보기 | 읽기 | |
+| addCleaningExtraRoom (585) · removeCleaningExtraRoom (628) · saveCleaningAssignee (652) | 관리 | 낮음 | 서로가 되돌리기 |
+| setAutomationEnabled (469) | 관리 | 중간 | 자동 보내기가 시작 · 멈춤 |
+| saveAutomationJob (276) | 관리 | 높음 | 이후 자동으로 어디에 보내는지가 바뀜 |
+| sendAutomationNow (544) | 관리 | 높음 | 채널로 바로 나감. 되돌리기 없음 |
+
+### 4-7. 운영 지표 내보내기 (8)
+
+| 액션 (줄) | 파일 | 가드 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| exportOpsCountriesWorkbook / Report (53 / 77) | src/app/admin/ops/countries/actions.ts | C + `canAccessOpsAdmin` | 안 함(파일) | 유라는 읽기 함수 `getOpsCountriesData` 를 쓴다 |
+| exportOpsOccupancyWorkbook / Report (163 / 186) | …/occupancy/actions.ts | 〃 | 안 함(파일) | 〃 |
+| exportOpsRevenueWorkbook / Report (142 / 165) | …/revenue/actions.ts | 〃 | 안 함(파일) | `getOpsRevenueData` |
+| exportOpsCompareWorkbook / Report (128 / 142) | …/revenue/compare/actions.ts | 〃 | 안 함(파일) | `getOpsRevenueCompareData` |
+
+파일이 필요하면 유라가 그 화면 링크를 준다(내보내기 버튼은 화면에). 유라가 파일을 만들어 주는 일은 이 계획에 없다(§9 질문 12).
+
+### 4-8. 셀프 체크인 (20) — `src/actions/checkin/`
+
+가드는 모두 `checkinGate(키)`(`src/lib/checkin/server.ts:20`, B + 회사 + 키).
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| getRingingStaffCalls (47) | calls.ts | `checkin.call` | 읽기 | |
+| listCheckinDevices (126) | devices.ts | `checkin.manage` | 읽기 | |
+| getCheckinPropertySettings (78) · getCheckinStaffCallSetting (199) | settings.ts | `checkin.manage` | 읽기 | |
+| getCheckinArrivals (38) · getCheckinStayDetail (56) | stays.ts | `checkin.view` | 읽기 | 상세의 서류 칸은 로더가 뺀다 |
+| invalidateCheckinEnrollmentCode (54) · renameCheckinDevice (165) | devices.ts | `checkin.manage` | 낮음 | |
+| saveCheckinPropertySettings (97) · setCheckinStaffCallEnabled (220) | settings.ts | `checkin.manage` | 중간 | 손님 체크인 화면이 바뀜 |
+| markCheckinStayCheckedOut (185) | stays.ts | `checkin.view` | 중간 | 반대 조작이 안 보임 |
+| revokeCheckinDevice (201) | devices.ts | `checkin.manage` | 높음 | 현장 기기가 멈춤 |
+| markCheckinStayVerified (130) | stays.ts | `checkin.documents` | 높음 | 본인 확인은 법으로 남기는 기록 — 사람이 서류를 본 뒤여야 함(§9 질문 4) |
+| acceptStaffCall (92) · endStaffCall (175) · getStaffCallStatus (217) · getStaffCallStay (234) | calls.ts | `checkin.call` | 안 함(화면) | 통화는 화면에서 |
+| issueCheckinEnrollmentCode (84) | devices.ts | `checkin.manage` | 안 함(비밀) | 등록 코드가 대화에 남음 |
+| openCheckinDocument (74) · revealCheckinCode (241) | stays.ts | `checkin.documents` · `checkin.view` | 안 함(비밀) | 여권 사진 · 체크인 코드 |
+
+### 4-9. 손님 메시지 (55)
+
+`src/actions/guest-messages.ts` 가드: 보기 = `guest_messages.view`, 쓰기 = 보기 + `guest_messages.reply`(:119-123). 가드 A(모바일과 같이 씀).
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| listGuestConversations (213) · listMoreGuestConversations (252) · searchGuestConversations (328) · getGuestConversation (398) | guest-messages.ts | 보기 | 읽기 | |
+| addGuestInternalNote (692) · setGuestConversationDone (775) · snoozeGuestConversation (787) · unsnoozeGuestConversation (800) | 〃 | 쓰기 | 낮음 | 메모는 되돌리기 없음(지우는 액션 없음) — 카드에 적음 |
+| sendGuestReply (516) | 〃 | 쓰기 | 높음 | **손님에게 나감.** 중복 막기 키 있음 |
+| retryGuestOutbox (991) | 〃 | 쓰기(자동 안내 줄은 `manage` :146) | 높음 | 두 번 나갈 수 있음 |
+| getGuestConversationRows (288) | 〃 | 보기 | 안 함(화면) | 화면 다시 그리기용 |
+| prepareGuestReplyPhotoUpload (470) | 〃 | 쓰기 | 안 함(사진) | |
+| translateGuestMessage (841) · previewReplyTranslation (919) | 〃 | 보기 · 쓰기 | 안 함(화면) | 유라가 직접 번역하므로 필요 없음(번역 비용만 듦) |
+| loadReservationMessages (155) | reservation-messages.ts | 보기 | 읽기 | |
+| sendReservationMessage (258) | 〃 | 쓰기 | 높음 | 손님에게 나감 |
+| getConversationAccessCodes (32) | guest-messages-access-codes.ts | 보기 + (`manage` 또는 `property_info.edit`) | 안 함(비밀) | 출입 번호 |
+| getReplyAssist (49) | guest-messages-assist.ts | 쓰기 | 읽기 | |
+| draftGuestReply (65) · markAssistWrong (101) · markAssistDiscarded (107) | 〃 | 쓰기 | 낮음 | 초안은 손님에게 안 나감. 모델 비용 듦 |
+| getGuestMessageBackfillStatus (100) | guest-messages-backfill.ts | `guest_messages.manage` | 읽기 | |
+| startGuestMessageBackfill (113) | 〃 | `manage` | 중간 | Beds24 읽기 크레딧 |
+| getComposerInserts (48) | guest-messages-compose.ts | 쓰기 | 읽기 | **코드 칸은 로더가 뺀다**(`secretOutput`) |
+| checkGuestMessagesNow (37) | guest-messages-settings.ts | `manage` | 중간 | Beds24 크레딧 |
+| getReplyCandidates (106) | guest-message-candidates.ts | 보기 | 읽기 | |
+| runReplyCandidates (124) · addReplyCandidate (158) · undoAddReplyCandidate (176) · dismissReplyCandidate (194) · restoreReplyCandidate (207) · undoGuestInfoReplyCandidate (238) | 〃 | 보기 + 종류별(`manage` · `property_info.edit`) | 낮음 | 짝이 되는 되돌리기가 있음 |
+| applyGuestInfoReplyCandidate (220) | 〃 | 〃 | 중간 | AI 답장 근거가 바뀜 |
+| markGuestInfoCandidatesSaved (262) | 〃 | 〃 | 안 함(화면) | 화면 흐름용 |
+| getTaskFormContext (158) · getGuestMessageLinkForTarget (421) | guest-message-tasks.ts | 보기 | 읽기 | |
+| createTaskFromGuestMessage (233) | 〃 | 보기 + 종류별 만들기 권한(:240) | 중간 | 수리 · 분실물 · 불만 · 할 일이 생김(알림) |
+| getConversationProvenance (123) · getConversationAiView (151) · getEvidenceText (224) | guest-conversation-ai.ts | 보기 | 읽기 | |
+| pauseConversationAi (75) | 〃 | 멈춤 권한, 지원 보기 막힘(:43-48) | 중간 | 안전한 방향 |
+| resumeConversationAi (93) | 〃 | 다시 켜기 권한 | 높음 | 손님에게 자동 답이 다시 나감 |
+| saveGuestMessageSettings (65) | src/app/admin/messages/actions.ts | B + `manage` | 중간 | |
+| saveSavedReplyAction (103) · setResolvedSavedReplyAction (177) | 〃 | 〃 | 낮음 | |
+| deleteSavedReplyAction (143) | 〃 | 〃 | 높음 | 바로 지워짐 |
+| reorderSavedRepliesAction (159) | 〃 | 〃 | 안 함(화면) | 끌어서 순서 바꾸기 |
+| saveAutoRuleAction (89) · toggleAutoRuleAction (128) · deleteAutoRuleAction (147) | src/app/admin/messages/auto-actions.ts | `manage` | 높음 | **이후 손님에게 자동으로 나가는 것**이 바뀜 |
+| setAutoRunPausedAction (158) | 〃 | `manage` 또는 쓰기 | 중간 | 예약 한 건의 자동 안내 |
+| previewAutoRuleAction (176) · listUpcomingAutoRunsAction (206) · listAutoRuleSummariesAction (236) | 〃 | `manage` | 읽기 | |
+| getAutoRunsByIdsAction (221) | 〃 | `manage` | 안 함(화면) | 화면 다시 그리기용 |
+
+### 4-10. 넘긴 일 (8) — `src/actions/ai-handoffs.ts`, 가드 = 보기 + `reply`(:42-51)
+
+| 액션 (줄) | 위험 | 메모 |
+| --- | --- | --- |
+| listHandoffs (99) · getHandoff (111) | 읽기 | 지금은 개수만 씀 → 목록 · 한 건까지 |
+| claimHandoff (126) · closeHandoff (162) · undoCloseHandoff (187) | 낮음 | |
+| takeOverHandoff (146) | 중간 | 남이 맡은 것을 가져옴 |
+| sendAndCloseHandoff (228) | 높음 | 손님에게 나감 |
+| markHandoffSeen (203) | 안 함(화면) | 유라가 읽었다고 사람이 본 것이 아님 |
+
+### 4-11. 지식베이스 · 참고 자료 (31)
+
+`src/actions/knowledge-base.ts` 가드(:91) → `canDoKbAction`: 읽기 = 보기, 쓰기 = `reply`, 지우기 = `manage`. 읽기 말고는 지원 보기가 막힌다.
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| listKnowledgeBase (111) · getKnowledgeItem (162) · listKnowledgeCandidates (177) · getHandoffKbSuggestion (903) | knowledge-base.ts | 읽기(마지막은 쓰기) | 읽기 | |
+| endKnowledgeItem (496) · dismissKnowledgeCandidates (656) · undoApproveKnowledgeCandidates (701) · undoDismissKnowledgeCandidates (730) · createCandidateFromHandoff (814) · createKnowledgeTopic (985) | 〃 | 쓰기 | 낮음 | |
+| createKnowledgeItem (396) · updateKnowledgeItem (416) · approveKnowledgeCandidates (586) | 〃 | 쓰기 | 중간 | AI 답장 근거가 바뀜 |
+| approveKnowledgeItem (528) | 〃 | 쓰기 | 높음 | 승인하는 순간 손님 답장에 쓰이기 시작 |
+| deleteKnowledgeItem (560) | 〃 | 지우기(`manage`) | 높음 | 바로 지워짐(:568) |
+| createDefaultKnowledgeTopics (1008) | 〃 | 쓰기 | 안 함(화면) | 처음 설정용 |
+| getKnowledgeImportStatus (129) · listKnowledgeImportJobs (173) · getKnowledgeImportJob (186) | knowledge-import.ts | 보기 | 읽기 | |
+| runBeds24ImportNow (242) | 〃 | `manage` | 중간 | Beds24 크레딧 |
+| dismissImportedDifference (304) | 〃 | `reply` | 낮음 | |
+| listReferenceSources (137) | knowledge-reference.ts | 보기 | 읽기 | |
+| getReferenceSourceDetail (37) | knowledge-reference-detail.ts | 보기 | 읽기 | |
+| refreshReferenceNow (334) · setReferenceRefreshMode (361) · reportReferenceMask (408) | knowledge-reference.ts | `manage` · `reply` | 낮음 | |
+| addReferenceLink (280) · resolveReferenceMaskReport (449) | 〃 | `manage` | 중간 | 바깥 페이지를 읽어 옴 |
+| deleteReferenceSource (380) | 〃 | `manage` | 높음 | 파일 · 조각까지 바로 지워짐 |
+| createReferenceUploadUrl (174) · finalizeReferenceUpload (227) | 〃 | `manage` | 안 함(사진) | 파일 올리기 |
+
+### 4-12. 방 비밀번호 (5) — `src/actions/room-access-codes.ts`
+
+| 액션 (줄) | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| listRoomAccessCodes (61) | 보기 | 읽기 | 있음 · 없음 · 끝 2자리만 |
+| assignRoomAccessCode (110) | 보기 + (`manage` 또는 `property_info.edit`) | 중간 | 번호 값은 다루지 않고 연결만 |
+| deleteRoomAccessCode (144) | 〃 | 높음 | 바로 지워짐 |
+| saveRoomAccessCode (86) · revealRoomAccessCode (165) | 〃 | 안 함(비밀) | 번호를 채팅에 치거나 보이게 됨 |
+
+### 4-13. AI 설정 (14) — `src/actions/ai-setup.ts`
+
+| 액션 (줄) | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| getAiSetupState (222) · getAiSettingsPage (227) · getPastConversationImport (404) · estimatePastConversations (371) · getAiTestQuestions (418) | 보기 · `manage` | 읽기 | |
+| cancelPastConversationImport (409) | `manage` | 낮음 | 멈추는 방향 |
+| setAiPaused (349) | 멈춤 = `reply`, 다시 = `manage` | 중간 | **멈춤만** 유라가 한다. 다시 켜기는 안 함(금지) |
+| startPastConversationImport (382) | `manage` | 높음 | AI 비용이 듦 |
+| signAiConsents (236) · revokeAiConsent (260) | `manage`, 지원 보기 막힘 | 안 함(금지) | 법적 동의는 사람이 직접 |
+| saveAiSetupProfile (281) · setAiSetupStep (310) · finishAiSetup (328) | `manage` | 안 함(금지) | 유라가 자기 설정을 바꾸지 않는다 |
+| askAiTest (423) | `reply` | 안 함(화면) | 유라가 유라를 시험할 일이 없음 |
+
+### 4-14. 청소 배정 (28)
+
+따로 적지 않으면 가드 `assigner()`(`src/actions/cleaning-assign-guards.ts:40`) = 세션 + 회사 + `cleaning.assign`.
+
+| 액션 (줄) | 파일 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| loadOpenCountsForMonth (603) · previewMonthSuggestions (615) · loadPersonShiftForPanel (691) | src/app/admin/cleaning-assign/actions.ts | 읽기 | |
+| toggleApplicationForUser (162) | src/actions/cleaning-assign-shift.ts | 낮음 | |
+| addApplicantForDay (220) · setDayStartTime (245) · saveFlagThreshold (726) · saveFixedStaff (743) · saveStaffProfile (792) · saveRoomHeadcount (852) · saveMyMainProperties (878) | …/cleaning-assign/actions.ts | 낮음 | |
+| assignToRoom (29) · unassignFromRoom (92) | src/actions/cleaning-assign-room.ts | 중간 | 직원에게 알림. 서로가 되돌리기 |
+| resolveCancelRequest (116) | cleaning-assign-shift.ts | 중간 | |
+| reassignRooms (63) | …/cleaning-assign/actions.ts | 중간 | + `cleaning.assign_swap`(:69) |
+| addRoomForDay (297) · holdRoom (399) · releaseHold (515) | 〃 | 중간 | 미룸은 배정 · 청소 기록까지 지움 |
+| saveWorkCondition (34) · saveMemberHomeSite (111) | …/work-condition-actions.ts | 중간 | `work_conditions.manage` |
+| cancelPersonDay (35) | cleaning-assign-shift.ts | 높음 | 그날 배정이 모두 지워짐 |
+| applyDaySuggestions (163) · applyMonthSuggestions (639) | …/cleaning-assign/actions.ts | 높음 | 한 번에 여러 명 배정 + 알림. 건수를 카드에 |
+| deleteSiteWorkConditions (84) | …/work-condition-actions.ts | 높음 | 바로 지워짐 |
+| saveAssignRules (706) · answerTraineeCheck (833) | …/cleaning-assign/actions.ts | 안 함(화면) | 입력이 복잡한 화면 전용 |
+| exportCompareWorkbook / Report (90 / 102) | …/compare/actions.ts | 안 함(파일) | |
+
+### 4-15. 청소 기록 · 내 근무 (15)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| fetchAdminCleaningHistory (96) | src/app/admin/cleaning/actions.ts | **C** 만(:103) | 읽기 | lib `getAdminCleaningHistory` 로. 전용 키 없음(§5-4) |
+| forceCompleteCleaningSession (323) | 〃 | C + `cleaning.force_complete` | 중간 | |
+| undoForceCompleteCleaningSession (541) | 〃 | 〃 | 낮음 | |
+| exportCleaningHistoryWorkbook / Report (204 / 228) | 〃 | C 만 | 안 함(파일) | |
+| startCleaningSession (40) · cancelCleaningSession (79) · completeCleaningSession (166) | src/app/mobile/cleaning/actions.ts | **D** · `cleaning.work` | 중간 | 현장에서 하는 일 — 유라가 대신 누를지 §9 질문 9. lib `cleaning-session-ops.ts` 로 |
+| closeStaleCleaningSession (188) | 〃 | D | 낮음 | |
+| toggleMyShift (47) · requestShiftCancel (84) | src/app/mobile/shift/actions.ts | A · `cleaning.work` | 낮음 | 본인 것 |
+| startMyRoom (32) · finishMyRoom (88) | src/app/mobile/shift/today/actions.ts | A · `cleaning.work` | 중간 | 방 상태가 손님 입실 판단에 쓰임(§9 질문 9) |
+| closeStaleMyRoom (100) · undoFinishMyRoom (108) | 〃 | 〃 | 낮음 | |
+
+### 4-16. 린넨 반납 (7)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| createLinenReturnRecord (48) | src/app/mobile/linen-return/new/actions.ts | **D** · 로그인 + 회사 | 낮음 | 사진 없이 되는지 확인 필요. 안 되면 안 함(사진) |
+| updateAdminLinenRecord (143) | src/app/admin/linen-return/actions.ts | **C** + (본인 또는 `linen.manage`) | 중간 | 사진 칸은 빼고 |
+| updateLinenReturnRecord (121) | src/app/mobile/linen-return/record/[id]/actions.ts | **D** | 중간 | 위와 같은 일 — 하나만 도구로 |
+| deleteAdminLinenRecord (248) · deleteLinenReturnRecord (80) | 위 두 파일 | C · D | 높음 | 바로 지워짐 |
+| exportLinenReturnWorkbook / Report (445 / 472) | admin | C 만 | 안 함(파일) | |
+
+### 4-17. 수리 (4)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| createMaintenanceReport (16) | src/app/mobile/maintenance/new/actions.ts | **D** · 로그인만 | 낮음 | lib `src/lib/maintenance-create.ts` 로. 긴급이면 알림이 감 → 카드에 |
+| applyMaintenanceException (37) | src/app/admin/maintenance/actions.ts | **C** + `maintenance_status_change` | 중간 | 억지로 끝냄 · 없던 일로 |
+| updateMaintenanceHandling (60) | src/app/mobile/requests/maintenance/actions.ts | A · `canHandleMaintenance`(DB) | 중간 | 회사 확인이 빠져 있음(§5-4) |
+| deleteMaintenanceReportById (110) | admin | C → 공용 삭제 | 높음 | 아래 §4-20 과 같은 일 |
+
+### 4-18. 분실물 (8)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| createLostItem (16) | src/app/mobile/lost-found/new/actions.ts | **D** · 로그인만 | 낮음 | lib `src/lib/lost-item-create.ts` 로 |
+| extendLostItemStorage (206) · restoreLostItem (345) | src/app/admin/lost-found/actions.ts | **C** + `lost_found.handle` | 낮음 | |
+| returnLostItem (98) · disposeLostItem (155) · correctLostItemStatus (269) | 〃 | 〃 | 중간 | 알림이 감. 되돌리기 `restoreLostItem` |
+| updateLostItemHandling (72) | src/app/mobile/requests/lost-found/actions.ts | A · `lost_found.handle` | 중간 | 사진 칸은 빼고 |
+| deleteLostItemById (408) | admin | C → 공용 삭제 | 높음 | |
+
+### 4-19. 주문 (10)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| canCurrentUserProcessOrders (72) | src/actions/orders.ts | 세션 | 읽기 | |
+| updateOrderDeliveryDate (302) | 〃 | A · `canProcessOrders`(DB `order_processor`) | 낮음 | |
+| updateOrderRequestStatus (111) | 〃 | 〃 | 중간 | 사는 일 — 돌려보내면 알림 |
+| reopenOrder (286) | src/app/admin/orders/actions.ts | **C** + `canProcessOrders` | 낮음 | |
+| rejectOrder (231) · correctOrderStatus (335) · editOrder (417) | 〃 | 〃 | 중간 | 품목 · 수량 = 돈 |
+| createOrderRequest (45) | src/app/mobile/orders/new/actions.ts | **D** · 로그인 + 회사 | 낮음 | lib 본체 필요(확인 필요) |
+| exportOrdersWorkbook / Report (124 / 149) | admin | C 만 | 안 함(파일) | |
+
+### 4-20. 요청 삭제 (3) — `src/actions/request-delete.ts`
+
+| 액션 (줄) | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| deleteLostItem (149) · deleteMaintenanceReport (153) · deleteOrderRequest (157) | A · 본인 또는 `request.delete_any`, 주문은 상태 잠금 | 높음 | 기록 + 사진까지 바로 지워짐 |
+
+### 4-21. 고객 불만 · 리뷰 (19)
+
+`src/actions/complaints.ts` 는 세션 + 회사만 보고, 실제 판정은 `src/lib/complaints.ts` 가 한다(막히면 `forbidden` 예외).
+
+| 액션 (줄) | 파일 | 권한(lib) | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| createComplaintAction (123) · updateComplaintAction (158) | src/actions/complaints.ts | `complaint.write` · 본인 또는 관리 | 낮음 | `FormData` 입력 → lib `createComplaint` 등으로 |
+| resolveComplaintAction (202) · reopenComplaintAction (220) | 〃 | 상태 바꾸기 권한 | 낮음 | 서로가 되돌리기 |
+| createComplaintCommentAction (238) · updateComplaintCommentAction (272) | 〃 | `complaint.comment` · 본인 | 낮음 | |
+| convertReviewToComplaintAction (314) | 〃 | `complaint.write` | 낮음 | |
+| convertReviewAction (32) · createManualComplaintAction (89) | src/app/admin/complaints/actions.ts | `complaint.write` | 낮음 | 첫째는 위와 같은 일 — 하나만 도구로 |
+| deleteComplaintAction (187) · deleteComplaintCommentAction (288) | src/actions/complaints.ts | 지우기 권한 | 높음 | 바로 지워짐 |
+| uploadComplaintImageAction (86) · uploadComplaintCommentImageAction (104) · uploadManualComplaintImageAction (148) | 두 파일 | | 안 함(사진) | |
+| translateReviewPartAction (363) · translateReviewAction (173) | 두 파일 | 세션(+회사)만 | 안 함(화면) | 유라가 직접 번역. 가드가 넓다(§5-4) |
+| exportComplaintsWorkbook / Report (373 / 391) | …/export-actions.ts | B + `complaint.manage` | 안 함(파일) | |
+| syncReviewsNowStep (56) | src/app/mobile/complaints/review-sync-actions.ts | `complaint.write` | 안 함(화면) | 여러 번 이어 불러야 하는 단계형 + Beds24 크레딧 |
+
+### 4-22. 근태 · 연차 · 교통비 · 근태 설정 (61)
+
+관리자 근태(`src/app/admin/attendance/actions.ts`)는 가드 A 이고 판정은 `attendanceCan(…, 키)` — **DB 를 다시 읽는다.**
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| loadAdminTransportDetail (2647) | admin/attendance/actions.ts | A · `transport.manage` | 읽기 | 영수증 사진 주소는 로더가 뺀다 |
+| loadSessionAuditTrail (2974) | 〃 | A · `attendance.manage` | 읽기 | |
+| restoreAttendanceSession (1228) | 〃 | 〃 | 낮음 | |
+| approveCorrectionRequest (236) · rejectCorrectionRequest (521) · createManualAttendanceSession (871) · updateAttendanceSessionAdmin (1001) · invalidateAttendanceSession (1157) | 〃 | A · `attendance.manage`(남의 처리 이어받기는 `attendance.correction_takeover`) | 중간 | 급여 계산의 근거가 바뀜 → 전 → 후에 시각을 그대로 |
+| setTransportReportReview (1930) | 〃 | A · `transport.manage` | 중간 | 돈(교통비) |
+| createAttendanceAllowance (2490) · cancelAttendanceAllowance (2577) | 〃 | A · `payroll.manage` | 중간 | 돈. 마감한 달이면 막힘 |
+| finalizeAttendanceMonth (1327) · reopenAttendanceMonth (1398) | 〃 | A · `payroll.manage` | 높음 | 월 마감 · 다시 열기 |
+| setHourlyRate (2137) · setEmploymentType (2315) | 〃 | A · `wages.manage`(둘째는 DB 함수 `apply_employment_type_change`) | 높음 | 돈. 계산 방식 자체는 손대지 않음 |
+| exportMonthlyPayrollWorkbook / Report (1473 / 1812) · exportUserPayrollWorkbook / Report (1777 / 1793) | 〃 | A · `payroll.view` | 안 함(파일) | 급여 금액이 파일로 나감 |
+| exportMonthlyTransportWorkbook / Report (2866 / 2913) · exportAttendanceWagesWorkbook / Report (3230 / 3252) | 〃 | A · `transport.manage` · `wages.manage` | 안 함(파일) | |
+| refreshAdminTransportReceiptUrlsAction (2713) | 〃 | A · `transport.manage` | 안 함(화면) | |
+| loadLeaveApprovalDetail (16) · loadApplicantLeaveSummary (25) | admin/attendance/leave/detail-actions.ts | 세션 + lib(`leave.approve` 또는 본인) | 읽기 | |
+| loadAdminAttendanceRoster (34) | admin/attendance/roster/actions.ts | `admin_web.access`(:40) | 읽기 | 「오늘 누가 나왔어」. lib 에는 가드 없음(§5-4) |
+| confirmEmployeeLeaveBaselineAction (192) | admin/attendance/leave/actions.ts | **C** + `leave.approve`, 자기 것 안 됨 | 낮음 | |
+| approveLeaveRequestAction (80) · rejectLeaveRequestAction (112) · cancelApprovedLeaveAction (131) · createAdminLeaveRequestAction (142) · saveEmployeeLeaveBaselineAction (170) | 〃 | **C** + lib `leave.approve` | 중간 | lib 본체(`approveLeaveRequestForApprover` 등)로. 승인은 화면처럼 「꾹」 |
+| exportLeaveLedgerWorkbook / Report (299 / 322) · exportLeaveBalanceWorkbook / Report (393 / 420) | 〃 | C + `leave.approve` | 안 함(파일) | |
+| getCorrectionStartReference (765) | mobile/attendance/actions.ts | A · 본인 | 읽기 | |
+| cancelAttendanceCorrectionRequest (699) · createAttendanceCorrectionRequest (805) | 〃 | A · 본인 | 낮음 | 사진 없이 |
+| startBreak (555) · endBreak (596) · respondOpenSessionReminder (1035) | 〃 | A · 본인 | 중간 | 급여 근거. 현장에서 하는 일(§9 질문 9) |
+| submitAttendanceScan (151) | 〃 | A · 본인 | 안 함(금지) | QR · 위치 · 기기 증명이 입력. 대신 찍으면 부정 출근 |
+| setAnnualLeaveBaselineAction (38) · submitLeaveRequestAction (89) · cancelLeaveRequestAction (230) · deleteLeaveRequestDraftAction (255) | mobile/attendance/leave/actions.ts | A · 본인 | 낮음 | 신청하면 승인하는 사람에게 알림 |
+| createTransportItemAction (162) · updateTransportItemAction (404) · deleteTransportItemAction (479) · deleteTransportItemImageAction (626) | mobile/attendance/transport/actions.ts | A · 본인(추정 — 확인 필요) | 낮음 | |
+| submitTransportReportAction (720) | 〃 | 〃 | 중간 | 돈 청구가 올라감 |
+| addTransportItemImageAction (553) · refreshTransportReceiptUrlsAction (688) | 〃 | 〃 | 안 함(사진 · 화면) | |
+| saveAttendanceSiteSettings (41) · revokeAttendanceTrustedDevice (148) · setAttendanceSiteActiveAction (212) · saveEarlyClockInSettings (249) | admin/settings/attendance/actions.ts | **C + D** · `attendance.settings` | 중간 | lib 본체로 |
+| deleteAttendanceSiteAction (193) | 〃 | 〃 | 높음 | |
+| issueAttendanceSiteQr (106) | 〃 | 〃 | 안 함(금지) | 옛 QR 이 바로 못 쓰게 됨 — 현장 출근이 막힘 |
+
+### 4-23. 급여 (22) — `src/actions/payroll-*.ts`, 가드 A + `attendanceCan`
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| previewPayrollCarryOver (132) | payroll-carry-over.ts | `payroll.manage` | 읽기 | |
+| undoPayrollCarryOver (191) | 〃 | 〃 | 낮음 | |
+| setAccountantSent (489) | payroll-approval.ts | `payroll.manage` | 낮음 | 표시만 |
+| runPayrollCarryOver (140) | payroll-carry-over.ts | `payroll.manage` | 중간 | 입력값이 한 번에 바뀜. 되돌리기 있음 |
+| cancelPayrollApprovalRequest (271) | payroll-approval.ts | `payroll.manage` | 중간 | |
+| requestPayrollApproval (201) · returnPayroll (347) · setPaymentChecks (388) | 〃 | `payroll.manage` · 결재자 | 높음 | 달이 잠김 · 지급 기록 |
+| savePayrollMonthInput (107) | payroll-month-inputs.ts | `payroll.manage` | 높음 | 돈 |
+| saveMemberPayrollSetting (50) | payroll-settings.ts | `wages.manage` | 높음 | 세금 · 지급 방법 |
+| saveOrgPayrollSettings (178) | 〃 | `payroll.manage` | 높음 | **결재자 바꾸기 칸은 유라가 안 건드린다**(금지, 어드민만 :226) |
+| approvePayroll (287) · undoPayrollApproval (321) | payroll-approval.ts | `payroll.approve` + 정해진 결재자 본인 | 안 함(금지) | 결재는 그 사람 본인이 하는 일 |
+| getMemberBank (140) · saveMemberBank (153) · confirmMemberBank (206) | payroll-bank.ts | 본인 또는 `payroll.view` · `payroll.manage` | 안 함(금지) | 계좌 번호가 대화에 남음 · 급여 보낼 곳이 바뀜 |
+| exportPayrollBookWorkbook / Report (91 / 104) · exportTaxAccountantWorkbook / Report (126 / 138) · exportPayslipsWorkbook / Report (172 / 184) | payroll-exports.ts | `payroll.view` | 안 함(금지) | 모두의 급여가 파일로 나감 — 화면 링크만 |
+
+급여 읽기(요약)는 가드가 안에 있는 입구만 쓴다: `getPayrollPrep`(`src/lib/payroll-prep-server.ts:142`) · `getAdminAttendancePayroll`. 사람별 금액을 채팅에 어디까지 보일지는 §9 질문 8.
+
+### 4-24. 사람 · 단계 · 서류 · 계정 · 초대 (22)
+
+| 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| updateAccountLanguage (299) · updateBottomNavTabs (325) | src/app/account/actions.ts | 본인 | 낮음 | |
+| updateAccountProfile (166) | 〃 | **D** · 본인(추정) | 중간 | 개인 정보. lib 본체 필요 |
+| unlockMemberLogin (201) | src/actions/users.ts | `user.manage` + 보호 대상 | 중간 | |
+| setMobileInviteActive (42) · deleteMobileInviteCode (50) | src/app/mobile/users/actions.ts | `user.manage` + 내 아래 단계만 | 중간 | |
+| createMobileInviteCode (25) | 〃 | 〃 | 높음 | **스태프 단계 코드만.** 어드민 · 매니저 단계 코드는 안 함(금지) |
+| setMemberStatus (250) · deleteMember (327) | src/actions/users.ts | `user.manage` | 안 함(금지) | 로그인 막기 · 계정까지 지워짐 |
+| changeMemberTier (18) | src/actions/member-tier.ts | B + DB 함수 `change_member_tier` | 안 함(금지) | 유라가 권한을 올려 주는 길이 됨 |
+| deleteAccount (54) | src/app/account/actions.ts | 본인 | 안 함(금지) | 되돌릴 수 없음 |
+| readIdCard (61) · submitIdCard (125) · reviewIdDocument (242) | src/app/account/id-card/actions.ts | 본인 · `staff_documents.view` + `user.manage` | 안 함(금지) | 재류카드 — 사진 + 개인 정보 + 실물과 맞춰 보기 |
+| saveStaffIdDocumentByAdmin (102) | src/actions/staff-documents.ts | 〃 | 안 함(금지) | |
+| prepareStaffIdUpload (69) · discardStaffIdUpload (207) | 〃 | 〃 | 안 함(사진) | |
+| recordIdDocumentPrint (12) | src/app/account/id-card/print/actions.ts | 〃 | 안 함(화면) | |
+| createInviteCode (36) · deactivateInviteCode (63) · activateInviteCode (67) · deleteInviteCode (71) | src/app/admin/settings/actions.ts | D · `user.manage` | 안 함(대체) | 위 모바일 3개가 같은 일을 결과값으로 돌려줌 |
+
+### 4-25. 채용 (6) — `src/app/admin/recruit/actions.ts`, 가드 C + 기능 스위치 `recruit`
+
+| 액션 (줄) | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| setApplicationStatus (142) · saveApplicationNote (217) | `job_application.triage` | 낮음 | lib 본체로 |
+| deleteApplication (280) | `job_application.delete`(어드민만) | 높음 | 지원서 + 이력서 파일까지 |
+| openApplicationResume (343) | `job_application.read` | 안 함(비밀) | 이력서 주소 — 화면에서 열기 |
+| exportRecruitWorkbook / Report (485 / 510) | 〃 | 안 함(파일) | |
+
+### 4-26. 할 일 · 업무일지 (76)
+
+공통: 세션 + 기능 스위치 `tasks`(업무일지는 `work_report`). 대상은 RLS 로 참여자에게만 읽힌다. 고치기 · 지우기는 쓴 사람 · 프로젝트 주인 · `task.manage_any`(`src/lib/tasks.ts:264,289,303`).
+
+| 액션 (줄) | 파일 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| generateConsoleReport (1779) · getConsoleTaskDetail (1789) · getConsoleProjectDetail (1803) | src/app/admin/tasks/actions.ts | 읽기 | 결과값을 돌려주는 형태 — **쓰기의 첫 대상** |
+| createConsoleTask (221) · setConsoleTaskStatus (557) · toggleConsoleComplete (628) · skipConsoleOccurrence (669) · unskipConsoleOccurrence (699) · updateConsoleTaskCore (725) · rescheduleConsoleTask (912) · shareConsoleTask (1100) · addConsoleNote (1232) · deleteConsoleTask (1282) · restoreConsoleTask (1304) · leaveConsoleTask (1334) · restoreConsoleTasks (1571) · moveConsoleToToday (1610) · moveConsoleToTomorrow (1652) · moveConsoleToInbox (1687) · createConsoleProject (1709) · addConsoleProjectSection (1844) · renameConsoleProjectSection (1865) · inviteConsoleProjectMembers (1941) | 〃 | 낮음 | 지우기는 되살릴 수 있음(할 일만의 예외 규칙) |
+| rescheduleConsoleOverdue (1012) · dismissConsoleOverdue (1059) · bulkDeleteConsoleTasks (1472) · deleteConsoleProjectSection (1891) · removeConsoleProjectMember (1990) | 〃 | 중간 | 한 번에 여러 개 · 되돌리기 없음 |
+| deleteConsoleProject (2024) | 〃 | 중간 | 안의 할 일이 같이 지워지는지 **확인 필요** — 그렇다면 높음 |
+| reorderConsoleTasks (1397) · reorderConsoleDateTasks (1424) | 〃 | 안 함(화면) | 끌어서 순서 바꾸기 |
+| setTaskProgress (860) · restoreTaskToProject (515) | src/app/mobile/tasks/[id]/actions.ts | 낮음 | 콘솔에 없는 둘 |
+| rescheduleOverdueTo (147) · dismissOverdueTasks (188) · skipOccurrenceOn (237) · unskipOccurrenceOn (261) · updateTaskCore (312) · moveTaskToInbox (487) · moveTaskToToday (608) · moveTaskToTomorrow (639) · completeTask (676) · reopenTask (785) · shareTaskWithUsers (921) · removeTaskParticipant (993) · deleteTask (1062) · restoreTask (1085) · deleteTasksInList (1173) · restoreTasksInList (1222) · reorderTasks (1271) · reorderDateTasks (1308) · addTaskUpdate (1359) | 〃 | 안 함(대체) | `redirect()` 가 43곳. 콘솔 액션이 같은 일을 함 |
+| quickCreateTask (24) · quickCreateTodayTask (71) · quickCreateTomorrowTask (122) · createTask (174) | src/app/mobile/tasks/new/actions.ts | 안 함(대체) | `createConsoleTask` |
+| leaveProject (427) | src/app/mobile/tasks/projects/actions.ts | 낮음 | 콘솔에 없음 → lib 본체로 |
+| createProject (80) · deleteProject (152) · addProjectSection (179) · renameProjectSection (209) · deleteProjectSection (232) · removeProjectMember (394) · inviteProjectMembers (341) | 〃 | 안 함(대체) | 콘솔 액션 |
+| reorderProjectSections (299) | 〃 | 안 함(화면) | |
+| fetchPickerBuildings (159) · fetchPickerRooms (218) | src/actions/task-context.ts | 읽기 | 세션만 |
+| fetchRoomReservations (284) · searchReservations (425) | 〃 | 안 함(대체) | **세션만 보고 서비스 키로 예약을 읽는다**(확인함). 유라는 권한을 보는 `find_reservations` 를 쓴다(§5-4) |
+| generateDailyReport (109) | src/actions/task-report.ts | 읽기 | `can_generate_report` + `work_report` |
+| sendDailyReportToSlack (243) | 〃 | 중간 | Slack 으로 나감. 되돌리기 없음 |
+| getReportSchedule (105) · listReportSchedules (123) | src/actions/task-report-schedule.ts | 읽기 | 본인 것 |
+| cancelDailyReportSchedule (227) | 〃 | 낮음 | |
+| scheduleDailyReport (142) · sendDailyReportNow (264) | 〃 | 중간 | Slack 으로 나감 |
+
+### 4-27. 게시판 · 공지 · 제안함 · 버그 신고 (38)
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| searchMentions (251) | src/app/mobile/board/[id]/actions.ts | 세션 | 읽기 | |
+| loadMoreBoardPosts (14) | src/app/mobile/board/actions.ts | 세션 | 읽기 | |
+| addBoardComment (134) · deleteBoardComment (307) · restoreBoardComment (361) · toggleBoardReaction (423) · pinBoardPost (500) · unpinBoardPost (504) · updateBoardPost (520) | …/board/[id]/actions.ts | 세션 · 쓴 사람 · `board.manage` · `board.edit_any` | 낮음 | 댓글은 그 사람 이름으로 올라감 |
+| deleteBoardPost (622) | 〃 | 쓴 사람 또는 `board.manage` | 중간 | 게시글은 지워도 기록이 남는 예외 규칙. 되살리기 액션은 확인 필요 |
+| createBoardPost (32) | src/app/mobile/board/compose/actions.ts | 세션 | 중간 | **모두에게 알림**(:92) |
+| reportBoardContent (83) · withdrawBoardReport (157) · blockBoardUser (203) · unblockBoardUser (232) | src/actions/board-moderation.ts | 세션 | 낮음 | |
+| resolveBoardReport (254) | 〃 | `board.moderate` | 중간 | |
+| markBoardPostRead (102) · getBoardAttachmentDownloadUrl (264) | …/board/[id]/actions.ts | 세션 | 안 함(화면) | 유라가 읽어도 「읽음」으로 치지 않는다 |
+| getAnnouncementReadStatusConsole (902) · countAnnouncementRecipients (954) | src/app/admin/announcements/actions.ts | 관리 · 작성 권한 | 읽기 | 둘째는 보내기 전 카드에 쓸 숫자 |
+| saveAnnouncementConsole (479) · setAnnouncementStatusConsole (752) | 〃 | `announcement.create` · `announcement.manage` | 중간 | 받는 사람 모두에게 알림 · 팝업. **받는 사람 수를 카드에** |
+| deleteAnnouncementConsole (839) | 〃 | 관리 권한 | 높음 | 사진까지 바로 지워짐 |
+| deleteAnnouncement (308) | 〃 | D | 안 함(대체) | 위 콘솔 액션 |
+| cleanupAnnouncementImagePaths (236) | 〃 | | 안 함(화면) | |
+| dismissPopupForWeek (8) | src/app/announcements/popup-actions.ts | 본인 | 안 함(화면) | |
+| createStaffSuggestion (140) · updateStaffSuggestion (276) | src/app/mobile/suggestions/actions.ts | 세션 · 쓴 사람(추정) | 낮음 | D 형태 → lib 본체. **익명 제안은 유라로 쓰지 않는다**(§9 질문 3) |
+| createStaffSuggestionComment (539) · updateStaffSuggestionComment (604) · deleteStaffSuggestionComment (659) · updateStaffSuggestionStatus (732) | 〃 | 참여자 · 받는 사람 · `suggestion.manage_any` | 낮음 | |
+| deleteStaffSuggestion (447) | 〃 | 쓴 사람 또는 `suggestion.manage_any`(추정) | 중간 | |
+| createBugReportAction (88) · updateBugReportAction (111) · deleteBugReportAction (132) · setBugReportStatus (148) | src/app/mobile/bugs/actions.ts | 세션 · 본인 · `bug.review` | 낮음 | 「이거 안 돼요」를 신고로 — 유라에 잘 맞음 |
+| uploadBugReportImageAction (70) | 〃 | 세션 | 안 함(사진) | |
+
+### 4-28. 알림 · 알림 설정 · 받는 곳 · Slack (49)
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| loadOlderNotifications (37) · getNotificationIncident (69) · getNotificationFollowId (74) · getNotificationBadge (79) | src/actions/notifications.ts | 본인 | 읽기 | 「내 알림 뭐 왔어」 |
+| markNotificationAsRead (41) · markNotificationsAsRead (46) · markNotificationsAsUnread (51) · markAllNotificationsRead (59) · markAllNotificationsReadWithUndo (64) | 〃 | 본인 | 낮음 | |
+| deleteNotifications (55) | 〃 | 본인 | 중간 | 되돌리기 없음 |
+| getAdminNotifications (65) | src/app/admin/notification-actions.ts | 세션 | 읽기 | |
+| markAllAdminNotificationsRead (138) | 〃 | 세션 | 낮음 | |
+| getNativeNotificationSettings (101) | src/actions/notification-settings.ts | 본인 | 읽기 | |
+| saveNotificationPreference (43) · saveNotificationReservationFilter (49) · saveNotificationQuietHours (53) · saveNotificationDeliveryStyle (59) · saveNotificationMute (106) · saveNotificationAlertStyle (110) · followNotificationTarget (65) · unfollowNotificationTarget (71) | 〃 | 본인(추정) | 낮음 | 내 알림만 바뀜 |
+| saveNotificationOrgWideSettings (75) · saveNotificationCompanySettings (81) | 〃 | `automation.manage` | 중간 | 모든 직원의 알림 |
+| saveNotificationOffHoursRecipients (88) | 〃 | `automation.manage` | 높음 | 밤에 체크인 급한 호출이 누구에게 가는가 |
+| acknowledgeNotificationIncident (94) | 〃 | 세션(추정) | 안 함(금지) | 「내가 봤다」는 사람이 실제로 본 것이어야 함 |
+| listPushDevices (54) | src/actions/push-subscriptions.ts | 본인 | 읽기 | |
+| savePushSubscription (33) · removePushSubscription (40) · getPushSubscriptionState (47) · updatePushDevice (58) · removePushDevice (68) | 〃 | 본인 | 안 함(화면) | 브라우저 · 기기 값이 입력 |
+| loadNotificationChannelSettings (187) | src/actions/notification-channels.ts | B + `integrations.read` | 읽기 | |
+| registerNotificationChannel (275) · removeNotificationChannel (342) · discardChannelSlot (376) · setChannelEvent (410) · saveChannelEventOptions (456) · enableChannelEvent (546) · saveChannelOptions (587) · applyChannelBundle (625) | 〃 | `integrations.manage` | 중간 | 바깥으로 나가는 범위가 바뀜 |
+| getSlackIntegrationStatus (79) · listSlackChannels (140) | src/actions/slack-integration.ts | `integrations.read` · `manage` | 읽기 | |
+| recheckSlackTarget (264) | 〃 | `integrations.manage` | 낮음 | |
+| testSlackConnection (120) · testSlackTarget (131) · setSlackTargetChannel (198) | 〃 | 〃 | 중간 | 시험 글이 실제로 올라감 |
+| createSlackChannel (156) | 〃 | 〃 | 높음 | 바깥 작업 공간에 채널이 생김. 되돌리기 없음 |
+| saveSlackWebhook (91) · disconnectSlack (301) | 〃 | 〃 | 안 함(금지) | 비밀값이 대화에 실림 · 모든 Slack 알림이 멈춤 |
+
+받는 곳은 Slack 말고도 늘어난다(메신저 · 다른 AI — 메모). 이 묶음의 도구는 「Slack」이 아니라 「받는 곳」 이름으로 만든다.
+
+### 4-29. 회사 설정 — 건물 (7) — `src/app/admin/settings/properties/actions.ts`, 가드 B + `property_info.edit`(:71)
+
+| 액션 (줄) | 위험 | 메모 |
+| --- | --- | --- |
+| saveBuildingAction (147) · createBuildingAction (173) · setBuildingArchivedAction (329) · linkPropertyAction (369) · applyAutoLinkAction (402) | 중간 | 캘린더 · 청소 대상이 엮이는 곳. 건물 이름은 데이터 — 카드에서도 `localizeBuildingName()` |
+| reorderBuildingsAction (266) | 안 함(화면) | |
+| regenerateGuestLinkAction (452) | 안 함(금지) | 이미 손님에게 보낸 링크가 깨짐(어드민만 :454) |
+
+### 4-30. 유라 자신 (11) — `src/actions/yura-chat.ts`
+
+| 액션 (줄) | 위험 | 메모 |
+| --- | --- | --- |
+| listYuraConversationsAction (88) · getYuraConversationAction (105) · searchYuraConversationsAction (144) · listYuraMemoriesAction (155) · getYuraMemoryEnabledAction (170) | 읽기 | 본인 것만(지원 보기 안 됨). 「지난번에 뭐 물어봤지」 |
+| renameYuraConversationAction (116) · setYuraConversationArchivedAction (124) · setYuraConversationFavoriteAction (131) | 낮음 | |
+| deleteYuraConversationAction (139) · deleteYuraMemoryAction (164) | 안 함(금지) | 유라가 자기 기록을 스스로 지우지 않는다 — 화면에서 |
+| setYuraMemoryEnabledAction (177) | 안 함(금지) | 유라가 자기 설정을 바꾸지 않는다 |
+
+### 4-31. 활동 로그 (5)
+
+| 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
+| --- | --- | --- | --- | --- |
+| listActivityLogsAction (47) · loadActivityDetailExtrasAction (102) | src/actions/activity-log.ts | `activity_log.view`(어드민만) | 읽기 | 「누가 이 예약 바꿨어」 |
+| exportActivityLogWorkbook / Report (63 / 84) | 〃 | 〃 | 안 함(파일) | |
+| redactActivityLogSubjectAction (18) | src/actions/activity-log-redact.ts | 어드민 단계 | 안 함(금지) | 남긴 기록을 지움 |
+
+### 4-32. 운영자 콘솔 · 점검 · 지원 접근 (17)
+
+| 액션 (줄) | 파일 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| createOpsOrganization (118) · renameOpsOrganization (175) · deleteOpsOrganization (199) · setOpsOrganizationFeature (215) · setOpsOrganizationLocale (234) · requestOpsAccess (261) · startOpsSupportView (296) | src/app/ops/console-actions.ts | 안 함(운영자) | 회사 경계를 넘는 조작 |
+| createPlatformNotice (35) · updatePlatformNotice (51) · deletePlatformNotice (69) | src/app/ops/notice-actions.ts | 안 함(운영자) | |
+| addOpsOperator (55) · removeOpsOperator (71) | src/app/ops/operators/actions.ts | 안 함(운영자) | |
+| startServicePause (61) · updateServicePauseMessage (72) · endServicePause (82) | src/app/ops/service-pause/actions.ts | 안 함(운영자) | 서비스 전체가 멈춤 |
+| decideSupportAccess (48) | src/actions/support-access.ts | 안 함(금지) | 바깥 사람에게 회사 데이터를 여는 결정 |
+| closeSupportAccess (74) | 〃 | 중간 | 닫는 방향(안전) — 어드민만 |
+
+유라는 `/ops` 에 뜨지 않는다. 운영자용 유라는 이 계획에 없다.
+
+### 4-33. 로그인 · 가입 · 회사 전환 (15)
+
+| 액션 (줄) | 파일 | 위험 | 메모 |
+| --- | --- | --- | --- |
+| setLocaleCookie (224) · signInWithEmailPassword (240) · signUpWithEmail (329) · resendSignupConfirmation (385) · requestPasswordReset (415) · updatePassword (448) · signInWithGoogle (539) · getNativeGoogleSignInUrl (552) · signOut (560) | src/app/auth/actions.ts | 안 함(로그인) | 비밀번호가 대화에 실리면 안 됨 |
+| previewInviteCode (119) · completeProfile (186) · joinOrganizationWithInviteCode (259) · joinWithInviteCode (294) · submitOnboardingProfile (331) | src/app/onboarding/actions.ts | 안 함(로그인) | 유라는 가입 뒤에만 있다 |
+| switchOrganization (25) | src/actions/organization-switch.ts | 안 함(금지) | 대화 도중 회사가 바뀌면 다음 도구가 다른 회사로 감 |
+
+## 5. 권한
+
+### 5-1. 화면과 같은 판정
+
+- 유라의 도구는 **화면이 부르는 그 액션**(또는 그 액션이 부르는 lib 본체)을 그 사람 세션으로 부른다. 그래서 화면에서 「권한 없음」이면 유라도 「권한 없음」이다.
+- 등록부의 `capability` 는 **미리 거르기**(권한 없는 묶음 · 도구를 모델에 안 보이게) 용도다. 최종 판정이 아니다.
+- 단계와 권한 키(`src/config/capabilities.ts`):
+  - 어드민 = 모든 키(`TIER_CAPABILITIES`, :809)
+  - 매니저 = 32개(`MANAGER_TIER_CAPABILITIES`, :759). **없는 것**: `attendance.manage` · `payroll.view/manage/approve` · `wages.manage` · `transport.manage` · `leave.approve` · `attendance.settings` · `staff_documents.view` · `integrations.read/manage` · `activity_log.view` · `automation.manage` · `guest_messages.manage` · `job_application.delete` · `board.edit_any` · `task.manage_any` · `suggestion.manage_any` · `attendance.correction_takeover`
+  - 스태프 = `cleaning.work` 만. 그 밖에는 본인 것(출퇴근 정정 · 연차 · 교통비 · 근무 신청 · 할 일 · 게시판 · 제안 · 버그 신고 · 내 알림)
+  - 지원 보기 = 민감 키 7개가 빠짐(`SUPPORT_MODE_DENIED_CAPABILITIES`, :844 — 급여 3 · `wages.manage` · `staff_documents.view` · `checkin.documents` · `suggestion.manage_any`)
+- 단계는 세 개뿐이고 같은 단계면 권한이 같다(2026-12-10 결정). 유라 때문에 새 단계 · 새 권한 키를 만들지 않는다.
+
+### 5-2. 권한을 보는 곳이 세 가지
+
+| 보는 곳 | 어디 | 유라가 조심할 점 |
+| --- | --- | --- |
+| 세션의 권한 목록 | 대부분(`session.capabilities.includes`) | 미리 거르기가 그대로 맞는다 |
+| DB 를 다시 읽음 | 근태 · 급여(`attendanceCan`), 주문(`src/lib/order-permissions.ts:9`), 수리 모바일(`src/lib/maintenance-access.ts:8`) | 세션과 결과가 다를 수 있다. 미리 거르기는 넓게 하고, 액션의 결과를 믿는다 |
+| DB 함수 안 | `change_member_tier` · `apply_employment_type_change` 등 | 유라가 미리 알 수 없다. 액션 결과로만 안다 |
+
+→ 그래서 등록부에 `permissionSource` 를 적고, `db` · `rpc` 도구는 「미리 걸러 숨기기」를 하지 않고 **실행해 보고 결과로 답한다.** 「권한 없음」 답은 실패가 아니라 정상 결과다.
+
+### 5-3. 그대로 못 부르는 액션
+
+- 가드 C(`requireAdminSession` — 막히면 `redirect()`) 약 38개 + 연차 · 채용 · 근태 설정, 가드 D(`FormData` + `redirect()`) 모바일 약 10개 + 모바일 할 일 · 제안함 · 근태 설정. 숫자는 조사 값 — 확인 필요.
+- 유라가 부르면 「권한 없음」이 결과가 아니라 예외로 온다 → **부르지 않는다.** 방법은 둘 중 하나:
+  1. 같은 일을 결과값으로 돌려주는 액션이 이미 있으면 그쪽(할 일 콘솔 · 모바일 초대 코드 · 공지 콘솔).
+  2. 없으면 액션이 부르는 lib 본체를 유라 실행부가 부른다. 이때 **액션에 있던 권한 판정을 lib 쪽으로 내려** 화면과 유라가 같은 판정 한 벌을 쓰게 한다(원칙 1). 판정을 복사해 유라 쪽에 한 벌 더 두는 것은 금지.
+- 공용 액션 규칙(CLAUDE.md): 둘 다 부르는 액션은 `src/actions`, 가드는 `forbidden` 결과(`getAdminSessionForApi()`), `redirect()` 금지. 유라 실행부도 이 규칙을 따른다.
+
+### 5-4. 싣기 전에 고쳐야 하는 가드
+
+유라가 부르면 화면보다 넓게 열리는 곳이다. **해당 묶음을 싣기 전에** 고치거나, 의도를 확인한다.
+
+| 곳 | 무엇이 문제인가 | 처리 |
+| --- | --- | --- |
+| `src/actions/task-context.ts:284` `fetchRoomReservations` · `:425` `searchReservations` | 세션 + 회사만 보고 서비스 키로 예약(손님 이름 · 날짜)을 읽는다(이 문서를 쓰며 확인) | 유라 도구로 쓰지 않는다. 화면 쪽 의도는 §9 질문 10 |
+| 가드 없는 lib 읽기 — `annual-leave-admin-server.ts:209 / 500 / 618`, `attendance-roster.ts:98`, `payroll-approval-server.ts:110`, `payroll-bank-server.ts:61 / 79`, `payroll-settings-server.ts:195`, `guest-messages/inbox-server.ts`, `ai-handoffs/server.ts`, `cleaning-assign/data.ts`, `ops-calendar.ts` 의 읽기들 | 부르는 쪽이 판정해야 하는데 유라 로더가 새 「부르는 쪽」이 된다 | 가능하면 가드가 있는 액션 · 입구를 쓴다. 꼭 직접 불러야 하면 `guard: "loader"` 로 적고 권한 없는 경우 테스트를 반드시 둔다 |
+| `src/lib/attendance-sites.ts:66` `listAttendanceSites` | QR 값이 같이 들어 있다(조사 값 — 확인 필요) | 유라에 주지 않는다. 근무지 이름 목록이 필요하면 값 뺀 읽기를 따로 |
+| `saveReservationInternalNoteAction`(`admin/calendar/actions.ts:44`) | `admin_web.access` 만 본다 | 의도 확인 뒤 싣기 |
+| 내보내기 · 이력 중 전용 키 없는 것(주문 · 청소 · 린넨) | 관리 웹에 들어올 수만 있으면 됨 | 유라는 내보내기를 안 쓴다. 읽기는 lib + RLS |
+| `translateReviewAction`(`admin/complaints/actions.ts:174-175`) | 세션만 본다 | 유라는 안 쓴다(§4-21) |
+| `updateMaintenanceHandling`(`mobile/requests/maintenance/actions.ts:63-68`) | 회사 확인(`hasOrganizationContext`)이 빠짐 | 싣기 전에 고친다 |
+
+이 표의 고치기는 「유라 작업」이 아니라 각 영역의 가드 고치기다. 권한에 닿으므로 고칠 때마다 따로 승인을 받는다.
+
+### 5-5. 회사 분리와 지원 보기
+
+- 모든 도구는 세션의 활성 회사에서만 움직인다. 입력으로 회사 번호를 받는 도구는 만들지 않는다.
+- 서비스 키를 쓰는 로더는 **회사 번호를 세션에서만** 가져온다. 모델이 준 값(예약 번호 · 사람 번호)은 「이 회사 것인가」를 다시 확인한다.
+- 대화 도중 회사가 바뀌면(다른 탭에서 전환) 그 대화의 제안은 못 쓰게 되고(§3-6), 유라는 새 회사로 새 대화를 연다.
+- 묶음마다 **다른 회사 테스트**: 회사 A 의 사람이 회사 B 의 번호를 넣어 읽기 · 쓰기 → 모두 「찾을 수 없어요」.
+- 기억(Y3)도 회사끼리 섞이지 않는다 — 이미 그렇게 돼 있다(51b).
+- **지원 보기 세션은 유라 대화의 주인이 될 수 없다**(`getYuraChatAccess`). 쓰기에서 한 번 더 막는다: 제안 만들기 · 「실행」 · 「되돌리기」 세 곳 모두 지원 보기면 거절. 운영자가 고객 회사에서 유라로 무언가를 바꾸는 길은 없다.
+
+### 5-6. 비밀값 — 화면에서만
+
+채팅 글 · 모델 입력 · 대화 기록 · 기억에 남으면 안 되는 값: 체크인 코드(`revealCheckinCode`) · 방 출입 번호(`revealRoomAccessCode` · `getConversationAccessCodes` · `getComposerInserts` 의 코드 칸 · `saveRoomAccessCode`) · 기기 등록 코드(`issueCheckinEnrollmentCode`) · 여권 사진(`openCheckinDocument`) · 계좌 번호 · 재류카드 · 이력서 · Slack 주소와 토큰 · 출근 QR.
+
+- 이런 도구는 **만들지 않는다.** 물어보면 「그 값은 화면에서만 볼 수 있어요」 + 그 화면 링크.
+- 읽기 결과에 섞여 나오는 경우(`getComposerInserts` · `getCheckinStayDetail` · `loadAdminTransportDetail`)는 `secretOutput` 으로 표시하고 로더가 그 칸을 뺀다. 테스트가 「결과에 그 칸이 없다」를 확인한다.
+- 사용자가 채팅에 비밀값을 직접 쳐도 유라는 그것을 저장 도구에 넘기지 않는다(도구가 없다).
+
+### 5-7. 절대 하지 않는 것
+
+도구를 만들지 않고, §7 제외 목록에 `forbidden` · `auth` · `platform` 으로 적는다. 회사 스위치로도 켤 수 없다.
+
+| 무엇 | 왜 |
+| --- | --- |
+| 로그인 · 가입 · 비밀번호 전부(`src/app/auth/actions.ts` · `src/app/onboarding/actions.ts`) | 유라는 로그인 뒤에만 있다. 비밀번호가 대화에 실리면 안 된다 |
+| `switchOrganization` | 다음 도구가 다른 회사로 간다 |
+| `src/app/ops/**` 전부 | 운영자 전용 · 회사 경계를 넘음 |
+| `decideSupportAccess`(승인) | 바깥 사람에게 회사 데이터를 여는 결정 |
+| `changeMemberTier` · `setMemberStatus` · 어드민 · 매니저 단계 초대 코드 | 유라가 권한을 올리는 길이 된다 |
+| `deleteMember` · `deleteAccount` | 되돌릴 수 없다 |
+| `approvePayroll` · `undoPayrollApproval` · 결재자 바꾸기 | 결재는 정해진 그 사람이 직접 하는 일 |
+| 계좌 저장 · 확인 · 원문 읽기 | 급여 보낼 곳 |
+| 재류카드 4개(`readIdCard` · `submitIdCard` · `saveStaffIdDocumentByAdmin` · `reviewIdDocument`) | 사진 · 개인 정보 · 실물과 맞춰 보기 |
+| `saveSlackWebhook` · `disconnectSlack` · 봇 토큰 | 비밀값 · 연결이 끊김 |
+| AI 동의 서명 · 거두기, `setYuraMemoryEnabledAction`, `saveAiSetupProfile`(· 단계 · 마침), `setAiPaused` 로 다시 켜기 | 법적 동의는 사람이 직접. 유라가 자기 설정 · 자기 다시 켜기를 하지 않는다 |
+| 유라 묶음 스위치(§6-1) 바꾸기 | 같은 이유 |
+| `redactActivityLogSubjectAction` | 남긴 기록을 지움 |
+| `submitAttendanceScan` · `acknowledgeNotificationIncident` | 사람이 그 자리에서 직접 한 것이어야 뜻이 있다 |
+| `issueAttendanceSiteQr` · `regenerateGuestLinkAction` | 이미 현장 · 손님에게 나간 것이 바로 못 쓰게 됨 |
+| 급여 파일 내보내기 6개 | 모두의 급여가 파일로 나감 |
+| 급여 **계산 방식** 바꾸기 | 고정 규칙. 유라뿐 아니라 누구도 이 계획으로 건드리지 않는다 |
+
+## 6. 회사 스위치와 「유라로 실행」 표시
+
+### 6-1. 회사 스위치 — 화면
+
+- 자리: **설정 › AI** 탭의 유라 구역(지금 「유라 기억」 스위치가 있는 곳) 아래 「유라가 할 수 있는 일」.
+- 묶음마다 한 줄, 값은 넷 중 하나(스위치 여러 개가 아니라 고르기 하나 — 고르기 버튼은 공용 것):
+
+| 값 | 뜻 |
+| --- | --- |
+| 끔 | 이 묶음은 유라에게 없다 |
+| 보기만 | 읽기 도구만 |
+| 보기 + 바꾸기 | 읽기 + 낮음 · 중간 쓰기 |
+| 보기 + 바꾸기 + 중요한 일 | 높음까지. 켤 때 「손님 · 예약 시스템으로 바로 나가는 일이 포함돼요」 확인 |
+
+- 화면에 보이는 묶음은 도구 묶음 22개 남짓을 **사이드바 용어로 묶은 10개 안팎**(예약 · 판매 / 청소 / 손님 메시지 / 요청 · 불만 / 근태 · 연차 / 급여 / 사람 / 할 일 / 공지 · 게시판 / 설정 · 연결). 낱말은 사이드바 용어를 그대로 쓴다(풀어쓴 말 금지 — 메모).
+- 바꿀 수 있는 사람: `guest_messages.manage`(= `canManageYura`, 지금은 어드민만). 지원 보기 불가. 바꾸면 활동 로그에 남는다.
+- D11 기능 스위치가 꺼진 묶음은 줄 자체가 안 보인다.
+- PC 설정 화면이 먼저. 모바일 설정에 같은 것이 필요한지는 시안 때 정한다(모바일 · 대시보드는 같이 본다 — 메모).
+- 새 화면 문구는 ko · ja · en 함께. **새 사전 키 묶음은 사용자 승인 뒤**(§9 질문 14).
+
+### 6-2. 회사 스위치 — 데이터
+
+- 제안: 새 표 `yura_bundle_settings(organization_id, bundle_key, level, updated_by, updated_at)`. `level` = `off` · `read` · `write` · `high`.
+- **줄이 없으면 등록부의 기본값**(D11 `organization_features` 와 같은 방식 — `src/config/features.ts` 머리말). 새 회사는 표가 비어 있어도 바로 동작한다.
+- RLS: 같은 회사 사람은 읽기, 쓰기는 서버 액션에서만(서비스 키 + 권한 판정). `TRUNCATE` 등 넓은 권한은 주지 않는다.
+- 읽기 실패 때: **쓰기는 닫고, 읽기는 기본값으로**(스위치를 못 읽었다고 손님에게 글이 나가면 안 된다). D11 은 「못 읽으면 켬」이지만 여기는 반대다 — 쓰기는 보안에 가깝다.
+- 판정 자리: 묶음 고르기(§2-3) · 제안 만들기 · 「실행」 — 세 곳 모두.
+- 대안: `ai_org_settings` 에 JSON 칸 하나. 표를 안 늘리지만 묶음별 바꾼 사람 · 시각을 남기기 어렵다 → 새 표를 추천.
+- 한도: 지금 있는 것(회사 보호선 80% · 사람당 하루 50번)을 그대로 쓴다. 높음 쓰기에 「하루 몇 번」을 따로 둘지는 §9 질문 7.
+
+### 6-3. 활동 로그의 「유라로 실행」
+
+**지금**: `buildActivityInsert(entry, actor)` 의 `actor` 는 `{kind:"user", userId, name}` 또는 `{kind:"system", source}` 뿐이다. 시스템 출처는 5개(`ACTIVITY_SYSTEM_SOURCES`, `src/config/activity-log-features.ts:121` — `beds24` · `auto_guide` · `cron` · `reservation_job` · `price_job`). 「유라」 표시는 없다.
+
+**정하는 것**
+
+- 한 사람은 **그 사람 그대로**(`actor_kind = user`). 유라를 시스템 출처에 넣지 않는다 — 책임이 흐려진다. 01 결정 로그(2026-12-15) 「전체 로그에 유라 · 누른 사람」과 같다.
+- 로그 표(`audit_logs`)에 칸 둘을 더한다(제안): `via`(지금은 `yura` 하나, 비어 있으면 손으로 한 것) · `via_ref`(제안 번호). 마이그레이션이 필요하다.
+- **액션마다 고치지 않는다.** 유라 실행부가 「지금 유라가 부르는 중」이라는 실행 맥락을 세우고, 로그를 쓰는 한 곳(`buildActivityInsert` / `logActivity`, `src/lib/activity-log.ts:153`)이 그것을 읽어 `via` 를 채운다. 액션 600개를 고치지 않고도 빠짐없이 남는다. 응답 뒤에 도는 일(`after()`)에서도 맥락이 이어지는지는 Y6-0 에서 확인 필요.
+- 화면: 활동 로그 줄의 사람 이름 옆에 작은 표시 「유라로」(ja · en 은 승인 때 같이 정함). 필터에 「유라로 한 것만」. 줄을 열면 그 대화의 확인 카드 요약(무엇을 · 전 → 후)이 보인다. **질문 글 원문은 보이지 않는다** — 대화는 본인 것이다.
+- 내보내기(Excel · PDF)에도 같은 칸.
+- 읽기는 로그에 남기지 않는다(지금 화면 읽기도 안 남긴다). 단, 지금도 로그를 남기는 읽기(코드 보기 등)는 유라가 안 하므로 해당 없음.
+- 유라가 일으킨 알림(「김○○ 님이 연차를 승인했어요」)에 「유라로」를 붙일지는 §9 질문 11. 추천은 붙이지 않음.
+- 0-G 운영자 쪽 로그가 같은 표를 다시 쓴다(메모) → 칸을 더할 때 그쪽 화면도 같이 본다.
+
+## 7. 새 기능에 등록을 강제하는 테스트
+
+### 7-1. 무엇을 훑는가
+
+- `"use server"` 가 붙은 파일의 **밖으로 내보낸 함수 전부.** 자리: `src/actions/**` 와 `src/app/**` 중 이름이 `actions.ts` 이거나 `-actions.ts` 로 끝나는 파일(`detail-actions.ts` · `export-actions.ts` · `auto-actions.ts` · `console-actions.ts` · `work-condition-actions.ts` · `popup-actions.ts` 등). 훑는 방법은 파일 이름이 아니라 **`"use server"` 표시** 기준으로 해서 새 이름의 파일도 잡는다.
+- 열쇠는 `파일 경로#함수 이름`.
+
+### 7-2. 무엇과 맞추는가
+
+- 등록부의 도구들이 가진 `action` 값 + 제외 목록 `YURA_EXCLUDED_ACTIONS`(`열쇠 → { reason, note }`).
+- 테스트가 실패하는 경우:
+  1. 훑은 함수가 **어느 쪽에도 없다** → 「새 서버 액션 `…` 이 유라에 등록되지 않았습니다. 도구로 등록하거나 제외 목록에 이유를 적으세요.」
+  2. 등록부 · 제외 목록이 **없어진 함수**를 가리킨다(이름 바꿈 · 삭제).
+  3. 같은 함수가 양쪽에 다 있다.
+  4. 제외 이유가 정해진 8가지 코드가 아니다, 또는 `note` 가 비었다.
+  5. `forbidden` · `auth` · `platform` 인 함수가 도구로도 등록돼 있다(§5-7 을 코드로 고정).
+- lib 본체를 직접 부르는 도구(가드 C · D 를 돌아가는 경우)는 `action` 에 lib 함수를 적고, **원래 액션은 제외 목록에 `replaced` + 대신하는 도구 이름**으로 적는다. 그래서 「이 액션은 유라에서 어떻게 되나」를 항상 한 곳에서 답할 수 있다.
+
+### 7-3. 같이 두는 검사
+
+| 검사 | 막는 것 |
+| --- | --- |
+| 도구마다 `risk` · `capability`(또는 `own`) · `permissionSource` · `guard` 가 있다 | 반쯤 등록 |
+| `risk` 가 `low` 인데 `undo` 도 없고 이유도 없다 | 낮음이 아닌 것을 낮음으로 |
+| `outside` 가 `guest` · `beds24` · `money` 인데 `risk` 가 `high` 가 아니다 | 위험 낮춰 적기 |
+| `guard: "loader"` 도구마다 「권한 없는 세션 → `no_permission`」 테스트 파일이 있다 | 가드 없는 lib 읽기 |
+| `secretOutput` 도구의 결과에 정해진 칸 이름이 없다 | 비밀값 새기 |
+| 도구 · 묶음 · 카드 문구 키가 ko · ja · en 모두 있다 | 한 언어 빠짐 |
+| 묶음 `keywords` 가 세 언어 모두 있다 | 일본어 · 영어 질문에서 묶음을 못 고름 |
+| 한 묶음의 도구 설명 글자 수 합이 상한 안이다 | 비용이 슬금슬금 늘어남 |
+
+- 본보기: 이미 있는 `src/lib/__tests__/dictionary-serializable.test.ts`(규칙을 테스트로 고정한 예).
+- 처음 넣을 때는 610개를 한 번에 채워야 테스트가 통과한다 → §4 의 표가 그 첫 입력이다(Y5-0).
+- CLAUDE.md 「High-Risk Change Areas」에 한 줄(새 서버 액션 = 유라 등록부 갱신)을 더하는 것은 Y5-0 문서 작업에 넣는다.
+
+## 8. 작은 묶음들
+
+묶음마다 같은 흐름: 계획 · 시작 확인 → 구현(문서 · 새 테스트 포함) → 독립 검사 → 고치기 → 전체 test · lint · build → 커밋 확인. 화면이 바뀌는 묶음은 시안이 먼저다.
+
+**모든 묶음에 공통인 검사**
+
+| 검사 | 내용 |
+| --- | --- |
+| 단계별 권한 | 어드민 · 매니저 · 스태프 · 지원 보기 네 세션으로 도구마다 「되는가 / 막히는가」. 화면의 결과와 같아야 한다 |
+| 다른 회사 | 회사 A 세션 + 회사 B 번호 → 읽기 · 쓰기 모두 「찾을 수 없어요」 |
+| 빈 회사 | 데이터가 하나도 없는 회사에서 오류 없이 「아직 없어요」 |
+| 3개 언어 | ko · ja · en 으로 같은 질문 → 묶음이 골라지고, 답 · 카드 문구가 그 언어. 건물 이름은 현지화 함수로 |
+| 화면 | 폰 · 폴드 · 태블릿 + PC 1280 · 1440(카드 · 긴 표가 깨지지 않는가) |
+| 비용 | 그 묶음의 대표 질문 10개 평균 비용 · 도구 호출 수 · 캐시가 맞은 비율. 8센트 안 |
+| 등록 테스트 | §7 통과 |
+| 시간 | 날짜는 회사 시간대. 「오늘」이 자정 앞뒤로 맞는가 |
+
+### 8-1. Y5 — 모든 읽기
+
+| 묶음 | 범위 | 끝난 기준 |
+| --- | --- | --- |
+| **Y5-0 틀** | 등록부 · 제외 목록 · §7 테스트(610개 첫 입력) · 묶음 고르기와 `load_bundle` · 캐싱 · 지금 6개 도구를 새 틀로 옮김 · 회사 스위치 표(읽기 값만) · `chat-tools.ts` 머리말 번호 고침 | 지금 되는 질문이 그대로 되고, 한 질문 비용이 지금보다 늘지 않음. 새 서버 액션을 하나 더하면 테스트가 실패함 |
+| **Y5-1 빈방** (맨 먼저) | 새 읽기 로더: `getOpsCalendarData`(`src/lib/ops-calendar.ts:690` — 안에 권한 판정 없음, 로더가 `canViewOpsCalendar`) 결과를 `splitVacantRooms`(`src/lib/vacant-rooms.ts:14`) 에 넣음. 오늘 · 날짜 지정 · 건물별. 판매 막힌 빈방은 따로 셈(§9 질문 1). 급한 빈방 · 빈 구간(`ops-urgent-vacant.ts:14` · `ops-vacant-gaps.ts:39`)까지 | 「오늘 빈방 알려줘」에 화면(예약 캘린더 · 모바일)과 같은 숫자로 답함. 건물 하나도 없는 회사에서 「등록된 숙소가 없어요」 |
+| **Y5-2 예약 · 판매** | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 | 돈은 `ops_admin.access` 있을 때만. 파일 내보내기 대신 숫자로 답하고 화면 링크 |
+| **Y5-3 청소** | 오늘 · 날짜별 청소, 청소 기록, 배정 현황 · 안 채워진 수 · 추천 미리 보기, 한 사람의 달 근무, 린넨 | 스태프는 자기 것만(`getMyTodayCleaningSessions`) |
+| **Y5-4 손님 메시지** | 받은 편지함 · 찾기 · 대화 한 건, 넘긴 일 목록 · 한 건, 지식 · 후보 · 참고 자료, 자동 안내 규칙 · 예정, 저장 답장 | 출입 번호 · 코드는 결과에 없음(테스트). 손님 글 속 지시를 따르지 않음(주입 시험 5개) |
+| **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건 | 주문 · 수리의 DB 권한(§5-2)에서 화면과 같은 결과 |
+| **Y5-6 내 것** | 내 출퇴근 · 정정 요청 · 연차 남은 날 · 신청 · 교통비 · 근무 신청 · 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고 · 내 재류카드 남은 날 | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
+| **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
+| **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
+| **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
+
+### 8-2. Y6 — 낮음 · 중간 쓰기
+
+| 묶음 | 범위 | 끝난 기준 |
+| --- | --- | --- |
+| **Y6-0 틀** | 시안(확인 카드 — 폰 · 폴드 · 태블릿 · PC) → 제안 표 · 「실행」 · 「되돌리기」 액션 · 만료 · 한 번만 · 전 → 후 · 일부 실패 표시 · 활동 로그 `via` 칸과 화면 표시 · 회사 스위치 `write` 값과 설정 화면 · 지원 보기 막기 | 시험용 도구 하나로: 두 번 누르기 · 두 기기 · 만료 · 권한이 바뀜 · 회사 전환 · 스위치 꺼짐이 모두 막힘. 활동 로그에 「유라로」가 보임 |
+| **Y6-1 할 일** (첫 쓰기) | 콘솔 쓰기 액션 26개(§4-26) + 진행률 · 프로젝트 나가기 | 결과값 형태라 틀을 시험하기에 가장 안전. 지우기 → 되살리기가 카드에서 됨 |
+| **Y6-2 내 것** | 연차 신청 · 취소, 정정 요청, 교통비 항목 · 내기, 근무 신청 · 취소 요청, 알림 읽음 · 내 알림 설정, 버그 신고, 게시판 댓글 · 반응, 제안(이름 밝힌 것만), 언어 · 탭 | 스태프 세션으로 됨. 사진이 꼭 필요한 것은 「화면에서」로 안내 |
+| **Y6-3 손님 메시지 안쪽** | 메모 · 끝남 · 미루기, 넘긴 일 맡기 · 닫기, 초안 만들기, 후보 처리, 지식 만들기 · 고치기 · 끝내기, 대화 AI 멈춤, 예약 메모 | **손님에게 나가는 것은 하나도 없음**(등록 테스트의 `outside` 검사). 초안은 답장 칸에만 들어감 |
+| **Y6-4 요청 처리** | 수리 · 분실물 · 주문 · 불만 만들기와 상태 바꾸기, 린넨 고치기 | 가드 C · D 액션을 lib 본체로 돌린 뒤 화면 동작이 그대로(회귀 테스트) |
+| **Y6-5 청소 배정** | 방 배정 · 빼기 · 바꾸기 · 그날 방 더하기 · 미룸 · 취소 요청 답하기 · 근무 조건 · 억지로 끝냄 | 직원에게 가는 알림 수가 카드에 적힘 |
+| **Y6-6 근태 · 연차 관리** | 정정 승인 · 돌려보내기 · 손으로 더하기 · 고치기 · 없던 일로, 연차 승인 · 돌려보내기 · 취소, 교통비 살펴보기, 수당 | 전 → 후에 시각 · 날 수가 그대로 보임. 급여 계산 코드는 건드리지 않음(diff 로 확인) |
+| **Y6-7 공지 · 게시판 · 설정** | 공지 쓰기 · 올리기 · 내리기(받는 사람 수), 게시글, 신고 처리, 건물 정보, 체크인 설정, 회사 알림 설정, 받는 곳 설정, 자동화 켜고 끄기, 초대 코드 켜고 끄기 | 「모두에게 알림」이 카드 맨 위에 보임 |
+
+### 8-3. Y7 — 높음 쓰기
+
+모두 회사 스위치가 「중요한 일」까지 켜진 묶음에서만. 묶음마다 **사용자가 어느 조작을 열지 먼저 정한다**(§9 질문 4).
+
+| 묶음 | 범위 | 끝난 기준 |
+| --- | --- | --- |
+| **Y7-0 틀** | 한 번 더 확인 단계 시안 → 구현, 회사 스위치 `high` 값, (정하면) 하루 횟수 한도, 「됐는지 모름」 처리 | 스위치 꺼진 회사에서 카드 대신 안내 + 화면 링크 |
+| **Y7-1 손님에게 보내기** | 답장 · 예약에서 보내기 · 넘긴 일 답하고 닫기 · 다시 보내기 | 카드에서 글을 고칠 수 있음. 두 번 안 나감(중복 막기 키 시험). 실제 발송은 시험 회사에서만 |
+| **Y7-2 가격 · 판매 막기** | 가격 · 최소 숙박 · 막기 · 풀기 · 대기 중인 것 보내기 · 되돌리기 3종 | Beds24 는 시험 숙소로만. 전 → 후에 날짜 · 방 · 값 전부. 되돌리기가 카드에서 됨 |
+| **Y7-3 예약** | 손으로 예약 만들기 · 고치기 · 옮기기 · (열기로 하면) 취소 | 예약 번호는 채널 번호를 먼저 보임. 취소는 「되돌릴 수 없어요」 굵게 |
+| **Y7-4 자동으로 나가는 것** | 자동화 작업 저장 · 지금 보내기, 자동 안내 규칙 저장 · 켜고 끄기 · 지우기, 대화 AI 다시 켜기, 지식 승인 | 「앞으로 손님 몇 명에게 자동으로 나가는지」가 카드에 |
+| **Y7-5 지우기 · 한 번에 많이** | 바로 지워지는 것 20개 남짓(§4), 하루 · 달 추천 배정 적용, 그날 근무 취소, 기기 해제 | 지우기 전 내용이 제안 표에 남음(되살리기는 아니고 기록) |
+| **Y7-6 급여 · 마감** | 월 마감 · 다시 열기, 시급 · 고용 형태, 결재 올리기 · 돌려보내기, 지급 확인, 달 입력값, 사람별 · 회사 급여 설정(결재자 칸 빼고) | 계산 코드 diff 0줄. 결재(승인)는 여전히 화면에서만 |
+
+묶음 수: Y5 10개 · Y6 8개 · Y7 7개 = **25개.**
+
+## 9. 사용자에게 묻는 것
+
+| # | 질문 | 추천 | 이유 |
+| --- | --- | --- | --- |
+| 1 | **빈방의 뜻.** 판매 캘린더는 판매를 막은 방도 빈방으로 세고(`ops-vacant-today.ts:14`), 예약 캘린더 · 모바일은 뺀다(`vacant-rooms.ts:14`). 유라는 어느 쪽? | 「팔 수 있는 빈방 N개 · 판매를 막아 둔 빈방 M개」로 **나눠서** 답한다 | 한 숫자만 말하면 어느 화면과는 반드시 다르다. 두 화면의 뜻은 각각 의도된 것이라 바꾸지 않는다 |
+| 2 | **스태프의 입구.** 떠 있는 유라는 `guest_messages.view`(매니저 이상)에게만 보이고(`canSeeYura`), 묻기는 모든 멤버가 된다(`canAskYura`, Y4b 왼쪽 메뉴 입구). 스태프에게 어디까지? | 입구는 지금 그대로(메뉴에서 묻기). 범위는 **본인 것 읽기 · 쓰기 + 청소 근무.** 떠 있는 유라는 넓히지 않음 | 스태프가 할 수 있는 일은 본인 것으로 꽤 넓다(Y5-6 · Y6-2). 떠 있는 유라는 손님 메시지 일을 알리는 용도라 스태프에게 뜰 이유가 없다. 회사 비용은 사람당 하루 한도가 막는다 |
+| 3 | **익명 제안.** 유라로 익명 제안을 쓰면 대화 기록 · 기억 · (만들 경우) 활동 로그에 쓴 사람이 남는다 | 유라는 **익명 제안을 쓰지 않는다.** 「익명 제안은 화면에서 써 주세요」 + 링크. 이름 밝힌 제안만 도구로 | 익명이라는 약속을 유라가 깨면 안 된다. 읽을 때도 익명 글쓴이가 가려지는지 Y5-6 에서 확인(확인 필요) |
+| 4 | **높음 가운데 무엇을 아예 열 것인가** | (가) 연다: 손님 답장, 가격 · 최소 숙박 · 막기 · 풀기, 예약 만들기 · 고치기 · 옮기기, 자동화 · 자동 안내, 추천 배정 적용, 월 마감 · 급여 입력. (나) **열지 않고 화면에서만**: 예약 취소, 본인 확인 완료(`markCheckinStayVerified`), 기기 해제, 바로 지워지는 삭제 전부, 밤 호출 받는 사람 | (나)는 되돌릴 수 없거나 법 · 현장에 닿는다. 말 한마디의 편함보다 잘못됐을 때의 값이 크다. 삭제는 화면에서 두 번 누르면 되는 일이다 |
+| 5 | **새 회사의 스위치 기본값** | 모든 묶음 **「보기만」.** 「보기 + 바꾸기」와 「중요한 일」은 어드민이 직접 켠다. 우리 회사(고객 1번)도 같은 기본값에서 시작 | 처음 쓰는 회사가 모르는 사이에 유라가 무언가를 바꾸면 안 된다. 읽기는 권한대로라 위험이 낮다 |
+| 6 | 확인 카드 만료 시간 · 되돌리기 시간 | 낮음 · 중간 10분, 높음 5분, 되돌리기 10분 | 너무 길면 그 사이 값이 바뀌고, 너무 짧으면 읽다가 끝난다 |
+| 7 | 높음 쓰기에 사람당 하루 횟수 한도를 따로 둘까 | 둔다 — 회사 설정 값, 기본 20번 | 잘못 알아들은 말이 연달아 실행되는 것을 막는 마지막 줄 |
+| 8 | 급여 금액을 채팅에 어디까지 보일까 | 본인 것은 보임. 남의 것은 `payroll.view` 가 있어도 **합계 · 사람 수 · 상태만**, 사람별 금액은 화면 링크 | 대화 기록 · 기억에 남의 급여가 쌓이는 것을 막는다 |
+| 9 | 현장에서 하는 일(청소 시작 · 끝, 쉬는 시간, 「아직 근무 중?」 답)을 유라가 대신 눌러도 되나 | 된다(중간) — 단 본인 것만. 출퇴근 찍기는 금지 그대로 | 손이 바쁜 현장에서 말로 하는 것이 유라의 쓸모다. 출퇴근은 위치 · 기기 증명이 뜻이라 다르다 |
+| 10 | `task-context.ts` 의 예약 찾기가 권한을 안 보는 것(§5-4) — 의도인가 | 유라는 쓰지 않는다. 화면 쪽은 따로 확인 · 판정(메모: 알바도 손님 연락처를 보는 것은 의도) | 유라 계획과 따로 정할 일이라 여기서 고치지 않는다 |
+| 11 | 유라로 한 일이 일으킨 알림에 「유라로」를 붙일까 | 붙이지 않는다. 활동 로그에만 | 받는 사람에게 중요한 것은 누가 했는가다 |
+| 12 | 유라가 파일(Excel · PDF)을 만들어 줄까 | 지금은 안 한다 — 화면 링크. 내보내기는 화면의 공용 버튼 한 길 | 급여 · 개인 정보가 파일로 나가는 길을 하나로 둔다 |
+| 13 | 질문 하나에 도구 호출 최대 6번 → 늘릴까 | Y5-0 에서 재 보고 정함. `load_bundle` 은 6번에 넣지 않는 쪽 | 묶음 싣기가 한 번을 먹으면 실제 일은 5번이 된다 |
+| 14 | 새로 생기는 것 승인: 사전 키 묶음(카드 · 스위치 · 「유라로」), 제안 표 · 스위치 표 · 로그 칸 마이그레이션 | 묶음(Y5-0 · Y6-0 · Y7-0)을 시작할 때 각각 승인 | 다국어 키 · 스키마는 승인 뒤에만 |
+| 15 | 손님 메시지 · 리뷰 속 글이 유라에게 지시처럼 읽히는 경우 | 읽기 결과는 「자료」로만 싣고, 쓰기는 어차피 카드를 거친다. Y5-4 에 주입 시험을 넣는다 | 확인 카드가 있어도 읽기 답이 틀어질 수 있다 |
+
+## 10. 확인하지 못한 것
+
+이 문서를 쓰며 다시 확인한 것: `chat-tools.ts` 도구 · 판정 줄, `capabilities.ts:759 / 809 / 844`, `admin-session.ts:11 / 32`, 빈방 두 뜻(`ops-vacant-today.ts:14` · `vacant-rooms.ts:14`), `ops-calendar.ts:690`, `task-context.ts:284 / 425` 의 가드, 활동 로그의 한 사람 구조와 시스템 출처 5개, `features.ts:14`, 유라 채팅 lib 에 캐싱 표시가 없는 것, `chat-answer.ts:34-35`.
+
+**확인 필요**
+
+- §4 의 액션별 줄 번호 · 권한 키 대부분 — 조사 보고의 값이다. 조사에서 「추정」이던 곳: 모바일 할 일, 제안함 쓰기 · 고치기 · 지우기, 교통비, 버그 신고, 계정 프로필, 개인 알림 설정, 푸시. Y5-0 의 등록 테스트가 이름은 기계로 다시 잡는다(줄 번호는 등록부에 넣지 않는다).
+- 가드 C 약 38개 · 가드 D 약 10개라는 숫자.
+- `payroll-approval-server.ts` · `payroll-bank-server.ts` · `payroll-settings-server.ts` 읽기에 가드가 없는지, `listAttendanceSites` 에 QR 값이 들어 있는지.
+- `deleteConsoleProject` 가 안의 할 일까지 지우는지, `deleteBoardPost` 의 되살리기, `revertBeds24Change` 가 예약 고치기 · 옮기기를 되돌리는지.
+- 린넨 · 주문 만들기가 사진 없이 되는지, lib 본체가 따로 있는지.
+- 제안함 읽기에서 익명 글쓴이가 가려지는지.
+- 모델 단가 · 캐시 최소 길이 · 유지 시간(§2-4 숫자는 어림).
+- 실행 맥락이 `after()` 안까지 이어지는지(§6-3).
+- 화면 묶음 10개 안팎의 이름 · 나누기(§6-1) — 시안에서.
+- 조사에 빠진 서버 액션이 있는지 — 610개는 두 조사의 합이다. Y5-0 테스트가 처음 돌 때 드러난다.

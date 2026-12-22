@@ -12,7 +12,7 @@ vi.mock("@/components/ai/yura-float-store", () => ({
   useYuraFloatPrefs: () => ({ freq: "important", hiddenUntil: 1, hidden: store.hidden }),
 }));
 vi.mock("@/components/ai/yura-snapshot", () => ({
-  useYuraSnapshotPeek: (_owner: string, enabled: boolean) => (enabled ? { visible: true } : null),
+  useYuraSnapshotFlag: (_owner: string, enabled: boolean) => enabled,
 }));
 vi.mock("@/app/auth/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/actions/organization-switch", () => ({ switchOrganization: vi.fn() }));
@@ -69,6 +69,29 @@ describe("MobileSideNav 태블릿 사이드바 — 「유라 다시 보이기」
     );
     expect(html).toContain("유라 다시 보이기");
     expect(html).toMatch(/<button[^>]*type="button"[^>]*>(?:(?!<\/button>).)*유라 다시 보이기/);
+  });
+
+  // Y4b 리뷰 2 — 접힌 레일(태블릿)에도 같은 줄이 아이콘 버튼으로 있어야 한다: 스태프가 사이드바를 펼치지 않고도 「유라에게 묻기」에 들어간다.
+  it("접힌 레일에도 아이콘 버튼으로 그린다 — 이름은 aria-label · title", () => {
+    const html = renderToStaticMarkup(
+      <MobileSideNav {...base} actionItems={[{ id: "yura-chat", label: "유라에게 묻기", icon: Eye, onSelect: () => {} }]} />,
+    );
+    const rail = html.match(/<button[^>]*data-rail-action="yura-chat"[^>]*>/)?.[0] ?? "";
+    expect(rail).toContain('type="button"');
+    expect(rail).toContain('aria-label="유라에게 묻기"');
+    expect(rail).toContain('title="유라에게 묻기"');
+    expect(rail).toContain("size-11");
+  });
+
+  // 셸 감사 — 접힌 레일의 순서는 펼친 사이드바와 같다: 고정한 메뉴 → 유라 줄 → 버그 신고.
+  it("접힌 레일 아래 묶음의 순서 — 고정한 메뉴 다음에 유라 줄, 그 다음 버그 신고", () => {
+    const src = readFileSync(path.resolve("src/components/shell/mobile-side-nav.tsx"), "utf8");
+    const pinned = src.indexOf("{pinnedItems.map((item) => railLink(item))}");
+    const action = src.indexOf("data-rail-action={item.id}");
+    const bugs = src.indexOf("{railLink(mobileNavBugs)}");
+    expect(pinned).toBeGreaterThan(-1);
+    expect(action).toBeGreaterThan(pinned);
+    expect(bugs).toBeGreaterThan(action);
   });
 
   it("줄이 없으면 아무것도 없다", () => {

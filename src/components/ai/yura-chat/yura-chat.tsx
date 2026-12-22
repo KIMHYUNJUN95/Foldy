@@ -24,11 +24,16 @@ import { YcConfirm, YcIcon, YcMenu, YcToast, useYcToast, type YcMenuItem } from 
 import { YuraList, type YuraListLoad, type YuraRowAction, type YuraSearchState } from "@/components/ai/yura-chat/yura-chat-list";
 import { YuraMemoryView } from "@/components/ai/yura-chat/yura-chat-memory";
 import {
+  appendYuraOrderedPage,
   appendYuraPage,
   findYuraNewConversation,
   mergeYuraMessages,
+  readYuraListInOrder,
+  readYuraMoreInOrder,
   shiftYuraCursor,
   yuraRefreshLimit,
+  createYuraListSeq,
+  mergeYuraFreshWindow,
   upsertYuraConversation,
   yuraFirstQuestionMatches,
   yuraSafe,
@@ -62,22 +67,32 @@ function useLatest<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) 
   return useCallback((...args: A) => ref.current(...args), []);
 }
 
-/** 목록에서 줄을 뺀다 — 빠진 만큼 「더 보기」 시작 위치도 당긴다(안 그러면 다음 쪽이 그만큼 건너뛴다). */
+/**
+ * 목록에서 줄을 뺀다 — 「더 보기」 시작 위치보다 앞에서 빠진 만큼 그 위치도 당긴다(안 그러면 다음 쪽이 그만큼 건너뛴다).
+ * 시작 위치 뒤의 줄(다시 읽은 창 뒤에 남겨 둔 줄)을 뺀 것은 위치를 바꾸지 않는다.
+ */
 function withoutRow(state: YuraListLoad, id: string): YuraListLoad {
+  const at = state.items.findIndex((item) => item.id === id);
+  if (at < 0) return state;
   const items = state.items.filter((item) => item.id !== id);
-  const removed = state.items.length - items.length;
-  return removed === 0 ? state : { ...state, items, nextCursor: shiftYuraCursor(state.nextCursor, removed) };
+  const before = state.nextCursor !== null && at < Number(state.nextCursor) ? 1 : 0;
+  return { ...state, items, nextCursor: shiftYuraCursor(state.nextCursor, before) };
 }
 
-/** 다시 읽은 목록 — 들고 있던 줄 수만큼 한 번에 읽은 것이라 통째로 바꾼다(`yuraRefreshLimit`). 「더 보기」 중이던 표시는 그대로. */
+/**
+ * 다시 읽은 목록 — 맨 위부터 들고 있던 줄 수만큼(많아도 서버 한도 100줄) 읽은 창을 합친다(`mergeYuraFreshWindow`):
+ * 창 뒤에 들고 있던 줄(100줄 넘게 읽어 둔 목록)은 그대로 남고 「더 보기」 위치는 창 끝이 된다. 「더 보기」 중이던 표시는 그대로.
+ */
 function withFreshList(state: YuraListLoad, page: { items: YuraConversation[]; nextCursor: string | null }): YuraListLoad {
-  return { items: page.items, more: state.status === "ready" && state.more, nextCursor: page.nextCursor, status: "ready" };
+  const merged = state.status === "ready" ? mergeYuraFreshWindow(state.items, page) : page;
+  return { items: merged.items, more: state.status === "ready" && state.more, nextCursor: merged.nextCursor, status: "ready" };
 }
 
 export function YuraChat({
   surface,
   manage,
   locale,
+  timeZone,
   onClose,
   headerProps,
 }: {
@@ -85,6 +100,8 @@ export function YuraChat({
   /** AI 설정을 바꿀 수 있는 사람(서버가 판정해 내려 준 값 — 여기서는 링크를 보일지에만 쓴다). */
   manage: boolean;
   locale: Locale;
+  /** 회사 시간대(서버가 읽어 셸로 내려 준 값) — 목록 · 기억의 시각을 이 시간대로 적는다. */
+  timeZone: string;
   onClose: () => void;
   /** 모바일 시트: 머리줄을 끌어 닫게 하는 손잡이 속성. */
   headerProps?: HTMLAttributes<HTMLElement>;
@@ -137,6 +154,10 @@ export function YuraChat({
   const aliveRef = useRef(true);
   /** 지금 들고 있는 목록 줄 수 — 다시 읽을 때 그만큼 한 번에 읽는다(아래 보관 효과가 맞춘다). */
   const heldRef = useRef(seed.active?.items.length ?? 0);
+  // 목록 응답 순서 번호 — 늦게 온 옛 응답이 새 목록을 덮지 않게(이 화면이 붙어 있는 동안 하나).
+  const [listSeq] = useState(createYuraListSeq);
+  // 보관함도 따로 센다 — 「더 보기」를 기다리는 동안 보관함을 다시 읽어 바꿨으면 그 응답은 버린다.
+  const [archiveSeq] = useState(createYuraListSeq);
   /** 물을 때 알고 있던 대화들 — 끝 줄 없이 끊긴 새 대화가 서버에 생겼는지 가릴 때 쓴다. */
   const knownIdsRef = useRef<ReadonlySet<string>>(NO_IDS);
 
@@ -164,34 +185,42 @@ export function YuraChat({
   const loadList = useCallback(async (which: "active" | "archived") => {
     const set = which === "active" ? setActive : setArchived;
     set((state) => (state.status === "ready" ? state : LIST_LOADING));
-    const result = await listPage({ archived: which === "archived" });
-    if (!aliveRef.current) return;
+    // 더 나중에 보낸 요청의 응답이 이미 반영됐으면 늦게 온 이 응답은 버린다(못 읽은 것은 순서를 차지하지 않는다). 목록마다 따로 센다.
+    const { apply, result } = await readYuraListInOrder(which === "active" ? listSeq : archiveSeq, () => listPage({ archived: which === "archived" }));
+    if (!aliveRef.current || !apply) return;
     set(
       result.ok
         ? { items: result.data.items, more: false, nextCursor: result.data.nextCursor, status: "ready" }
         : (state) => (state.status === "ready" ? state : { ...LIST_IDLE, status: "error" }),
     );
-  }, [listPage]);
+  }, [archiveSeq, listPage, listSeq]);
 
   /**
    * 목록을 서버 것으로 바꾼다(제목 · 마지막 말한 때 · 새 대화, 그리고 다른 기기에서 지운 · 보관한 줄 — 서버가 정한다).
-   * 들고 있던 줄 수만큼 한 번에 읽어 통째로 바꾼다 — 줄이 겹치거나 빠지지 않는다. 못 읽었으면 null.
+   * 들고 있던 줄 수만큼(많아도 100줄) 맨 위부터 읽어 합친다 — 줄이 겹치거나 빠지지 않고, 100줄 넘게 읽어 둔 뒤쪽은 남는다.
+   * 요청마다 순서 번호를 받아, 더 나중 요청의 응답이 이미 반영됐으면 화면에는 쓰지 않는다(받은 줄은 돌려준다). 못 읽었으면 null.
    */
   const refreshActive = useCallback(async () => {
-    const result = await listPage({ archived: false, limit: yuraRefreshLimit(heldRef.current) });
+    const { apply, result } = await readYuraListInOrder(listSeq, () => listPage({ archived: false, limit: yuraRefreshLimit(heldRef.current) }));
     if (!aliveRef.current || !result.ok) return null;
-    setActive((state) => withFreshList(state, result.data));
+    if (apply) setActive((state) => withFreshList(state, result.data));
     return result.data.items;
-  }, [listPage]);
+  }, [listPage, listSeq]);
 
   const loadMore = async () => {
     const which = showArchive ? "archived" : "active";
     const source = showArchive ? archived : active;
     const set = showArchive ? setArchived : setActive;
+    const seq = which === "active" ? listSeq : archiveSeq;
     if (!source.nextCursor || source.more) return;
     set((state) => ({ ...state, more: true }));
-    const result = await listPage({ archived: which === "archived", cursor: source.nextCursor });
+    const { apply, result } = await readYuraMoreInOrder(seq, () => listPage({ archived: which === "archived", cursor: source.nextCursor }));
     if (!aliveRef.current) return;
+    if (!apply) {
+      // 기다리는 동안 목록이 다시 읽혔다(다음 위치가 바뀜) — 옛 위치로 읽어 온 이 쪽은 버린다. 「더 보기」는 새 위치에서 다시 누른다.
+      set((state) => ({ ...state, more: false }));
+      return;
+    }
     if (!result.ok) {
       set((state) => ({ ...state, more: false }));
       show(t.toastFailed, { tone: "error" });
@@ -199,9 +228,15 @@ export function YuraChat({
     }
     set((state) => ({
       ...state,
-      items: appendYuraPage(state.items, result.data.items),
+      // 보관 안 한 목록은 서버 순서로 제자리에(다시 읽은 창 뒤에 남겨 둔 줄과 겹치면 받은 것으로 바꾸고, 서버에 없는 줄은 뺀다).
+      // 마지막 쪽이 비어 오면 읽기 시작한 위치(기다리는 동안 줄을 뺐으면 그만큼 당겨진 지금 위치) 뒤의 꼬리를 뺀다.
+      items:
+        which === "active"
+          ? appendYuraOrderedPage(state.items, result.data, Number(state.nextCursor ?? source.nextCursor))
+          : appendYuraPage(state.items, result.data.items),
       more: false,
       // 기다리는 동안 줄이 빠졌으면(삭제 · 보관) 그만큼 이미 당겨져 있다 — 서버가 준 다음 위치에서도 같은 만큼 뺀다.
+      // (다시 읽기로 위치가 바뀐 경우는 위에서 버렸으니, 여기서 위치가 달라진 까닭은 줄을 뺀 것뿐이다.)
       nextCursor: shiftYuraCursor(result.data.nextCursor, Number(source.nextCursor) - Number(state.nextCursor ?? source.nextCursor) || 0),
     }));
   };
@@ -423,8 +458,10 @@ export function YuraChat({
   // 자리를 건다(화면이 없던 사이에 끝난 답이 있으면 바로 받는다).
   useEffect(() => {
     aliveRef.current = true;
-    void listPage({ archived: false, limit: yuraRefreshLimit(seed.active?.items.length ?? 0) }).then((result) => {
-      if (!aliveRef.current) return;
+    const limit = yuraRefreshLimit(seed.active?.items.length ?? 0);
+    void readYuraListInOrder(listSeq, () => listPage({ archived: false, limit })).then(({ apply, result }) => {
+      // 못 읽은 것은 순서를 차지하지 않는다. 읽었는데 더 나중 요청이 이미 반영됐으면 버린다.
+      if (!aliveRef.current || !apply) return;
       // 못 읽었으면 보관해 둔 목록은 그대로 두고, 보일 것이 없을 때만 오류 칸.
       setActive((state) => (result.ok ? withFreshList(state, result.data) : state.status === "ready" ? state : { ...LIST_IDLE, status: "error" }));
     });
@@ -438,7 +475,7 @@ export function YuraChat({
       clearTimeout(settled);
       off();
     };
-  }, [listPage, onOutcome, read, seed]);
+  }, [listPage, listSeq, onOutcome, read, seed]);
 
   // 창으로 돌아오면 목록을 다시 읽는다 — 다른 탭 · 기기에서 바뀐 목록을 맞추고, 그 사이 계정 · 회사가 바뀌었으면 여기서 알아챈다.
   useEffect(() => {
@@ -595,6 +632,7 @@ export function YuraChat({
         <YuraList
           t={t}
           locale={locale}
+          timeZone={timeZone}
           active={active}
           archived={archived}
           search={search}
@@ -646,7 +684,7 @@ export function YuraChat({
               <YcIcon.chevron />
               <span>{t.showChat}</span>
             </button>
-            <YuraMemoryView t={t} locale={locale} onToast={(text, tone) => show(text, tone ? { tone } : {})} />
+            <YuraMemoryView t={t} locale={locale} timeZone={timeZone} onToast={(text, tone) => show(text, tone ? { tone } : {})} />
           </div>
         ) : (
           <YuraThread

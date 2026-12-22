@@ -18,7 +18,7 @@ export type YuraMemorySettingsCopy = {
 const COPY: Record<Locale, YuraMemorySettingsCopy> = {
   ko: {
     memoryTitle: "유라 기억",
-    memoryBody: "유라가 지난 대화를 짧게 요약해 두고 다음 답에 참고해요. 요약은 본인만 보고 지울 수 있어요. 끄면 새 요약을 만들지 않고 답에도 쓰지 않아요",
+    memoryBody: "유라가 지난 대화를 짧게 요약해 두고 다음 답에 참고해요. 요약은 본인만 보고 지울 수 있어요. 끄면 새 요약을 만들지 않고, 이미 있는 요약은 지워지지 않지만 답에는 쓰지 않아요. 다시 켜면 이어서 써요",
     stateOn: "켜짐",
     stateOff: "꺼짐",
     managerNote: "손님 메시지 관리 권한이 있는 사람만 바꿀 수 있어요",
@@ -29,7 +29,7 @@ const COPY: Record<Locale, YuraMemorySettingsCopy> = {
   },
   ja: {
     memoryTitle: "ユラの記憶",
-    memoryBody: "ユラが過去の会話を短く要約し、次の回答の参考にします。要約は本人だけが確認・削除できます。オフにすると新しい要約は作られず、回答にも使われません",
+    memoryBody: "ユラが過去の会話を短く要約し、次の回答の参考にします。要約は本人だけが確認・削除できます。オフにすると新しい要約は作られず、既存の要約は削除されずに残りますが、回答には使われません。オンに戻すと再び使われます",
     stateOn: "オン",
     stateOff: "オフ",
     managerNote: "変更できるのはゲストメッセージの管理権限がある人のみです",
@@ -40,7 +40,7 @@ const COPY: Record<Locale, YuraMemorySettingsCopy> = {
   },
   en: {
     memoryTitle: "Yura memory",
-    memoryBody: "Yura keeps a short summary of past chats and uses it in later answers. Only the person who chatted can see or delete their summaries. When off, no new summaries are made and none are used",
+    memoryBody: "Yura keeps a short summary of past chats and uses it in later answers. Only the person who chatted can see or delete their summaries. When off, no new summaries are made; existing ones are kept but not used in answers. Turn it back on to use them again",
     stateOn: "On",
     stateOff: "Off",
     managerNote: "Only people who can manage guest messages can change this",

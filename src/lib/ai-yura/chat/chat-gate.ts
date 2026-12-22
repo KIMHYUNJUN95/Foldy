@@ -45,6 +45,14 @@ async function readCap(service: Service, organizationId: string, now: Date): Pro
 }
 
 /**
+ * 답을 만드는 모델을 부를 수 있나 — 플랫폼 키가 있거나 로컬 시험용 가짜 모드.
+ * 질문 문(아래)과 입구(서버 한 장의 `chat` — `readYuraDoors`)가 이 함수 하나로 본다.
+ */
+export function hasYuraModelKey(): boolean {
+  return hasAnthropicKey() || isGuestAiFake();
+}
+
+/**
  * 회사 id 는 세션에서 온 값만(`getYuraChatAccess().owner.organizationId`).
  * 판정 순서(51b §5-1): 동의 → 회사 AI 켜기 문 → 한도. 앞 단계가 막으면 뒤 단계를 읽지 못했어도 앞 단계의 이유를 준다
  * (동의를 거둔 회사는 켜기 문을 읽지 못해도 consent_required). 어느 단계든 읽지 못하면 그 자리에서 failed — 켜짐으로 보지 않는다.
@@ -58,7 +66,7 @@ export async function checkYuraChatGate(
   now = new Date(),
   options: { skipCap?: boolean } = {},
 ): Promise<YuraChatGate> {
-  if (!hasAnthropicKey() && !isGuestAiFake()) return { ok: false, reason: "unavailable" };
+  if (!hasYuraModelKey()) return { ok: false, reason: "unavailable" };
   const [consent, orgSwitch, cap, memory] = await Promise.all([
     overseasBlock(service, organizationId),
     readOrgAiSwitch(service, organizationId),

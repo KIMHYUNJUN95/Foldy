@@ -8,16 +8,16 @@
 import { useEffect } from "react";
 import { yuraRestoreVisible, type YuraSurface } from "@/components/ai/yura-float-model";
 import { initYuraFloatPrefs, showYuraAgain, useYuraFloatPrefs } from "@/components/ai/yura-float-store";
-import { useYuraSnapshotPeek } from "@/components/ai/yura-snapshot";
+import { useYuraSnapshotFlag } from "@/components/ai/yura-snapshot";
 
 export function useYuraRestore(surface: YuraSurface, userId: string, organizationId: string, canView: boolean) {
-  const snapshot = useYuraSnapshotPeek(`${userId}:${organizationId}`, canView);
+  const shown = useYuraSnapshotFlag(`${userId}:${organizationId}`, canView, "visible");
   const prefs = useYuraFloatPrefs();
   useEffect(() => {
     if (canView) initYuraFloatPrefs(userId, surface);
   }, [canView, userId, surface]);
   return {
-    visible: yuraRestoreVisible(canView, snapshot, prefs.hidden),
+    visible: yuraRestoreVisible(canView, { visible: shown }, prefs.hidden),
     restore: showYuraAgain,
   };
 }

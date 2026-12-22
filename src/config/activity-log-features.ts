@@ -239,6 +239,9 @@ export const ACTIVITY_ACTIONS = [
   "guest_ai.setup_finish",
   "guest_ai.pause",
   "guest_ai.resume",
+  // 설정 › AI 의 「유라 기억」 스위치(51b §11-2)
+  "guest_ai.yura_memory_on",
+  "guest_ai.yura_memory_off",
   "guest_ai.past_import_start",
   "guest_ai.past_import_cancel",
   // 3단계 B — 근태 · 급여 · 시급 · 직원 서류 · 사용자 · 계정

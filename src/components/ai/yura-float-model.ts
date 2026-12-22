@@ -267,6 +267,11 @@ export function placeNearYura(
 export type YuraSnapshot = {
   /** 서버 판정 — `guest_messages.view` 단계 AND 회사 AI 켜짐. false 면 유라를 그리지 않는다. */
   visible: boolean;
+  /**
+   * 「유라에게 묻기」를 열 수 있나 — 회사 AI 켜짐 AND 그 회사 사람. `visible` 과 따로다: 손님 메시지 권한이 없는 스태프는
+   * `visible:false, chat:true` 로 온다(메뉴 줄로만 연다).
+   */
+  chat: boolean;
   /** `guest_messages.manage` — 유라 판의 「AI 설정」 줄. */
   manage: boolean;
   /** 답을 기다리는 손님(메뉴 숫자와 같은 세기). 못 셌으면 null. */
@@ -279,6 +284,7 @@ export type YuraSnapshot = {
 
 export const YURA_HIDDEN_SNAPSHOT: YuraSnapshot = Object.freeze({
   visible: false,
+  chat: false,
   manage: false,
   awaiting: null,
   longWait: null,
@@ -430,19 +436,61 @@ export async function readYuraSnapshotOutcome(res: Response): Promise<{ answered
     if (!body || typeof body !== "object" || Array.isArray(body)) return unread;
     const part = body as Partial<YuraSnapshot>;
     if (typeof part.visible !== "boolean") return unread;
-    return { answered: true, value: part.visible ? { ...YURA_HIDDEN_SNAPSHOT, ...part } : YURA_HIDDEN_SNAPSHOT };
+    const chat = part.chat === true;
+    if (part.visible) return { answered: true, value: { ...YURA_HIDDEN_SNAPSHOT, ...part, chat } };
+    // 유라가 안 보이는 사람 — 물을 수 있는지만 받는다(다른 칸은 서버가 보냈더라도 쓰지 않는다).
+    return { answered: true, value: chat ? { ...YURA_HIDDEN_SNAPSHOT, chat } : YURA_HIDDEN_SNAPSHOT };
   } catch {
     return unread;
   }
 }
 
 /**
- * 「유라에게 묻기」가 열려 있는 동안(`held`) 조회가 **실패**(`answered` 거짓 — 점검 503 · 로그인 HTML · 깨진 응답)해서 온 숨김
- * 한 장은 직전의 보이는 한 장을 덮지 않는다 — 조회 한 번이 실패했다고 쓰던 채팅이 통째로 사라지지 않게.
- * 서버가 제대로 답한 숨김(200 + `visible:false` — AI 를 껐다 · 권한이 회수됐다)은 채팅이 열려 있어도 그대로 따른다.
+ * 조회 결과를 들고 있던 한 장에 반영한다. 조회가 **실패**(`answered` 거짓 — 점검 503 · 로그인 HTML · 깨진 응답)해서 온 숨김 한 장은
+ * 마지막으로 제대로 받은 한 장을 덮지 않는다 — 조회 한 번이 실패했다고 떠 있는 유라 · 「유라에게 묻기」 줄 · 쓰던 채팅이 사라지지 않게.
+ * 처음 읽기부터 실패면 숨김 한 장이다. 어느 쪽이든 `retry` 가 참 — 다음 주기에 다시 읽는다(`yuraSnapshotPolls`).
+ * 서버가 제대로 답한 숨김(200 + `visible:false` — AI 를 껐다 · 권한이 회수됐다)은 그대로 따른다.
  */
-export function keepYuraSnapshotWhileHeld(previous: YuraSnapshot | null, incoming: YuraSnapshot, held: boolean, answered: boolean): YuraSnapshot {
-  return held && !answered && previous?.visible && !incoming.visible ? previous : incoming;
+export function settleYuraSnapshotRead(
+  previous: YuraSnapshot | null,
+  outcome: { answered: boolean; value: YuraSnapshot },
+): { retry: boolean; value: YuraSnapshot } {
+  if (outcome.answered) return { retry: false, value: outcome.value };
+  return { retry: true, value: previous ?? outcome.value };
+}
+
+/** 「유라에게 묻기」 메뉴 줄(모바일 메뉴 · 대시보드 사이드바)이 보이나 — 서버 한 장이 물을 수 있다고 할 때만. 권한으로 거르지 않는다. */
+export function yuraChatEntryVisible(snapshot: YuraSnapshot | null): boolean {
+  return Boolean(snapshot?.chat);
+}
+
+/** 「유라에게 묻기」를 어디서 열었나 — 메뉴 줄(모바일 메뉴 · 대시보드 사이드바) / 떠 있는 유라의 판. */
+export type YuraChatOrigin = "entry" | "yura";
+
+/**
+ * PC 패널을 닫은 뒤 초점을 어디로 돌려줄까(문서 05 · 51b §12-1) — 연 곳으로: 사이드바 줄로 열었으면 그 줄(`entry`), 유라 판으로 열었으면
+ * 유라 버튼(`yura`). 유라가 잠깐 숨어 있으면(패널이 사라진 직후 등) 다시 나타날 때까지 기다리고(`wait`), 오늘 숨겼으면 기다리지 않고 줄로 간다.
+ */
+export function yuraChatRefocusTarget(input: { hiddenNow: boolean; hiddenToday: boolean; origin: YuraChatOrigin }): "entry" | "wait" | "yura" {
+  if (input.origin === "entry" || input.hiddenToday) return "entry";
+  return input.hiddenNow ? "wait" : "yura";
+}
+
+/**
+ * 1분마다 다시 읽을까 — 주기로 읽는 것은 떠 있는 유라의 기다리는 손님 숫자 때문이다. 유라가 안 보이는 사람(스태프 — 채팅 줄만 필요 ·
+ * 회사 AI 꺼짐)은 첫 읽기와 창으로 돌아올 때(`visibilitychange` · `focus`)만 읽는다. 아직 한 장이 없거나 마지막 조회가 실패했으면
+ * (`retry` — `settleYuraSnapshotRead`) 제대로 받을 때까지 계속 읽는다.
+ */
+export function yuraSnapshotPolls(snapshot: YuraSnapshot | null, retry = false): boolean {
+  return snapshot === null || retry || snapshot.visible;
+}
+
+/**
+ * 열려 있는 채팅을 닫아야 하나 — 서버가 제대로 답했고(`answered`) 유라도 안 보이고 물을 수도 없을 때만(AI 를 껐다 · 회사에서 빠졌다).
+ * 유라만 안 보이게 된 사람(단계가 내려갔지만 회사 AI 는 켜짐)은 메뉴 줄로 계속 물을 수 있으니 닫지 않는다.
+ */
+export function yuraChatShouldEnd(answered: boolean, value: { visible: boolean; chat: boolean }): boolean {
+  return answered && !value.visible && !value.chat;
 }
 
 /**

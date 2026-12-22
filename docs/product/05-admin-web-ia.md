@@ -1904,6 +1904,7 @@ Management Console" → Current Implementation Note.
 - 누르면 공용 팝오버(카드 테두리 없음): 「답을 기다리는 손님 N」 → `/admin/messages?c=<id>`, 관리 권한(`guest_messages.manage`)이면 「AI 설정」 → `/admin/messages?tab=settings`, 유라 설정 · 오늘은 숨기기. 모바일 화면으로 가는 링크 없음.
 - 끌기 안내 문구는 마우스용 따로(`dragHintMouse`).
 - 「유라 다시 보이기」(2026-12-14 사용자 결정 · 2026-12-15 문구): 오늘 숨겼을 때만 · 유라를 볼 수 있는 사람에게만 사이드바 맨 아래(설정 묶음 뒤)에 공용 `.navi` 줄 하나(`navi--action` 버튼, 접힌 레일에선 눈 아이콘 + `aria-label`). 누르면 토스트 「되돌리기」와 같은 `showYuraAgain()` 으로 바로 다시 나타남, 자정에 풀리면 줄도 사라짐. 모바일로 가는 링크 없음.
+- 「유라에게 묻기」(2026-12-22 Y4b): 사이드바 맨 아래(설정 묶음 뒤 · 「유라 다시 보이기」 위)에 같은 모양 줄 하나(`AdminYuraChatEntry` — `asb-row asb-restore` 버튼, 접힌 레일에선 말풍선 아이콘 + `aria-label`, `title` 없음). 손님 메시지 권한과 상관없이 서버 한 장의 `chat` 이 참일 때만(그 회사 사람 AND 질문 문과 같은 회사 조건 — 모델 키 · 회사 AI 켜기 문 · 국외 처리 동의 · 회사 한도 0 아님). 누르면 오른쪽 채팅 패널이 열리고, 닫으면 초점이 **연 곳**으로 돌아온다 — 이 줄로 열었으면 이 줄(유라가 보이는 사람 · 오늘 숨긴 사람도 같다), 떠 있는 유라의 판으로 열었으면 유라 버튼. 줄로 돌아오는 초점은 접힌 사이드바를 펼치지 않는다(`data-quiet-focus` — `useAdminSidebar` 의 초점 펼침이 건너뛴다). 유라 판의 「유라에게 묻기」 줄도 `chat` 이 참일 때만 보인다(운영자 지원 보기에는 없음). 모바일로 가는 링크 없음. 자세한 내용 `docs/product/51b-yura-chat-design.md` §12-1.
 - 말 거는 횟수 · 오늘 숨김만 사람마다 localStorage(`foldy.yura.float.v1.admin.<userId>`), 자리는 저장 안 함. 자세한 내용 51a §8.
 
 ### 관리자 사이드바 전환 (2026-12-21)

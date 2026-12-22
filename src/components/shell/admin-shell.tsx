@@ -11,6 +11,7 @@ import {
   ChartColumn,
   ChevronRight,
   Eye,
+  MessageCircle,
   PanelLeftOpen,
   Pin,
   PinOff,
@@ -31,6 +32,7 @@ import { NotificationBell } from "@/components/admin/notification-bell";
 import { AdminTabBadge } from "@/components/admin/admin-tab-badge";
 import { WorldClockChip } from "@/components/admin/world-clock-chip";
 import { useSession } from "@/components/providers/session-provider";
+import { useYuraChatEntry } from "@/components/ai/yura-chat-entry";
 import { YuraFloat } from "@/components/ai/yura-float";
 import { useYuraRestore } from "@/components/ai/yura-restore";
 import {
@@ -245,7 +247,13 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
                 })}
               </>
             )}
-            {/* 「유라 다시 보이기」 — 오늘 숨겼을 때만, 설정 묶음 바로 아래. */}
+            {/* 「유라에게 묻기」 — 손님 메시지 권한과 상관없이 회사 AI 가 켜져 있으면(서버 한 장의 chat), 설정 묶음 바로 아래. */}
+            <AdminYuraChatEntry
+              userId={session.user.id}
+              organizationId={session.organization.id}
+              label={dictionary.guestMessages.assist.yura.float.askYura}
+            />
+            {/* 「유라 다시 보이기」 — 오늘 숨겼을 때만, 그 아래. */}
             <AdminYuraRestore
               userId={session.user.id}
               organizationId={session.organization.id}
@@ -346,6 +354,22 @@ export function AdminShell({ activeItem, children, title: suppliedTitle }: Admin
         canView={session.capabilities.includes("guest_messages.view")}
       />
     </main>
+  );
+}
+
+function AdminYuraChatEntry({ userId, organizationId, label }: { userId: string; organizationId: string; label: string }) {
+  const { visible, open } = useYuraChatEntry(userId, organizationId);
+  if (!visible) return null;
+  return (
+    <div>
+      {/* 접힌 레일에선 글자가 투명 — 이름은 aria-label 로. data-yura-chat-entry = 패널을 닫은 뒤 초점이 돌아올 자리. */}
+      <button type="button" className="asb-row asb-restore" onClick={open} aria-label={label} data-yura-chat-entry="">
+        <span className="ic">
+          <MessageCircle aria-hidden="true" />
+        </span>
+        <span className="asb-restore-label">{label}</span>
+      </button>
+    </div>
   );
 }
 

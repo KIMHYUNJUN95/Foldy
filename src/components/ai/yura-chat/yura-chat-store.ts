@@ -5,6 +5,7 @@
 // **흐르는 답**(POST /api/ai-yura/chat, ndjson)을 여기에 둔다: 화면이 떨어져도 요청을 끊지 않는다 — 서버는 연결이 끊기면
 // 답을 버리고 아무것도 저장하지 않기 때문이다. 판정은 yura-chat-model.ts 의 `reduceYuraSession`(순수 · 시험 있음).
 import { useSyncExternalStore } from "react";
+import type { YuraChatOrigin } from "@/components/ai/yura-float-model";
 import type { YuraConversation } from "@/lib/ai-yura/chat/chat-model";
 import type { YuraChatBlockReason } from "@/lib/yura-chat-i18n";
 import type { YuraListLoad } from "@/components/ai/yura-chat/yura-chat-list";
@@ -43,6 +44,7 @@ export type YuraChatKept = {
 let state: YuraChatSession = YURA_SESSION_EMPTY;
 const listeners = new Set<() => void>();
 let controller: AbortController | null = null;
+let origin: YuraChatOrigin = "yura";
 let handler: YuraOutcomeHandler | null = null;
 let kept: (YuraChatKept & { owner: string | null }) | null = null;
 // 글자 조각마다 그리지 않고 한 프레임에 한 번만 — 긴 답에서도 입력 · 스크롤이 끊기지 않게.
@@ -146,10 +148,13 @@ export const yuraChatStore = {
   },
 
   /** 사용자가 연다. 사람 · 회사가 바뀌었으면 지난 사람의 대화 · 쓰던 글 · 흐르던 답을 전부 버린다. */
-  open(owner: string) {
+  open(owner: string, from: YuraChatOrigin = "yura") {
     yuraChatStore.reset(owner);
+    origin = from;
     dispatch({ owner, type: "open" });
   },
+  /** 마지막으로 어디서 열었나 — 닫은 뒤 초점을 연 곳으로 돌려주려고(화면 상태가 아니라서 구독하지 않는다). */
+  origin: (): YuraChatOrigin => origin,
   close: () => dispatch({ type: "close" }),
   /** 화면이 「방금 열림」을 받아 갔다 — 이 뒤로 다시 붙는 화면은 초점 · 등장 움직임 없이 조용히 붙는다. */
   settle: () => dispatch({ type: "settle" }),

@@ -79,6 +79,17 @@ describe("문구 — ko · ja · en 이 같은 칸을 모두 채운다", () => {
   });
 });
 
+describe("문구 — 끄면 기억이 어떻게 되는지 적는다(Y4b)", () => {
+  it("꺼도 이미 있는 요약은 남아 있고 답에는 쓰지 않는다고 세 언어로 말한다", () => {
+    expect(getYuraMemorySettingsCopy("ko").memoryBody).toMatch(/지워지지 않/);
+    expect(getYuraMemorySettingsCopy("ko").memoryBody).toMatch(/쓰지 않/);
+    expect(getYuraMemorySettingsCopy("ja").memoryBody).toMatch(/削除されず/);
+    expect(getYuraMemorySettingsCopy("ja").memoryBody).toMatch(/使われません/);
+    expect(getYuraMemorySettingsCopy("en").memoryBody).toMatch(/are kept/);
+    expect(getYuraMemorySettingsCopy("en").memoryBody).toMatch(/not used/);
+  });
+});
+
 describe("「유라 기억」 스위치", () => {
   it.each(LOCALES)("%s — 바꿀 수 있는 사람에게는 켜진 스위치와 설명", (locale) => {
     const { html, y } = render(locale);

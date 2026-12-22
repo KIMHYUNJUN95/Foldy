@@ -67,7 +67,8 @@ export function useAdminSidebar(scope: string) {
       }, 300);
     },
     onFocus(event) {
-      if (event.target.matches(":focus-visible")) reveal();
+      // 「유라에게 묻기」를 닫고 줄로 돌려주는 초점(`focusYuraChatEntry`)은 접힌 레일을 펼치지 않는다.
+      if (event.target.matches(":focus-visible") && !event.target.hasAttribute("data-quiet-focus")) reveal();
     },
     onBlur(event) {
       if (!inside.current && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) dismiss();

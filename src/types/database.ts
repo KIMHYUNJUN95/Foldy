@@ -1149,6 +1149,7 @@ export type Database = {
           signature: Json
           tone: string
           updated_at: string
+          yura_memory_enabled: boolean
         }
         Insert: {
           profile_saved_at?: string | null
@@ -1182,6 +1183,7 @@ export type Database = {
           signature?: Json
           tone?: string
           updated_at?: string
+          yura_memory_enabled?: boolean
         }
         Update: {
           profile_saved_at?: string | null
@@ -1215,6 +1217,7 @@ export type Database = {
           signature?: Json
           tone?: string
           updated_at?: string
+          yura_memory_enabled?: boolean
         }
         Relationships: []
       }
@@ -1232,13 +1235,13 @@ export type Database = {
           input_tokens: number
           kb_evidence: Json
           kb_item_ids: string[]
-          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat" | "yura_chat" | "yura_memory"
           message_id: string | null
           model: string | null
           organization_id: string
           outcome: "sent_auto" | "to_review" | "handed_off" | "failed" | null
           output_tokens: number
-          product: "guest_message" | "pricing" | "checkin"
+          product: "guest_message" | "pricing" | "checkin" | "yura"
           prompt_hash: string | null
           prompt_version: string | null
           reference_chunk_hashes: string[]
@@ -1258,13 +1261,13 @@ export type Database = {
           input_tokens?: number
           kb_evidence?: Json
           kb_item_ids?: string[]
-          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
+          kind: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat" | "yura_chat" | "yura_memory"
           message_id?: string | null
           model?: string | null
           organization_id: string
           outcome?: "sent_auto" | "to_review" | "handed_off" | "failed" | null
           output_tokens?: number
-          product?: "guest_message" | "pricing" | "checkin"
+          product?: "guest_message" | "pricing" | "checkin" | "yura"
           prompt_hash?: string | null
           prompt_version?: string | null
           reference_chunk_hashes?: string[]
@@ -1284,13 +1287,13 @@ export type Database = {
           input_tokens?: number
           kb_evidence?: Json
           kb_item_ids?: string[]
-          kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat"
+          kind?: "draft" | "auto_send" | "classify" | "translate" | "embed" | "kb_extract" | "eval" | "test_chat" | "yura_chat" | "yura_memory"
           message_id?: string | null
           model?: string | null
           organization_id?: string
           outcome?: "sent_auto" | "to_review" | "handed_off" | "failed" | null
           output_tokens?: number
-          product?: "guest_message" | "pricing" | "checkin"
+          product?: "guest_message" | "pricing" | "checkin" | "yura"
           prompt_hash?: string | null
           prompt_version?: string | null
           reference_chunk_hashes?: string[]
@@ -11410,6 +11413,156 @@ export type Database = {
           },
         ]
       }
+      yura_conversations: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          favorited_at: string | null
+          id: string
+          is_favorite: boolean
+          last_message_at: string
+          memory_cleared_at: string | null
+          organization_id: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          favorited_at?: string | null
+          id?: string
+          last_message_at?: string
+          memory_cleared_at?: string | null
+          organization_id: string
+          title?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          favorited_at?: string | null
+          id?: string
+          last_message_at?: string
+          memory_cleared_at?: string | null
+          organization_id?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "yura_conversations_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      yura_memories: {
+        Row: {
+          conversation_id: string
+          covers_until: string
+          created_at: string
+          embed_model: string | null
+          embedding: string | null
+          id: string
+          organization_id: string
+          summary: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          conversation_id: string
+          covers_until: string
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          organization_id: string
+          summary: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          conversation_id?: string
+          covers_until?: string
+          created_at?: string
+          embed_model?: string | null
+          embedding?: string | null
+          id?: string
+          organization_id?: string
+          summary?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "yura_memories_conversation_fkey"
+            columns: ["conversation_id", "organization_id", "user_id"]
+            isOneToOne: true
+            referencedRelation: "yura_conversations"
+            referencedColumns: ["id", "organization_id", "user_id"]
+          },
+        ]
+      }
+      yura_messages: {
+        Row: {
+          ai_run_id: string | null
+          content: string
+          context: Json | null
+          conversation_id: string
+          created_at: string
+          evidence: Json
+          id: string
+          organization_id: string
+          role: "user" | "assistant"
+          seq: number
+          user_id: string
+        }
+        Insert: {
+          ai_run_id?: string | null
+          content: string
+          context?: Json | null
+          conversation_id: string
+          created_at?: string
+          evidence?: Json
+          id?: string
+          organization_id: string
+          role: "user" | "assistant"
+          user_id: string
+        }
+        Update: {
+          ai_run_id?: string | null
+          content?: string
+          context?: Json | null
+          conversation_id?: string
+          created_at?: string
+          evidence?: Json
+          id?: string
+          organization_id?: string
+          role?: "user" | "assistant"
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "yura_messages_ai_run_fkey"
+            columns: ["ai_run_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "ai_runs"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "yura_messages_conversation_fkey"
+            columns: ["conversation_id", "organization_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "yura_conversations"
+            referencedColumns: ["id", "organization_id", "user_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -12881,6 +13034,43 @@ export type Database = {
       write_org_secret: {
         Args: { p_organization_id: string; p_purpose: string; p_secret: string; p_last4: string | null; p_actor: string | null }
         Returns: string
+      }
+      yura_conversation_search: {
+        Args: { p_limit?: number; p_organization_id: string; p_query: string }
+        Returns: {
+          archived_at: string | null
+          conversation_id: string
+          favorited_at: string | null
+          last_message_at: string
+          matched_message_id: string | null
+          snippet: string | null
+          title: string
+          title_hit: boolean
+        }[]
+      }
+      yura_memory_forget: {
+        Args: {
+          p_memory_id: string
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: boolean
+      }
+      yura_memory_search: {
+        Args: {
+          p_embedding: string
+          p_exclude_conversation_id?: string
+          p_limit?: number
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: {
+          conversation_id: string
+          created_at: string
+          memory_id: string
+          similarity: number
+          summary: string
+        }[]
       }
     }
     Enums: {

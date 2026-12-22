@@ -185,6 +185,9 @@ export const ORG_OWNED_TABLES = [
   "transport_reimbursement_reports", // public
   "user_blocks", // public
   "work_conditions", // public
+  "yura_conversations", // public
+  "yura_memories", // public
+  "yura_messages", // public
 ] as const;
 
 export type OrgOwnedTable = (typeof ORG_OWNED_TABLES)[number];

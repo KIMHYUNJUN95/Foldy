@@ -1,5 +1,7 @@
 import "server-only";
 
+import { countReviewRows } from "@/lib/ai/kb-review-model";
+import { KB_PENDING_READ_LIMIT } from "@/lib/ai/kb-server";
 import { cache } from "react";
 import { hiddenNotificationSourceTypes } from "@/config/features";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -116,18 +118,28 @@ export async function countUnclaimedHandoffs(
   return res.error ? 0 : (res.count ?? 0);
 }
 
-/** 관리자 「AI 답장」 탭 숫자 = 지식베이스 승인 대기 후보(51a §10 결정 — 0이면 숫자 없음). 보기 권한자만 · 실패하면 0. */
+/** 검토 건수를 세는 가벼운 칸 — 화면 목록과 같은 수까지. */
+export async function loadReviewCountRows(supabase: SupabaseClient<Database>, organizationId: string) {
+  return supabase
+    .from("knowledge_candidates")
+    .select("id, topic_key, building_id, kind:draft_body->>kind, review_state:draft_body->>review_state, needs_building:draft_body->review->>needs_building")
+    .eq("organization_id", organizationId)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(KB_PENDING_READ_LIMIT);
+}
+
+/**
+ * 관리자 「AI 답장」 탭 숫자 = 지식베이스 「검토 필요」 건수(0이면 숫자 없음). 지난 답장은 주제 · 건물 하나가 한 건이라 줄 수가 아니라
+ * 화면과 같은 규칙(`countReviewRows`)으로 센다. 글은 읽지 않고 가벼운 칸만. 보기 권한자만 · 실패하면 0.
+ */
 export async function countPendingKbCandidates(
   supabase: SupabaseClient<Database>,
   session: { organization: { id: string }; capabilities: readonly string[] },
 ): Promise<number> {
   if (!session.capabilities.includes("guest_messages.view")) return 0;
-  const res = await supabase
-    .from("knowledge_candidates")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", session.organization.id)
-    .eq("status", "pending");
-  return res.error ? 0 : (res.count ?? 0);
+  const res = await loadReviewCountRows(supabase, session.organization.id);
+  return res.error ? 0 : countReviewRows(res.data ?? []);
 }
 
 /**

@@ -12,6 +12,7 @@ import { navTerms } from "@/lib/navigation-terms";
 import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { getDictionary } from "@/lib/i18n";
+import { kbReviewDictionary } from "@/lib/kb-review-i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import "@/components/guest-messages/guest-messages.css";
 import "@/components/admin/knowledge-base/knowledge-base.css";
@@ -78,10 +79,12 @@ export default async function AdminAiRepliesPage({
           <AiSetupBand copy={dict.aiSetup} settingsCopy={dict.aiSettings} state={setupState} supportMode={supportMode} />
             <KbConsole
               copy={copy}
+              review={kbReviewDictionary[locale]}
               topicNames={dict.guestMessages.aiState.topics}
               locale={locale}
               initialGrid={grid.ok ? grid.grid : null}
               initialCandidates={candidates.ok ? candidates.candidates : []}
+              initialExcludedCount={candidates.ok ? candidates.excludedCount : 0}
               supportMode={supportMode}
               headEnd={
                 showsPause(setupState) ? (

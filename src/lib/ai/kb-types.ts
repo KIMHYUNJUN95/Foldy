@@ -98,6 +98,24 @@ export type KbCandidate = {
   importDraft?: KbCandidateImportDraft | null;
   /** 「자료와 다름」 — 이 글과 다른, 지금 승인된 항목 id. 승인하면 이 항목을 바꾼다(`replacesItemId`). */
   differsFromItemId?: string | null;
+  /** 지난 답장을 AI 가 정리한 결과(§10-17) — 정리 전이거나 다른 후보면 null. */
+  review?: KbCandidateReview | null;
+};
+
+/** AI 가 제외한 이유 — 그 손님만의 일 · 지금 승인된 답과 같음 · 같은 검토 건에 근거가 너무 많음. */
+export type KbReviewExcludedReason = "one_off" | "covered" | "duplicate";
+
+export type KbCandidateReview = {
+  state: "sorted" | "ready" | "excluded";
+  /** 같은 답끼리 같은 값(같은 주제 · 건물 안에서). */
+  option: string;
+  /** 정리한 답(언어별). */
+  texts: Record<string, string>;
+  /** 건물마다 다른 이야기인데 어느 건물인지 모름 — 승인 전에 사람이 고른다. */
+  needsBuilding: boolean;
+  /** 원문에 없는 숫자가 있음 — 사람이 확인한다. */
+  check: boolean;
+  excludedReason: KbReviewExcludedReason | null;
 };
 
 export type KbCandidateImportDraft =
@@ -158,7 +176,13 @@ export type KbItemResult = { ok: true; item: KbItemDetail } | KbFailure;
 /** `maskedSecrets` = 글에 든 실제 와이파이 · 출입 번호 값을 자리 표시로 바꿔 저장함 → 화면이 경고(결정 7). */
 export type KbSaveResult = { ok: true; item: KbItemDetail; maskedSecrets: boolean; endedItemId: string | null } | KbFailure;
 export type KbDeleteResult = { ok: true; id: string } | KbFailure;
-export type KbCandidatesResult = { ok: true; candidates: KbCandidate[] } | KbFailure;
+export type KbCandidatesResult = { ok: true; candidates: KbCandidate[]; excludedCount: number } | KbFailure;
+export type KbExcludedRepliesResult = { ok: true; replies: KbCandidate[] } | KbFailure;
+/** 근거 답장 번역 — 후보 id → 보는 사람 언어 글. 번역하지 못한 줄은 빠진다. */
+export type KbReplyTranslationsResult = { ok: true; translations: Record<string, string> } | KbFailure;
+/** 답장 정리를 멈춘 이유 — 화면 문구 키. */
+export type KbOrganizeBlock = "busy" | "consent_required" | "ai_disabled" | "cap_reached" | "cap_zero" | "unavailable" | "failed";
+export type KbOrganizeResult = { organized: number; excluded: number; remaining: number; blocked: KbOrganizeBlock | null };
 export type KbApproveResult =
   | { ok: true; item: KbItemDetail; approvedCandidateIds: string[]; maskedSecrets: boolean; endedItemId: string | null }
   | KbFailure;

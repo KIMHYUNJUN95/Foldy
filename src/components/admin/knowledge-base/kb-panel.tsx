@@ -126,7 +126,7 @@ export function KbPanel(props: PanelProps) {
       ? props.topicName(target.topicKey)
       : props.topicName(props.candidates.find((c) => c.id === target.ids[0])?.topicKey ?? null);
   return (
-    <aside className="panel kb-panel" ref={panelRef} tabIndex={-1} aria-label={`${kicker} · ${title}`}>
+    <aside className="panel kb-panel" ref={panelRef} role="dialog" tabIndex={-1} aria-label={`${kicker} · ${title}`}>
       <div className="panel__h">
         <div className="panel__top">
           <span className="panel__kicker">{kicker}</span>

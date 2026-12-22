@@ -3514,6 +3514,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **`ai_consents`** + `revoked_by uuid`(거둔 사람). 동의 줄은 지우지 않고 `revoked_at` · `revoked_by` 만 적는다.
 - **`ai_consent_withdrawn(p_organization_id, p_kind)`** → boolean: 거둔 줄이 있고 유효한 줄이 없음. 동의 기록이 한 번도 없는 회사는 false.
 - **`ai_consent_revoke(p_organization_id, p_kind)`** → `(changed, revoked_at, deleted_pairs, deleted_candidates)`. 회사별 advisory 잠금 안에서 거두기 + 해외 처리면 `paused_at` + 지난 대화면 `guest_reply_pairs` 전부와 승인 전 `knowledge_candidates`(`source = 'past_conversation'`) · 추가 전 `guest_reply_candidates`(출처 칸 없음) 지우기, 이미 승인 · 추가한 후보의 지난 대화 흔적 비우기(칸 목록은 51a §12-4) + 돌던 `ai_import_jobs` 닫기(`consent_required`).
+- **지난 답장 정리(2026-12-22 · `202701280101`, 운영 미적용)**: 새 칸 없이 `knowledge_candidates.draft_body` 에 `review_state` · `review` · `review_keep` · `review_attempts` · `building_hint`(모양은 51a §10-17). AI 가 제외한 줄 = `status dismissed` · `decided_by null` · `review_state excluded`. `ai_consent_revoke` 는 승인된 지난 대화 후보에서 이 다섯 칸도 비운다.
 - **트리거** `ai_past_material_guard_insert()` · `ai_past_material_guard_reopen()`(위 세 표): 거둔 회사의 새 지난 대화 줄은 말없이 버린다(예외가 없어 옛 앱의 묶음 쓰기가 통째로 실패하지 않는다). 승인 · 추가를 되돌리는 것은 `55000 consent_required` 로 거절해 승인한 답을 지킨다.
 - **`ai_setup_finish(p_organization_id)`** → boolean: 동의 확인과 켜기를 거두기와 같은 advisory 잠금(shared) 안에서 한 번에.
 - **`ai_reference_remask_due_organizations`** 다시 정의: 해외 처리를 거둔 회사는 뺀다.

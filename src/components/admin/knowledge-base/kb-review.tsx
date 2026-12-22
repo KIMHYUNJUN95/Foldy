@@ -1,0 +1,731 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { getKnowledgeItem, listExcludedReplies, restoreExcludedReply, translatePastReplies } from "@/actions/knowledge-base";
+import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
+import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
+import { hasMaskedValue, reviewApproveTexts, reviewText, reviewUnitSignature, type KbReviewBuckets, type KbReviewUnit } from "@/lib/ai/kb-review-model";
+import type { KbCandidate, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
+import { adminLocaleTag } from "@/lib/admin-export-meta";
+import type { Dictionary, Locale } from "@/lib/i18n";
+import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
+import { kbImportDay } from "./kb-import-view";
+import { isLive } from "./kb-view";
+
+type KbCopy = Dictionary["knowledgeBase"];
+
+/** 근거 답장을 처음에 보여 주는 수 — 나머지는 「모두 보기」(번역도 그때). */
+const EVIDENCE_FIRST = 2;
+/** 한 줄에 보여 주는 선택지 수. */
+const OPTIONS_IN_ROW = 3;
+
+type Common = {
+  copy: KbCopy;
+  review: KbReviewDictionary;
+  locale: Locale;
+  baseLang: string;
+  canWrite: boolean;
+  topicName: (key: string | null) => string;
+  buildingName: (id: string | null) => string;
+};
+
+const repliesText = (review: KbReviewDictionary, n: number) => (n === 1 ? review.repliesOne : review.replies.replace("{n}", String(n)));
+const placeText = (unit: KbReviewUnit, review: KbReviewDictionary, buildingName: Common["buildingName"]) =>
+  unit.needsBuilding ? review.buildingNeeded : buildingName(unit.buildingId);
+
+/** 답 하나뿐이고 확인할 것이 없는 건 — 줄에서 바로 승인할 수 있다. */
+function quickItem(unit: KbReviewUnit, locale: string, baseLang: string): KbItemInput | null {
+  const [only] = unit.options;
+  if (unit.conflict || !unit.topicKey || unit.needsBuilding || only.check) return null;
+  const texts = reviewApproveTexts(only, null, locale, baseLang);
+  if (texts.length === 0) return null;
+  return { topicKey: unit.topicKey, scope: unit.buildingId ? "building" : "org", buildingId: unit.buildingId, texts };
+}
+
+export function KbReviewNotice({
+  review,
+  sorted,
+  excludedCount,
+  unsorted,
+  organizing,
+  canWrite,
+  showOriginals,
+  onOriginals,
+  onOrganize,
+  onExcluded,
+}: {
+  review: KbReviewDictionary;
+  /** 정리된 답이 있나 — 없으면 「정리했습니다」 라고 말하지 않는다. */
+  sorted: boolean;
+  excludedCount: number;
+  unsorted: number;
+  organizing: boolean;
+  canWrite: boolean;
+  showOriginals: boolean;
+  onOriginals: () => void;
+  onOrganize: () => void;
+  onExcluded: () => void;
+}) {
+  return (
+    <>
+      {sorted || excludedCount > 0 ? (
+        <p className="kb-rv__notice">
+          {review.notice}
+          {excludedCount > 0 ? (
+            <>
+              {" "}
+              {review.noticeExcluded.replace("{n}", String(excludedCount))}{" "}
+              <button type="button" className="kb-code__btn" onClick={onExcluded}>
+                {review.excludedLink}
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {unsorted > 0 ? (
+        <div className="kb-rv__todo" aria-live="polite">
+          <div className="kb-rv__todo-text">
+            <b>{review.unsortedTitle.replace("{n}", String(unsorted))}</b>
+            <span>{review.unsortedBody}</span>
+          </div>
+          <div className="kb-rv__acts">
+            <button type="button" className="gm-btn gm-btn--ghost" aria-expanded={showOriginals} onClick={onOriginals}>
+              {showOriginals ? review.hideOriginals : review.showOriginals}
+            </button>
+            {canWrite ? (
+              <button type="button" className="gm-btn gm-btn--primary" disabled={organizing} aria-busy={organizing} onClick={onOrganize}>
+                {organizing ? <span className="kb-imp__spin" aria-hidden="true" /> : null}
+                {organizing ? review.organizing : review.organize}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function KbReviewSections({
+  buckets,
+  leaving,
+  activeKey,
+  deciding,
+  onOpen,
+  onApprove,
+  ...common
+}: Common & {
+  buckets: KbReviewBuckets;
+  leaving: readonly string[];
+  activeKey: string | null;
+  deciding: boolean;
+  onOpen: (key: string, edit?: boolean) => void;
+  onApprove: (ids: string[], item: KbItemInput) => void;
+}) {
+  const { review } = common;
+  const sections = [
+    { id: "conflict", title: review.conflictTitle, hint: review.conflictHint, units: buckets.conflicts },
+    { id: "new", title: review.newTitle, hint: review.newHint, units: buckets.fresh },
+  ];
+  const gone = new Set(leaving);
+  return sections.map(({ id, title, hint, units }) => {
+    const left = units.filter((unit) => !unit.ids.every((candidate) => gone.has(candidate))).length;
+    if (units.length === 0) return null;
+    return (
+      <section key={id} aria-label={title}>
+        <h3 className="kb-rv__head">
+          {title} <b>{left}</b>
+          <span>{hint}</span>
+        </h3>
+        {units.map((unit) => (
+          <div className="kb-cand row-collapse" key={unit.key} data-leaving={unit.ids.every((candidate) => gone.has(candidate)) ? "" : undefined}>
+            <div>
+              <ReviewRow unit={unit} active={activeKey === unit.key} deciding={deciding} onOpen={onOpen} onApprove={onApprove} {...common} />
+            </div>
+          </div>
+        ))}
+      </section>
+    );
+  });
+}
+
+function ReviewRow({
+  unit,
+  active,
+  deciding,
+  onOpen,
+  onApprove,
+  review,
+  locale,
+  baseLang,
+  canWrite,
+  topicName,
+  buildingName,
+}: Common & {
+  unit: KbReviewUnit;
+  active: boolean;
+  deciding: boolean;
+  onOpen: (key: string, edit?: boolean) => void;
+  onApprove: (ids: string[], item: KbItemInput) => void;
+}) {
+  const quick = quickItem(unit, locale, baseLang);
+  const topic = topicName(unit.topicKey);
+  const label = `${topic}, ${placeText(unit, review, buildingName)}`;
+  return (
+    <div className="kb-rv__row" data-selected={active ? "" : undefined}>
+      <div className="kb-rv__what">
+        <span className="kb-rv__topic">{topic}</span>
+        <span className="kb-rv__place" data-tone={unit.needsBuilding ? "check" : undefined}>
+          {placeText(unit, review, buildingName)}
+        </span>
+      </div>
+      <button type="button" className="kb-rv__answer" onClick={() => onOpen(unit.key)}>
+        {unit.options.slice(0, OPTIONS_IN_ROW).map((option) => (
+          <span className="kb-rv__opt" key={option.key}>
+            <span className="kb-rv__text" data-many={unit.options.length > 1 ? "" : undefined}>
+              {reviewText(option.texts, locale, baseLang)}
+            </span>
+            {unit.options.length > 1 ? <span className="kb-rv__n">{repliesText(review, option.count)}</span> : null}
+          </span>
+        ))}
+        {unit.options.length === 1 ? <span className="kb-rv__n">{repliesText(review, unit.count)}</span> : null}
+        {unit.currentItemId ? <span className="kb-rv__n" data-tone="check">{review.differs}</span> : null}
+      </button>
+      {canWrite ? (
+        <div className="kb-rv__acts">
+          {unit.conflict ? (
+            <button type="button" className="gm-btn kb-rv__soft" aria-label={`${review.choose}, ${label}`} onClick={() => onOpen(unit.key)}>
+              {review.choose}
+            </button>
+          ) : quick ? (
+            <>
+              <button type="button" className="gm-btn gm-btn--ghost" aria-label={`${review.edit}, ${label}`} onClick={() => onOpen(unit.key, true)}>
+                {review.edit}
+              </button>
+              <button type="button" className="gm-btn kb-rv__soft" aria-label={`${review.approve}, ${label}`} disabled={deciding} onClick={() => onApprove(unit.ids, quick)}>
+                {review.approve}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="gm-btn kb-rv__soft" aria-label={`${review.confirm}, ${label}`} onClick={() => onOpen(unit.key)}>
+              {review.confirm}
+            </button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── 오른쪽 패널 ────────────────────────────────────────────────────────────────
+
+// role="dialog" — 떠 있는 유라가 열린 패널을 보고 스스로 숨는다(아래 승인 버튼을 가리지 않게).
+function PanelFrame({ kicker, title, copy, onClose, children }: { kicker: string; title: string; copy: KbCopy; onClose: () => void; children: React.ReactNode }) {
+  const ref = useAdminPanelA11y<HTMLElement>(onClose);
+  return (
+    <aside className="panel kb-panel" ref={ref} role="dialog" tabIndex={-1} aria-label={`${kicker}, ${title}`}>
+      <div className="panel__h">
+        <div className="panel__top">
+          <span className="panel__kicker">{kicker}</span>
+          <button type="button" className="panel__x" aria-label={copy.panelClose} onClick={onClose}>
+            <X aria-hidden="true" />
+          </button>
+        </div>
+        <h2 className="kb-panel__title">{title}</h2>
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+const CUSTOM = "custom";
+const CURRENT = "current";
+
+export function KbReviewPanel({
+  unit,
+  startEditing,
+  grid,
+  deciding,
+  timeZone,
+  onClose,
+  onApprove,
+  onDismiss,
+  onKeepCurrent,
+  ...common
+}: Common & {
+  /** null = 다른 사람이 먼저 처리해 사라진 건. */
+  unit: KbReviewUnit | null;
+  startEditing: boolean;
+  grid: KbGrid;
+  deciding: boolean;
+  timeZone: string | null;
+  onClose: () => void;
+  onApprove: (ids: string[], item: KbItemInput) => void;
+  onDismiss: (ids: string[]) => void;
+  onKeepCurrent: (ids: string[]) => void;
+}) {
+  const { copy, review, topicName } = common;
+  const kicker = unit && !unit.conflict ? review.newTitle : review.conflictTitle;
+  return (
+    <PanelFrame kicker={kicker} title={topicName(unit?.topicKey ?? null)} copy={copy} onClose={onClose}>
+      {unit ? (
+        <ReviewForm
+          unit={unit}
+          startEditing={startEditing}
+          grid={grid}
+          deciding={deciding}
+          timeZone={timeZone}
+          onApprove={onApprove}
+          onDismiss={onDismiss}
+          onKeepCurrent={onKeepCurrent}
+          {...common}
+        />
+      ) : (
+        <div className="panel__body">
+          <p className="kb-sec__info">{review.gone}</p>
+        </div>
+      )}
+    </PanelFrame>
+  );
+}
+
+function ReviewForm({
+  unit: live,
+  startEditing,
+  grid,
+  deciding,
+  timeZone,
+  onApprove,
+  onDismiss,
+  onKeepCurrent,
+  copy,
+  review,
+  locale,
+  baseLang,
+  canWrite,
+  topicName,
+  buildingName,
+}: Common & {
+  unit: KbReviewUnit;
+  startEditing: boolean;
+  grid: KbGrid;
+  deciding: boolean;
+  timeZone: string | null;
+  onApprove: (ids: string[], item: KbItemInput) => void;
+  onDismiss: (ids: string[]) => void;
+  onKeepCurrent: (ids: string[]) => void;
+}) {
+  const name = useId();
+  // 연 순간의 내용으로 고정한다 — 목록이 새로 와도 고른 답 · 쓰던 글이 바뀌지 않고, 달라졌으면 알린다.
+  const [unit, setUnit] = useState(live);
+  const changed = reviewUnitSignature(live) !== reviewUnitSignature(unit);
+  const first = unit.options[0];
+  const [choice, setChoice] = useState(startEditing ? CUSTOM : unit.currentItemId ? CURRENT : first.key);
+  const [custom, setCustom] = useState(() => (startEditing ? reviewText(first.texts, locale, baseLang) : ""));
+  const [topicKey, setTopicKey] = useState(unit.topicKey ?? "");
+  // 승인된 답이 있으면 그 답에서 시작한다 — 무심코 누른 승인이 옛 답장으로 덮어쓰지 않게.
+  // "" = 아직 안 고름(건물을 모르는 답) · "org" = 회사 공통.
+  const [place, setPlace] = useState(unit.needsBuilding ? "" : (unit.buildingId ?? "org"));
+  const localeTag = adminLocaleTag(locale);
+
+  const option = unit.options.find((entry) => entry.key === choice) ?? null;
+  const text = choice === CUSTOM ? custom : option ? reviewText(option.texts, locale, baseLang) : "";
+  const buildingId = place === "" || place === "org" ? null : place;
+  const replaces =
+    place === ""
+      ? null
+      : (grid.items.find(
+          (item) => item.topicKey === topicKey && item.scope === (buildingId ? "building" : "org") && item.buildingId === buildingId && item.audience === "booked" && isLive(item),
+        ) ?? null);
+  const texts = reviewApproveTexts(option, choice === CUSTOM ? custom : null, locale, baseLang);
+  // 저장되는 글 모두(보이지 않는 언어 포함)에 가려진 값이 없어야 한다.
+  const masked = hasMaskedValue(text) || texts.some((entry) => hasMaskedValue(entry.body));
+  const baseText = option && locale !== baseLang ? texts.find((entry) => entry.lang === baseLang) : undefined;
+  const [current, setCurrent] = useState<string | false | null>(null);
+  const ready = !changed && Boolean(topicKey) && place !== "" && texts.length > 0 && !masked;
+
+  const pick = (key: string) => {
+    // 직접 입력은 지금 고른 답에서 시작한다 — 이미 쓴 글이 있으면 그대로.
+    if (key === CUSTOM && !custom.trim()) setCustom(text);
+    setChoice(key);
+  };
+  const reload = () => {
+    setUnit(live);
+    if (live.currentItemId !== unit.currentItemId) setCurrent(null);
+    if (choice !== CUSTOM) setChoice(live.currentItemId ? CURRENT : live.options[0].key);
+  };
+  const customRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (!startEditing) return;
+    // 패널이 열리며 초점을 가져간 다음 입력칸으로.
+    const timer = setTimeout(() => customRef.current?.focus({ preventScroll: true }), 60);
+    return () => clearTimeout(timer);
+  }, [startEditing]);
+  const approve = () => {
+    if (!ready || deciding) return;
+    onApprove(unit.ids, { topicKey, scope: buildingId ? "building" : "org", buildingId, texts, replacesItemId: replaces?.id ?? null });
+  };
+  const rows = option ? option.rows : unit.options.flatMap((entry) => entry.rows);
+
+  return (
+    <>
+      <div className="panel__body">
+        {changed ? (
+          <div className="kb-sec" role="alert">
+            <p className="kb-sec__info">{review.changed}</p>
+            <div>
+              <button type="button" className="gm-btn" onClick={reload}>
+                {review.reload}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <fieldset className="kb-rv__choices">
+          <legend className="kb-sec__label">{unit.options.length > 1 || unit.currentItemId ? review.answers : review.answer}</legend>
+          {unit.currentItemId ? (
+            <Choice name={name} value={CURRENT} checked={choice === CURRENT} disabled={!canWrite} onPick={pick} meta={review.current}>
+              <CurrentAnswer key={unit.currentItemId} itemId={unit.currentItemId} locale={locale} baseLang={baseLang} value={current} onLoad={setCurrent} copy={copy} />
+            </Choice>
+          ) : null}
+          {unit.options.map((entry) => (
+            <Choice
+              key={entry.key}
+              name={name}
+              value={entry.key}
+              checked={choice === entry.key}
+              disabled={!canWrite}
+              onPick={pick}
+              meta={[repliesText(review, entry.count), entry.latestAt ? review.latest.replace("{date}", kbImportDay(entry.latestAt, localeTag, timeZone)) : null].filter(Boolean).join(", ")}
+              warn={entry.stale ? review.stale : null}
+            >
+              {reviewText(entry.texts, locale, baseLang)}
+            </Choice>
+          ))}
+          {canWrite ? (
+            <Choice name={name} value={CUSTOM} checked={choice === CUSTOM} onPick={pick}>
+              {review.custom}
+            </Choice>
+          ) : null}
+          {choice === CUSTOM ? (
+            <textarea
+              ref={customRef}
+              className="kb-text"
+              aria-label={review.custom}
+              placeholder={review.customPlaceholder}
+              value={custom}
+              maxLength={4000}
+              autoFocus
+              onChange={(event) => setCustom(event.target.value)}
+            />
+          ) : null}
+        </fieldset>
+        {baseText ? (
+          <div className="kb-sec">
+            <p className="kb-sec__label">{review.baseText.replace("{lang}", languageName(baseLang, localeTag))}</p>
+            <p className="kb-sec__line" lang={baseLang}>{baseText.body}</p>
+          </div>
+        ) : null}
+        {masked ? (
+          <p className="kb-sec__info">{review.maskNote}</p>
+        ) : option?.check ? (
+          <p className="kb-sec__info">{review.checkNote}</p>
+        ) : null}
+        {canWrite && choice !== CURRENT ? (
+          <>
+            {unit.topicKey ? null : (
+              <div className="kb-sec">
+                <p className="kb-sec__label">{review.topic}</p>
+                <AdmDropdown
+                  size="sm"
+                  ariaLabel={review.topic}
+                  value={topicKey}
+                  onChange={setTopicKey}
+                  placeholder={review.topicPick}
+                  options={grid.topics.map((topic) => ({ value: topic.key, label: topicName(topic.key) }))}
+                />
+              </div>
+            )}
+            <div className="kb-sec">
+              <p className="kb-sec__label">{review.scope}</p>
+              <AdmDropdown
+                size="sm"
+                ariaLabel={review.scope}
+                value={place}
+                onChange={setPlace}
+                placeholder={review.scopePick}
+                options={[{ value: "org", label: buildingName(null) }, ...grid.buildings.map((building) => ({ value: building.id, label: building.name }))]}
+              />
+              {replaces ? <p className="kb-sec__line">{review.replaces}</p> : null}
+            </div>
+          </>
+        ) : null}
+        <Evidence key={option?.key ?? "all"} rows={rows} review={review} locale={locale} localeTag={localeTag} timeZone={timeZone} />
+      </div>
+      {canWrite ? (
+        <div className="panel__foot">
+          {choice === CURRENT ? (
+            <button type="button" className="gm-btn gm-btn--primary" disabled={deciding || changed || !current} onClick={() => onKeepCurrent(unit.ids)}>
+              {review.keepCurrent}
+            </button>
+          ) : (
+            <>
+              <button type="button" className="gm-btn kb-foot__left" disabled={deciding || changed} onClick={() => onDismiss(unit.ids)}>
+                {review.exclude}
+              </button>
+              <button type="button" className="gm-btn gm-btn--primary" disabled={!ready || deciding} aria-busy={deciding} onClick={approve}>
+                {unit.conflict ? review.approveChosen : review.approve}
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function Choice({
+  name,
+  value,
+  checked,
+  disabled,
+  onPick,
+  meta,
+  warn,
+  children,
+}: {
+  name: string;
+  value: string;
+  checked: boolean;
+  disabled?: boolean;
+  onPick: (value: string) => void;
+  meta?: string;
+  warn?: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="kb-rv__choice" data-checked={checked ? "" : undefined}>
+      <input type="radio" name={name} value={value} checked={checked} disabled={disabled} onChange={() => onPick(value)} />
+      <span>
+        <span className="kb-rv__choice-text">{children}</span>
+        {meta ? <span className="kb-rv__choice-meta">{meta}</span> : null}
+        {warn ? <span className="kb-rv__choice-meta" data-tone="check">{warn}</span> : null}
+      </span>
+    </label>
+  );
+}
+
+function CurrentAnswer({
+  itemId,
+  locale,
+  baseLang,
+  value,
+  onLoad,
+  copy,
+}: {
+  itemId: string;
+  locale: string;
+  baseLang: string;
+  /** null = 읽는 중 · false = 못 읽음. */
+  value: string | false | null;
+  onLoad: (value: string | false) => void;
+  copy: KbCopy;
+}) {
+  useEffect(() => {
+    let alive = true;
+    void getKnowledgeItem(itemId)
+      .then((res) => {
+        if (alive) onLoad(res.ok ? reviewText(Object.fromEntries(res.item.texts.map((text) => [text.lang, text.body])), locale, baseLang) || false : false);
+      })
+      .catch(() => {
+        if (alive) onLoad(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [itemId, locale, baseLang, onLoad]);
+  return value === null ? copy.loading : value === false ? copy.errors.failed : value;
+}
+
+function languageName(lang: string, localeTag: string): string {
+  try {
+    return new Intl.DisplayNames([localeTag], { type: "language" }).of(lang) ?? lang;
+  } catch {
+    return lang;
+  }
+}
+
+/** 근거 답장 — 보이는 줄만 번역한다. 번역이 안 되면 원문만 보여 준다. */
+function Evidence({
+  rows,
+  review,
+  locale,
+  localeTag,
+  timeZone,
+}: {
+  rows: KbCandidate[];
+  review: KbReviewDictionary;
+  locale: string;
+  localeTag: string;
+  timeZone: string | null;
+}) {
+  const [all, setAll] = useState(false);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [translated, setTranslated] = useState<Record<string, string>>({});
+  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
+  const shown = all ? rows : rows.slice(0, EVIDENCE_FIRST);
+  const langOf = (row: KbCandidate) => (row.importDraft?.kind === "past_reply" ? row.importDraft.lang : null);
+  const wanted = shown.filter((row) => langOf(row) !== locale).map((row) => row.id).join(",");
+  const asked = useRef(new Set<string>());
+
+  useEffect(() => {
+    const ids = wanted.split(",").filter((id) => id && !asked.current.has(id));
+    if (ids.length === 0) return;
+    ids.forEach((id) => asked.current.add(id));
+    void translatePastReplies(ids)
+      .then((res) => {
+        if (res.ok) setTranslated((prev) => ({ ...prev, ...res.translations }));
+      })
+      .catch(() => undefined)
+      .finally(() => setDone((prev) => new Set([...prev, ...ids])));
+  }, [wanted]);
+
+  return (
+    <div className="kb-sec">
+      <p className="kb-sec__label">{review.evidence}</p>
+      <ul className="kb-rv__evidence" ref={listRef} tabIndex={-1}>
+        {shown.map((row) => {
+          const lang = langOf(row);
+          const answer = row.answer ?? "";
+          const body = translated[row.id];
+          const isTranslated = Boolean(body) && body.trim() !== answer.trim();
+          const waiting = !body && lang !== locale && !done.has(row.id);
+          const day = row.importDraft?.kind === "past_reply" ? kbImportDay(row.importDraft.latestAt, localeTag, timeZone) : null;
+          return (
+            <li key={row.id}>
+              <span className="kb-rv__choice-meta">
+                {[day, isTranslated && lang ? review.translatedFrom.replace("{lang}", languageName(lang, localeTag)) : null, waiting ? review.translating : null]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+              <p>{isTranslated ? body : answer}</p>
+              {isTranslated ? (
+                <p className="kb-rv__original" lang={lang ?? undefined}>
+                  <b>{review.original}</b> {answer}
+                </p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > shown.length ? (
+        <button type="button" className="kb-code__btn kb-rv__all" onClick={() => {
+            setAll(true);
+            listRef.current?.focus({ preventScroll: true });
+          }}>
+          {review.showAll.replace("{n}", String(rows.length))}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** 「제외 내역」 — AI 가 뺀 답장과 이유. 필요한 것은 검토로 되돌린다. */
+export function KbExcludedPanel({
+  copy,
+  review,
+  locale,
+  timeZone,
+  canWrite,
+  topicName,
+  onClose,
+  onRestored,
+  onError,
+}: Pick<Common, "copy" | "review" | "locale" | "canWrite" | "topicName"> & {
+  timeZone: string | null;
+  onClose: () => void;
+  onRestored: () => void;
+  onError: () => void;
+}) {
+  const [replies, setReplies] = useState<KbCandidate[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const localeTag = adminLocaleTag(locale);
+  useEffect(() => {
+    let alive = true;
+    void listExcludedReplies()
+      .catch(() => null)
+      .then((res) => {
+        if (!alive) return;
+        if (res?.ok) setReplies(res.replies);
+        else setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+  const reasons = useMemo(() => review.excludedReason, [review]);
+
+  const restore = async (id: string) => {
+    setBusy(id);
+    const res = await restoreExcludedReply(id).catch(() => null);
+    setBusy(null);
+    if (!res?.ok) {
+      onError();
+      return;
+    }
+    setReplies((prev) => prev?.filter((row) => row.id !== id) ?? null);
+    onRestored();
+  };
+
+  return (
+    <PanelFrame kicker={review.view} title={review.excludedLink} copy={copy} onClose={onClose}>
+      <div className="panel__body">
+        <p className="kb-sec__line">{review.excludedIntro}</p>
+        {failed ? (
+          <div className="kb-sec" role="alert">
+            <p className="kb-sec__line" data-tone="error">{copy.errors.failed}</p>
+            <div>
+              <button
+                type="button"
+                className="gm-btn"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                {copy.retry}
+              </button>
+            </div>
+          </div>
+        ) : replies === null ? (
+          <p className="kb-sec__line" role="status">{copy.loading}</p>
+        ) : replies.length === 0 ? (
+          <p className="kb-sec__line">{review.excludedEmpty}</p>
+        ) : (
+          <ul className="kb-rv__evidence">
+            {replies.map((row) => (
+              <li key={row.id}>
+                <span className="kb-rv__choice-meta">
+                  {[
+                    row.review?.excludedReason ? reasons[row.review.excludedReason] : null,
+                    row.topicKey ? topicName(row.topicKey) : null,
+                    row.importDraft?.kind === "past_reply" ? kbImportDay(row.importDraft.latestAt, localeTag, timeZone) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </span>
+                <p>{row.answer}</p>
+                {canWrite ? (
+                  <button type="button" className="kb-code__btn kb-rv__all" disabled={busy !== null} aria-busy={busy === row.id} onClick={() => void restore(row.id)}>
+                    {review.restore}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </PanelFrame>
+  );
+}

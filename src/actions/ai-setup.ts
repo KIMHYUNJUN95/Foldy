@@ -9,6 +9,8 @@
  * - 손님 글 · 답 글은 로그에 남기지 않는다.
  */
 
+import { countReviewRows } from "@/lib/ai/kb-review-model";
+import { loadReviewCountRows } from "@/lib/nav-badges";
 import { after } from "next/server";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { loadKbOrgContext } from "@/lib/ai/kb-server";
@@ -136,7 +138,7 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
     readSettings(service, organizationId),
     loadAiConsents(service, organizationId),
     service.from("guest_conversations").select("id, created_at").eq("organization_id", organizationId).order("created_at", { ascending: true }).limit(1),
-    service.from("knowledge_candidates").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "pending"),
+    loadReviewCountRows(service, organizationId),
     service.from("knowledge_items").select("id", { count: "exact", head: true }).eq("organization_id", organizationId).eq("status", "approved"),
     service.from("ai_import_jobs").select("id").eq("organization_id", organizationId).eq("kind", "beds24_import").eq("status", "done").is("error_code", null).limit(1),
     service.from("knowledge_sources").select("id").eq("organization_id", organizationId).in("status", ["active", "warning", "stale"]).limit(1),
@@ -147,7 +149,7 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
     aiCapBlocked(service, organizationId, new Date()),
   ]);
   must(conversations, "conversations read");
-  must(pending, "candidates count");
+  const pendingRows = must(pending, "candidates count").data ?? [];
   must(approved, "items count");
   const has = (result: { data: unknown[] | null; error: { code?: string } | null }, what: string) => (must(result, what).data ?? []).length > 0;
 
@@ -198,7 +200,7 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
     hasBeds24,
     canOpenIntegrations: canOpenIntegrationsSettings(auth.session),
     hasStoredConversations: oldest !== null,
-    pendingCandidates: pending.count ?? 0,
+    pendingCandidates: countReviewRows(pendingRows),
     approvedItems: approved.count ?? 0,
     stepHasData: {
       3: has(beds24Done, "beds24 jobs read") || has(sources, "sources read"),

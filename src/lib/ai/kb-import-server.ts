@@ -21,14 +21,16 @@ import { resolveBeds24AccessToken } from "@/lib/beds24/access-token";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { resumePastImport } from "@/lib/ai/past-import-server";
+import { organizePastReplies } from "@/lib/ai/kb-review-server";
 import { loadKbOrgContext, loadKbSecrets } from "@/lib/ai/kb-server";
+import { roomBuildings } from "@/lib/ai/rooms-server";
 import { aiImportBlock, loadAiConsents, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
 import { consentAllows, type ConsentStates } from "@/lib/ai/setup-model";
 import { replaceSecretValues, type KbSecretValues } from "@/lib/ai/kb-model";
 import {
   BEDS24_TEXT_FIELDS,
   KB_IMPORT_DEFAULTS,
-  similarity,
+  sameReply,
   beds24ItemKey,
   combinedHash,
   contentHash,
@@ -408,6 +410,8 @@ export type PastReply = PastReplyInput & { lang: string | null; guestName: strin
 type PastMessage = { conversation_id: string; direction: string; origin: string | null; body: string; body_lang: string | null; sent_at: string };
 
 const PAST_PAGE = 1_000;
+/** 마감 없이 부른 실행이 답장 정리에 쓰는 시간. */
+const ORGANIZE_BUDGET_MS = 30_000;
 
 /** 매일 가져오기 — 지난 90일(새 글부터 `pastMessageLimit` 개). */
 async function loadPastReplies(service: Service, organizationId: string, now: Date): Promise<PastReply[]> {
@@ -464,16 +468,21 @@ async function pairStaffReplies(service: Service, organizationId: string, rows: 
     byConversation.set(row.conversation_id, list);
   }
   const names = new Map<string, string | null>();
+  const roomOf = new Map<string, string>();
   const ids = [...byConversation.keys()];
   for (let i = 0; i < ids.length; i += 200) {
     const conv = await service
       .from("guest_conversations")
-      .select("id, guest_name")
+      .select("id, guest_name, room_id")
       .eq("organization_id", organizationId)
       .in("id", ids.slice(i, i + 200));
     if (conv.error) throw new Error(`kb-import conversations read ${code(conv.error)}`);
-    for (const row of (conv.data ?? []) as Array<{ id: string; guest_name: string | null }>) names.set(row.id, row.guest_name);
+    for (const row of (conv.data ?? []) as Array<{ id: string; guest_name: string | null; room_id: string | null }>) {
+      names.set(row.id, row.guest_name);
+      if (row.room_id) roomOf.set(row.id, row.room_id);
+    }
   }
+  const buildings = await roomBuildings(service, organizationId, [...new Set(roomOf.values())]);
   const out: PastReply[] = [];
   for (const [conversationId, list] of byConversation) {
     const ordered = [...list].sort((a, b) => a.sent_at.localeCompare(b.sent_at));
@@ -487,7 +496,7 @@ async function pairStaffReplies(service: Service, organizationId: string, rows: 
       // 자동 안내 · AI 초안/자동 · 시스템 글은 뺀다.
       const staffLike = row.origin === "staff" || (row.origin === null && lastGuest !== null);
       if (staffLike && row.body.trim()) {
-        out.push({ question: lastGuest, answer: row.body, sentAt: row.sent_at, lang: normalizeLang(row.body_lang), guestName: names.get(conversationId) ?? null });
+        out.push({ question: lastGuest, answer: row.body, sentAt: row.sent_at, lang: normalizeLang(row.body_lang), guestName: names.get(conversationId) ?? null, buildingId: buildings.get(roomOf.get(conversationId) ?? "") ?? null });
       }
       lastGuest = null;
     }
@@ -509,7 +518,7 @@ export function maskPastPair(
 ): PastReplyInput & { lang: string | null } {
   const secretList = [...secrets.entry, ...secrets.wifi];
   const clean = (text: string) => cleanSecrets(maskPastReply(text, secretList, [reply.guestName]), secrets);
-  return { question: reply.question ? clean(vaultMasked.question) : null, answer: clean(vaultMasked.answer), sentAt: reply.sentAt, lang: reply.lang };
+  return { question: reply.question ? clean(vaultMasked.question) : null, answer: clean(vaultMasked.answer), sentAt: reply.sentAt, lang: reply.lang, buildingId: reply.buildingId ?? null };
 }
 
 export type PastRefs = { refs: Set<string | null>; answers: string[] };
@@ -558,7 +567,7 @@ const PAST_REF_LOOKUP_BATCH = 100;
 export const pastSourceRef = (group: PastReplyGroup) => `past:${group.hash.slice(0, 32)}`;
 
 export function isKnownPastGroup(group: PastReplyGroup, known: PastRefs): boolean {
-  return known.refs.has(pastSourceRef(group)) || known.answers.some((answer) => similarity(answer, group.answer) >= KB_IMPORT_DEFAULTS.similarity);
+  return known.refs.has(pastSourceRef(group)) || known.answers.some((answer) => sameReply(answer, group.answer));
 }
 
 /** 지난 답장 후보 한 줄 — 같은 source_ref 가 이미 있으면 null. */
@@ -577,7 +586,7 @@ export async function insertPastCandidate(
         source_ref: pastSourceRef(group),
         topic_key: input.topicKey,
         building_id: null,
-        draft_body: { kind: "past_reply", question: group.question, answer: group.answer, count: group.count, lang: input.lang, latest_at: group.latestAt },
+        draft_body: { kind: "past_reply", question: group.question, answer: group.answer, count: group.count, lang: input.lang, latest_at: group.latestAt, ...(group.buildingId ? { building_hint: group.buildingId } : {}) },
         content_hash: group.hash,
         import_job_id: input.jobId,
       },
@@ -923,6 +932,13 @@ export async function continueKbImport(deps: KbImportDeps, input: KbImportInput,
     if (hashUpdates.length > 0) {
       const { error } = await service.from("ai_import_text_hashes").upsert(hashUpdates, { onConflict: "organization_id,item_key" });
       if (error) console.error("[kb-import] hashes save failed", code(error));
+    }
+    // ── 답장 정리(§10-17) — 남은 시간만큼만. 못 끝낸 답장은 「검토 필요」의 「정리하기」 나 다음 실행이 이어서 한다. 실패해도 가져오기는 끝난 것. ──
+    if (readPast) {
+      await heartbeat();
+      await organizePastReplies({ service, now: deps.now }, { organizationId, deadline: input.deadline ?? Date.now() + ORGANIZE_BUDGET_MS }).catch(() =>
+        console.error("[kb-import] organize failed"),
+      );
     }
     await insertJobItems(service, organizationId, jobId, items);
     await finishJob(service, organizationId, jobId, { status: "done", errorCode, counts, now: deps.now() });

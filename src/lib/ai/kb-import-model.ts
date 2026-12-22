@@ -181,8 +181,17 @@ export function similarity(a: string, b: string): number {
   return both / (x.size + y.size - both);
 }
 
-export type PastReplyInput = { question: string | null; answer: string; sentAt: string };
-export type PastReplyGroup = { answer: string; question: string | null; count: number; latestAt: string; hash: string };
+/** `buildingId` — 그 대화 방의 건물(모르면 null). 묶음에서는 답장이 모두 한 건물에서 나왔을 때만 남는다. */
+export type PastReplyInput = { question: string | null; answer: string; sentAt: string; buildingId?: string | null };
+export type PastReplyGroup = { answer: string; question: string | null; count: number; latestAt: string; hash: string; buildingId: string | null };
+
+const digitsOf = (text: string) => (text.normalize("NFKC").match(/\d+/g) ?? []).join(" ");
+
+/** 같은 답장으로 볼까 — 글이 비슷해도 숫자가 다르면 다른 답이다(「11시까지」 와 「12시까지」 를 하나로 묶으면 차이가 사라진다). */
+export function sameReply(a: string, b: string, threshold: number = KB_IMPORT_DEFAULTS.similarity): boolean {
+  if (normalizeForCompare(a) === normalizeForCompare(b)) return true;
+  return digitsOf(a) === digitsOf(b) && similarity(a, b) >= threshold;
+}
 
 /**
  * 비슷한 답을 하나로 — 처음 본 답(최근 것부터 넣으면 최근 답)이 묶음 대표. 묶음은 많이 쓴 순.
@@ -193,14 +202,15 @@ export function groupSimilarReplies(replies: readonly PastReplyInput[], threshol
   for (const reply of replies) {
     const answer = reply.answer.trim();
     if (!answer) continue;
-    const hit = groups.find((group) => normalizeForCompare(group.answer) === normalizeForCompare(answer) || similarity(group.answer, answer) >= threshold);
+    const hit = groups.find((group) => sameReply(group.answer, answer, threshold));
     if (hit) {
       hit.count += 1;
+      if (hit.buildingId !== (reply.buildingId ?? null)) hit.buildingId = null;
       if (!hit.question && reply.question) hit.question = reply.question;
       if (reply.sentAt > hit.latestAt) hit.latestAt = reply.sentAt;
       continue;
     }
-    groups.push({ answer, question: reply.question, count: 1, latestAt: reply.sentAt, hash: contentHash(answer) });
+    groups.push({ answer, question: reply.question, count: 1, latestAt: reply.sentAt, hash: contentHash(answer), buildingId: reply.buildingId ?? null });
   }
   return groups.sort((a, b) => b.count - a.count || b.latestAt.localeCompare(a.latestAt));
 }

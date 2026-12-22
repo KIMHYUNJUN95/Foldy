@@ -60,12 +60,14 @@ import type {
   KbDefaultTopicsResult,
   KbDeleteResult,
   KbDismissResult,
+  KbExcludedRepliesResult,
   KbFailure,
   KbGridResult,
   KbHandoffSuggestion,
   KbHandoffSuggestionResult,
   KbItemPatch,
   KbItemResult,
+  KbReplyTranslationsResult,
   KbSaveResult,
   KbScope,
   KbTextInput,
@@ -75,6 +77,9 @@ import type {
   KbUndoBlocked,
   KbUndoDismissResult,
 } from "@/lib/ai/kb-types";
+import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
+import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
+import type { Json } from "@/types/database";
 import { getDictionary, locales } from "@/lib/i18n";
 import { isCalendarYmd, ymdShift } from "@/lib/tokyo-date";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -179,12 +184,19 @@ export async function listKnowledgeCandidates(): Promise<KbCandidatesResult> {
   if (!auth.ok) return auth;
   try {
     const service = getSupabaseServiceClient();
-    const [rows, secrets] = await Promise.all([
+    const [rows, secrets, excluded] = await Promise.all([
       loadCandidateRows(service, auth.organizationId, { pendingOnly: true }),
       loadKbSecrets(service, auth.organizationId),
+      service
+        .from("knowledge_candidates")
+        .select("id", { count: "exact", head: true })
+        .eq("organization_id", auth.organizationId)
+        .eq("status", "dismissed")
+        .eq("draft_body->>review_state", "excluded"),
     ]);
+    if (excluded.error) throw new Error(`excluded count: ${excluded.error.code ?? "unknown"}`);
     const views = rows.map((row) => candidateForView(row, secrets));
-    return { ok: true, candidates: await maskCandidateViews(service, auth.organizationId, views) };
+    return { ok: true, candidates: await maskCandidateViews(service, auth.organizationId, views), excludedCount: excluded.count ?? 0 };
   } catch (error) {
     logFailure("candidates", error);
     return failed;
@@ -256,7 +268,7 @@ async function cleanTexts(service: Service, organizationId: string, texts: reado
 async function maskCandidateViews(service: Service, organizationId: string, views: KbCandidate[]): Promise<KbCandidate[]> {
   const texts: string[] = [];
   for (const view of views) {
-    texts.push(view.question ?? "", view.answer ?? "", ...Object.values(view.bodies));
+    texts.push(view.question ?? "", view.answer ?? "", ...Object.values(view.bodies), ...Object.values(view.review?.texts ?? {}));
   }
   const masked = await maskStoredAccessCodes(service, organizationId, texts);
   let at = 0;
@@ -264,7 +276,10 @@ async function maskCandidateViews(service: Service, organizationId: string, view
     const question = masked[at++];
     const answer = masked[at++];
     const bodies = Object.fromEntries(Object.keys(view.bodies).map((lang) => [lang, masked[at++]]));
-    return { ...view, question: view.question === null ? null : question, answer: view.answer === null ? null : answer, bodies };
+    const review = view.review
+      ? { ...view.review, texts: Object.fromEntries(Object.keys(view.review.texts).map((lang) => [lang, masked[at++]])) }
+      : (view.review ?? null);
+    return { ...view, question: view.question === null ? null : question, answer: view.answer === null ? null : answer, bodies, review };
   });
 }
 
@@ -759,6 +774,103 @@ export async function undoDismissKnowledgeCandidates(candidateIds: string[]): Pr
     return mineButOld ? undoBlocked("expired") : { ok: false, error: "already_decided" };
   } catch (error) {
     logFailure("undo dismiss", error);
+    return failed;
+  }
+}
+
+// ── 답장 정리(§10-17) ─────────────────────────────────────────────────────────
+
+/** 「제외 내역」 — AI 가 검토에서 뺀 지난 답장(최근 200개). 보기 권한. */
+export async function listExcludedReplies(): Promise<KbExcludedRepliesResult> {
+  const auth = await gate("read");
+  if (!auth.ok) return auth;
+  try {
+    const service = getSupabaseServiceClient();
+    const [rows, secrets] = await Promise.all([
+      loadCandidateRows(service, auth.organizationId, { excludedOnly: true }),
+      loadKbSecrets(service, auth.organizationId),
+    ]);
+    const views = rows.map((row) => candidateForView(row, secrets));
+    return { ok: true, replies: await maskCandidateViews(service, auth.organizationId, views) };
+  } catch (error) {
+    logFailure("excluded", error);
+    return failed;
+  }
+}
+
+/** 제외된 답장을 검토로 되돌리기 — 다음 정리에서 다시 제외하지 않는다(`review_keep`). */
+export async function restoreExcludedReply(candidateId: string): Promise<KbUndoDismissResult> {
+  const auth = await gate("write");
+  if (!auth.ok) return auth;
+  if (!isUuid(candidateId)) return invalid;
+  try {
+    const service = getSupabaseServiceClient();
+    const row = (await loadCandidateRows(service, auth.organizationId, { ids: [candidateId] }))[0];
+    if (!row) return notFound;
+    const body = { ...(row.draft_body as Record<string, Json>) };
+    if (row.status !== "dismissed" || body.review_state !== "excluded") return { ok: false, error: "already_decided" };
+    delete body.review_state;
+    delete body.review;
+    const { data, error } = await service
+      .from("knowledge_candidates")
+      .update({ status: "pending", decided_by: null, decided_at: null, draft_body: { ...body, review_keep: true } })
+      .eq("organization_id", auth.organizationId)
+      .eq("id", candidateId)
+      .eq("status", "dismissed")
+      .select("id");
+    if (error?.code === CONSENT_REQUIRED) return undoBlocked("consent");
+    if (error) throw new Error(`restore excluded: ${error.code ?? "unknown"}`);
+    return (data ?? []).length > 0 ? { ok: true, restoredCandidateIds: [candidateId] } : { ok: false, error: "already_decided" };
+  } catch (error) {
+    logFailure("restore excluded", error);
+    return failed;
+  }
+}
+
+const DEEPL_TARGET: Record<string, string> = { ko: "KO", ja: "JA", en: "EN-US" };
+
+/**
+ * 근거 답장 → 보는 사람 언어. 원문은 서버가 DB 에서 읽고, 화면과 같이 비밀 값을 가린 글만 번역에 보낸다. 한 번에 20개까지.
+ * 번역하지 못한 줄은 빠진다(화면은 원문을 보여 준다). 한도 · 동의는 `deeplTranslate` 가 본다.
+ */
+export async function translatePastReplies(candidateIds: string[]): Promise<KbReplyTranslationsResult> {
+  const auth = await gate("read");
+  if (!auth.ok) return auth;
+  const ids = normalizeIdList(candidateIds);
+  const targetLang = DEEPL_TARGET[auth.locale];
+  if (!ids || !targetLang) return invalid;
+  try {
+    const service = getSupabaseServiceClient();
+    const [rows, secrets] = await Promise.all([
+      loadCandidateRows(service, auth.organizationId, { ids }),
+      loadKbSecrets(service, auth.organizationId),
+    ]);
+    const past = rows.filter((row) => row.source === "past_conversation").map((row) => candidateForView(row, secrets));
+    const views = await maskCandidateViews(service, auth.organizationId, past);
+    const translations: Record<string, string> = {};
+    for (const view of views) {
+      if (!view.answer) continue;
+      const cacheKey = replyPreviewKey({ organizationId: auth.organizationId, text: view.answer, sourceLang: "auto", targetLang });
+      const cached = readReplyPreview(cacheKey);
+      if (cached !== null) {
+        translations[view.id] = cached;
+        continue;
+      }
+      const result = await deeplTranslate({
+        organizationId: auth.organizationId,
+        text: view.answer,
+        targetLang,
+        budget: createTranslationBudget({ strict: true, organizationId: auth.organizationId }),
+      });
+      if (result.status !== "ok") break;
+      const recorded = await service.from("translation_usage").insert({ organization_id: auth.organizationId, feature: "guest_message", char_count: result.chars });
+      if (recorded.error) logFailure("translation usage", new Error(recorded.error.code ?? "unknown"));
+      writeReplyPreview(cacheKey, result.text);
+      translations[view.id] = result.text;
+    }
+    return { ok: true, translations };
+  } catch (error) {
+    logFailure("translate replies", error);
     return failed;
   }
 }

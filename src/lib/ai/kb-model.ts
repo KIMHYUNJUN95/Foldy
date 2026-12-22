@@ -7,6 +7,7 @@
  */
 
 import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
+import { readReview } from "@/lib/ai/kb-review-model";
 import { ASSIST_TOKENS } from "@/lib/guest-messages/ai-assist-model";
 import { containsSecretLike } from "@/lib/guest-messages/reply-candidates-model";
 import { isCalendarYmd } from "@/lib/tokyo-date";
@@ -305,6 +306,7 @@ export function toKbCandidate(row: CandidateRow): KbCandidate {
     createdAt: row.created_at,
     importDraft: importDraftOf(body),
     differsFromItemId: row.differs_from_item_id ?? null,
+    review: readReview(row.draft_body),
   };
 }
 

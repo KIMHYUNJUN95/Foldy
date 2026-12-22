@@ -250,15 +250,19 @@ export type CandidateRow = {
   differs_from_item_id?: string | null;
 };
 
+/** 대기 후보를 한 번에 읽는 수 — 검토 한 건의 근거가 중간에서 잘리지 않게 넉넉히(API 한 번 상한). 메뉴 숫자도 같은 수까지 센다. */
+export const KB_PENDING_READ_LIMIT = 1_000;
+
 export async function loadCandidateRows(
   service: Service,
   organizationId: string,
-  filter: { ids?: readonly string[]; pendingOnly?: boolean },
+  filter: { ids?: readonly string[]; pendingOnly?: boolean; excludedOnly?: boolean },
 ): Promise<CandidateRow[]> {
   let query = service.from("knowledge_candidates").select(CANDIDATE_COLUMNS).eq("organization_id", organizationId);
   if (filter.ids) query = query.in("id", [...filter.ids]);
   if (filter.pendingOnly) query = query.eq("status", "pending");
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
+  if (filter.excludedOnly) query = query.eq("status", "dismissed").eq("draft_body->>review_state", "excluded");
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(filter.pendingOnly ? KB_PENDING_READ_LIMIT : 200);
   if (error) fail("candidates read", error);
   return (data ?? []) as CandidateRow[];
 }
@@ -272,6 +276,14 @@ export function candidateForView(row: CandidateRow, secrets: KbSecretValues): Kb
     question: clean(candidate.question),
     answer: clean(candidate.answer),
     bodies: Object.fromEntries(Object.entries(candidate.bodies).map(([lang, body]) => [lang, replaceSecretValues(body, secrets).body])),
+    ...(candidate.review
+      ? {
+          review: {
+            ...candidate.review,
+            texts: Object.fromEntries(Object.entries(candidate.review.texts).map(([lang, body]) => [lang, replaceSecretValues(body, secrets).body])),
+          },
+        }
+      : {}),
   };
 }
 

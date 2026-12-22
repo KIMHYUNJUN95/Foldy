@@ -14,7 +14,9 @@ import {
 import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
-import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
+import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
+import { reviewBuckets, reviewCount } from "@/lib/ai/kb-review-model";
+import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary, Locale } from "@/lib/i18n";
@@ -22,6 +24,7 @@ import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from 
 import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
 import { KbReferenceView } from "./kb-reference";
+import { KbExcludedPanel, KbReviewNotice, KbReviewPanel, KbReviewSections } from "./kb-review";
 import {
   KB_UNDO_MS,
   canMergeCandidates,
@@ -33,6 +36,7 @@ import {
   groupCandidates,
   kbCell,
   kbCoverage,
+  isLive,
   kbErrorKey,
   pendingByCell,
   rowMatches,
@@ -48,6 +52,12 @@ export type KbCopy = Dictionary["knowledgeBase"];
 
 type LoadState = "ready" | "loading" | "error";
 
+/** 오른쪽 패널 — 표 칸 · 후보 하나 · 검토 한 건 · 제외 내역. 한 번에 하나만. */
+type PanelTarget = KbPanelTarget | { kind: "review"; key: string; edit: boolean } | { kind: "excluded" };
+
+/** 「정리하기」 — 남은 답장이 없을 때까지 이어 부르는 상한(한 번에 최대 45초). */
+const ORGANIZE_ROUNDS = 12;
+
 type KbView = "table" | "queue" | "import" | "reference";
 
 /** 줄 접힘 시간 — globals.css `.row-collapse` 와 같은 길이. */
@@ -57,10 +67,12 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 
 export function KbConsole({
   copy,
+  review,
   topicNames,
   locale,
   initialGrid,
   initialCandidates,
+  initialExcludedCount,
   supportMode,
   shared,
   timeZone,
@@ -69,12 +81,14 @@ export function KbConsole({
   headEnd = null,
 }: {
   copy: KbCopy;
+  review: KbReviewDictionary;
   topicNames: Readonly<Record<string, string>>;
   locale: Locale;
   /** 회사 시간대 — 가져오기 시각 표시용. */
   timeZone: string | null;
   initialGrid: KbGrid | null;
   initialCandidates: KbCandidate[];
+  initialExcludedCount: number;
   supportMode: boolean;
   shared: KbSharedLabels;
   /** 메시지 근거 칩(참고 자료)에서 왔을 때 — 참고 자료 보기를 열고 그 자료 패널을 띄운다. */
@@ -86,16 +100,19 @@ export function KbConsole({
 }) {
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
+  const [excludedCount, setExcludedCount] = useState(initialExcludedCount);
+  const [organizing, setOrganizing] = useState(false);
+  const [showOriginals, setShowOriginals] = useState(false);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
   const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? "table"));
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
   const [starting, setStarting] = useState(false);
-  const [panel, setPanelState] = useState<KbPanelTarget | null>(null);
+  const [panel, setPanelState] = useState<PanelTarget | null>(null);
   // 실행 기록 패널 — 지식베이스 패널과 한 번에 하나만 열린다.
   const [jobPanel, setJobPanel] = useState<string | null>(null);
-  const setPanel = useCallback((next: KbPanelTarget | null) => {
+  const setPanel = useCallback((next: PanelTarget | null) => {
     if (next) setJobPanel(null);
     setPanelState(next);
   }, []);
@@ -120,6 +137,11 @@ export function KbConsole({
     return gate.isLatest(n) ? { both } : null;
   }, [gate]);
 
+  const applyCandidates = useCallback((res: { candidates: KbCandidate[]; excludedCount: number }) => {
+    setCandidates(res.candidates);
+    setExcludedCount(res.excludedCount);
+  }, []);
+
   const reload = useCallback(async () => {
     setLoad("loading");
     const got = await fetchBoth();
@@ -130,9 +152,9 @@ export function KbConsole({
       return;
     }
     setGrid(g.grid);
-    if (c?.ok) setCandidates(c.candidates);
+    if (c?.ok) applyCandidates(c);
     setLoad("ready");
-  }, [fetchBoth]);
+  }, [fetchBoth, applyCandidates]);
 
   /** 조용히 다시 받기 — 던지지 않는다(실패하면 지금 표를 그대로 둔다). 먼저 시작한 「불러오기」를 대신했으면 뼈대도 이 결과로 끝낸다. */
   const refreshQuietly = useCallback(async () => {
@@ -145,19 +167,44 @@ export function KbConsole({
     }
     setGrid(g.grid);
     setLoad((prev) => (prev === "loading" ? "ready" : prev));
-    if (c?.ok) setCandidates(c.candidates);
-  }, [fetchBoth]);
+    if (c?.ok) applyCandidates(c);
+  }, [fetchBoth, applyCandidates]);
 
   // 서버 응답이 왔을 때 「지금 보고 있는 패널」로 판단하게(비동기 콜백은 옛 렌더 값을 쥐고 있다).
-  const panelNow = useRef<KbPanelTarget | null>(null);
+  const panelNow = useRef<PanelTarget | null>(null);
   useEffect(() => {
     panelNow.current = panel;
   }, [panel]);
   const panelShows = (ids: string[]) => panelNow.current?.kind === "candidate" && sameIds(panelNow.current.ids, ids);
 
   const visibleCandidates = useMemo(() => candidates.filter((c) => !leaving.includes(c.id)), [candidates, leaving]);
-  const pendingCount = visibleCandidates.length;
+  /** 같은 칸에 지금 쓰이는 승인된 답 — 있으면 새 답장은 「답변 불일치」. */
+  const currentItemOf = useCallback(
+    (topicKey: string, buildingId: string | null) =>
+      grid?.items.find(
+        (i) => i.topicKey === topicKey && i.scope === (buildingId ? "building" : "org") && i.buildingId === buildingId && i.audience === "booked" && isLive(i),
+      )?.id ?? null,
+    [grid],
+  );
+  // 접히는 줄까지 그리는 묶음 · 사람이 볼 건수는 남은 것만.
+  const buckets = useMemo(() => reviewBuckets(candidates, currentItemOf), [candidates, currentItemOf]);
+  const visibleBuckets = useMemo(() => reviewBuckets(visibleCandidates, currentItemOf), [visibleCandidates, currentItemOf]);
+  const pendingCount = reviewCount(visibleBuckets);
   const pending = useMemo(() => pendingByCell(visibleCandidates), [visibleCandidates]);
+  /** 지금 열린 검토 패널이 방금 처리한 건인가 — 다른 줄을 처리했다고 쓰던 패널을 닫지 않는다. */
+  const reviewPanelShows = (ids: string[]) => {
+    const open = panelNow.current;
+    if (open?.kind !== "review") return false;
+    const unit = [...buckets.conflicts, ...buckets.fresh].find((entry) => entry.key === open.key);
+    return !unit || unit.ids.some((id) => ids.includes(id));
+  };
+  const queueRef = useRef<HTMLDivElement | null>(null);
+  /** 처리한 줄이 접히면 초점이 사라진다 — 목록으로 돌려놓는다. */
+  const keepFocus = () =>
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest("[data-leaving]")) queueRef.current?.focus({ preventScroll: true });
+    });
 
   /** 줄을 접기 시작 — 서버가 받아 주면 `settle`, 실패하면 `restore`. */
   const fold = (ids: string[]) => {
@@ -179,7 +226,7 @@ export function KbConsole({
   const afterUndo = (res: { ok: true } | KbFailure) => {
     if (res.ok) {
       haptic("success");
-      showToast(copy.undoDone);
+      showToast(review.undone);
     } else {
       const key = kbUndoFailKey(res);
       showError(key === "gone" ? copy.undoGone : key === "failed" ? copy.undoFailed : copy.undoBlocked[key]);
@@ -208,7 +255,9 @@ export function KbConsole({
     haptic("success");
     const nextId = nextCandidateAfter(ids);
     if (panelShows(ids)) setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
+    else if (reviewPanelShows(ids)) setPanel(null);
     fold(ids);
+    keepFocus();
     settle(ids);
     const itemId = res.item.id;
     const approvedIds = res.approvedCandidateIds;
@@ -220,11 +269,13 @@ export function KbConsole({
   };
 
   /** 버리기 — 줄을 바로 접고 보낸다. 받아 주면 「되돌리기」 토스트, 실패하면 줄을 다시 편다. */
-  const dismissMany = async (ids: string[]) => {
+  const dismissMany = async (ids: string[], message?: string) => {
     const nextId = nextCandidateAfter(ids);
     setRetry(null);
     if (panel?.kind === "candidate") setPanel(nextId ? { kind: "candidate", ids: [nextId] } : null);
+    else if (reviewPanelShows(ids)) setPanel(null);
     fold(ids);
+    keepFocus();
     const res = await dismissKnowledgeCandidates(ids).catch((): KbFailure => ({ ok: false, error: "failed" }));
     if (!res.ok) {
       restore(ids);
@@ -236,7 +287,7 @@ export function KbConsole({
     settle(ids);
     const dismissed = res.dismissedCandidateIds;
     showActionToast(
-      ids.length > 1 ? copy.toastDismissedMany.replace("{n}", String(ids.length)) : copy.toastDismissed,
+      message ?? (ids.length > 1 ? copy.toastDismissedMany.replace("{n}", String(ids.length)) : copy.toastDismissed),
       { label: copy.toastUndo, onAction: () => void undoDismissKnowledgeCandidates(dismissed).then(afterUndo).catch(undoThrew) },
       KB_UNDO_MS,
     );
@@ -258,6 +309,51 @@ export function KbConsole({
     haptic("success");
     settle([id]);
     showToast(copy.differsKept);
+  };
+
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /** 「정리하기」 — 라우트를 이어 부르며 끝난 만큼 바로 보여 준다. 화면을 떠나면 멈추고, 남은 답장은 다음에 잇는다. */
+  const organize = async () => {
+    if (organizing) return;
+    setOrganizing(true);
+    let done = 0;
+    let idle = 0;
+    let blocked: KbOrganizeBlock | null = null;
+    for (let round = 0; round < ORGANIZE_ROUNDS && mounted.current; round += 1) {
+      const res = await fetch("/api/admin/knowledge-base/organize", { method: "POST" })
+        .then((response) => response.json() as Promise<({ ok: true } & KbOrganizeResult) | { ok: false }>)
+        .catch(() => null);
+      if (!mounted.current) return;
+      if (!res?.ok) {
+        blocked = "failed";
+        break;
+      }
+      const moved = res.organized + res.excluded;
+      done += moved;
+      idle = moved > 0 ? 0 : idle + 1;
+      await refreshQuietly();
+      blocked = res.blocked;
+      if (blocked || res.remaining === 0) break;
+      // 나누기만 끝나고 모으기는 못 한 번은 한 번 더 — 두 번 연달아 그대로면 멈춘다.
+      if (idle >= 2) {
+        blocked = "failed";
+        break;
+      }
+    }
+    setOrganizing(false);
+    router.refresh();
+    if (blocked) showError(review.blocked[blocked]);
+    else if (done > 0) {
+      haptic("success");
+      showToast(review.organized.replace("{n}", String(done)));
+    }
   };
 
   /** 첫날 「N개 주제로 시작」 — 서버에 회사 기본 주제를 넣고(`defaultTopicsStarted`) 표를 다시 받는다. */
@@ -302,8 +398,10 @@ export function KbConsole({
   const importWatch = useKbImportWatch({ copy, delegated: view === "import", onNotice: onImportNotice });
 
 
+  /** 하나씩 보는 목록 — 지난 답장이 아닌 후보 + (펼쳤을 때) 정리 전 원문. */
+  const listed = showOriginals ? [...buckets.others, ...buckets.unsorted] : buckets.others;
   const nextCandidateAfter = (ids: string[]): string | null => {
-    const order = groupCandidates(visibleCandidates).flat();
+    const order = groupCandidates(listed.filter((c) => !leaving.includes(c.id))).flat();
     const last = Math.max(...ids.map((id) => order.findIndex((c) => c.id === id)));
     return order.slice(last + 1).find((c) => !ids.includes(c.id))?.id ?? order.find((c) => !ids.includes(c.id))?.id ?? null;
   };
@@ -336,7 +434,7 @@ export function KbConsole({
           {copy.viewTable}
         </button>
         <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => switchView("queue")}>
-          {copy.viewQueue}
+          {review.view}
           {pendingCount > 0 ? <span className="kb-view__n">{pendingCount}</span> : null}
         </button>
         <button type="button" className="kb-view" aria-pressed={view === "import"} onClick={() => switchView("import")}>
@@ -404,25 +502,101 @@ export function KbConsole({
           />
         )
       ) : (
-        <KbQueue
-          copy={copy}
-          candidates={candidates}
-          leaving={leaving}
-          baseLang={grid.baseLang}
-          selected={selected}
-          canWrite={canWrite}
-          activeIds={panel?.kind === "candidate" ? panel.ids : []}
-          topicName={topicName}
-          buildingName={buildingName}
-          onSelect={setSelected}
-          onOpen={(ids) => setPanel({ kind: "candidate", ids })}
-          onDismiss={(ids) => void dismissMany(ids)}
-          locale={locale}
-          timeZone={timeZone}
-        />
+        <div className="kb-queue" ref={queueRef} tabIndex={-1}>
+          <KbReviewNotice
+            review={review}
+            sorted={buckets.conflicts.length + buckets.fresh.length > 0}
+            excludedCount={excludedCount}
+            unsorted={visibleBuckets.unsorted.length}
+            organizing={organizing}
+            canWrite={canWrite}
+            showOriginals={showOriginals}
+            onOriginals={() => setShowOriginals((prev) => !prev)}
+            onOrganize={() => void organize()}
+            onExcluded={() => setPanel({ kind: "excluded" })}
+          />
+          <KbReviewSections
+            copy={copy}
+            review={review}
+            locale={locale}
+            baseLang={grid.baseLang}
+            canWrite={canWrite}
+            topicName={topicName}
+            buildingName={buildingName}
+            buckets={buckets}
+            leaving={leaving}
+            activeKey={panel?.kind === "review" ? panel.key : null}
+            deciding={deciding}
+            onOpen={(key, edit = false) => setPanel({ kind: "review", key, edit })}
+            onApprove={(ids, item) => void approve(ids, item)}
+          />
+          {pendingCount === 0 ? (
+            <div className="kb-status">
+              <p className="kb-status__title">{copy.queueEmpty}</p>
+              <p className="kb-status__body">{copy.queueEmptyHint}</p>
+            </div>
+          ) : null}
+          <KbQueue
+            copy={copy}
+            title={buckets.conflicts.length + buckets.fresh.length > 0 && listed.length > 0 ? review.othersTitle : null}
+            hint={showOriginals && buckets.unsorted.length > 0 ? review.othersHintOriginals : review.othersHint}
+            candidates={listed}
+            leaving={leaving}
+            baseLang={grid.baseLang}
+            selected={selected}
+            canWrite={canWrite}
+            activeIds={panel?.kind === "candidate" ? panel.ids : []}
+            topicName={topicName}
+            buildingName={buildingName}
+            onSelect={setSelected}
+            onOpen={(ids) => setPanel({ kind: "candidate", ids })}
+            onDismiss={(ids) => void dismissMany(ids)}
+            locale={locale}
+            timeZone={timeZone}
+          />
+        </div>
       )}
 
-      {panel && grid ? (
+      {panel?.kind === "review" && grid ? (
+        <KbReviewPanel
+          key={panel.key}
+          unit={[...visibleBuckets.conflicts, ...visibleBuckets.fresh].find((unit) => unit.key === panel.key) ?? null}
+          startEditing={panel.edit}
+          grid={grid}
+          copy={copy}
+          review={review}
+          locale={locale}
+          baseLang={grid.baseLang}
+          canWrite={canWrite}
+          topicName={topicName}
+          buildingName={buildingName}
+          deciding={deciding}
+          timeZone={timeZone}
+          onClose={() => setPanel(null)}
+          onApprove={(ids, item) => void approve(ids, item)}
+          onDismiss={(ids) => void dismissMany(ids, copy.toastDismissed)}
+          onKeepCurrent={(ids) => void dismissMany(ids, review.keptCurrent)}
+        />
+      ) : null}
+      {panel?.kind === "excluded" ? (
+        <KbExcludedPanel
+          copy={copy}
+          review={review}
+          locale={locale}
+          timeZone={timeZone}
+          canWrite={canWrite}
+          topicName={topicName}
+          onClose={() => setPanel(null)}
+          onRestored={() => {
+            showToast(review.restored);
+            void refreshQuietly();
+            router.refresh();
+          }}
+          onError={() => showError(copy.errors.failed)}
+        />
+      ) : null}
+
+      {(panel?.kind === "cell" || panel?.kind === "candidate") && grid ? (
         <KbPanel
           key={panel.kind === "cell" ? `cell:${panel.topicKey}:${panel.buildingId ?? "org"}` : `cand:${panel.ids.join(",")}`}
           target={panel}
@@ -763,6 +937,8 @@ function importMeta(c: KbCandidate, copy: KbCopy): string[] {
 
 function KbQueue({
   copy,
+  title,
+  hint,
   candidates,
   leaving,
   baseLang,
@@ -778,6 +954,8 @@ function KbQueue({
   timeZone,
 }: {
   copy: KbCopy;
+  title: string | null;
+  hint: string;
   candidates: KbCandidate[];
   leaving: string[];
   baseLang: string;
@@ -798,19 +976,18 @@ function KbQueue({
   const mergeable = canMergeCandidates(chosen);
   const localeTag = adminLocaleTag(locale);
 
-  if (visible.length === 0) {
-    return (
-      <div className="kb-status">
-        <p className="kb-status__title">{copy.queueEmpty}</p>
-        <p className="kb-status__body">{copy.queueEmptyHint}</p>
-      </div>
-    );
-  }
+  if (candidates.length === 0) return null;
 
   const toggle = (id: string) => onSelect(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
 
   return (
-    <div className="kb-queue">
+    <>
+      {title ? (
+        <h3 className="kb-rv__head">
+          {title} <b>{visible.length}</b>
+          <span>{hint}</span>
+        </h3>
+      ) : null}
       {groups.map((group) => {
         const head = group[0];
         if (group.every((c) => leaving.includes(c.id))) return null;
@@ -866,7 +1043,6 @@ function KbQueue({
           ) : null}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
-

@@ -1,3 +1,4 @@
+import { reportMobileError } from "@/lib/mobile-sentry";
 import { NextResponse } from "next/server";
 import { takeRateLimit } from "@/lib/auth-attempt-limit";
 import { clientIpFromHeaders } from "@/lib/client-ip";
@@ -5,7 +6,7 @@ import { clientIpFromHeaders } from "@/lib/client-ip";
 /**
  * 화면(브라우저 · 앱 WebView)에서 난 오류를 서버 로그로 받는다 (2026-10-09, 앱 출시 준비 — 오류 수집).
  *
- * 앱 안 화면 오류는 우리가 볼 길이 없었다(Vercel 로그는 서버 쪽만). 외부 서비스 없이 **Vercel 런타임 로그**에
+ * 앱 안 화면 오류는 우리가 볼 길이 없었다(Vercel 로그는 서버 쪽만). **Vercel 런타임 로그**에
  * `[client-error]` 한 줄(JSON)로 남긴다 — Vercel 대시보드 Logs 에서 `client-error` 로 검색. DB 에는 저장하지 않는다.
  *
  * - 로그인 없이도 받는다(로그인 전 화면에서도 오류가 난다). 사용자 · 조직 ID 는 받지 않는다(개인과 연결하지 않음 —
@@ -91,5 +92,7 @@ export async function POST(request: Request) {
   if (!entry.message) return new NextResponse(null, { status: 204 });
 
   console.error(`[client-error] ${JSON.stringify(entry)}`);
+  // 서버에서 연결 주소를 설정한 경우에만 앱 오류 분류를 전송한다.
+  if (ip) await reportMobileError({ ...entry, message: entry.message });
   return new NextResponse(null, { status: 204 });
 }

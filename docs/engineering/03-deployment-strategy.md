@@ -274,7 +274,8 @@ Google 은 앱 내 WebView 의 OAuth 를 막는다(`403 disallowed_useragent`). 
   원래 제한 없이 따라가 큰 글씨에서 화면이 깨질 수 있었고 iOS 는 아예 무시했다.
 
 **오류 수집**
-- 외부 서비스 없이 `POST /api/client-errors` → **Vercel 런타임 로그**에 `[client-error] {json}` 한 줄. Vercel → Logs 에서 `client-error` 로 검색.
+- 직원 앱은 서버의 `FOLDY_MOBILE_SENTRY_DSN` 설정 시에만 오류 분류를 추가 전송한다. [모바일 진단과 반복 검사](native-qa.md) 참고.
+- 기본 경로는 `POST /api/client-errors` → **Vercel 런타임 로그**에 `[client-error] {json}` 한 줄. Vercel → Logs 에서 `client-error` 로 검색.
   DB 에 저장하지 않는다(보관 = Vercel 로그 보관 기간).
 - 보내는 것: 출처(`error-boundary` · `global-error` · `window-error` · `unhandled-rejection`) · 메시지 · 스택(4KB) · digest · **경로만**(쿼리 제외 — 로그인 코드) ·
   플랫폼(ios · android · pwa · web) · 앱 버전 · 빌드 · 온라인 여부 · UA. **사용자 · 조직 ID 는 보내지 않는다**(개인정보 라벨 「진단, 연결 안 됨」 — `18` §3 · §4, 방침 「오류 진단 정보」).

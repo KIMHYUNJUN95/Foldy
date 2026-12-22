@@ -32,6 +32,7 @@
     "@capacitor/text-zoom": "^8.0.1",
     "@capgo/capacitor-document-scanner": "^8.4.14",
     "@capgo/capacitor-privacy-screen": "^8.3.14",
+    "@sentry/core": "^11.29.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "clsx": "^2.1.1",

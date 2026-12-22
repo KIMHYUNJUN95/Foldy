@@ -63,7 +63,7 @@ vi.mock("@/lib/supabase/service", () => {
   const chain = (table: string): Record<string, unknown> => {
     state.tables.push(table);
     const node: Record<string, unknown> = {};
-    for (const method of ["eq", "in", "select", "order", "limit"]) node[method] = () => node;
+    for (const method of ["eq", "in", "like", "select", "order", "limit"]) node[method] = () => node;
     node.then = (resolve: (value: unknown) => void) => resolve({ data: [], error: null });
     return node;
   };
@@ -104,9 +104,12 @@ describe("loadAutomationLive", () => {
       expect("renderedAt" in result.data).toBe(false);
     }
     // 0-A-2(2026-12-02): 받는 곳 목록을 회사별로 읽는다(운영 경보 자리 읽기는 0-I ① S3 에서 뺌)(연결 줄 · 비밀 참조 — 우리 DB 만, Slack 호출 없음).
+    // 0-I ①-b: 알림 채널로만 쓰는 자리를 빼려고 알림 채널 표 · 자동화 받는 곳 표도 읽는다(둘 다 그 회사 것만).
     expect(state.tables.sort()).toEqual([
+      "automation_destinations",
       "automation_runs",
       "automation_setting_logs",
+      "notification_channels",
       "organization_integrations",
       "organization_secret_refs",
     ]);

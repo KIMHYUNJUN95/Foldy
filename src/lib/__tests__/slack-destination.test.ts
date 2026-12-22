@@ -78,6 +78,7 @@ const targetOf = (org: string, target: string) =>
 
 beforeEach(() => {
   h.db = createFakeSlackDb();
+  Object.assign(h.db.tables, { notification_channels: [], automation_destinations: [] });
   slack.reset();
   resetPlatformHomeWarningForTests();
   vi.stubGlobal("fetch", vi.fn(slack.fetchMock));
@@ -448,6 +449,65 @@ describe("자동화 채널 목록 — 회사별", () => {
     setTarget(OTHER, "automation.ch_c0123abcd");
     setTarget(OTHER, "automation.same_day");
     expect((await listOrgAutomationChannels(OTHER)).map((c) => c.key)).toEqual(["SAME_DAY"]);
+  });
+
+  // 0-I ①-b — 알림 채널로만 쓰는 자리는 받는 곳 목록에서 뺀다. 키 이름이 아니라 그 회사의 두 표(알림 채널 · 정시 발송 받는 곳)로 판정.
+  const asChannel = (org: string, ref: string) => h.db.tables.notification_channels.push({ organization_id: org, provider: "slack", provider_ref: ref });
+  const reportUses = (org: string, job: string, key: string) =>
+    h.db.tables.automation_destinations.push({ organization_id: org, job_key: job, channel_key: key, locales: ["ko"] });
+  const keys = async (org: string) => (await listOrgAutomationChannels(org)).map((c) => c.key);
+  const slots = (org: string) => {
+    connectBot(org);
+    for (const key of ["cancel", "same_day", "system_alert", "cleaning", "daily_report"]) setTarget(org, `automation.${key}`);
+    setTarget(org, "automation.ch_c0123abcd");
+  };
+
+  it("① 알림 채널 표에 있고 리포트가 쓰지 않는 자리는 빠진다 · ② 채널 표에 없는 자리는 남는다 · ch_ 는 늘 빠진다", async () => {
+    slots(OTHER);
+    for (const key of ["cancel", "same_day", "system_alert"]) asChannel(OTHER, `automation.${key}`);
+    expect(await keys(OTHER)).toEqual(["CLEANING", "DAILY_REPORT"]);
+  });
+
+  it("회사 웹훅 · env 로 온 자리도 같은 규칙", async () => {
+    connectBot(HOME);
+    h.db.putSecret(HOME, "slack.webhook.automation.cancel", HOOK_SECRET);
+    h.db.putSecret(HOME, "slack.webhook.automation.reports", HOOK_SECRET);
+    asChannel(HOME, "automation.cancel");
+    asChannel(HOME, "automation.cancel_alert");
+    expect(await keys(HOME)).toEqual(["REPORTS"]);
+  });
+
+  it("③ 정시 발송(daily_report · cleaning_list)이 고른 자리는 채널 표에 있어도 남는다 — 없어진 작업의 받는 곳은 치지 않는다", async () => {
+    slots(OTHER);
+    for (const key of ["cancel", "same_day", "system_alert", "cleaning"]) asChannel(OTHER, `automation.${key}`);
+    reportUses(OTHER, "daily_report", "SAME_DAY");
+    reportUses(OTHER, "cleaning_list", "CLEANING");
+    reportUses(OTHER, "cancel_alert", "CANCEL");
+    expect(await keys(OTHER)).toEqual(["CLEANING", "DAILY_REPORT", "SAME_DAY"]);
+  });
+
+  it("④ 다른 회사의 알림 채널 · 받는 곳 줄은 영향 없다", async () => {
+    slots(OTHER);
+    for (const key of ["cancel", "same_day", "cleaning"]) asChannel(HOME, `automation.${key}`);
+    asChannel(OTHER, "automation.cancel");
+    reportUses(HOME, "daily_report", "CANCEL");
+    expect(await keys(OTHER)).toEqual(["CLEANING", "DAILY_REPORT", "SAME_DAY", "SYSTEM_ALERT"]);
+  });
+
+  it.each(["notification_channels", "automation_destinations"])("⑤ %s 읽기 실패 → 빼지 않고 그대로(ch_ 만 빠짐)", async (table) => {
+    slots(OTHER);
+    for (const key of ["cancel", "same_day"]) asChannel(OTHER, `automation.${key}`);
+    h.db.failTables.add(table);
+    expect(await keys(OTHER)).toEqual(["CANCEL", "CLEANING", "DAILY_REPORT", "SAME_DAY", "SYSTEM_ALERT"]);
+  });
+
+  it("봇 채널에는 Slack 채널 이름이 실린다 — 웹훅 자리는 이름 없음", async () => {
+    connectBot(OTHER);
+    setTarget(OTHER, "automation.same_day", { channel_name: "front-desk" });
+    setTarget(OTHER, "automation.noname", { channel_name: null });
+    h.db.putSecret(OTHER, "slack.webhook.automation.reports", HOOK_SECRET);
+    const byKey = Object.fromEntries((await listOrgAutomationChannels(OTHER)).map((c) => [c.key, c.channelName]));
+    expect(byKey).toEqual({ NONAME: null, REPORTS: undefined, SAME_DAY: "front-desk" });
   });
 
   it("봇이 다시 연결 필요면 봇 채널은 목록에서 뺀다", async () => {

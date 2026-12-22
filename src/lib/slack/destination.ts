@@ -15,6 +15,7 @@
 
 import "server-only";
 
+import { AUTOMATION_JOB_KEYS } from "@/lib/automation/jobs";
 import { isSlackChannelSlot, isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
 import { listOrgSecretLast4, readOrgSecret } from "@/lib/org-secrets";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
@@ -38,7 +39,7 @@ export type SlackSendVia = "bot" | "webhook" | "env";
 export type SlackMessageResult = { ok: true; via: SlackSendVia } | { ok: false; reason: string };
 
 type IntegrationRow = { id: string; status: string; method: string };
-type TargetRow = { target: string; channel_id: string | null; enabled: boolean; status: SlackTargetStatus };
+type TargetRow = { target: string; channel_id: string | null; channel_name?: string | null; enabled: boolean; status: SlackTargetStatus };
 
 const ENV_AUTOMATION_PATTERN = /^SLACK_AUTOMATION_([A-Z0-9_]{1,40})_WEBHOOK_URL$/;
 
@@ -256,7 +257,8 @@ export async function recordSlackOutcome(
   }
 }
 
-export type AutomationChannelEntry = { key: string; last4: string; valid: boolean };
+/** `channelName` = 봇으로 연결한 Slack 채널 이름(웹훅 · env 자리는 이름을 모른다 → 없음). */
+export type AutomationChannelEntry = { key: string; last4: string; valid: boolean; channelName?: string | null };
 
 /** env 의 SLACK_AUTOMATION_<KEY>_WEBHOOK_URL 목록(기본 회사 전용 — 부르는 쪽이 판정). */
 export function listEnvAutomationChannels(env: NodeJS.ProcessEnv = process.env): AutomationChannelEntry[] {
@@ -277,29 +279,56 @@ export function listEnvAutomationChannels(env: NodeJS.ProcessEnv = process.env):
   return channels.sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** 알림 채널로만 쓰는 자리 — 그 회사의 알림 채널 자리에서 정시 발송 받는 곳이 고른 자리를 뺀 것. 못 읽으면 빈 집합(아무것도 빼지 않는다). */
+async function loadChannelOnlySlots(organizationId: string): Promise<Set<string>> {
+  try {
+    const db = getSupabaseServiceClient();
+    const [registered, inUse] = await Promise.all([
+      db.from("notification_channels").select("provider_ref").eq("organization_id", organizationId).eq("provider", "slack").like("provider_ref", "automation.%"),
+      db.from("automation_destinations").select("channel_key").eq("organization_id", organizationId).in("job_key", [...AUTOMATION_JOB_KEYS]),
+    ]);
+    if (registered.error || inUse.error) {
+      console.error("[slack] notification channel slots read failed", { code: (registered.error ?? inUse.error)?.code });
+      return new Set();
+    }
+    const reportSlots = new Set((inUse.data ?? []).map((row) => `automation.${row.channel_key.toLowerCase()}`));
+    return new Set((registered.data ?? []).map((row) => row.provider_ref).filter((ref) => !reportSlots.has(ref)));
+  } catch {
+    console.error("[slack] notification channel slots read threw");
+    return new Set();
+  }
+}
+
 /**
  * 회사가 쓸 수 있는 자동화 채널 KEY 목록 — 봇 채널(자리 automation.*) + 회사 웹훅 + (기본 회사만) env.
  * 같은 KEY 는 고르는 순서(봇 → 웹훅 → env)대로 앞의 것 하나. last4 는 봇이면 채널 id 끝, 웹훅이면 주소 끝.
+ * 빼는 자리 두 가지(0-I ①-b):
+ * - 「채널 추가」가 만든 자리(`automation.ch_<Slack 채널 id>`) — 알림 채널 전용.
+ * - 그 회사의 알림 채널로 올라간 자리(`notification_channels.provider_ref`) 중 지금 정시 발송(`AUTOMATION_JOB_KEYS`)의 받는 곳
+ *   (`automation_destinations`)이 고르고 있지 않은 자리 — 알림 채널 화면에서 다룬다. 정시 발송이 이미 쓰는 자리는 남긴다(저장 · 켜기 검사).
+ *   키 이름을 박지 않고 두 표를 읽어 판정한다. 읽기가 실패하면 빼지 않는다(고르기가 비지 않게) — 오류 코드만 남긴다.
  */
 export async function listOrgAutomationChannels(organizationId: string): Promise<AutomationChannelEntry[]> {
   if (!usableOrganization(organizationId)) return [];
   const byKey = new Map<string, AutomationChannelEntry>();
   const keyOf = (target: string) => target.slice("automation.".length).toUpperCase();
 
+  const channelSlots = await loadChannelOnlySlots(organizationId);
+
   const integration = await loadBotIntegration(organizationId);
   if (integration && (await readOrgSecret(organizationId, SLACK_BOT_TOKEN_PURPOSE))) {
     try {
       const { data, error } = await getSupabaseServiceClient()
         .from("organization_slack_targets")
-        .select("target, channel_id, enabled, status")
+        .select("target, channel_id, channel_name, enabled, status")
         .eq("organization_id", organizationId)
         .like("target", "automation.%");
       if (error) console.error("[slack] automation targets read failed", { code: error.code });
       for (const row of ((data ?? []) as TargetRow[])) {
         // 「채널 추가」가 만든 자리(automation.ch_<id>)는 알림 채널 것이다 — 자동화 받는 곳으로 내면 화면에 CH_<id> 가 그대로 보인다.
-        if (!isSlackTarget(row.target) || isSlackChannelSlot(row.target) || !botUsableTarget(row)) continue;
+        if (!isSlackTarget(row.target) || isSlackChannelSlot(row.target) || channelSlots.has(row.target) || !botUsableTarget(row)) continue;
         const key = keyOf(row.target);
-        if (!byKey.has(key)) byKey.set(key, { key, last4: row.channel_id.slice(-4), valid: true });
+        if (!byKey.has(key)) byKey.set(key, { channelName: row.channel_name?.trim() || null, key, last4: row.channel_id.slice(-4), valid: true });
       }
     } catch {
       console.error("[slack] automation targets read threw");
@@ -308,13 +337,15 @@ export async function listOrgAutomationChannels(organizationId: string): Promise
 
   for (const ref of await listOrgSecretLast4(organizationId, "slack.webhook.automation.")) {
     const target = ref.purpose.slice("slack.webhook.".length);
-    if (!isSlackTarget(target)) continue;
+    if (!isSlackTarget(target) || channelSlots.has(target)) continue;
     const key = keyOf(target);
     if (!byKey.has(key)) byKey.set(key, { key, last4: ref.last4 ?? "", valid: true });
   }
 
   if (isPlatformHomeOrganization(organizationId)) {
-    for (const channel of listEnvAutomationChannels()) if (!byKey.has(channel.key)) byKey.set(channel.key, channel);
+    for (const channel of listEnvAutomationChannels()) {
+      if (!byKey.has(channel.key) && !channelSlots.has(`automation.${channel.key.toLowerCase()}`)) byKey.set(channel.key, channel);
+    }
   }
 
   return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));

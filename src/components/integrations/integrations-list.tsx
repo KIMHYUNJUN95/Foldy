@@ -15,6 +15,7 @@ import {
 } from "@/lib/integrations/status-rules";
 import type { SlackIntegrationStatusView } from "@/lib/slack/integration";
 
+import type { ChannelDisplayTone } from "./display-rules";
 import { ServiceLogo, ServiceVia, ToneLabel, type IntegrationsCopy } from "./shared";
 
 /**
@@ -28,12 +29,14 @@ import { ServiceLogo, ServiceVia, ToneLabel, type IntegrationsCopy } from "./sha
 export type IntegrationItem = "slack" | "beds24";
 
 /** 알림 채널 한 줄(0-I ①) — 이름 · 받는 알림 수 · 마지막 발송 · 상태. */
-export type ChannelListRow = { id: string; name: string; count: number; lastSent: string | null; tone: IntegrationRowTone };
+export type ChannelListRow = { id: string; name: string; count: number; lastSent: string | null; tone: ChannelDisplayTone };
 export type ChannelListProps = {
   rows: ChannelListRow[];
   /** 채널 상세 주소의 앞부분 — 뒤에 채널 id 를 붙인다. */
   hrefBase: string;
   selectedId?: string | null;
+  /** 「채널 선택 필요」 줄의 주소 뒤에 붙이는 값(`&change=1`) — 상세가 채널 고르기를 편 채로 열린다. 바꿀 권한이 없으면 주지 않는다. */
+  needsChannelQuery?: string;
   /** 「채널 추가」 — PC 는 링크, 모바일은 시트를 여는 단추. 바꿀 권한이 없으면 null. */
   addSlot: ReactNode;
   failed: boolean;
@@ -99,7 +102,7 @@ export function IntegrationsList({
             {channels.rows.map((row) => {
               const on = channels.selectedId === row.id;
               return (
-                <Link className={`itg-row${on ? " on" : ""}`} href={`${channels.hrefBase}${row.id}`} aria-current={on ? "true" : undefined} key={row.id}>
+                <Link className={`itg-row${on ? " on" : ""}`} href={`${channels.hrefBase}${row.id}${row.tone === "needs_channel" ? channels.needsChannelQuery ?? "" : ""}`} aria-current={on ? "true" : undefined} key={row.id}>
                   <ServiceLogo kind="slack" />
                   <span className="itg-row__t">
                     <b>{row.name}</b>

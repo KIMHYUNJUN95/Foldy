@@ -25,6 +25,7 @@ import {
   aheadWhen,
   dayLabel,
   destLineOf,
+  receiverNameOf,
   fill,
   FoldyMark,
   gateLine,
@@ -289,7 +290,7 @@ export function AutomationConsole({
   const now = nowMinute === null ? null : new Date(nowMinute * 60_000);
   const scheduleLine = (item: AutomationJobView) => scheduleLineOf(item, copy, data.today, now);
   const lastLine = (item: AutomationJobView) => lastLineOf(item, copy, data.today);
-  const destLine = destLineOf(job, w, channelKeys);
+  const destLine = destLineOf(job, w, channelKeys, (key) => receiverNameOf(key, data.channels, copy));
 
   // ── 탭 밑줄(미끄러짐) ──
   const navRef = useRef<HTMLDivElement | null>(null);
@@ -433,7 +434,7 @@ export function AutomationConsole({
             {activeTab === "assign" ? (
               <AssignPane copy={copy} data={data} errorText={errorText} flash={flash} localeTag={localeTag} shared={shared} userLocale={locale} view={view} />
             ) : null}
-            {activeTab === "history" ? <HistoryPane copy={copy} errorText={errorText} flash={flash} job={job} /> : null}
+            {activeTab === "history" ? <HistoryPane channels={data.channels} copy={copy} errorText={errorText} flash={flash} job={job} /> : null}
             {activeTab === "settings" ? (
               <SettingsPane
                 copy={copy}
@@ -641,7 +642,7 @@ function PreviewPane({
             </button>
           ))}
         </div>
-        <span className="atw-tool__note">{channel ? fill(w.asSent, { channel: channel.channelKey }) : copy.errors.no_destination}</span>
+        <span className="atw-tool__note">{channel ? fill(w.asSent, { channel: receiverNameOf(channel.channelKey, data.channels, copy) }) : copy.errors.no_destination}</span>
         <button
           className="atw-btn"
           disabled={!text}
@@ -972,11 +973,13 @@ function AssignPane({
 
 function HistoryPane({
   job,
+  channels,
   copy,
   flash,
   errorText,
 }: {
   job: AutomationJobView;
+  channels: AutomationPageData["channels"];
   copy: Copy;
   flash: (text: string) => void;
   errorText: (code: string) => string;
@@ -1020,7 +1023,7 @@ function HistoryPane({
               <td className="atw-tbl__at">{at(run.createdAt)}</td>
               <td className="atw-tbl__dim">{run.targetDate ? mdOf(run.targetDate) : "—"}</td>
               <td>
-                {run.channelKey ?? "—"}
+                {run.channelKey ? receiverNameOf(run.channelKey, channels, copy) : "—"}
                 {run.locale ? ` · ${LANG_LABEL[run.locale as AutomationLocale] ?? run.locale}` : ""}
               </td>
               <td>{(copy.history.triggers as Record<string, string>)[run.trigger] ?? run.trigger}</td>
@@ -1373,7 +1376,7 @@ function SettingsPane({
             return (
               <div className="atw-dest" key={channel.key}>
                 <span className="atw-dest__n">
-                  <b>{channel.key}</b>
+                  <b>{receiverNameOf(channel.key, data.channels, copy)}</b>
                   <span className={channel.valid ? "" : "is-bad"}>
                     {channel.valid ? copy.settings.connected : copy.settings.invalid} · …{channel.last4}
                   </span>
@@ -1383,7 +1386,7 @@ function SettingsPane({
                     const on = destination?.locales.includes(item) ?? false;
                     return (
                       <button
-                        aria-label={`${channel.key} ${LANG_LABEL[item]}`}
+                        aria-label={`${receiverNameOf(channel.key, data.channels, copy)} ${LANG_LABEL[item]}`}
                         aria-pressed={on}
                         className={`atw-ck${on ? " is-on" : ""}`}
                         disabled={view || !channel.valid}
@@ -1404,14 +1407,14 @@ function SettingsPane({
         {orphans.map((orphan) => (
           <div className="atw-dest" key={orphan.channelKey}>
             <span className="atw-dest__n">
-              <b>{orphan.channelKey}</b>
+              <b>{receiverNameOf(orphan.channelKey, data.channels, copy)}</b>
               <span className="is-bad">
                 {copy.settings.orphanChannel} · {copy.settings.orphanHint}
               </span>
             </span>
             <span className="atw-dest__langs">
               <button
-                aria-label={`${orphan.channelKey} ${copy.settings.orphanRemove}`}
+                aria-label={`${receiverNameOf(orphan.channelKey, data.channels, copy)} ${copy.settings.orphanRemove}`}
                 className="atw-btn"
                 disabled={view}
                 onClick={() => setDraft((current) => ({ ...current, destinations: current.destinations.filter((item) => item.channelKey !== orphan.channelKey) }))}

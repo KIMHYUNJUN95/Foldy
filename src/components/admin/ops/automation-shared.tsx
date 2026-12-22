@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
+import { automationReceiverNameByKey } from "@/components/integrations/display-rules";
 import { effectiveDestinations, effectiveMessageCount } from "@/lib/automation/enable-guard";
 import { previewAutomationMessage } from "@/actions/ops-automation";
 import { actionResult } from "@/lib/action-result";
@@ -142,14 +143,21 @@ export function lastLineOf(item: AutomationJobView, copy: AutomationCopy, today:
 
 export const messageCountOf = (job: AutomationJobView, channelKeys: readonly string[]) => effectiveMessageCount(job.destinations, channelKeys);
 
-/** 상세 머리 둘째 줄의 받는 채널 — 받는 채널 DAILY_REPORT (한국어) / 받는 채널 2곳 · 메시지 3통 / 받는 채널 없음. 연결된 채널만 센다(확인 창 숫자와 같은 기준). */
-export function destLineOf(job: AutomationJobView, w: AutomationWhiteCopy, channelKeys: readonly string[]) {
+/**
+ * 받는 채널 이름 — `#채널` → 자리 이름(「일일 운영 리포트 채널」) → 「자동화 채널」. 저장 키(`DAILY_REPORT`)는 화면에 내지 않는다.
+ * 규칙은 `integrations/display-rules.ts` 한 곳 — PC · 모바일의 설정 · 미리보기 · 이력이 같은 이름을 쓴다.
+ */
+export const receiverNameOf = (key: string, channels: AutomationPageData["channels"], copy: AutomationCopy) =>
+  automationReceiverNameByKey(key, channels, { names: copy.settings.receiverNames, other: copy.settings.receiverOther });
+
+/** 상세 머리 둘째 줄의 받는 채널 — 받는 채널 #ops-report (한국어) / 받는 채널 2곳 · 메시지 3통 / 받는 채널 없음. 연결된 채널만 센다(확인 창 숫자와 같은 기준). */
+export function destLineOf(job: AutomationJobView, w: AutomationWhiteCopy, channelKeys: readonly string[], receiverName: (key: string) => string) {
   const sent = effectiveDestinations(job.destinations, channelKeys);
   return sent.length === 0
     ? w.destNone
     : sent.length === 1
       ? fill(w.destOne, {
-          name: `${sent[0].channelKey} (${sent[0].locales.map((item) => LANG_LABEL[item]).join(" · ")})`,
+          name: `${receiverName(sent[0].channelKey)} (${sent[0].locales.map((item) => LANG_LABEL[item]).join(" · ")})`,
         })
       : fill(w.destMany, { m: messageCountOf(job, channelKeys), n: sent.length });
 }

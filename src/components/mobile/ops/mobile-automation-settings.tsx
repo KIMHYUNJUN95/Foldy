@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { MultiPick } from "@/components/admin/ops/automation-shared";
+import { MultiPick, receiverNameOf } from "@/components/admin/ops/automation-shared";
 import { useAutomationDraft } from "@/components/admin/ops/use-automation-live";
 import { MobileConfirm } from "@/components/mobile/mobile-confirm";
 import { useRouter } from "next/navigation";
@@ -511,7 +511,7 @@ export function MobileAutomationSettings({
           return (
             <div className="maf-row maf-dest" key={channel.key}>
               <span className="maf-dest__n">
-                <b>{channel.key}</b>
+                <b>{receiverNameOf(channel.key, data.channels, copy)}</b>
                 <span className={channel.valid ? "is-ok" : "is-bad"}>
                   {channel.valid ? s.connected : s.invalid} · …{channel.last4}
                 </span>
@@ -521,7 +521,7 @@ export function MobileAutomationSettings({
                   const on = destination?.locales.includes(item) ?? false;
                   return (
                     <button
-                      aria-label={`${channel.key} ${LANG_FULL[item]}`}
+                      aria-label={`${receiverNameOf(channel.key, data.channels, copy)} ${LANG_FULL[item]}`}
                       aria-pressed={on}
                       className={`maf-lang${on ? " is-on" : ""}`}
                       disabled={view || !channel.valid}
@@ -542,13 +542,13 @@ export function MobileAutomationSettings({
       {orphanDestinations(draft.destinations, channelKeys).map((orphan) => (
         <div className="maf-row maf-dest" key={orphan.channelKey}>
           <span className="maf-dest__n">
-            <b>{orphan.channelKey}</b>
+            <b>{receiverNameOf(orphan.channelKey, data.channels, copy)}</b>
             <span className="is-bad">
               {s.orphanChannel} · {s.orphanHint}
             </span>
           </span>
           <button
-            aria-label={`${orphan.channelKey} ${s.orphanRemove}`}
+            aria-label={`${receiverNameOf(orphan.channelKey, data.channels, copy)} ${s.orphanRemove}`}
             className="maf-btn is-gray"
             disabled={view}
             onClick={() => setDraft((current) => ({ ...current, destinations: current.destinations.filter((item) => item.channelKey !== orphan.channelKey) }))}

@@ -889,7 +889,8 @@ describe("글 — ko · ja · en", () => {
     );
     const title = (getDictionary(locale).notificationSettings.events as Record<string, string>)["reservation.cancelled"];
     expect(title).toBeTruthy();
-    expect(message.text).toBe(`${title} · A-201 · 2026-12-20`);
+    const date = { ko: "12월 20일(일)", ja: "12月20日(日)", en: "Sun, Dec 20" }[locale];
+    expect(message.text).toBe(`${title} · A-201 · ${date}`);
     const json = JSON.stringify(message);
     expect(json).not.toContain("SECRET");
     expect(json).not.toContain("/mobile");

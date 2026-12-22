@@ -105,7 +105,7 @@
 /* 받는 곳 */
 .maf-dest { gap: 8px; }
 .maf-dest__n { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; row-gap: 2px; min-width: 0; }
-.maf-dest__n b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.maf-dest__n b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; word-break: keep-all; }
 .maf-dest__n span { font-size: 12px; }
 .maf-dest__n .is-ok { color: var(--maf-green); }
 .maf-dest__n .is-bad { color: var(--maf-red); }

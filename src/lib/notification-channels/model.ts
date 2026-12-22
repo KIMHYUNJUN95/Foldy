@@ -183,6 +183,32 @@ export function groupChannelEvents(available: (entry: NotificationCatalogEntry) 
   );
 }
 
+// ── 예약 알림(카드) ──────────────────────────────────────────────────────
+
+/**
+ * 「예약 정보 포함」(`notification_channels.include_booking_details`)을 켠 채널에서 **카드**(손님 이름 · 금액 · 채널 예약 번호)로 가는 사건.
+ * 보내기 · 시험 발송 · 화면 미리보기가 모두 이 목록 하나를 본다. 목록에 없는 사건은 그 칸과 상관없이 짧은 글로 간다.
+ */
+export const RESERVATION_ALERT_EVENTS: ReadonlySet<string> = new Set(["reservation.cancelled", "reservation.same_day_cancel", "reservation.same_day_new"]);
+
+export function isReservationAlertEvent(eventKey: string): boolean {
+  return RESERVATION_ALERT_EVENTS.has(eventKey);
+}
+
+/** 카드 모양 — 취소 · 당일 취소는 「취소」, 당일 새 예약은 「당일 예약」. */
+export function reservationAlertKind(eventKey: string): "cancel" | "same_day" {
+  return eventKey === "reservation.same_day_new" ? "same_day" : "cancel";
+}
+
+/**
+ * 시험 발송 · 미리보기가 보여 줄 사건 — 그 채널이 켠 사건 중 화면 순서(`order`)로 첫 예약 알림, 없으면 첫 사건. 켠 것이 없으면 null.
+ */
+export function pickChannelSampleEvent(subscribed: readonly string[], order: readonly string[]): string | null {
+  const on = new Set(subscribed);
+  const sorted = [...order.filter((key) => on.has(key)), ...subscribed.filter((key) => !order.includes(key))];
+  return sorted.find(isReservationAlertEvent) ?? sorted[0] ?? null;
+}
+
 // ── 추천 묶음 ───────────────────────────────────────────────────────────
 
 export const CHANNEL_BUNDLES = ["operations", "cleaning", "manager"] as const;

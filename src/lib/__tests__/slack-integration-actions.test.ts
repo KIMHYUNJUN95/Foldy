@@ -51,6 +51,14 @@ function connect(org = ORG, token = TOKEN, status = "connected") {
 
 beforeEach(() => {
   h.db.reset();
+  Object.assign(h.db.tables, {
+    organizations: [
+      { id: ORG, timezone: "Asia/Tokyo", currency_code: "JPY", country_code: "JP", default_locale: "ko" },
+      { id: OTHER, timezone: "America/New_York", currency_code: "USD", country_code: "US", default_locale: "en" },
+    ],
+    notification_channels: [],
+    notification_channel_subscriptions: [],
+  });
   fetchMock.reset();
   clearSlackChannelCache();
   resetPlatformHomeWarningForTests();
@@ -169,6 +177,117 @@ describe("testSlackTarget", () => {
   it("보낼 곳이 없으면 not_configured (다른 회사 env 로 새지 않음)", async () => {
     vi.stubEnv("SLACK_DAILY_REPORT_WEBHOOK_URL", HOOK);
     expect(await testSlackTarget("daily_report")).toEqual({ ok: false, error: "not_configured" });
+    expect(fetchMock.requests).toHaveLength(0);
+  });
+});
+
+// 0-I ①-b — 시험 발송은 그 채널이 실제로 받는 글 모양으로(첫 예약 알림 → 없으면 첫 알림 · 발송 언어 · 「예약 정보 포함」 · 보기 값 · [테스트]).
+describe("testSlackTarget — 채널이 받는 글 모양", () => {
+  const SLOT = "automation.cancel_alert";
+  const CH = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const channel = (org: string, includeBooking: boolean, id = CH) =>
+    h.db.tables.notification_channels.push({ id, organization_id: org, provider: "slack", provider_ref: SLOT, display_name: null, include_booking_details: includeBooking });
+  const sub = (org: string, eventKey: string, locale: string | null = null, channelId = CH) =>
+    h.db.tables.notification_channel_subscriptions.push({ organization_id: org, channel_id: channelId, event_key: eventKey, building_ids: [], locale, conditions: {} });
+  const ready = (org = ORG) => {
+    connect(org, org === ORG ? TOKEN : OTHER_TOKEN);
+    h.db.tables.organization_slack_targets.push({ organization_id: org, target: SLOT, channel_id: "C9", enabled: true, status: "ok" });
+    fetchMock.api("chat.postMessage", { ok: true });
+  };
+
+  it("「예약 정보 포함」 켬 + 예약 알림 → 카드 · [테스트] · 보기 값 · 실제 예약 아님 줄 · 안쪽 키 없음", async () => {
+    ready();
+    channel(ORG, true);
+    sub(ORG, "cleaning.completed");
+    sub(ORG, "reservation.cancelled");
+    expect(await testSlackTarget(SLOT)).toEqual({ ok: true, via: "bot" });
+    const form = fetchMock.form(0);
+    expect(form.channel).toBe("C9");
+    expect(form.text).toBe("[테스트] ❌ 취소 · 샘플 숙소 101 · 12/24~26 · ¥24,000");
+    const blocks = JSON.parse(form.blocks) as Array<{ type: string }>;
+    expect(blocks[0].type).toBe("header");
+    expect(form.blocks).toContain("[테스트] ❌ 취소 · 샘플 숙소");
+    expect(form.blocks).toContain("샘플 손님");
+    expect(form.blocks).toContain("HMSAMPLE01");
+    expect(form.blocks).toContain("테스트 발송입니다 · 실제 예약이 아닙니다");
+    expect(JSON.stringify(form)).not.toContain("automation.");
+    expect(JSON.stringify(form)).not.toContain("cancel_alert");
+  });
+
+  it("「예약 정보 포함」 끔 → 같은 사건이 짧은 글 — 손님 · 예약 번호 · 금액 없음", async () => {
+    ready();
+    channel(ORG, false);
+    sub(ORG, "reservation.cancelled");
+    await testSlackTarget(SLOT);
+    const form = fetchMock.form(0);
+    expect(form.text).toBe("[테스트] 예약 취소 · 샘플 숙소 101 · 12월 24일(목)");
+    expect(form.blocks).not.toContain('"header"');
+    expect(form.blocks).toContain("테스트 발송입니다 · 실제 예약이 아닙니다");
+    for (const hidden of ["샘플 손님", "HMSAMPLE01", "24,000"]) expect(JSON.stringify(form)).not.toContain(hidden);
+  });
+
+  it("그 구독의 발송 언어로 — ja · 구독에 언어가 없으면 회사 기본 언어(en 회사 · 달러)", async () => {
+    ready();
+    channel(ORG, true);
+    sub(ORG, "reservation.same_day_new", "ja");
+    await testSlackTarget(SLOT);
+    expect(fetchMock.form(0).text).toMatch(/^\[テスト\] 🟢 /);
+    expect(fetchMock.form(0).blocks).toContain("テスト送信です · 実際の予約ではありません");
+
+    fetchMock.reset();
+    h.session = { ...manager(), organization: { id: OTHER } };
+    ready(OTHER);
+    channel(OTHER, true, "bbbbbbbb-0000-4000-8000-00000000000b");
+    sub(OTHER, "reservation.cancelled", null, "bbbbbbbb-0000-4000-8000-00000000000b");
+    await testSlackTarget(SLOT);
+    expect(fetchMock.form(0).text).toBe("[Test] ❌ Cancellation · Sample Stay 101 · 12/24~26 · $240.00");
+  });
+
+  it("예약 알림을 안 받는 채널 → 켠 알림 중 화면 순서로 첫 알림(카드 아님)", async () => {
+    ready();
+    channel(ORG, true);
+    sub(ORG, "cleaning.completed");
+    await testSlackTarget(SLOT);
+    const form = fetchMock.form(0);
+    expect(form.text.startsWith("[테스트] 청소 끝")).toBe(true);
+    expect(form.blocks).not.toContain('"header"');
+    expect(form.blocks).toContain("테스트 발송입니다 · 실제 알림이 아닙니다");
+  });
+
+  it("켠 알림이 없거나 알림 채널이 아닌 자리 → 일반 제목 + [테스트] — 자리 키는 넣지 않는다", async () => {
+    ready();
+    channel(ORG, true);
+    await testSlackTarget(SLOT);
+    expect(fetchMock.form(0).text.startsWith("[테스트] ")).toBe(true);
+    expect(JSON.stringify(fetchMock.form(0))).not.toContain("automation.");
+  });
+
+  it("다른 회사의 같은 자리 채널 설정 · 구독은 읽지 않는다", async () => {
+    ready();
+    channel(OTHER, true);
+    sub(OTHER, "reservation.cancelled");
+    await testSlackTarget(SLOT);
+    expect(JSON.stringify(fetchMock.form(0))).not.toContain("샘플 손님");
+  });
+
+  it("카드를 거절당하면(invalid_blocks) 같은 내용을 글로 한 번 더", async () => {
+    connect();
+    h.db.tables.organization_slack_targets.push({ organization_id: ORG, target: SLOT, channel_id: "C9", enabled: true, status: "ok" });
+    fetchMock.api("chat.postMessage", { ok: false, error: "invalid_blocks" });
+    fetchMock.api("chat.postMessage", { ok: true });
+    channel(ORG, true);
+    sub(ORG, "reservation.cancelled");
+    expect(await testSlackTarget(SLOT)).toEqual({ ok: true, via: "bot" });
+    expect(fetchMock.requests).toHaveLength(2);
+    expect(fetchMock.form(1).blocks).toBeUndefined();
+    expect(fetchMock.form(1).text).toContain("[테스트] ❌ 취소 · 샘플 숙소");
+    expect(fetchMock.form(1).text).toContain("테스트 발송입니다 · 실제 예약이 아닙니다");
+  });
+
+  it("채널 설정을 못 읽으면 보내지 않는다", async () => {
+    ready();
+    h.db.failTables.add("notification_channels");
+    expect(await testSlackTarget(SLOT)).toEqual({ ok: false, error: "load_failed" });
     expect(fetchMock.requests).toHaveLength(0);
   });
 });

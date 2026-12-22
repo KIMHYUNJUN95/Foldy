@@ -5,13 +5,15 @@ import { createPortal } from "react-dom";
 
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import type { IntegrationRowTone } from "@/lib/integrations/status-rules";
+
+import type { ChannelDisplayTone } from "./display-rules";
 import type { Dictionary } from "@/lib/i18n";
 
 /** 설정 「연결」(PMS 0-C-3) 화면 조각 — 상태 낱말 · 로고 · 확인 창 · 결과 한 줄. 문서 56. */
 
 export type IntegrationsCopy = Dictionary["integrations"];
 
-export function ToneLabel({ tone, copy }: { tone: IntegrationRowTone; copy: IntegrationsCopy }) {
+export function ToneLabel({ tone, copy }: { tone: ChannelDisplayTone; copy: IntegrationsCopy }) {
   return <span className={`itg-tone is-${tone}`}>{copy.tone[tone]}</span>;
 }
 
@@ -159,7 +161,7 @@ function ConfirmModalBody({ title, body, cancelLabel, okLabel, danger = false, p
       <div className={`itg-scrim${shown ? " on" : ""}`} onClick={pending ? undefined : onCancel} aria-hidden="true" />
       <div ref={modalRef} className={`itg-modal${shown ? " on" : ""}`} role="alertdialog" aria-modal="true" aria-labelledby="itg-modal-title" data-native-back-overlay>
         <h2 id="itg-modal-title">{title}</h2>
-        <p>{body}</p>
+        <div className="itg-modal__body">{body}</div>
         <div className="itg-actions">
           <button type="button" ref={cancelRef} className={`itg-btn${canConfirm ? "" : " is-pri"}`} onClick={onCancel} disabled={pending}>
             {cancelLabel}

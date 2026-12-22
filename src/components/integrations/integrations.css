@@ -40,6 +40,10 @@
 .itg-tone.is-connected::before { background: #1f9d5c; }
 .itg-tone.is-failing, .itg-tone.is-reconnect { color: #c5282e; }
 .itg-tone.is-failing::before, .itg-tone.is-reconnect::before { background: #d93a40; }
+/* 채널 선택 필요 — 고장이 아니라 할 일. 주황 글자 #9a4a06 은 흰 바탕 6.3:1. */
+.itg-tone.is-needs_channel { color: #9a4a06; }
+.itg-row > .itg-tone { overflow-wrap: normal; word-break: keep-all; max-width: 12em; }
+.itg-tone.is-needs_channel::before { background: #e8830c; }
 /* 못 읽음: 회색 빈 점 — 「연결 안 됨」(꽉 찬 회색 점)과 구별. */
 .itg-tone.is-load_failed::before { background: transparent; box-shadow: inset 0 0 0 1.5px #8d8a99; }
 .itg-soon { font-size: 12px; font-weight: 600; color: #6b6878; background: #f4f4f7; border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
@@ -51,6 +55,7 @@
 .itg-alert.is-info b { color: #16141f; }
 .itg-alert.is-ok { background: #eef8f2; color: #1f5b3c; }
 .itg-alert.is-ok b { color: #1f7a4d; }
+.itg-alert.is-warn { background: #fdf4e7; color: #7a3c06; word-break: keep-all; overflow-wrap: break-word; }
 .itg-alert .itg-actions { margin-top: 8px; }
 
 /* ── 상세(패널 · 모바일 화면) ── */
@@ -158,7 +163,8 @@
 .itg-modal { color: #16141f; position: fixed; z-index: 91; left: 50%; top: 50%; width: min(400px, calc(100vw - 40px)); box-sizing: border-box; padding: 22px; border-radius: 20px; background: var(--surface, #fff); box-shadow: 0 20px 60px rgba(20, 18, 31, .18); transform: translate(-50%, calc(-50% + 8px)); opacity: 0; transition: opacity 180ms ease, transform 220ms cubic-bezier(.23, 1, .32, 1); }
 .itg-modal.on { opacity: 1; transform: translate(-50%, -50%); }
 .itg-modal h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
-.itg-modal p { margin: 0 0 18px; font-size: 14px; line-height: 1.55; color: #3a3746; }
+.itg-modal__body { margin: 0 0 18px; font-size: 14px; line-height: 1.55; color: #3a3746; word-break: keep-all; overflow-wrap: break-word; }
+.itg-modal__lead { display: block; }
 .itg-modal .itg-actions { justify-content: flex-end; }
 
 /* 결과 한 줄(토스트) */
@@ -416,4 +422,76 @@ html[data-pane] .itg-paneback svg { width: 20px; height: 20px; flex: none; }
   .itg-sheet .itg-cond__row { grid-template-columns: minmax(0, 1fr) 32px; }
   .itg-sheet .itg-cond__row > :first-child { grid-column: 1 / -1; }
   .itg-sheet .itg-cond__row + .itg-cond__row { margin-top: 6px; }
+}
+
+/* ── 0-I ①-b: 예약 정보 포함 스위치 · 알림 미리보기 · 채널 선택 필요 ───────────────────── */
+
+/* 상태 낱말이 곧 단추일 때(채널 선택 필요 → 채널 고르기) — 낱말 모양은 그대로, 누르는 자리만 44px. */
+.itg-tonebtn { position: relative; display: inline-flex; align-items: center; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 6px; }
+.itg-tonebtn::after { content: ""; position: absolute; inset: -12px -8px; }
+.itg-tonebtn .itg-tone { text-decoration: underline; text-decoration-color: rgba(154, 74, 6, .35); text-underline-offset: 3px; }
+.itg-tonebtn:disabled { cursor: default; opacity: .6; }
+
+/* 확인 창 · 시트의 「보이는 정보」 목록 — 한 줄에 하나, 글자 시작점을 맞춘다. */
+.itg-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin-top: 12px; }
+.itg-items > span { position: relative; padding-left: 12px; font-size: 14px; font-weight: 500; color: #16141f; word-break: keep-all; overflow-wrap: break-word; }
+.itg-items > span::before { content: ""; position: absolute; left: 0; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: #b9b6c4; }
+.itg-sheet__p { margin: 0; font-size: 14px; line-height: 1.55; color: #3a3746; word-break: keep-all; overflow-wrap: break-word; }
+.itg-sheet .itg-items { margin: 14px 0 20px; }
+
+/* 스위치 줄 — 묶음 머리 바로 아래. 글자는 체크 줄의 글자 시작점(20px + 12px)에 맞춘다. */
+.itg-sw { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 4px 0 8px 32px; }
+.itg-sw__t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.itg-sw__t b { font-size: 14px; font-weight: 500; word-break: keep-all; overflow-wrap: break-word; }
+.itg-sw__t span { font-size: 12.5px; color: #6b6878; line-height: 1.45; word-break: keep-all; overflow-wrap: break-word; }
+.itg-switch { position: relative; flex: none; width: 46px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: #c9c6d3; cursor: pointer; transition: background-color 180ms ease-out; }
+.itg-switch::after { content: ""; position: absolute; inset: -8px -4px; }
+.itg-switch > i { position: absolute; top: 2px; left: 2px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(20, 18, 31, .22); transition: transform 220ms cubic-bezier(.23, 1, .32, 1); }
+.itg-switch[aria-checked="true"] { background: var(--primary); }
+.itg-switch[aria-checked="true"] > i { transform: translateX(18px); }
+.itg-switch:active:not(:disabled) > i { width: 28px; }
+.itg-switch[aria-checked="true"]:active:not(:disabled) > i { transform: translateX(14px); }
+.itg-switch:disabled { cursor: default; }
+.itg-switch:disabled:not([aria-busy]) { opacity: .5; }
+
+/* 알림 줄 오른쪽 단추들(조건 · 미리보기) */
+.itg-evitem { display: flex; flex-direction: column; }
+.itg-ev__a { display: inline-flex; align-items: center; gap: 2px; }
+
+/* 미리보기 — 줄 아래로 펴진다. 글자 시작점은 알림 이름과 같다. */
+.itg-pv { display: flex; flex-direction: column; gap: 8px; margin: 2px 0 12px 32px; padding: 14px; border-radius: 14px; background: #f7f7fa; animation: itg-fade 200ms cubic-bezier(.23, 1, .32, 1); }
+.itg-pv__h { margin: 0; font-size: 12.5px; font-weight: 600; color: #3a3746; word-break: keep-all; overflow-wrap: anywhere; }
+.itg-pv__w { margin: 0; font-size: 12.5px; color: #9a4a06; word-break: keep-all; overflow-wrap: break-word; }
+.itg-pv .itg-note { font-size: 12px; word-break: keep-all; overflow-wrap: break-word; }
+/* Slack 메시지 모양 — 흰 바탕 · 테두리 없는 본문(Block Kit 그대로). */
+.itg-slack { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; padding: 12px; border-radius: 10px; background: #fff; }
+.itg-slack__av { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #f3effd; overflow: hidden; }
+.itg-slack__av img { width: 22px; height: 22px; display: block; }
+.itg-slack__m { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.itg-slack__who { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1.3; }
+.itg-slack__who b { font-weight: 700; color: #1d1c1d; }
+.itg-slack__who i { font-style: normal; font-size: 10.5px; font-weight: 600; line-height: 1; padding: 3px 4px; border-radius: 3px; background: #ececef; color: #55535e; }
+.itg-slack__b { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; color: #1d1c1d; overflow-wrap: anywhere; }
+.itg-slack__b p { margin: 0; }
+.itg-slack__t { font-weight: 700; }
+.itg-slack__g { display: flex; flex-direction: column; gap: 1px; }
+.itg-slack__g > span { display: block; white-space: pre-wrap; }
+.itg-slack__g b { font-weight: 700; margin-right: 6px; }
+.itg-slack__l { white-space: pre-wrap; }
+.itg-slack__c { font-size: 12.5px; color: #616061; }
+.itg-slack__k { color: #1264a3; }
+
+@media (max-width: 599.98px) {
+  /* 폰 — 단추는 알림 이름 아래 줄로 내려 이름이 좁아지지 않게 한다. */
+  .itg-m .itg-ev { grid-template-columns: 20px minmax(0, 1fr); row-gap: 0; }
+  .itg-m .itg-ev__a { grid-column: 2; margin: -4px 0 4px -6px; }
+  .itg-m .itg-ev__a .itg-btn { min-height: 36px; }
+  .itg-m .itg-ev__t b, .itg-m .itg-ev__t span { word-break: keep-all; }
+  .itg-m .itg-pv { margin-left: 0; padding: 12px; }
+  .itg-m .itg-sw { padding-left: 32px; }
+  .itg-items { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .itg-pv { animation: none !important; }
+  .itg-switch, .itg-switch > i { transition: none !important; }
 }

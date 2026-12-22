@@ -12,24 +12,55 @@ import "server-only";
  *   출처가 이미 끝난 사건(넘김 맡김 · 닫힘)은 사건별 덧붙임(`event-hooks.ts`)이 거른다. 넘김은 대기열 쓰기가 실패해도 크론이 다시 채운다.
  * - 보내기 결과는 `recordSlackOutcome` 으로 연결 · 자리 상태에 남기고, `slackErrorEffect` 로 다시 시도 / 영구 실패를 가른다.
  * - 글은 구독 언어(없으면 회사 기본 언어). 고정 문구 + 코드 라벨(건물 · 방 코드 · 날짜)뿐 — 손님 글 · 이름은 넣지 않는다. 링크는 대시보드(`/admin`)만.
+ *   날짜는 그 언어 모양으로(`channelDateLabel`).
+ * - 예외 하나(0-I ①-b): 채널이 「예약 정보 포함」(`include_booking_details`)을 켰고 사건이 예약 알림(`RESERVATION_ALERT_EVENTS`)이면
+ *   예전 취소 · 당일예약 **카드**(손님 이름 · 금액 · 채널 예약 번호, 링크는 예약 바로가기 `/go/reservation/<id>`)로 간다.
+ *   전화번호 · 손님 글은 카드에도 없다. Slack 이 카드를 거절하면(400) 같은 내용을 글로 다시 보낸다. 금액 · 시각은 회사 통화 · 시간대.
+ *   글의 모양은 `message-preview.ts` 한 곳 — 시험 발송 · 화면 미리보기와 같다.
  * - 토큰 · 웹훅 주소는 결과 · 로그에 넣지 않는다.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/types/database";
 import { appBaseUrlFromEnv } from "@/lib/beds24/webhook-url";
+import { isCardRejection } from "@/lib/automation/channels";
+import { loadPropertyLabeler } from "@/lib/automation/data";
+import { alertCardBlocks, alertCardText, buildReservationAlertCard } from "@/lib/automation/messages";
+import { AUTOMATION_RESERVATION_SELECT, toAutomationReservation } from "@/lib/automation/reservation-fields";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
 import { EMPTY_BUILDING_NAMES, type BuildingNames } from "@/lib/buildings/catalog-model";
 import { getDictionary, type Dictionary, type Locale } from "@/lib/i18n";
 import { isSlackTarget } from "@/lib/org-integration-rules";
 import { readOrgLocale } from "@/lib/org-locale";
+import { notificationSettingsCopy } from "@/lib/notifications/terms";
 import { channelEventHook } from "@/lib/notification-channels/event-hooks";
-import { QUEUE_SKIP_SOURCE_CLOSED, isChannelProvider, resolveChannelLocale, type ChannelProvider } from "@/lib/notification-channels/model";
+import {
+  alertCardPreview,
+  channelDateLabel,
+  formatChannelAmount,
+  previewAlertCard,
+  textMessagePreview,
+  type ChannelMessagePreview,
+} from "@/lib/notification-channels/message-preview";
+import {
+  QUEUE_SKIP_SOURCE_CLOSED,
+  isChannelProvider,
+  isReservationAlertEvent,
+  isUuid,
+  reservationAlertKind,
+  resolveChannelLocale,
+  type ChannelProvider,
+} from "@/lib/notification-channels/model";
 import { resolveAdminNotificationHref } from "@/lib/notifications/admin-href";
 import { catalogEntry } from "@/lib/notifications/catalog";
-import { notificationSettingsCopy } from "@/lib/notifications/terms";
 import type { NotificationRow } from "@/lib/notifications/types";
-import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
-import { sendSlackMessage } from "@/lib/slack/destination";
+import type { OrgLocale } from "@/lib/org-locale";
+import { reservationShortcutPath } from "@/lib/reservation-shortcut";
+import {
+  getCanonicalPropertyName,
+  localizeBuildingName,
+  localizeRoomPlaceLabel,
+} from "@/lib/room-label-normalization";
+import { sendSlackMessage, type SlackDestinationOptions, type SlackMessageResult } from "@/lib/slack/destination";
 import { slackErrorEffect } from "@/lib/slack/errors";
 import { zonedToday } from "@/lib/zoned-date";
 
@@ -44,15 +75,15 @@ const escapeMrkdwn = (text: string) => text.replace(/&/g, "&amp;").replace(/</g,
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const PLACE_DATE_FIELDS = ["checkInDate", "checkOutDate", "workDate", "cleaningDate", "toDate"] as const;
 
-/** 장소 줄 — 건물(회사 데이터 이름을 그 언어로) · 방 코드 · 날짜. 손님 · 직원 이름 칸은 읽지 않는다. */
-function placeLine(payload: Payload, names: BuildingNames): string | null {
+/** 장소 줄 — 건물(회사 데이터 이름을 그 언어로) · 방 코드 · 날짜(그 언어 모양). 손님 · 직원 이름 칸은 읽지 않는다. */
+function placeLine(payload: Payload, names: BuildingNames, locale: Locale, today: string): string | null {
   const buildingName = typeof payload.buildingName === "string" ? payload.buildingName.trim() : "";
   const roomLabel = typeof payload.roomLabel === "string" ? payload.roomLabel.trim() : "";
   const building = buildingName ? localizeBuildingName(buildingName, names) : "";
   const room = roomLabel && roomLabel !== "-" ? localizeRoomPlaceLabel(roomLabel, names) : "";
   const place = room && room !== building ? [building, room].filter(Boolean).join(" ") : building;
   const dateField = PLACE_DATE_FIELDS.find((field) => typeof payload[field] === "string" && DATE_KEY.test(payload[field] as string));
-  const parts = [place, dateField ? (payload[dateField] as string) : ""].filter(Boolean);
+  const parts = [place, dateField ? channelDateLabel(payload[dateField] as string, locale, today) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -63,7 +94,39 @@ export function channelEventTitle(dictionary: Dictionary, locale: Locale, eventK
   return typeof label === "string" && label ? label : null;
 }
 
-export type ChannelNotificationMessage = { text: string; blocks: unknown[] };
+export type ChannelNotificationMessage = {
+  text: string;
+  blocks: unknown[];
+  /** 카드일 때만 — Slack 이 카드 모양을 거절하면(400) 이 글로 다시 보낸다. */
+  fallbackText?: string;
+};
+
+const contextBlock = (text: string) => ({ type: "context", elements: [{ type: "mrkdwn", text }] });
+
+/** 공용 모양 → Slack 글. 실제 보내기 · 시험 발송이 같이 쓴다. `linkUrl` 이 없으면 링크 줄을 뺀다. */
+export function renderChannelMessage(preview: ChannelMessagePreview, linkUrl: string | null): ChannelNotificationMessage {
+  if (preview.kind === "card") {
+    const card = previewAlertCard(preview, linkUrl);
+    const blocks: unknown[] = alertCardBlocks(card);
+    if (preview.testNote) blocks.push(contextBlock(escapeMrkdwn(preview.testNote)));
+    // 글로 가는 두 줄(잠금화면 줄 · 카드를 거절당했을 때의 글)은 Slack 이 mrkdwn 으로 읽는다 — 손님 이름의 `<!channel>` 같은 글이 호출이 되지 않게.
+    return {
+      blocks,
+      fallbackText: escapeMrkdwn([alertCardText(card), ...(preview.testNote ? [preview.testNote] : [])].join("\n")),
+      text: escapeMrkdwn(card.notify),
+    };
+  }
+  const detail = preview.lines.join("\n");
+  const blocks: unknown[] = [
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: detail ? `*${escapeMrkdwn(preview.title)}*\n${escapeMrkdwn(detail)}` : `*${escapeMrkdwn(preview.title)}*` },
+    },
+  ];
+  if (linkUrl && preview.linkLabel) blocks.push(contextBlock(`<${linkUrl}|${escapeMrkdwn(preview.linkLabel)}>`));
+  if (preview.testNote) blocks.push(contextBlock(escapeMrkdwn(preview.testNote)));
+  return { text: escapeMrkdwn(preview.lockScreenText), blocks };
+}
 
 export function buildChannelNotificationMessage(
   row: Pick<NotificationRow, "type" | "payload" | "href">,
@@ -75,28 +138,78 @@ export function buildChannelNotificationMessage(
   const payload = asPayload(row.payload);
   const eventKey = typeof payload.eventKey === "string" ? payload.eventKey : "";
   const title = channelEventTitle(dictionary, locale, eventKey) ?? dictionary.notificationSlack.fallbackTitle;
-  const detail = [
-    placeLine(payload, context.buildingNames ?? EMPTY_BUILDING_NAMES),
-    channelEventHook(eventKey)?.detail?.(payload, dictionary, { today: context.today }) ?? null,
-  ]
-    .filter((line): line is string => !!line)
-    .join("\n");
   const adminHref = resolveAdminNotificationHref(row.href ?? "", { type: row.type, payload: row.payload });
-  const link = baseUrl && adminHref ? `${baseUrl}${adminHref}` : null;
+  return renderChannelMessage(
+    textMessagePreview(
+      title,
+      [
+        placeLine(payload, context.buildingNames ?? EMPTY_BUILDING_NAMES, locale, context.today),
+        channelEventHook(eventKey)?.detail?.(payload, dictionary, { today: context.today }) ?? null,
+      ],
+      dictionary.notificationSlack.openInDashboard,
+    ),
+    baseUrl && adminHref ? `${baseUrl}${adminHref}` : null,
+  );
+}
 
-  const blocks: unknown[] = [
-    {
-      type: "section",
-      text: { type: "mrkdwn", text: detail ? `*${escapeMrkdwn(title)}*\n${escapeMrkdwn(detail)}` : `*${escapeMrkdwn(title)}*` },
-    },
-  ];
-  if (link) {
-    blocks.push({
-      type: "context",
-      elements: [{ type: "mrkdwn", text: `<${link}|${escapeMrkdwn(dictionary.notificationSlack.openInDashboard)}>` }],
-    });
-  }
-  return { text: escapeMrkdwn(detail ? `${title} · ${detail.split("\n").join(" · ")}` : title), blocks };
+/**
+ * 예약 알림 카드 — 「예약 정보 포함」을 켠 채널만. 예약 줄은 대기열 줄의 회사 안에서만 읽는다.
+ * 예약을 찾지 못하면(지워짐 · payload 에 id 없음) null → 짧은 글로 간다. 읽기 오류는 던진다(다시 시도).
+ */
+async function buildReservationCardMessage(
+  service: Service,
+  input: { organizationId: string; eventKey: string; reservationId: unknown; locale: Locale; org: OrgLocale; baseUrl: string | null },
+): Promise<ChannelNotificationMessage | null> {
+  if (!isUuid(input.reservationId)) return null;
+  const res = await service
+    .from("reservations")
+    .select(AUTOMATION_RESERVATION_SELECT)
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.reservationId)
+    .maybeSingle();
+  if (res.error) throw new Error(`slack_source_read_failed:${res.error.code ?? "unknown"}`);
+  if (!res.data) return null;
+  const reservation = toAutomationReservation(res.data as unknown as Record<string, unknown>);
+  const [label, names] = await Promise.all([
+    loadPropertyLabeler(service, input.organizationId),
+    getOrgBuildingNames(input.organizationId, input.locale),
+  ]);
+  const canonical = getCanonicalPropertyName(reservation.propertyName);
+  const propertyLabel = label(canonical, input.locale);
+  // 방 이름 — 짧은 글(`placeLine`)과 같은 규칙: 회사 데이터의 방 이름 그대로, 건물 부분만 그 언어로. 건물 = 방이면 없음(객실 칸을 뺀다).
+  // 청소 명단의 방 코드(`cleaningRoomCode`)는 쓰지 않는다 — 첫 고객 건물 접두어가 다른 회사 카드에 붙는다.
+  const building = reservation.propertyName.trim();
+  const rawRoom = reservation.roomLabel.trim();
+  const room = building && rawRoom.startsWith(`${building} `) ? rawRoom.slice(building.length + 1) : rawRoom;
+  const roomLabel = room && room !== "-" && room !== building ? localizeRoomPlaceLabel(room, names) : "";
+  const card = buildReservationAlertCard({
+    copy: getDictionary(input.locale).automationMessages,
+    formatAmount: (amount) => formatChannelAmount(amount, input.org.currencyCode),
+    kind: reservationAlertKind(input.eventKey),
+    // 바로가기 — 받는 사람의 권한 · 기기를 보고 판매 캘린더로 보내거나 「권한 없음」을 보여 준다(`/go/reservation`).
+    openUrl: input.baseUrl ? `${input.baseUrl}${reservationShortcutPath(reservation.id)}` : null,
+    propertyLabel,
+    reservation,
+    roomLabel: roomLabel === propertyLabel ? "" : roomLabel,
+    timeZone: input.org.timezone,
+    today: zonedToday(input.org.timezone),
+  });
+  return renderChannelMessage(alertCardPreview(card), card.link?.url ?? null);
+}
+
+/**
+ * Slack 자리 하나에 채널 글 보내기 — 카드를 거절당하면(웹훅 400 · 봇 invalid_blocks) 같은 내용을 글로 한 번 더.
+ * 실제 보내기 · 시험 발송이 같이 쓴다.
+ */
+export async function sendChannelSlackMessage(
+  organizationId: string,
+  target: string,
+  message: ChannelNotificationMessage,
+  options: SlackDestinationOptions = {},
+): Promise<SlackMessageResult> {
+  const sent = await sendSlackMessage(organizationId, target, { blocks: message.blocks, text: message.text }, options);
+  if (sent.ok || !message.fallbackText || !isCardRejection(sent.reason)) return sent;
+  return sendSlackMessage(organizationId, target, { text: message.fallbackText }, options);
 }
 
 /**
@@ -170,7 +283,7 @@ const CHANNEL_SENDERS: Readonly<Record<ChannelProvider, (organizationId: string,
   slack: async (organizationId, ref, message) => {
     if (!isSlackTarget(ref)) return { ok: false, reason: "not_configured" };
     // 회사가 직접 연결한 받는 곳만 — 기본 회사의 env 웹훅도 타지 않는다.
-    const sent = await sendSlackMessage(organizationId, ref, message, { allowEnv: false });
+    const sent = await sendChannelSlackMessage(organizationId, ref, message, { allowEnv: false });
     return sent.ok ? { ok: true } : sent;
   },
 };
@@ -186,7 +299,7 @@ async function processQueueRow(service: Service, row: QueueRow, baseUrl: string 
   const [channel, subscription] = await Promise.all([
     service
       .from("notification_channels")
-      .select("provider, provider_ref")
+      .select("provider, provider_ref, include_booking_details")
       .eq("organization_id", row.organization_id)
       .eq("id", row.channel_id)
       .maybeSingle(),
@@ -219,13 +332,30 @@ async function processQueueRow(service: Service, row: QueueRow, baseUrl: string 
 
   const org = await readOrgLocale(service, row.organization_id);
   const locale = resolveChannelLocale(subscription.data.locale, org.defaultLocale);
-  const buildingNames = typeof payload.buildingName === "string" ? await getOrgBuildingNames(row.organization_id, locale) : EMPTY_BUILDING_NAMES;
-  const message = buildChannelNotificationMessage(
-    { type: entry.legacyType ?? "integration_activity", payload: row.payload, href: row.href ?? "" },
-    locale,
-    baseUrl,
-    { today: zonedToday(org.timezone), buildingNames },
-  );
+  let message: ChannelNotificationMessage | null = null;
+  if (channel.data.include_booking_details && isReservationAlertEvent(row.event_key)) {
+    try {
+      message = await buildReservationCardMessage(service, {
+        baseUrl,
+        eventKey: row.event_key,
+        locale,
+        org,
+        organizationId: row.organization_id,
+        reservationId: payload.reservationId ?? row.source_id,
+      });
+    } catch (error) {
+      return { result: "error", error: error instanceof Error ? error.message.slice(0, 120) : "slack_source_read_failed", permanent: false };
+    }
+  }
+  if (!message) {
+    const buildingNames = typeof payload.buildingName === "string" ? await getOrgBuildingNames(row.organization_id, locale) : EMPTY_BUILDING_NAMES;
+    message = buildChannelNotificationMessage(
+      { type: entry.legacyType ?? "integration_activity", payload: row.payload, href: row.href ?? "" },
+      locale,
+      baseUrl,
+      { today: zonedToday(org.timezone), buildingNames },
+    );
+  }
   const sent = await CHANNEL_SENDERS[channel.data.provider](row.organization_id, channel.data.provider_ref, message);
   if (sent.ok) return { result: "sent" };
   if (sent.reason === "not_configured") return { result: "skipped", error: "slack_not_configured" };

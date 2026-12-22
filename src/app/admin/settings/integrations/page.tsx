@@ -13,7 +13,8 @@ import "@/components/admin/settings/settings-white.css";
 import "@/components/integrations/integrations.css";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
-import { channelListRows, channelPanelData, loadChannelScreen } from "@/lib/integrations/channel-screen";
+import { channelPanelDisplay, channelRowsDisplay, targetRowsDisplay } from "@/components/integrations/screen-display";
+import { loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { parseSlackFocus } from "@/lib/integrations/status-rules";
@@ -29,7 +30,7 @@ function firstParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-// Admin · 설정 › 연결(PMS 0-C-3, 문서 56) — 왼쪽 목록(알림 보내기 · 예약 · 가격) + 오른쪽 패널(Slack / Beds24 상세).
+// Admin · 설정 › 외부 서비스 연동(PMS 0-C-3, 문서 56) — 왼쪽 목록(알림 보내기 · 예약 · 가격) + 오른쪽 패널(Slack / Beds24 상세).
 // 보기 = integrations.read(없으면 설정 첫 화면으로), 바꾸기 = integrations.manage(없으면 단추 없이 읽기만 — 액션도 다시 막는다).
 // 알림 채널(0-I ①): `?item=channel&id=<채널>` = 채널 상세(받을 알림 · 조건 · 범위 · 언어), `?item=add` = 채널 추가.
 // Slack 설치가 끝나면 콜백이 `?slack=<code>` 로 돌려보낸다 → Slack 패널을 열고 그 결과 한 줄을 보인다.
@@ -55,7 +56,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
   const data = await loadIntegrationsScreen(session.organization.id);
   const channelData = await loadChannelScreen(session, data.slack, data.slackFailed);
   const channelId = itemParam === "channel" ? firstParam(params.id) ?? null : null;
-  const panel = channelPanelData(channelData, channelId);
+  const panel = channelPanelDisplay(channelData, channelId);
   const adding = itemParam === "add" && canManage && channelData.settings !== null;
   const BASE = "/admin/settings/integrations";
 
@@ -92,7 +93,8 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
               selected={selected}
               focus={focus}
               channels={{
-                rows: channelListRows(channelData),
+                rows: channelRowsDisplay(channelData),
+                needsChannelQuery: canManage ? "&change=1" : undefined,
                 hrefBase: `${BASE}?item=channel&id=`,
                 selectedId: panel?.channel.id ?? null,
                 failed: channelData.settings === null,
@@ -106,14 +108,14 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
               }}
             />
           </div>
-          <aside className="stw-panel" key={`${selected ?? itemParam ?? "none"}:${focus ?? ""}:${channelId ?? ""}`}>
+          <aside className="stw-panel" key={`${selected ?? itemParam ?? "none"}:${focus ?? ""}:${channelId ?? ""}:${firstParam(params.change) ?? ""}`}>
             {panel ? (
-              <ChannelPanel {...panel} copy={copy} listHref={BASE} variant="pc" />
+              <ChannelPanel {...panel} copy={copy} listHref={BASE} openPicker={firstParam(params.change) === "1"} variant="pc" />
             ) : channelId ? (
               <p className="itg-note">{copy.channels.notFound}</p>
             ) : adding && channelData.settings ? (
               <AddChannelFlow
-                targets={channelData.targetRows}
+                targets={targetRowsDisplay(channelData)}
                 takenSlackIds={channelData.takenSlackIds}
                 bundles={channelData.settings.bundles}
                 copy={copy}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 
 import {
@@ -11,6 +11,7 @@ import {
   saveChannelEventOptions,
   saveChannelOptions,
   setChannelEvent,
+  setNotificationChannelIncludeBooking,
   type ChannelEventGroupView,
   type ChannelEventOption,
   type ChannelSubscriptionView,
@@ -35,24 +36,29 @@ import {
   type ConditionField,
   type ConditionRow,
 } from "@/lib/integrations/channel-view";
+import { RESERVATION_ALERT_EVENTS } from "@/lib/notification-channels/message-preview";
 import { MAX_CONDITION_AMOUNT, MAX_CONDITION_NIGHTS, hasChannelConditions, type ChannelConditions } from "@/lib/notification-channels/model";
 import type { ReservationChannel } from "@/lib/notifications/settings-model";
 import { notifyPaneMutated } from "@/lib/split-pane";
 import { formatMoney } from "@/lib/zoned-date";
 
+import { ChannelMessagePreview, LANG_NAME } from "./channel-preview";
+import { channelDisplayTone } from "./display-rules";
 import { ConfirmModal, ServiceLogo, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
 import { ChannelPicker, InviteLine, errorText as slackErrorText } from "./slack-panel";
 
 /**
- * 설정 › 연결 › 알림 채널 하나(0-I ① 「알림 채널 = 받는 사람」) — PC 오른쪽 패널 · 모바일 상세 · 모바일 「받을 알림」 공용.
+ * 설정 › 외부 서비스 연동 › 알림 채널 하나(0-I ① 「알림 채널 = 받는 사람」) — PC 오른쪽 패널 · 모바일 상세 · 모바일 「받을 알림」 공용.
  *
  * - 체크는 바로 저장한다(화면 먼저 바꾸고, 실패하면 그 줄만 되돌린다). 저장 단추는 조건 편집에만 있다.
  * - 건물 범위 · 발송 언어는 화면에서 채널 한 값으로 보이지만 저장은 구독마다다 — 채널 단위 액션 하나로 한 번에 바꾼다.
  * - 저장 요청은 한 줄로 세워 보낸다(같은 칸을 빠르게 두 번 눌러도 순서가 뒤집히지 않게).
+ * - 「예약 정보 포함」 스위치도 바로 저장한다 — 켤 때만 먼저 확인한다(채널 구성원 모두에게 손님 이름 · 예약번호가 보인다).
  * 막는 것은 서버 액션이 다시 한다(integrations.manage).
  */
 
-const LANG_NAME: Record<Locale, string> = { ko: "한국어", ja: "日本語", en: "English" };
+// 예약 알림 키 — 이 알림이 든 묶음 머리 바로 아래에 「예약 정보 포함」 스위치를 둔다.
+const RESERVATION_EVENT_KEYS = new Set<string>(RESERVATION_ALERT_EVENTS);
 const LOCALES: readonly Locale[] = ["ko", "ja", "en"];
 
 export type ChannelPanelProps = {
@@ -80,6 +86,8 @@ export type ChannelPanelProps = {
   listHref: string;
   /** 모바일 상세의 「받을 알림 N개 ›」 가 여는 주소. */
   eventsHref?: string;
+  /** 목록의 「채널 선택 필요」 줄에서 왔을 때 — 채널 고르기를 편 채로 연다. */
+  openPicker?: boolean;
 };
 
 type Sub = ChannelSubscriptionView;
@@ -97,9 +105,15 @@ export function ChannelPanel(props: ChannelPanelProps) {
   const [subs, setSubs] = useState<Sub[]>(channel.subscriptions);
   const [busy, setBusy] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  const tone = channelDisplayTone(meta.tone, Boolean(meta.slackChannelId));
+  // 주소의 `change=1` 만 믿지 않는다 — 새로 고침 · 뒤로 가기로 다시 와도 채널을 이미 골랐으면 열지 않는다.
+  const [picking, setPicking] = useState(Boolean(props.openPicker && canManage && tone === "needs_channel"));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [pending, startTransition] = useTransition();
+  // 스위치는 누르는 즉시 움직이고, 서버가 거절하면 React 가 원래 값으로 되돌린다.
+  const [includeBooking, setIncludeBookingNow] = useOptimistic(channel.includeBookingDetails);
+  const [includePending, startInclude] = useTransition();
+  const [confirmInclude, setConfirmInclude] = useState(false);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const options = useMemo(() => new Map(eventGroups.flatMap((group) => group.events.map((event) => [event.key, event] as const))), [eventGroups]);
@@ -288,6 +302,73 @@ export function ChannelPanel(props: ChannelPanelProps) {
     });
   };
 
+  const saveIncludeBooking = (value: boolean) => {
+    setConfirmInclude(false);
+    startInclude(async () => {
+      setIncludeBookingNow(value);
+      let result: Awaited<ReturnType<typeof setNotificationChannelIncludeBooking>> | { ok: false; error: "failed" };
+      try {
+        result = await setNotificationChannelIncludeBooking(channel.id, value);
+      } catch {
+        result = { ok: false, error: "failed" };
+      }
+      if (!result.ok) {
+        haptic("error");
+        toast.show(errText(result.error), true);
+        return;
+      }
+      haptic("success");
+      toast.show(value ? ch.includeBookingOnDone : ch.includeBookingOffDone);
+      notifyPaneMutated();
+      router.refresh();
+    });
+  };
+
+  // 켤 때만 확인한다 — 끄는 쪽은 정보를 줄이는 일이라 바로 한다.
+  const onIncludeBooking = (value: boolean) => (value ? setConfirmInclude(true) : saveIncludeBooking(false));
+
+  const includeItems = (
+    <span className="itg-items">
+      {Object.values(ch.includeBookingItems).map((item) => (
+        <span key={item}>{item}</span>
+      ))}
+    </span>
+  );
+  // PC 는 가운데 확인 창, 모바일은 공용 바텀 시트.
+  const includeConfirm =
+    variant === "pc" ? (
+      <ConfirmModal
+        body={
+          <>
+            <span className="itg-modal__lead">{ch.includeBookingConfirmBody}</span>
+            {includeItems}
+          </>
+        }
+        cancelLabel={copy.cancel}
+        okLabel={ch.includeBookingConfirmOk}
+        onCancel={() => setConfirmInclude(false)}
+        onConfirm={() => saveIncludeBooking(true)}
+        open={confirmInclude}
+        title={ch.includeBookingConfirmTitle}
+      />
+    ) : confirmInclude ? (
+      <BottomSheet ariaLabel={ch.includeBookingConfirmTitle} className="itg" onClose={() => setConfirmInclude(false)}>
+        <div className="itg-sheet">
+          <h2 className="itg-sheet__h">{ch.includeBookingConfirmTitle}</h2>
+          <p className="itg-sheet__p">{ch.includeBookingConfirmBody}</p>
+          {includeItems}
+          <div className="itg-actions">
+            <button className="itg-btn" onClick={() => setConfirmInclude(false)} type="button">
+              {copy.cancel}
+            </button>
+            <button className="itg-btn is-pri" onClick={() => saveIncludeBooking(true)} type="button">
+              {ch.includeBookingConfirmOk}
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
+    ) : null;
+
   const conditionLine = (sub: Sub) => {
     const parts = conditionParts(sub.conditions, { ...ch.summary, sources: ch.sources }, money);
     return parts.length === 0 ? ch.condAlways : `${ch.condCount.replace("{n}", String(parts.length))} · ${parts.join(", ")}`;
@@ -316,10 +397,16 @@ export function ChannelPanel(props: ChannelPanelProps) {
         {eventGroups.map((group) => (
           <EventGroup
             canManage={canManage}
+            channelName={name}
             conditionLine={conditionLine}
             copy={copy}
+            currency={props.currencyCode}
             events={group.events}
+            includeBooking={includeBooking}
+            includePending={includePending}
             key={group.group}
+            onIncludeBooking={onIncludeBooking}
+            previewLocale={(sub) => (sub?.locale as Locale | null | undefined) ?? (language.mixed ? null : (language.locale as Locale | null)) ?? props.defaultLocale}
             onEdit={setEditing}
             onToggle={toggle}
             subs={byKey}
@@ -355,6 +442,7 @@ export function ChannelPanel(props: ChannelPanelProps) {
             <div className="itg-sheet">{editor}</div>
           </BottomSheet>
         ) : null}
+        {includeConfirm}
         {toast.node}
       </div>
     );
@@ -394,7 +482,13 @@ export function ChannelPanel(props: ChannelPanelProps) {
         <div>
           <h2 data-large-title="">{name}</h2>
           <p className="itg-hd__st">
-            <ToneLabel copy={copy} tone={meta.tone} />
+            {tone === "needs_channel" && canManage ? (
+              <button className="itg-tonebtn" disabled={pending} onClick={() => setPicking(true)} type="button">
+                <ToneLabel copy={copy} tone={tone} />
+              </button>
+            ) : (
+              <ToneLabel copy={copy} tone={tone} />
+            )}
             <span>{meta.lastSent ? ch.lastSent.replace("{when}", meta.lastSent) : ch.neverSent}</span>
           </p>
           {props.workspaceName ? <p className="itg-hd__ws">{ch.workspace.replace("{name}", props.workspaceName)}</p> : null}
@@ -411,6 +505,17 @@ export function ChannelPanel(props: ChannelPanelProps) {
             <div className="itg-actions">
               <button className="itg-btn is-sm is-pri" disabled={pending} onClick={() => runSlack(async () => recheckSlackTarget(channel.providerRef), copy.recheckOk)} type="button">
                 {copy.stateInvitedRecheck}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : tone === "needs_channel" ? (
+        <div className="itg-alert is-warn" role="status">
+          <span>{ch.needsChannelBody}</span>
+          {canManage ? (
+            <div className="itg-actions">
+              <button className="itg-btn is-sm is-pri" disabled={pending} onClick={() => setPicking(true)} type="button">
+                {ch.needsChannelAction}
               </button>
             </div>
           ) : null}
@@ -534,6 +639,7 @@ export function ChannelPanel(props: ChannelPanelProps) {
         pending={pending}
         title={ch.removeTitle}
       />
+      {variant === "pc" ? includeConfirm : null}
       {toast.node}
     </div>
   );
@@ -552,6 +658,12 @@ function EventGroup({
   conditionLine,
   onToggle,
   onEdit,
+  channelName,
+  currency,
+  includeBooking,
+  includePending,
+  onIncludeBooking,
+  previewLocale,
 }: {
   copy: IntegrationsCopy;
   groupKey: string;
@@ -563,8 +675,17 @@ function EventGroup({
   conditionLine: (sub: Sub) => string;
   onToggle: (event: ChannelEventOption, on: boolean) => void;
   onEdit: (eventKey: string) => void;
+  channelName: string;
+  currency: string;
+  includeBooking: boolean;
+  includePending: boolean;
+  onIncludeBooking: (value: boolean) => void;
+  /** 그 알림이 나가는 언어 — 알림마다 다르면 그 값, 아니면 채널 언어, 없으면 회사 기본 언어. */
+  previewLocale: (sub: Sub | undefined) => Locale;
 }) {
   const ch = copy.channels;
+  const [previewing, setPreviewing] = useState<string | null>(null);
+  const hasReservationAlerts = events.some((event) => RESERVATION_EVENT_KEYS.has(event.key));
   const summary = groupSummary(events, new Set(subs.keys()), titles);
   // 처음엔 받는 알림이 있는 묶음만 펴 둔다 — 그 뒤로는 사용자가 연 대로.
   const [open, setOpen] = useState(summary.count > 0);
@@ -582,20 +703,70 @@ function EventGroup({
       </button>
       {open ? (
         <div className="itg-evlist" id={id}>
+          {hasReservationAlerts ? (
+            <div className="itg-sw">
+              <span className="itg-sw__t" id={`${id}-include`}>
+                <b>{ch.includeBooking}</b>
+                <span>{ch.includeBookingHint}</span>
+              </span>
+              <button
+                aria-busy={includePending || undefined}
+                aria-checked={includeBooking}
+                aria-labelledby={`${id}-include`}
+                className="itg-switch"
+                disabled={!canManage || includePending}
+                onClick={() => onIncludeBooking(!includeBooking)}
+                role="switch"
+                type="button"
+              >
+                <i aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
           {events.map((event) => {
             const sub = subs.get(event.key);
             const checkId = `${id}-${event.key}`;
+            const previewId = `${checkId}-pv`;
+            const title = titles[event.key] ?? ch.eventUnnamed;
+            const open = previewing === event.key;
             return (
-              <div className="itg-ev" key={event.key}>
-                <input checked={Boolean(sub)} className="itg-cb" disabled={!canManage} id={checkId} onChange={(e) => onToggle(event, e.target.checked)} type="checkbox" />
-                <label className="itg-ev__t" htmlFor={checkId}>
-                  <b>{titles[event.key] ?? ch.eventUnnamed}</b>
-                  {sub && event.supportsConditions ? <span>{conditionLine(sub)}</span> : null}
-                </label>
-                {sub && event.supportsConditions && canManage && !sub.scopeLost ? (
-                  <button className="itg-btn is-sm is-quiet" onClick={() => onEdit(event.key)} type="button">
-                    {hasChannelConditions(sub.conditions) ? ch.condEdit : ch.condAdd}
-                  </button>
+              <div className="itg-evitem" key={event.key}>
+                <div className="itg-ev">
+                  <input checked={Boolean(sub)} className="itg-cb" disabled={!canManage} id={checkId} onChange={(e) => onToggle(event, e.target.checked)} type="checkbox" />
+                  <label className="itg-ev__t" htmlFor={checkId}>
+                    <b>{title}</b>
+                    {sub && event.supportsConditions ? <span>{conditionLine(sub)}</span> : null}
+                  </label>
+                  <span className="itg-ev__a">
+                    {sub && event.supportsConditions && canManage && !sub.scopeLost ? (
+                      <button className="itg-btn is-sm is-quiet" onClick={() => onEdit(event.key)} type="button">
+                        {hasChannelConditions(sub.conditions) ? ch.condEdit : ch.condAdd}
+                      </button>
+                    ) : null}
+                    <button
+                      aria-controls={open ? previewId : undefined}
+                      aria-expanded={open}
+                      aria-label={ch.previewRegion.replace("{name}", title)}
+                      className="itg-btn is-sm is-quiet"
+                      onClick={() => setPreviewing(open ? null : event.key)}
+                      type="button"
+                    >
+                      {ch.preview}
+                    </button>
+                  </span>
+                </div>
+                {open ? (
+                  <ChannelMessagePreview
+                    channelName={channelName}
+                    checked={Boolean(sub)}
+                    copy={copy}
+                    currency={currency}
+                    eventKey={event.key}
+                    eventTitle={title}
+                    id={previewId}
+                    includeBookingDetails={includeBooking}
+                    locale={previewLocale(sub)}
+                  />
                 ) : null}
               </div>
             );

@@ -22,6 +22,7 @@ import {
   previewDefaultDate,
   previewFootText,
   previewSendState,
+  receiverNameOf,
   previewStampAt,
   Rich,
   runAtText,
@@ -458,7 +459,7 @@ function DetailView({
           <p>
             {fill(copy.whenDaily, { time: job.sendTime })}
             {" · "}
-            {destLineOf(job, w, channelKeys)}
+            {destLineOf(job, w, channelKeys, (key) => receiverNameOf(key, data.channels, copy))}
           </p>
         </div>
         <div className="mat-sw">
@@ -509,7 +510,7 @@ function DetailView({
             view={view}
           />
         ) : null}
-        {tab === "history" ? <HistoryPane copy={copy} errorText={errorText} flash={flash} job={job} /> : null}
+        {tab === "history" ? <HistoryPane channels={data.channels} copy={copy} errorText={errorText} flash={flash} job={job} /> : null}
         {tab === "settings" ? (
           <MobileAutomationSettings
             copy={copy}
@@ -698,11 +699,13 @@ function PreviewPane({
 
 function HistoryPane({
   job,
+  channels,
   copy,
   flash,
   errorText,
 }: {
   job: AutomationJobView;
+  channels: AutomationPageData["channels"];
   copy: AutomationCopy;
   flash: (text: string) => void;
   errorText: (code: string) => string;
@@ -736,7 +739,7 @@ function HistoryPane({
         {job.runs.map((run, index) => {
           const detail = [
             runTriggerText(run.trigger, copy),
-            run.channelKey ? `${run.channelKey}${run.locale ? ` ${LANG_LABEL[run.locale as AutomationLocale] ?? run.locale}` : ""}` : null,
+            run.channelKey ? `${receiverNameOf(run.channelKey, channels, copy)}${run.locale ? ` ${LANG_LABEL[run.locale as AutomationLocale] ?? run.locale}` : ""}` : null,
             run.reason ? runReasonText(run.reason, copy) : null,
           ].filter(Boolean);
           return (

@@ -35,6 +35,7 @@ import {
   removeNotificationChannel,
   saveChannelOptions,
   setChannelEvent,
+  setNotificationChannelIncludeBooking,
 } from "@/actions/notification-channels";
 import { channelEligibleEntries } from "@/lib/notification-channels/model";
 import { eventSource } from "@/lib/notifications/settings-model";
@@ -378,5 +379,54 @@ describe("같은 Slack 채널 두 번 · 이름 · 남는 자리", () => {
     h.db.tables.automation_destinations.push({ id: "d-1", organization_id: ORG, job_key: "daily_report", channel_key: "CH_C0123ABCD" });
     expect(await removeNotificationChannel(MADE)).toEqual({ ok: true });
     expect(slotList()).toContain(`mine:${SLOT}`);
+  });
+});
+
+// 0-I ①-b 「예약 정보 포함」 — 채널마다 켜고 끄기. integrations.manage · 자기 회사 채널만 · 기록.
+describe("setNotificationChannelIncludeBooking", () => {
+  const flag = (id: string) => h.db.tables.notification_channels.find((c) => c.id === id)!.include_booking_details;
+
+  it("로그인 안 됨 · integrations.manage 없음(읽기만 · 다른 권한만) → forbidden, 값은 그대로", async () => {
+    for (const session of [null, manager(["integrations.read"]), manager(["ops_admin.access", "settings.manage"]), manager([])]) {
+      h.session = session;
+      expect(await setNotificationChannelIncludeBooking(CH, true)).toEqual({ ok: false, error: "forbidden" });
+    }
+    expect(flag(CH)).toBeUndefined();
+    expect(h.logs).toEqual([]);
+  });
+
+  it("켜기 → 그 채널만 바뀌고 기록이 남는다 · 다시 끄기", async () => {
+    expect(await setNotificationChannelIncludeBooking(CH, true)).toEqual({ ok: true });
+    expect(flag(CH)).toBe(true);
+    expect(flag(CH_OTHER)).toBeUndefined();
+    expect(h.logs).toHaveLength(1);
+    expect(h.logs[0]).toMatchObject({ action: "integration.channel_event_update", organizationId: ORG });
+    expect(JSON.stringify(h.logs[0])).toContain("include_booking_details");
+    expect(await setNotificationChannelIncludeBooking(CH, false)).toEqual({ ok: true });
+    expect(flag(CH)).toBe(false);
+  });
+
+  it("다른 회사 채널 · 없는 채널 · 이상한 id → not_found, 그 회사 값은 그대로", async () => {
+    for (const id of [CH_OTHER, "cccccccc-0000-4000-8000-00000000000c", "not-a-uuid"]) {
+      expect(await setNotificationChannelIncludeBooking(id, true)).toEqual({ ok: false, error: "not_found" });
+    }
+    expect(flag(CH_OTHER)).toBeUndefined();
+    expect(h.logs).toEqual([]);
+  });
+
+  it("값이 boolean 이 아니면 failed · 쓰기 실패도 failed", async () => {
+    expect(await setNotificationChannelIncludeBooking(CH, "yes" as never)).toEqual({ ok: false, error: "failed" });
+    h.db.failWrites.add("notification_channels");
+    expect(await setNotificationChannelIncludeBooking(CH, true)).toEqual({ ok: false, error: "failed" });
+    expect(h.logs).toEqual([]);
+  });
+
+  it("화면 데이터에 includeBookingDetails 가 실린다(기본 false)", async () => {
+    const before = await loadNotificationChannelSettings();
+    expect(before.ok && before.settings.channels.find((c) => c.id === CH)?.includeBookingDetails).toBe(false);
+    await setNotificationChannelIncludeBooking(CH, true);
+    const after = await loadNotificationChannelSettings();
+    expect(after.ok && after.settings.channels.find((c) => c.id === CH)?.includeBookingDetails).toBe(true);
+    expect(after.ok && after.settings.channels.some((c) => c.id === CH_OTHER)).toBe(false);
   });
 });

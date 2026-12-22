@@ -7522,6 +7522,7 @@ export type Database = {
           display_name: string | null
           external_id: string | null
           id: string
+          include_booking_details: boolean
           organization_id: string
           provider: string
           provider_ref: string
@@ -7532,6 +7533,7 @@ export type Database = {
           display_name?: string | null
           external_id?: string | null
           id?: string
+          include_booking_details?: boolean
           organization_id: string
           provider: string
           provider_ref: string
@@ -7542,6 +7544,7 @@ export type Database = {
           display_name?: string | null
           external_id?: string | null
           id?: string
+          include_booking_details?: boolean
           organization_id?: string
           provider?: string
           provider_ref?: string

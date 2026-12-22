@@ -10,10 +10,15 @@
 import type { Capability } from "@/config/capabilities";
 import { logActivityAfterResponse } from "@/lib/activity-log";
 import { getAdminSessionForApi } from "@/lib/admin-session";
+import { appBaseUrlFromEnv } from "@/lib/beds24/webhook-url";
+import { buildChannelMessagePreview } from "@/lib/notification-channels/message-preview";
+import { groupChannelEvents, isChannelEligibleEvent, pickChannelSampleEvent, resolveChannelLocale } from "@/lib/notification-channels/model";
+import { renderChannelMessage, sendChannelSlackMessage, type ChannelNotificationMessage } from "@/lib/notifications/slack-sender";
 import { isSlackTarget, type SlackTargetStatus } from "@/lib/org-integration-rules";
+import { readOrgLocale } from "@/lib/org-locale";
 import { deleteOrgSecret, writeOrgSecret } from "@/lib/org-secrets";
 import { hasOrganizationContext, type AppSession } from "@/lib/session";
-import { sendSlackMessage, slackWebhookPurpose } from "@/lib/slack/destination";
+import { slackWebhookPurpose } from "@/lib/slack/destination";
 import {
   channelTargetStatus,
   clearSlackChannelCache,
@@ -127,13 +132,61 @@ export async function testSlackConnection(): Promise<{ ok: true } | Forbidden | 
   }
 }
 
-/** 자리 하나에 시험 메시지 — 실제 보내기와 같은 경로(봇 → 웹훅 → 기본 회사 env). */
+/**
+ * 자리 하나에 시험 메시지 — 실제 보내기와 같은 경로(봇 → 웹훅 → 기본 회사 env).
+ *
+ * 그 자리가 알림 채널이면 **그 채널이 실제로 받는 글 모양**으로 보낸다(0-I ①-b): 켠 알림 중 화면 순서로 첫 예약 알림(없으면 첫 알림) ·
+ * 그 구독의 발송 언어(없으면 회사 기본 언어) · 「예약 정보 포함」 설정 그대로 · 보기 값(실제 예약 아님) · 「[테스트]」 표시.
+ * 알림 채널이 아니거나 켠 알림이 없으면 일반 제목만. 안쪽 자리 키(`automation.…`)는 글에 넣지 않는다.
+ */
 export async function testSlackTarget(target: string): Promise<{ ok: true; via: string } | Forbidden | { ok: false; error: string }> {
   const session = await sessionWith("integrations.manage");
   if (!session) return FORBIDDEN;
   if (typeof target !== "string" || !isSlackTarget(target)) return { ok: false, error: "invalid_target" };
-  // 문구는 언어 없는 표시(브랜드 · 자리 이름)만 — 받는 사람 언어를 서버가 모른다.
-  const result = await sendSlackMessage(session.organization.id, target, { text: `Foldy ✓ ${target}` });
+  const organizationId = session.organization.id;
+  let message: ChannelNotificationMessage;
+  try {
+    const service = getSupabaseServiceClient();
+    const [org, channel] = await Promise.all([
+      readOrgLocale(service, organizationId),
+      service
+        .from("notification_channels")
+        .select("id, include_booking_details")
+        .eq("organization_id", organizationId)
+        .eq("provider", "slack")
+        .eq("provider_ref", target)
+        .maybeSingle(),
+    ]);
+    if (channel.error) throw new Error("channel_read_failed");
+    const subscriptions = channel.data
+      ? await service
+          .from("notification_channel_subscriptions")
+          .select("event_key, locale")
+          .eq("organization_id", organizationId)
+          .eq("channel_id", channel.data.id)
+      : null;
+    if (subscriptions?.error) throw new Error("subscriptions_read_failed");
+    const subscribed = (subscriptions?.data ?? []).filter((row) => isChannelEligibleEvent(row.event_key));
+    const eventKey = pickChannelSampleEvent(
+      subscribed.map((row) => row.event_key),
+      groupChannelEvents().flatMap((group) => group.events.map((entry) => entry.key)),
+    );
+    const base = appBaseUrlFromEnv();
+    message = renderChannelMessage(
+      buildChannelMessagePreview({
+        currency: org.currencyCode,
+        eventKey,
+        includeBookingDetails: channel.data?.include_booking_details === true,
+        locale: resolveChannelLocale(subscribed.find((row) => row.event_key === eventKey)?.locale, org.defaultLocale),
+        test: true,
+      }),
+      base ? `${base}/` : null,
+    );
+  } catch {
+    console.error("[slack] test message build failed");
+    return { ok: false, error: "load_failed" };
+  }
+  const result = await sendChannelSlackMessage(organizationId, target, message);
   return result.ok ? { ok: true, via: result.via } : { ok: false, error: result.reason };
 }
 

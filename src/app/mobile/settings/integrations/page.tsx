@@ -5,7 +5,8 @@ import { AddChannelButton } from "@/components/integrations/add-channel-flow";
 import { IntegrationsList } from "@/components/integrations/integrations-list";
 import "@/components/integrations/integrations.css";
 import { getDictionary } from "@/lib/i18n";
-import { channelListRows, loadChannelScreen } from "@/lib/integrations/channel-screen";
+import { channelRowsDisplay, targetRowsDisplay } from "@/components/integrations/screen-display";
+import { loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { SupportAccessRow } from "@/components/support-access/support-access-row";
@@ -48,13 +49,14 @@ export default async function MobileIntegrationsPage() {
             automationTargetNames={data.automationTargets}
             hrefFor={{ slack: "/mobile/settings/integrations/slack", beds24: "/mobile/settings/integrations/beds24" }}
             channels={{
-              rows: channelListRows(channelData),
+              rows: channelRowsDisplay(channelData),
+              needsChannelQuery: canManage ? "?change=1" : undefined,
               hrefBase: "/mobile/settings/integrations/channels/",
               failed: channelData.settings === null,
               addSlot:
                 canManage && channelData.settings ? (
                   <AddChannelButton
-                    targets={channelData.targetRows}
+                    targets={targetRowsDisplay(channelData)}
                     takenSlackIds={channelData.takenSlackIds}
                     bundles={channelData.settings.bundles}
                     copy={copy}

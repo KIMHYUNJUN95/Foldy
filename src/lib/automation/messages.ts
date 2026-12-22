@@ -33,6 +33,8 @@ import {
 } from "@/lib/automation/reservation-fields";
 
 export type MessageCopy = Dictionary["automationMessages"];
+/** 예약 알림 카드가 읽는 문구만 — 화면 미리보기가 사전 전체 없이 같은 카드를 만들 수 있게. */
+export type AlertCopy = Pick<MessageCopy, "alert" | "weekdays" | "dayFormat" | "mdFormat" | "ymdFormat">;
 
 export const fill = (template: string, values: Record<string, string | number>) =>
   Object.entries(values).reduce((out, [key, value]) => out.split(`{${key}}`).join(String(value)), template);
@@ -92,7 +94,7 @@ function bump(map: MonthCounts, checkIn: string) {
  * 날짜 + 요일(도쿄 달력 날짜 그대로) — 「10/7(수)」 · 「10/7(水)」 · 「Wed 10/7」. 올해가 아니면 연도를 붙인다(2027/3/5(금)).
  * 폰 Slack 에서 「2026-10-07」 보다 짧고, 요일이 있어 현장이 바로 안다(2026-10-07 가독성 개선).
  */
-export function dayLabel(copy: MessageCopy, date: string, today?: string | null): string {
+export function dayLabel(copy: AlertCopy, date: string, today?: string | null): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date || "-";
   const [y, m, d] = date.split("-").map(Number);
   const weekday = copy.weekdays.split(",")[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? "";
@@ -518,7 +520,7 @@ export type AlertCard = {
 type AlertInput = {
   kind: "cancel" | "same_day";
   reservation: AutomationReservation;
-  copy: MessageCopy;
+  copy: AlertCopy;
   propertyLabel: string;
   /** 방 코드(청소 명단과 같은 AA302 · K802 · T4 · 308). 오쿠보처럼 건물 = 방이면 빈 문자열 → 객실 칸을 뺀다. */
   roomLabel: string;
@@ -526,15 +528,19 @@ type AlertInput = {
   openUrl: string | null;
   /** 오늘(도쿄) — 「오늘」 표시 · 연도 생략 판단. 없으면 연도를 늘 생략. */
   today?: string | null;
+  /** 금액 표기 — 알림 채널은 회사 통화로 넘긴다. 없으면 예전 그대로 `formatYen`. */
+  formatAmount?: (amount: number) => string;
+  /** 취소 시각을 적을 시간대 — 알림 채널은 회사 시간대를 넘긴다. 없으면 예전 그대로 도쿄. */
+  timeZone?: string;
 };
 
-function weekdayOf(copy: MessageCopy, date: string): string {
+function weekdayOf(copy: AlertCopy, date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return copy.weekdays.split(",")[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? "";
 }
 
 /** 숙박 칸 — 같은 달이면 끝날의 월을 뺀다(「11/20(금) → 24(화)」 — 폰 2열 칸에서 덜 꺾이게). */
-function stayRange(copy: MessageCopy, checkIn: string, checkOut: string, today: string | null): string {
+function stayRange(copy: AlertCopy, checkIn: string, checkOut: string, today: string | null): string {
   if (!checkIn || !checkOut) return `${checkIn ? dayLabel(copy, checkIn, today) : "-"} → ${checkOut ? dayLabel(copy, checkOut, today) : "-"}`;
   const sameMonth = checkIn.slice(0, 7) === checkOut.slice(0, 7);
   const end = sameMonth
@@ -574,7 +580,7 @@ export function buildReservationAlertCard(input: AlertInput): AlertCard {
   const current = legacyReservationAmount(reservation.raw);
   // 취소는 Beds24 가 금액을 0 으로 비운다 — DB 가 기억한 금액 · 요금 내역으로 되살린다(「얼마가 빠졌나」).
   const amount = cancel ? originalAmountOf(reservation.raw, current, reservation.lastKnownAmount) : current;
-  const amountText = amount === null ? a.amountUnknown : formatYen(amount);
+  const amountText = amount === null ? a.amountUnknown : (input.formatAmount ?? formatYen)(amount);
   const stay = `${reservation.checkIn && reservation.checkIn === today ? `${a.today} ` : ""}${stayRange(copy, reservation.checkIn, reservation.checkOut, today)}`;
   const header = fill(cancel ? a.cancelHeader : a.sameDayHeader, { property: input.propertyLabel }).trim();
   const room = input.roomLabel.trim();
@@ -584,7 +590,7 @@ export function buildReservationAlertCard(input: AlertInput): AlertCard {
   if (cancel) {
     const instant = cancelInstantOf(reservation.raw, true);
     if (instant) {
-      const { date, time } = tokyoDateTimeParts(instant);
+      const { date, time } = input.timeZone ? zonedDateTimeParts(instant, input.timeZone) : tokyoDateTimeParts(instant);
       contextParts.push(fill(a.cancelledAt, { time: `${dayLabel(copy, date, today)} ${time}` }));
     }
   }
@@ -640,6 +646,17 @@ export function buildReservationAlertMessage(input: AlertInput): string {
 function tokyoDateTimeParts(iso: string): { date: string; time: string } {
   const label = tokyoDateTimeLabel(iso);
   return { date: label.slice(0, 10), time: label.slice(11, 16) };
+}
+
+function zonedDateTimeParts(iso: string, timeZone: string): { date: string; time: string } {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return tokyoDateTimeParts(iso);
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { day: "2-digit", hour: "2-digit", hourCycle: "h23", minute: "2-digit", month: "2-digit", timeZone, year: "numeric" })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
 /** "YYYY-MM-DD HH:mm" (도쿄). */

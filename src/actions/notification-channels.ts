@@ -8,7 +8,8 @@
 //   * 읽기 = integrations.read, 바꾸기 = integrations.manage. 막히면 { ok:false, error:"forbidden" }(redirect 없음).
 //     회사는 세션에서만 — 인자로 받지 않는다. 돌려주는 값에 토큰 · 웹훅 주소 없음.
 //   * loadNotificationChannelSettings()  → 화면 한 번에 필요한 것 전부:
-//       channels[]         { id, provider, providerRef, presetKey, displayName, channelName, connected, subscriptions[] }
+//       channels[]         { id, provider, providerRef, presetKey, displayName, channelName, connected, includeBookingDetails, subscriptions[] }
+//                          includeBookingDetails = 「예약 정보 포함」 — 켜면 예약 알림(`RESERVATION_ALERT_EVENTS`)이 카드로 간다.
 //                          providerRef 는 식별자다 — **이름으로 그리지 않는다**. displayName 은 회사가 적은 이름 또는 `#채널이름`,
 //                          둘 다 없으면 ""(빈 글). 그때 presetKey('ops_alert' | 'daily_report')가 있으면 화면이 그 말로 옮기고,
 //                          null 이면 화면의 일반 이름(예: 「Slack 채널」)을 쓴다.
@@ -34,6 +35,8 @@
 //   * discardChannelSlot(providerRef) — 「채널 추가」를 하다 그만둘 때: 고르면서 만든 자리(automation.ch_<id>)를 지운다.
 //     알림 채널로 이미 올린 자리 · 자동화 받는 곳이 쓰는 자리는 지우지 않는다(in_use). 다른 자리 이름은 invalid.
 //     돌려주는 removed = 실제로 지운 줄이 있었는지.
+//   * setNotificationChannelIncludeBooking(channelId, value) — 「예약 정보 포함」 켜고 끄기(integrations.manage). 다음 알림부터 적용.
+//       오류: forbidden · not_found(이 회사 채널이 아님) · failed.
 //   * setChannelEvent({ channelId, eventKey, enabled }) — 켜기 = 구독 줄 만들기(범위 전체 · 회사 언어 · 조건 없음), 끄기 = 줄 지움.
 //   * enableChannelEvent({ channelId, eventKey, buildingIds, locale }) — 사건을 켜면서 채널의 건물 범위 · 언어를 **한 번에** 넣는다
 //     (DB 함수 하나 = 트랜잭션 하나. 실패하면 구독 줄이 생기지 않는다). 건물 범위는 건물 사건에만 들어가고 아니면 전체.
@@ -120,6 +123,8 @@ export type NotificationChannelView = {
   channelName: string | null;
   /** 지금 그 자리에 보낼 수 있는지. false 면 보낼 때 건너뛴다. */
   connected: boolean;
+  /** 「예약 정보 포함」 — 켜면 예약 알림이 카드(손님 이름 · 금액 · 채널 예약 번호)로 간다. */
+  includeBookingDetails: boolean;
   subscriptions: ChannelSubscriptionView[];
 };
 export type ChannelTargetOption = { provider: ChannelProvider; providerRef: string; presetKey: ChannelPresetKey | null; channelName: string | null };
@@ -176,7 +181,7 @@ async function ownChannel(organizationId: string, channelId: unknown) {
   if (!isUuid(channelId)) return null;
   const res = await getSupabaseServiceClient()
     .from("notification_channels")
-    .select("id, provider, provider_ref, display_name")
+    .select("id, provider, provider_ref, display_name, include_booking_details")
     .eq("organization_id", organizationId)
     .eq("id", channelId)
     .maybeSingle();
@@ -195,7 +200,7 @@ export async function loadNotificationChannelSettings(): Promise<
     const [channelsRes, subsRes, slack, org, catalog, flags] = await Promise.all([
       service
         .from("notification_channels")
-        .select("id, provider, provider_ref, display_name, created_at")
+        .select("id, provider, provider_ref, display_name, include_booking_details, created_at")
         .eq("organization_id", organizationId)
         .order("created_at", { ascending: true }),
       service
@@ -242,6 +247,7 @@ export async function loadNotificationChannelSettings(): Promise<
       displayName: c.display_name ?? (slackNames.get(c.provider_ref) ? `#${slackNames.get(c.provider_ref)}` : ""),
       channelName: slackNames.get(c.provider_ref) ?? null,
       connected: connected.get(c.provider_ref) ?? false,
+      includeBookingDetails: c.include_booking_details === true,
       subscriptions: subsByChannel.get(c.id) ?? [],
     }));
     const registered = new Set(rows.map((c) => `${c.provider}:${c.provider_ref}`));
@@ -366,6 +372,47 @@ export async function removeNotificationChannel(channelId: string): Promise<{ ok
   } catch (error) {
     logFailure("remove", error);
     return { ok: false, error: "save_failed" };
+  }
+}
+
+/**
+ * 「예약 정보 포함」 켜고 끄기 — 켜면 그 채널로 가는 예약 알림이 카드(손님 이름 · 금액 · 채널 예약 번호)로 간다.
+ * 손님 정보가 채널에 나가는 설정이라 누가 언제 바꿨는지 활동 로그에 남긴다. 이미 같은 값이면 쓰지 않는다.
+ */
+export async function setNotificationChannelIncludeBooking(
+  channelId: string,
+  value: boolean,
+): Promise<{ ok: true } | { ok: false; error: "forbidden" | "not_found" | "failed" }> {
+  const session = await sessionWith("integrations.manage");
+  if (!session) return FORBIDDEN;
+  if (typeof value !== "boolean") return { ok: false, error: "failed" };
+  const organizationId = session.organization.id;
+  try {
+    const channel = await ownChannel(organizationId, channelId);
+    if (!channel) return { ok: false, error: "not_found" };
+    if (channel.include_booking_details === value) return { ok: true };
+    const res = await getSupabaseServiceClient()
+      .from("notification_channels")
+      .update({ include_booking_details: value })
+      .eq("organization_id", organizationId)
+      .eq("id", channel.id)
+      .select("id");
+    if (res.error) {
+      console.error("[notification-channels] booking details save failed", { code: res.error.code });
+      return { ok: false, error: "failed" };
+    }
+    if ((res.data?.length ?? 0) === 0) return { ok: false, error: "not_found" };
+    // 활동 종류는 등록된 「알림 채널 설정 바꿈」 묶음을 쓰고, 무엇을 바꿨는지는 setting 으로 가른다.
+    await logChannel(session, "integration.channel_event_update", channel.label, {
+      provider: channel.provider,
+      target: channel.provider_ref,
+      setting: "include_booking_details",
+      enabled: value,
+    });
+    return { ok: true };
+  } catch (error) {
+    logFailure("booking details", error);
+    return { ok: false, error: "failed" };
   }
 }
 

@@ -191,7 +191,7 @@ describe("일광절약 전환일 — 창 · 마감은 순간으로 견준다(뉴
       const todaySend = Date.parse(`${date}T06:30:00+09:00`);
       expect(next).toBe(minutes < 390 ? todaySend : minutes <= 540 ? t : todaySend + 86_400_000);
     }
-  });
+  }, 60_000); // 한 해를 약 1만 4천 번 비교한다 — 느린 CI 에서 기본 5초를 넘긴다(2026-12-22).
 });
 
 describe("저장된 「다음에 깰 시각」 맞추기(staleNextWake)", () => {

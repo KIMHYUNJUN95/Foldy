@@ -220,7 +220,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | 사람 · 설정 (§4-22 ~ §4-33) | 36 | 81 | 62 | 16 | 134 | 329 |
 | **합** | **95** | **155** | **112** | **61** | **187** | **610** |
 
-> **Y5-0 에서 코드와 맞춰 본 결과(2026-12-22)** — 실제로 훑은 서버 액션은 **623개**다(이 표 610 + 표에 없던 13). 코드의 목록은 도구 2 + 예정 403 + 제외 218 = 623.
+> **Y5-0 에서 코드와 맞춰 본 결과(2026-12-22)** — 실제로 훑은 서버 액션은 **623개**다(이 표 610 + 표에 없던 13). 코드의 목록은 도구 2 + 예정 403 + 제외 218 = 623. 같은 날 지식베이스 「검토 필요」 3개를 더해 **626개**(도구 2 + 예정 405 + 제외 219).
 >
 > - **표에 없던 13개**(Beds24 연결 · 사용량 · 알림 채널): `beds24-connection.ts` 3개(`connectBeds24WithInviteCode` · `reconnectBeds24WithInviteCode` · `setGuestMessagesFallbackToPrimary`) → 제외(대체). `beds24-integration.ts` 의 `connectBeds24` · `reconnectBeds24` · `issueBeds24WebhookSecretAction` → 제외(비밀), `disconnectBeds24Connection` → 제외(금지), `getBeds24IntegrationStatus` → 읽기(Y5-9), `setBeds24GuestMessagesFallback` → 중간(Y6). `beds24-credit.ts` 3개 → 읽기(Y5-9). `notification-channels.ts#setNotificationChannelIncludeBooking` → 중간(Y6).
 > - **「높음」 61 가운데 24개는 제외(화면에서만)로 옮겼다** — §9 질문 4 의 결정(예약 취소 · 본인 확인 끝내기 · 기기 끊기 · 업무 시간 밖 받는 사람 · 바로 지워지는 삭제 전부). 그래서 예정 목록의 높음은 37개다.
@@ -358,7 +358,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | sendAndCloseHandoff (228) | 높음 | 손님에게 나감 |
 | markHandoffSeen (203) | 안 함(화면) | 유라가 읽었다고 사람이 본 것이 아님 |
 
-### 4-11. 지식베이스 · 참고 자료 (31)
+### 4-11. 지식베이스 · 참고 자료 (34)
 
 `src/actions/knowledge-base.ts` 가드(:91) → `canDoKbAction`: 읽기 = 보기, 쓰기 = `reply`, 지우기 = `manage`. 읽기 말고는 지원 보기가 막힌다.
 
@@ -370,6 +370,9 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | approveKnowledgeItem (528) | 〃 | 쓰기 | 높음 | 승인하는 순간 손님 답장에 쓰이기 시작 |
 | deleteKnowledgeItem (560) | 〃 | 지우기(`manage`) | 높음 | 바로 지워짐(:568) |
 | createDefaultKnowledgeTopics (1008) | 〃 | 쓰기 | 안 함(화면) | 처음 설정용 |
+| listExcludedReplies | 〃 | 읽기 | 읽기 | 「검토 필요」 제외 내역(51a §10-17) |
+| restoreExcludedReply | 〃 | 쓰기 | 낮음 | 제외한 답장 되돌리기 |
+| translatePastReplies | 〃 | 읽기 | 안 함(화면) | 검토 패널의 근거 답장 번역 |
 | getKnowledgeImportStatus (129) · listKnowledgeImportJobs (173) · getKnowledgeImportJob (186) | knowledge-import.ts | 보기 | 읽기 | |
 | runBeds24ImportNow (242) | 〃 | `manage` | 중간 | Beds24 크레딧 |
 | dismissImportedDifference (304) | 〃 | `reply` | 낮음 | |

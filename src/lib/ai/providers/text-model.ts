@@ -24,6 +24,8 @@ export async function callGuestJsonModel(request: {
   maxTokens: number;
   timeoutMs: number;
   logTag: string;
+  /** SDK 다시 하기 횟수(기본 1) — 마감이 있는 일은 0(다시 하면 시간이 두 배). */
+  maxRetries?: number;
 }): Promise<GuestJsonCall> {
   assertMasked(request.system, "callGuestJsonModel.system");
   assertMasked(request.user, "callGuestJsonModel.user");
@@ -40,7 +42,7 @@ export async function callGuestJsonModel(request: {
         system: request.system.text,
         messages: [{ role: "user", content: request.user.text }],
       },
-      { timeout: request.timeoutMs, maxRetries: 1 },
+      { timeout: request.timeoutMs, maxRetries: request.maxRetries ?? 1 },
     );
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {

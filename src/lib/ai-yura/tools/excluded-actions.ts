@@ -75,6 +75,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/knowledge-base.ts
   "src/actions/knowledge-base.ts#createDefaultKnowledgeTopics": { note: "처음 설정용", reason: "screen_only" },
   "src/actions/knowledge-base.ts#deleteKnowledgeItem": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 바로 지워짐(:568)", reason: "screen_only" },
+  "src/actions/knowledge-base.ts#translatePastReplies": { note: "검토 패널의 근거 답장 번역 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
 
   // src/actions/knowledge-reference.ts
   "src/actions/knowledge-reference.ts#createReferenceUploadUrl": { note: "파일 올리기", reason: "file_in" },

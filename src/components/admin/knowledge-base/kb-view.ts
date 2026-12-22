@@ -65,9 +65,15 @@ export function endingOn(item: KbItemSummary | null, today: string): string | nu
 /** 후보 수 — (주제, 건물) 칸별. 회사 칸 = 건물 없음. 주제 모르는 후보는 표에 안 센다(승인 대기 목록에만). */
 export function pendingByCell(candidates: readonly KbCandidate[]): Map<string, number> {
   const out = new Map<string, number>();
+  const reviewed = new Set<string>();
   for (const c of candidates) {
     if (!c.topicKey) continue;
     const key = cellKey(c.topicKey, c.buildingId);
+    // 정리한 지난 답장은 주제 · 건물 하나가 검토 한 건 — 근거 답장 수만큼 세지 않는다. 건물을 모르는 답은 어느 칸에도 안 센다.
+    if (c.review) {
+      if (c.review.needsBuilding || reviewed.has(key)) continue;
+      reviewed.add(key);
+    }
     out.set(key, (out.get(key) ?? 0) + 1);
   }
   return out;

@@ -338,3 +338,54 @@
   .kb-ref { animation: none; }
   .kb-ref__bar i, .kb-ref__way button, .kb-ref__drop { transition: none; }
 }
+
+/* 검토 필요(§10-17) — 답변 불일치 · 신규 답변. 구분선은 줄 안쪽 글자 시작점에 맞춘다 · 되풀이되는 버튼은 옅게, 진한 보라는 패널에서 한 번 */
+.kb-queue:focus, .kb-rv__evidence:focus { outline: none; }
+.kb-rv__notice { margin: 0; font-size: 13px; line-height: 1.55; color: var(--gm-muted); text-wrap: pretty; }
+.kb-rv__todo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; padding: 14px 16px; border-radius: 14px; background: var(--gm-fill); }
+.kb-rv__todo-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 320px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--gm-muted); }
+.kb-rv__todo-text b { font-size: 14px; font-weight: 600; color: var(--gm-ink); font-variant-numeric: tabular-nums; }
+.kb-rv__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--gm-ink); }
+.kb-rv__head b { font-weight: 600; color: var(--gm-primary); font-variant-numeric: tabular-nums; }
+.kb-rv__head span { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--gm-muted); }
+/* 글자는 안내 문구와 같은 선에서 시작하고, 올림 · 선택 배경만 양쪽으로 10px 나간다 */
+.kb-queue > section > .kb-cand { margin: 0 -10px; box-shadow: none; }
+.kb-queue > section > .kb-cand > div { position: relative; }
+.kb-queue > section > .kb-cand > div::after { content: ""; position: absolute; inset: auto 10px 0; height: 0.5px; background: var(--gm-sep); }
+.kb-rv__row { display: grid; grid-template-columns: 180px minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 14px 10px; border-radius: 12px; transition: background-color 160ms var(--gm-ease); }
+@media (hover: hover) and (pointer: fine) { .kb-rv__row:hover { background: var(--gm-fill); } }
+.kb-rv__row[data-selected] { background: var(--gm-select); }
+.kb-rv__what { display: flex; flex-direction: column; gap: 2px; min-width: 0; align-self: start; }
+.kb-rv__topic { font-size: 14px; font-weight: 600; color: var(--gm-ink); overflow-wrap: anywhere; }
+.kb-rv__place { font-size: 12px; color: var(--gm-muted); overflow-wrap: anywhere; }
+.kb-rv__place[data-tone="check"], .kb-rv__n[data-tone="check"], .kb-rv__choice-meta[data-tone="check"] { color: #9a6b00; }
+.kb-rv__answer { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; color: var(--gm-ink); cursor: pointer; }
+.kb-rv__answer:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 4px; border-radius: 6px; }
+.kb-rv__opt { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.kb-rv__text { min-width: 0; font-size: 14px; line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-wrap: pretty; }
+.kb-rv__text[data-many] { -webkit-line-clamp: 1; }
+.kb-rv__n { flex: none; font-size: 12px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.kb-rv__acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.kb-rv__acts .gm-btn { white-space: nowrap; }
+.gm-btn.kb-rv__soft { background: var(--gm-select); color: var(--gm-pri-ink); font-weight: 600; }
+.gm-btn.kb-rv__soft:hover:not(:disabled) { background: #e9e1fc; }
+.kb-rv__row[data-selected] .kb-rv__soft { background: #fff; }
+
+.kb-rv__choices { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.kb-rv__choices legend { padding: 0; margin-bottom: 6px; }
+.kb-rv__choice { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border-radius: 12px; cursor: pointer; transition: background-color 160ms var(--gm-ease); }
+.kb-rv__choice[data-checked] { background: var(--gm-select); }
+.kb-rv__choice input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--gm-primary); }
+.kb-rv__choice:has(input:focus-visible) { outline: 2px solid var(--gm-primary); outline-offset: 1px; }
+.kb-rv__choice > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kb-rv__choice-text { font-size: 14px; line-height: 1.5; color: var(--gm-ink); overflow-wrap: anywhere; white-space: pre-wrap; }
+.kb-rv__choice-meta { font-size: 12px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
+.kb-rv__choices .kb-text { margin-top: 6px; }
+.kb-rv__evidence { margin: 0; padding: 0; list-style: none; }
+.kb-rv__evidence li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 0; box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
+.kb-rv__evidence li:last-child { box-shadow: none; }
+.kb-rv__evidence p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--gm-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.kb-rv__evidence .kb-rv__original { color: var(--gm-muted); }
+.kb-rv__original b { font-weight: 600; }
+.kb-rv__all { align-self: flex-start; margin-left: -4px; }
+@media (prefers-reduced-motion: reduce) { .kb-rv__row, .kb-rv__choice { transition: none; } }

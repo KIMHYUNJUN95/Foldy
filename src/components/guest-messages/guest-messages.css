@@ -703,6 +703,12 @@ html[data-pane] [data-shell-scroll]:has(.gm-mthread) { padding-bottom: var(--key
   background: #fff;
   border-top: 0.5px solid var(--gm-sep);
 }
+/* iPhone 앱에서 첫 입력 전 작은 답장 영역만 이동 준비. 긴 대화 목록은 제외한다. */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 599px) and (prefers-reduced-motion: no-preference) {
+    html[data-native-app] .gm-mthread .gm-mfoot { will-change: transform; }
+  }
+}
 /* 위로 튀어나온 새 메시지 알림은 자르지 않고 답장 본문만 넘긴다. */
 .gm-mfoot .gm-composer--phone {
   /* 세로 스크롤이 가로도 자르므로 입력 폭은 유지하고 4px 초점 고리까지 담는다. */

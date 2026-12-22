@@ -32,12 +32,11 @@ export function KeyboardInsetSync() {
       padded = null;
     }
 
+    const textField = "textarea, input:not([type]), input:is([type=text],[type=search],[type=password],[type=email],[type=tel],[type=url],[type=number]), [contenteditable=true]";
     const reveal = () => {
       const field = document.activeElement;
       if (
-        !field?.matches(
-          "textarea, input:not([type]), input:is([type=text],[type=search],[type=password],[type=email],[type=tel],[type=url],[type=number]), [contenteditable=true]",
-        ) ||
+        !field?.matches(textField) ||
         field.closest("[data-sheet], .idc__cta, .att .submitbar")
       ) {
         clearSpace();
@@ -119,14 +118,38 @@ export function KeyboardInsetSync() {
       effects = [];
       timeline = null;
     };
+    // 첫 위치가 오기 전에는 UIKit의 시작 신호만으로 답장창을 움직인다.
+    let firstFrame: ReturnType<typeof setTimeout> | undefined;
+    const clearFirstFrame = () => {
+      clearTimeout(firstFrame);
+      firstFrame = undefined;
+    };
+    const abortOpening = () => {
+      if (firstFrame === undefined) return;
+      clearFirstFrame();
+      motion = null;
+      stopSlide();
+    };
     const onMotion = (event: Event) => {
       const info = (event as CustomEvent).detail;
       if (!info || !Number.isFinite(info.height) || info.height < 0 || info.height > innerHeight ||
           !Number.isFinite(info.duration) || info.duration < 100 || info.duration > 1000 ||
-          !Number.isFinite(info.timestamp) || Math.abs(Date.now() - info.timestamp) > 120 ||
+          !Number.isFinite(info.timestamp) || Math.abs(Date.now() - info.timestamp) >= 120 ||
           window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (info.height > 0 && timeline && timeline.start > timeline.end &&
+          timeline.end === innerHeight - info.height) return;
+      abortOpening();
+      const field = document.activeElement;
       motion = { ...info, start: innerHeight - nativeHeight };
       if (slide && moving) update();
+      else if (!moving && !nativeHeight && info.height > 0 && innerWidth < 600 &&
+          !document.hidden && !vv.offsetTop &&
+          field?.matches(textField) && !field.matches(":disabled,[readonly],[inputmode=none]") &&
+          field.closest("[data-shell-scroll] .gm-mthread .gm-mfoot")) {
+        // 전환이 취소돼 위치 신호가 아예 오지 않아도 입력창을 원래 자리에 돌려놓는다.
+        firstFrame = setTimeout(abortOpening, 140);
+        update();
+      }
     };
     const stopSlide = () => {
       cancelEffects();
@@ -137,6 +160,7 @@ export function KeyboardInsetSync() {
     };
 
     const update = (event?: Event) => {
+      if (event?.type === "focusout") abortOpening();
       const viewport = parentView ?? vv;
       const hostHeight = host.innerHeight;
       const origin = parentView && frame ? frame.getBoundingClientRect().top : 0;
@@ -149,16 +173,21 @@ export function KeyboardInsetSync() {
       const footer = focused?.closest<HTMLElement>(".gm-mthread .gm-mfoot");
       if (footer) reply = footer;
       else if (focused && focused !== document.body && focused.matches("input,textarea,select,[contenteditable]")) reply = null;
-      if (moving && reply?.isConnected && !frame && window.innerWidth < 600 && !visibleTop) {
+      if ((moving || firstFrame !== undefined) && reply?.isConnected && !frame && window.innerWidth < 600 && !visibleTop) {
         if (slide?.foot !== reply) {
           stopSlide();
           const scroll = reply.closest<HTMLElement>("[data-shell-scroll]");
           if (scroll) {
             const follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 80;
             // 닫을 때도 처음부터 전체 폭과 높이를 확보해 sticky 영역이 잘리지 않게 한다.
-            root.style.setProperty("--keyboard-inset", "0px");
-            root.style.setProperty("--keyboard-viewport-height", window.innerHeight + "px");
-            if (follow) scroll.scrollTop = scroll.scrollHeight;
+            const room = window.innerHeight + "px";
+            const resize = root.style.getPropertyValue("--keyboard-viewport-height") !== room;
+            const reset = root.style.getPropertyValue("--keyboard-inset") !== "0px";
+            if (reset) root.style.setProperty("--keyboard-inset", "0px");
+            if (resize) root.style.setProperty("--keyboard-viewport-height", room);
+            if (follow && (reset || resize || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > 1)) {
+              scroll.scrollTop = scroll.scrollHeight;
+            }
             const body = follow
               ? reply.parentElement?.querySelector<HTMLElement>(":scope > .gm-mthread__body") ?? null : null;
             // 짧은 대화는 마지막 말 아래 빈 공간을 먼저 소진한다.
@@ -296,6 +325,7 @@ export function KeyboardInsetSync() {
     const shared = host as Window & { foldyKeyboardFrame?: { height: number; moving: boolean } };
     const signal = "foldy:ios-keyboard";
     const readHeight = () => {
+      clearFirstFrame();
       moving = shared.foldyKeyboardFrame?.moving ?? false;
       nativeHeight = shared.foldyKeyboardFrame?.height ?? 0;
       update();
@@ -306,7 +336,10 @@ export function KeyboardInsetSync() {
           window.dispatchEvent(new Event(signal));
         })
       : undefined;
-    if (stop) window.addEventListener("foldy:keyboard-motion", onMotion);
+    if (stop) {
+      window.addEventListener("foldy:keyboard-motion", onMotion);
+      document.addEventListener("visibilitychange", abortOpening);
+    }
     host.addEventListener(signal, readHeight);
     readHeight();
     parentView?.addEventListener("resize", update);
@@ -320,6 +353,8 @@ export function KeyboardInsetSync() {
       clearTimeout(timer);
       clearSpace();
       stopSlide();
+      clearFirstFrame();
+      document.removeEventListener("visibilitychange", abortOpening);
       window.removeEventListener("foldy:keyboard-motion", onMotion);
       stop?.();
       host.removeEventListener(signal, readHeight);

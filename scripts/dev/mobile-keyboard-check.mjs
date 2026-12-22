@@ -401,6 +401,26 @@ try {
       });
       console.log("delayed frames", delayed);
       assert.ok(delayed.every(([, , delta, clock]) => delta === 0 && clock === 100));
+      // 첫 위치 알림이 늦어도 시작 신호만으로 움직이고, 알림이 유실되면 고정 위치로 돌아간다.
+      const startup = await field.evaluate(async el => {
+        const foot = el.closest(".gm-mfoot");
+        const plan = () => window.dispatchEvent(new CustomEvent("foldy:keyboard-motion", {
+          detail: { height:328, duration:383, timestamp:Date.now() },
+        }));
+        const idle = () => !foot.getAnimations().length && !foot.style.transform && !foot.style.boxShadow;
+        el.focus();
+        plan();
+        const immediate = foot.getAnimations().length === 1;
+        el.blur();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const cancelled = idle();
+        el.focus();
+        plan();
+        await new Promise(resolve => setTimeout(resolve, 210));
+        return { immediate, cancelled, recovered:idle(), focused:document.activeElement === el };
+      });
+      assert.deepEqual(startup, { immediate:true, cancelled:true, recovered:true, focused:true });
+      console.log("first keyboard", startup);
       const motion = await field.evaluate(async el => {
         const foot = el.closest(".gm-mfoot");
         const frame = (height, moving) => window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
@@ -411,8 +431,16 @@ try {
         }));
         el.focus();
         plan(328);
+        const first = foot.getAnimations()[0];
+        window.dispatchEvent(new CustomEvent("foldy:keyboard-motion", {
+          detail: { height:300, duration:383, timestamp:Date.now() - 500 },
+        }));
+        if (foot.getAnimations()[0] !== first) throw Error("Stale signal cancelled opening");
+        plan(328);
+        if (foot.getAnimations()[0] !== first) throw Error("Duplicate signal restarted opening");
         frame(0, true);
         const animation = foot.getAnimations()[0];
+        if (animation !== first) throw Error("First keyboard frame restarted the animation");
         if (!animation) throw Error("Missing keyboard animation");
         await animation.ready;
         animation.currentTime = 120;

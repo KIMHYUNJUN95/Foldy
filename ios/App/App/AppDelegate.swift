@@ -14,6 +14,18 @@ enum SwipeRatePolicy {
     }
 }
 
+struct KeyboardSample: Equatable {
+    let height: Int
+    let moving: Bool
+
+    init(measured: CGFloat, limit: CGFloat, safeBottom: CGFloat, moving: Bool) {
+        let bounded = min(max(0, measured), max(0, limit))
+        // iOS 16은 키보드를 닫아도 가이드가 홈 표시줄만큼 남는다.
+        height = bounded.isFinite && bounded > safeBottom ? Int(bounded.rounded()) : 0
+        self.moving = moving
+    }
+}
+
 #if canImport(UIKit)
 import UIKit
 import WebKit
@@ -35,6 +47,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         for window in scene.windows {
             guard let controller = window.rootViewController as? CAPBridgeViewController,
                   let webView = controller.webView, let server = controller.bridge?.config.serverURL else { continue }
+            KeyboardProbe.install(webView, server: server, scene: scene)
             let handlers = webView.configuration.userContentController
             handlers.removeScriptMessageHandler(forName: SwipeRateHandler.name)
             handlers.add(SwipeRateHandler(webView: webView, server: server, scene: scene), name: SwipeRateHandler.name)
@@ -148,6 +161,195 @@ private final class SwipeRateHandler: NSObject, WKScriptMessageHandler {
         #endif
         displayLink?.invalidate()
         displayLink = nil
+    }
+}
+
+// 웹뷰 자체의 크기는 바꾸지 않는다. 투명한 뷰의 높이만 키보드 가이드에 묶는다.
+@MainActor
+private final class KeyboardProbe: UIView, WKScriptMessageHandler {
+    static let name = "foldyKeyboard"
+    private weak var web: WKWebView?
+    private let server: URL
+    private var enabled = false
+    private var link: CADisplayLink?
+    private var deadline: CFTimeInterval = 0
+    private var sending = false
+    private var sampleScheduled = false
+    private var completionRequested = false
+    private var pending: KeyboardSample?
+    private var last: KeyboardSample?
+
+    static func install(_ web: WKWebView, server: URL, scene: UIWindowScene) {
+        if let probe = web.subviews.compactMap({ $0 as? KeyboardProbe }).first {
+            probe.resume()
+            return
+        }
+        let probe = KeyboardProbe(web, server: server, scene: scene)
+        web.configuration.userContentController.add(probe, name: name)
+        probe.resume()
+    }
+
+    private init(_ web: WKWebView, server: URL, scene: UIWindowScene) {
+        self.server = server
+        self.web = web
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        isAccessibilityElement = false
+        backgroundColor = .clear
+        translatesAutoresizingMaskIntoConstraints = false
+        web.addSubview(self)
+        let guide = web.keyboardLayoutGuide
+        if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
+        NSLayoutConstraint.activate([
+            leadingAnchor.constraint(equalTo: web.leadingAnchor),
+            widthAnchor.constraint(equalToConstant: 1),
+            bottomAnchor.constraint(equalTo: web.bottomAnchor),
+            topAnchor.constraint(equalTo: guide.topAnchor)
+        ])
+        let center = NotificationCenter.default
+        for event in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            center.addObserver(self, selector: #selector(begin), name: event, object: nil)
+        }
+        for event in [UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidHideNotification] {
+            center.addObserver(self, selector: #selector(requestCompletion), name: event, object: nil)
+        }
+        for event in [UIAccessibility.reduceMotionStatusDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
+            center.addObserver(self, selector: #selector(settle), name: event, object: nil)
+        }
+        center.addObserver(self, selector: #selector(pause), name: UIScene.willDeactivateNotification, object: scene)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
+
+    private var trusted: Bool {
+        guard let web, let url = web.url, let scheme = url.scheme, let host = url.host,
+              web.window?.windowScene?.activationState == .foregroundActive else { return false }
+        return SwipeRatePolicy.allowed(server: server, scheme: scheme, host: host, port: url.port ?? 0, main: true)
+    }
+
+    private func resume() {
+        guard trusted else { return }
+        web?.evaluateJavaScript("window.dispatchEvent(new Event('foldy:keyboard-ready'));void 0")
+        scheduleSample()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.webView === web, message.body as? String == "sync", trusted,
+              SwipeRatePolicy.allowed(server: server, scheme: origin.protocol, host: origin.host,
+                                      port: origin.port, main: message.frameInfo.isMainFrame) else { return }
+        enabled = true
+        last = nil
+        scheduleSample()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // 회전·분할 화면 등 키보드 알림 없이 가이드가 바뀌는 경우.
+        if link == nil { scheduleSample() }
+    }
+
+    // 가이드의 최종 크기가 WillHide보다 먼저 도착해도 닫힌 높이를 먼저 보내지 않는다.
+    private func scheduleSample() {
+        guard enabled, !sampleScheduled else { return }
+        sampleScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.sampleScheduled = false
+            self.publish(moving: self.link != nil)
+        }
+    }
+
+    private func keyboardScene(_ note: Notification) -> UIWindowScene? {
+        guard enabled, trusted, let window = web?.window, window.isKeyWindow,
+              let scene = window.windowScene else { return nil }
+        if let screen = note.object as? UIScreen, screen !== scene.screen { return nil }
+        if let source = note.object as? UIWindowScene, source !== scene { return nil }
+        if let source = note.object as? UIWindow, source.windowScene !== scene { return nil }
+        if let local = note.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool, !local { return nil }
+        return scene
+    }
+
+    @objc private func begin(_ note: Notification) {
+        guard let scene = keyboardScene(note), !UIAccessibility.isReduceMotionEnabled else { return }
+        let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+        completionRequested = false
+        deadline = CACurrentMediaTime() + min(1.5, max(0.15, duration + 0.1))
+        if link == nil {
+            let clock = CADisplayLink(target: self, selector: #selector(tick))
+            if let hz = SwipeRatePolicy.preferred(maximum: scene.screen.maximumFramesPerSecond,
+                                                  lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled) {
+                clock.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: Float(hz), preferred: Float(hz))
+            }
+            link = clock
+            clock.add(to: .main, forMode: .common)
+        }
+        publish(moving: true)
+    }
+
+    // 방향 반전 시 같은 루프에 이전 완료와 다음 시작이 올 수 있다.
+    // 다음 시작이 완료 요청을 지울 수 있게 다음 화면 갱신에서만 종료한다.
+    @objc private func requestCompletion(_ note: Notification) {
+        guard keyboardScene(note) != nil else { return }
+        if link == nil { scheduleSample() }
+        else { completionRequested = true }
+    }
+
+    @objc private func tick() {
+        guard trusted else { pause(); return }
+        if CACurrentMediaTime() >= deadline { settle(); return }
+        if completionRequested, let current = layer.presentation()?.bounds.height,
+           abs(current - bounds.height) < 0.5 {
+            settle()
+            return
+        }
+        publish(moving: true)
+    }
+
+    @objc private func pause() {
+        link?.invalidate()
+        link = nil
+        pending = nil
+        last = nil
+    }
+
+    @objc private func settle() {
+        link?.invalidate()
+        link = nil
+        publish(moving: false)
+    }
+
+    private func publish(moving: Bool) {
+        guard enabled, trusted, let web else { return }
+        let measured: CGFloat
+        if moving {
+            guard let current = layer.presentation()?.bounds.height else { return }
+            measured = current
+        } else {
+            measured = bounds.height
+        }
+        let safeBottom: CGFloat
+        if #available(iOS 17.0, *) { safeBottom = 0 }
+        else { safeBottom = web.safeAreaInsets.bottom }
+        let sample = KeyboardSample(measured: measured, limit: web.bounds.height,
+                                    safeBottom: safeBottom, moving: moving)
+        guard sample != last else { return }
+        last = sample
+        pending = sample
+        flush()
+    }
+
+    // WebKit이 바쁠 때 오래된 프레임을 쌓지 않고 가장 최근 값 하나만 보낸다.
+    private func flush() {
+        guard !sending, let sample = pending, trusted, let web else { return }
+        pending = nil
+        sending = true
+        let script = "window.dispatchEvent(new CustomEvent('foldy:keyboard-frame',{detail:{height:\(sample.height),moving:\(sample.moving)}}));void 0"
+        web.evaluateJavaScript(script) { [weak self] _, _ in
+            self?.sending = false
+            self?.flush()
+        }
     }
 }
 #endif

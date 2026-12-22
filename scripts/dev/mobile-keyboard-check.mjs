@@ -317,6 +317,25 @@ try {
         !await page.locator(".gm-cand-mbar .gm-btn").isVisible()) failures.push("candidate");
       await page.evaluate(()=>window.keyboard(0));
     }
+    if (width === 430) {
+      const offsets = await page.evaluate(() => {
+        const frame = (height, moving) => window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+          detail: { height, moving },
+        }));
+        window.webkit = { messageHandlers: { foldyKeyboard: { postMessage: () => frame(0, false) } } };
+        window.dispatchEvent(new Event("foldy:keyboard-ready"));
+        const read = () => parseInt(document.documentElement.style.getPropertyValue("--keyboard-inset"));
+        window.keyboard(328);
+        const steps = [read()];
+        for (const height of [110, 196, 302, 328, 241, 128, 0]) {
+          frame(height, height !== 328 && height !== 0);
+          if (height === 241) window.keyboard(0);
+          steps.push(read());
+        }
+        return steps;
+      });
+      assert.deepEqual(offsets, [0, 110, 196, 302, 328, 241, 128, 0]);
+    }
     await page.close();
   }
   // 태블릿 오른쪽 상세 칸은 iframe 자체의 viewport가 줄어들지 않는다.

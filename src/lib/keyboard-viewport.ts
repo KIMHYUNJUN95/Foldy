@@ -18,8 +18,13 @@ export function keyboardViewport(
   return { top, bottom };
 }
 
-// Capacitor는 시작·종료 높이만 보낸다. Did가 늦거나 빠져도 마지막 높이에서 멈춘다.
-export function observeIOSKeyboard(host: EventTarget, change: (height: number, moving: boolean) => void) {
+type KeyboardHost = EventTarget & {
+  innerHeight?: number;
+  webkit?: { messageHandlers?: { [key: string]: unknown; foldyKeyboard?: { postMessage(message: "sync"): void } } };
+};
+
+// 새 앱은 UIKit 위치가 기준이다. 응답하기 전과 기존 앱에서는 Capacitor 알림으로 보간한다.
+export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, moving: boolean) => void) {
   const view = typeof window !== "undefined" && host === window ? window : null;
   const reduced = view?.matchMedia?.("(prefers-reduced-motion: reduce)");
   let height = 0;
@@ -43,10 +48,88 @@ export function observeIOSKeyboard(host: EventTarget, change: (height: number, m
     height = target;
     change(height, false);
   }
+  let subscribed = false;
+  let tracking = false;
+  let recovery: ReturnType<typeof setTimeout> | undefined;
+  let fallbackHeight: number | undefined;
+
+  function syncGuide() {
+    const bridge = host.webkit?.messageHandlers?.foldyKeyboard;
+    if (!bridge) return;
+    subscribed = true;
+    try {
+      bridge.postMessage("sync");
+    } catch {
+      subscribed = false;
+      tracking = false;
+    }
+  }
+
+  // 프레임마다 타이머를 다시 만들지 않는다. 위치 전송이 멎으면 한 번 재요청한다.
+  let lastSignal = 0;
+  function watchGuide() {
+    lastSignal = performance.now();
+    recovery ??= setTimeout(checkGuide, 150);
+  }
+  function checkGuide() {
+    const left = 150 - (performance.now() - lastSignal);
+    if (left > 0) {
+      recovery = setTimeout(checkGuide, left);
+      return;
+    }
+    const requestedAt = lastSignal;
+    recovery = setTimeout(() => {
+      recovery = undefined;
+      if (lastSignal !== requestedAt) {
+        checkGuide();
+        return;
+      }
+      tracking = false;
+      target = fallbackHeight ?? height;
+      finish();
+    }, 100);
+    syncGuide();
+  }
+
+  function guideFrame(event: Event) {
+    if (!subscribed || !("detail" in event)) return;
+    const detail = event.detail as { height?: unknown; moving?: unknown } | null;
+    const next = detail?.height;
+    if (typeof next !== "number" || !Number.isFinite(next) || next < 0 ||
+        next > (host.innerHeight ?? Infinity) || typeof detail?.moving !== "boolean") return;
+    tracking = true;
+    cancel();
+    pending = undefined;
+    reversedAt = -Infinity;
+    target = next;
+    if (detail.moving) watchGuide();
+    else {
+      clearTimeout(recovery);
+      recovery = undefined;
+      fallbackHeight = undefined;
+    }
+    if (height === next && moving === detail.moving) return;
+    height = next;
+    moving = detail.moving;
+    change(height, moving);
+  }
+
+  function resume() {
+    if (!tracking) finish();
+    if (!view?.document.hidden) syncGuide();
+  }
+  function motionChanged() {
+    if (!tracking) finish();
+  }
   function receive(event: Event) {
     const show = event.type.endsWith("Show");
     const next = show ? ("keyboardHeight" in event ? event.keyboardHeight : null) : 0;
     if (typeof next !== "number" || !Number.isFinite(next) || next < 0) return;
+    if (tracking) {
+      fallbackHeight = next;
+      if (moving || height !== next) watchGuide();
+      return;
+    }
     const start = event.type.startsWith("keyboardWill");
     // 첫 프레임 전이나 마지막 프레임 뒤에도 취소된 동작의 완료 알림이 올 수 있다.
     // 이후 별도의 Did만 오는 경우를 위해 반전 보호는 두 전환 시간으로 제한한다.
@@ -85,12 +168,18 @@ export function observeIOSKeyboard(host: EventTarget, change: (height: number, m
   }
   const events = ["keyboardWillShow", "keyboardDidShow", "keyboardWillHide", "keyboardDidHide"];
   for (const event of events) host.addEventListener(event, receive);
-  view?.document.addEventListener("visibilitychange", finish);
-  reduced?.addEventListener("change", finish);
+  host.addEventListener("foldy:keyboard-frame", guideFrame);
+  host.addEventListener("foldy:keyboard-ready", syncGuide);
+  view?.document.addEventListener("visibilitychange", resume);
+  reduced?.addEventListener("change", motionChanged);
+  syncGuide();
   return () => {
     cancel();
     for (const event of events) host.removeEventListener(event, receive);
-    view?.document.removeEventListener("visibilitychange", finish);
-    reduced?.removeEventListener("change", finish);
+    clearTimeout(recovery);
+    host.removeEventListener("foldy:keyboard-frame", guideFrame);
+    host.removeEventListener("foldy:keyboard-ready", syncGuide);
+    view?.document.removeEventListener("visibilitychange", resume);
+    reduced?.removeEventListener("change", motionChanged);
   };
 }

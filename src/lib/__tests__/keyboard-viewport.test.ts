@@ -106,3 +106,76 @@ it("첫 프레임 전 닫거나 복귀를 마친 뒤에 도착한 이전 표시 
   expect(events.at(-1)).toBe(320);
   stop();
 });
+
+it("네이티브 위치가 들어오면 Capacitor의 목표 높이가 현재 위치를 덮지 않는다", () => {
+  const postMessage = vi.fn();
+  const host = Object.assign(new EventTarget(), {
+    webkit: { messageHandlers: { foldyKeyboard: { postMessage } } },
+    innerHeight: 844,
+  });
+  const events: [number, boolean][] = [];
+  const frame = (height: number, moving: boolean) =>
+    host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height, moving } }));
+  const stop = observeIOSKeyboard(host, (h, moving) => events.push([h, moving]));
+  try {
+    expect(postMessage).toHaveBeenCalledWith("sync");
+    frame(0, false);
+    host.dispatchEvent(Object.assign(new Event("keyboardWillShow"), { keyboardHeight: 320 }));
+    frame(100, true);
+    frame(100, true);
+    frame(Number.NaN, true);
+    frame(900, true);
+    frame(205, true);
+    host.dispatchEvent(new Event("keyboardWillHide"));
+    host.dispatchEvent(Object.assign(new Event("keyboardDidShow"), { keyboardHeight: 320 }));
+    frame(75, true);
+    frame(0, false);
+    expect(events).toEqual([[100, true], [205, true], [75, true], [0, false]]);
+  } finally {
+    stop();
+  }
+  frame(222, false);
+  expect(events.at(-1)).toEqual([0, false]);
+});
+
+it("브리지 등록이 늦거나 실패한 경우도 높이를 반영하고 연결을 복원한다", () => {
+  const host = Object.assign(new EventTarget(), { innerHeight: 800, webkit: { messageHandlers: {
+    foldyKeyboard: { postMessage: vi.fn().mockImplementationOnce(() => { throw Error("unavailable"); }) },
+  } } });
+  const heights: number[] = [];
+  const stop = observeIOSKeyboard(host, height => heights.push(height));
+  host.dispatchEvent(Object.assign(new Event("keyboardDidShow"), { keyboardHeight: 310 }));
+  host.dispatchEvent(new Event("foldy:keyboard-ready"));
+  host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height: 200, moving: false } }));
+  host.dispatchEvent(new Event("keyboardDidHide"));
+  stop();
+  expect(heights).toEqual([310, 200]);
+  expect(host.webkit.messageHandlers.foldyKeyboard.postMessage).toHaveBeenCalledTimes(2);
+});
+
+it("전송이 끊기면 한 번 재요청하고 마지막 키보드 알림으로 복원한다", () => {
+  vi.useFakeTimers();
+  const postMessage = vi.fn();
+  const host = Object.assign(new EventTarget(), {
+    innerHeight: 800, webkit: { messageHandlers: { foldyKeyboard: { postMessage } } },
+  });
+  const heights: number[] = [];
+  const stop = observeIOSKeyboard(host, h => heights.push(h));
+  try {
+    const frame = (height: number) => host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+      detail: { height, moving: true },
+    }));
+    frame(120);
+    host.dispatchEvent(Object.assign(new Event("keyboardWillShow"), { keyboardHeight: 320 }));
+    vi.advanceTimersByTime(100);
+    frame(220);
+    vi.advanceTimersByTime(260);
+    expect(heights).toEqual([120, 220, 320]);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    host.dispatchEvent(new Event("keyboardDidHide"));
+    expect(heights.at(-1)).toBe(0);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});

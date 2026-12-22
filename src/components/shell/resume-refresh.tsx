@@ -154,6 +154,8 @@ export function ResumeRefresh() {
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onHide);
+    // 뒤로 가기 캐시에서 visibilitychange 없이 돌아와도 hiddenAt을 한 번만 소비한다.
+    window.addEventListener("pageshow", onVisibility);
     return () => {
       resume?.dispose();
       cancel();
@@ -161,6 +163,7 @@ export function ResumeRefresh() {
       reconnect.dispose();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onVisibility);
     };
   }, [router, pathname]);
 

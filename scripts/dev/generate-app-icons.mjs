@@ -19,7 +19,7 @@
  * - `capacitor-www/icon.png` — 앱 연결 실패 화면 로고
  * - 스토어 원본 `store-assets/icon-1024.png` · `play-icon-512.png`
  */
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import sharp from "sharp";
@@ -158,7 +158,14 @@ for (const dir of ["drawable", ...["port", "land"].flatMap((o) => Object.keys(de
 }
 
 // ── 연결 실패 화면 · 스토어 원본 ────────────────────────────────────────
-await out("capacitor-www/icon.png", await png(192, { rounded: true }));
+const offlineIcon = await png(192, { rounded: true });
+await out("capacitor-www/icon.png", offlineIcon);
+// 운영 주소를 열지 못한 WebView에서는 상대 경로 이미지도 실패할 수 있다.
+const offlinePage = path.join(root, "capacitor-www/index.html");
+const html = await readFile(offlinePage, "utf8");
+const logo = /(<img class="mark" src=")data:image\/png;base64,[^"]+/;
+if (!logo.test(html)) throw new Error("Offline logo missing");
+await writeFile(offlinePage, html.replace(logo, `$1data:image/png;base64,${offlineIcon.toString("base64")}`));
 await out("store-assets/icon-1024.png", ios1024);
 await out("store-assets/play-icon-512.png", await opaque(512));
 

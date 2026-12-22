@@ -179,3 +179,87 @@ it("전송이 끊기면 한 번 재요청하고 마지막 키보드 알림으로
     vi.useRealTimers();
   }
 });
+
+it("복구에 쓴 높이는 다음 키보드 동작까지 남기지 않는다", () => {
+  vi.useFakeTimers();
+  const host = Object.assign(new EventTarget(), {
+    innerHeight: 800, webkit: { messageHandlers: { foldyKeyboard: { postMessage: vi.fn() } } },
+  });
+  const heights: number[] = [];
+  const stop = observeIOSKeyboard(host, h => heights.push(h));
+  const frame = (height: number) => host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+    detail: { height, moving: true },
+  }));
+  try {
+    frame(120);
+    host.dispatchEvent(Object.assign(new Event("keyboardWillShow"), { keyboardHeight: 320 }));
+    vi.advanceTimersByTime(260);
+    host.dispatchEvent(new Event("keyboardDidHide"));
+    frame(80);
+    vi.advanceTimersByTime(260);
+    expect(heights).toEqual([120, 320, 0, 80, 80]);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it.each(["keyboardWillHide", "keyboardDidHide"])("위치 재요청 실패 뒤 %s 알림을 이전 타이머가 덮지 않는다", event => {
+  vi.useFakeTimers();
+  const postMessage = vi.fn().mockImplementationOnce(() => {}).mockImplementation(() => { throw Error(); });
+  const host = Object.assign(new EventTarget(), {
+    innerHeight: 800, webkit: { messageHandlers: { foldyKeyboard: { postMessage } } },
+  });
+  const heights: number[] = [];
+  const stop = observeIOSKeyboard(host, h => heights.push(h));
+  try {
+    host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height: 120, moving: true } }));
+    host.dispatchEvent(Object.assign(new Event("keyboardWillShow"), { keyboardHeight: 320 }));
+    vi.advanceTimersByTime(160);
+    host.dispatchEvent(new Event(event));
+    vi.advanceTimersByTime(160);
+    expect(heights).toEqual([120, 0]);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it("재요청 실패 뒤 같은 높이의 닫기 시작만 와도 이동 상태를 끝낸다", () => {
+  vi.useFakeTimers();
+  const postMessage = vi.fn().mockImplementationOnce(() => {}).mockImplementation(() => { throw Error(); });
+  const host = Object.assign(new EventTarget(), {
+    innerHeight: 800, webkit: { messageHandlers: { foldyKeyboard: { postMessage } } },
+  });
+  const change = vi.fn();
+  const stop = observeIOSKeyboard(host, change);
+  try {
+    host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height: 0, moving: true } }));
+    vi.advanceTimersByTime(160);
+    host.dispatchEvent(new Event("keyboardWillHide"));
+    vi.advanceTimersByTime(160);
+    expect(change).toHaveBeenLastCalledWith(0, false);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it("이미 닫힌 뒤 온 완료 알림을 다음 동작의 복구 높이로 쓰지 않는다", () => {
+  vi.useFakeTimers();
+  const host = Object.assign(new EventTarget(), {
+    innerHeight: 800, webkit: { messageHandlers: { foldyKeyboard: { postMessage: vi.fn() } } },
+  });
+  const change = vi.fn();
+  const stop = observeIOSKeyboard(host, change);
+  try {
+    host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height: 0, moving: false } }));
+    host.dispatchEvent(new Event("keyboardDidHide"));
+    host.dispatchEvent(new CustomEvent("foldy:keyboard-frame", { detail: { height: 80, moving: true } }));
+    vi.advanceTimersByTime(260);
+    expect(change).toHaveBeenLastCalledWith(80, false);
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});

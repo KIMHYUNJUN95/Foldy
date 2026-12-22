@@ -287,3 +287,41 @@ it("WebView의 offline 상태가 늦게 풀려도 OS 재연결을 한 번 처리
   state.cleanup();
   expect(nativeStatus.remove).toHaveBeenCalledOnce();
 });
+
+it("pagehide 뒤 pageshow만 받아도 미뤘던 재연결을 한 번 처리한다", () => {
+  window.dispatchEvent(new Event("pagehide"));
+  network(false);
+  network(true);
+  vi.advanceTimersByTime(300_000);
+  expect(state.refresh).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event("pageshow"));
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(pending).not.toHaveBeenCalled();
+});
+
+it("첫 pageshow는 무시하고 복귀 신호가 겹쳐도 새 배포를 한 번만 연다", async () => {
+  window.dispatchEvent(new Event("pageshow"));
+  expect(pending).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event("pagehide"));
+  vi.advanceTimersByTime(300_000);
+  window.dispatchEvent(new Event("pageshow"));
+  expect(pending).toHaveBeenCalledOnce();
+  visibility("visible");
+  await respond();
+  expect(pending).toHaveBeenCalledOnce();
+  expect(state.reload).toHaveBeenCalledOnce();
+});
+
+it("숨은 상태의 pageshow는 기다리고 보일 때 초안을 보호한다", () => {
+  visibility("hidden");
+  vi.advanceTimersByTime(300_000);
+  window.dispatchEvent(new Event("pageshow"));
+  expect(pending).not.toHaveBeenCalled();
+  doc.unsavedDraft = true;
+  visibility("visible");
+  window.dispatchEvent(new Event("pageshow"));
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(state.reload).not.toHaveBeenCalled();
+  expect(pending).not.toHaveBeenCalled();
+});

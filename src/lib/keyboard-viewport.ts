@@ -53,6 +53,12 @@ export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, 
   let recovery: ReturnType<typeof setTimeout> | undefined;
   let fallbackHeight: number | undefined;
 
+  function clearRecovery() {
+    clearTimeout(recovery);
+    recovery = undefined;
+    fallbackHeight = undefined;
+  }
+
   function syncGuide() {
     const bridge = host.webkit?.messageHandlers?.foldyKeyboard;
     if (!bridge) return;
@@ -86,6 +92,7 @@ export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, 
       }
       tracking = false;
       target = fallbackHeight ?? height;
+      fallbackHeight = undefined;
       finish();
     }, 100);
     syncGuide();
@@ -103,11 +110,7 @@ export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, 
     reversedAt = -Infinity;
     target = next;
     if (detail.moving) watchGuide();
-    else {
-      clearTimeout(recovery);
-      recovery = undefined;
-      fallbackHeight = undefined;
-    }
+    else clearRecovery();
     if (height === next && moving === detail.moving) return;
     height = next;
     moving = detail.moving;
@@ -126,10 +129,15 @@ export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, 
     const next = show ? ("keyboardHeight" in event ? event.keyboardHeight : null) : 0;
     if (typeof next !== "number" || !Number.isFinite(next) || next < 0) return;
     if (tracking) {
-      fallbackHeight = next;
-      if (moving || height !== next) watchGuide();
+      if (moving || height !== next) {
+        fallbackHeight = next;
+        watchGuide();
+      } else clearRecovery();
       return;
     }
+    // 위치 재요청 실패 뒤에는 새 알림이 이전 복구 타이머보다 우선한다.
+    const interrupted = recovery !== undefined;
+    if (interrupted) clearRecovery();
     const start = event.type.startsWith("keyboardWill");
     // 첫 프레임 전이나 마지막 프레임 뒤에도 취소된 동작의 완료 알림이 올 수 있다.
     // 이후 별도의 Did만 오는 경우를 위해 반전 보호는 두 전환 시간으로 제한한다.
@@ -137,9 +145,9 @@ export function observeIOSKeyboard(host: KeyboardHost, change: (height: number, 
     if (start) {
       if (pending !== undefined && pending !== show) reversedAt = now;
       pending = show;
-      if (target === next) return;
+      if (!interrupted && target === next) return;
     } else {
-      if (show !== (target > 0) && (moving || now - reversedAt < maxDuration * 2)) return;
+      if (!interrupted && show !== (target > 0) && (moving || now - reversedAt < maxDuration * 2)) return;
       pending = undefined;
     }
     target = next;

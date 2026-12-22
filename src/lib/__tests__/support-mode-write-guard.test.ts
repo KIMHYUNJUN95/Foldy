@@ -126,7 +126,7 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
   it("H1 둘째 막 — 모든 \"use server\" 파일이 세션 관문을 지난다(미들웨어를 비껴 와도 지원 보기 세션이 안 나온다)", () => {
     // 세션 관문: 직접 부르거나, 그것을 부르는 공용 관문을 거친다. 아래 OWN_ACCOUNT 는 회사 세션 없이 내 계정만 다루는 액션.
     const DIRECT = /\b(getCurrentAppSession|getAdminSessionForApi|requireAdminSession)\b/;
-    const INDIRECT = /\b(requireAdminPageSession|assigner|runCheckinAction)\s*\(/;
+    const INDIRECT = /\b(requireAdminPageSession|assigner|runCheckinAction|getYuraChatAccess)\s*\(/;
     const OWN_ACCOUNT: Record<string, string> = {
       "src/app/auth/actions.ts": "로그인 · 로그아웃 — 내 계정(auth.getClaims)",
       "src/app/onboarding/actions.ts": "온보딩 — 아직 회사 세션 없음(auth.getUser)",
@@ -149,12 +149,29 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
       expect(useServerFiles.map((f) => relative(ROOT, f).split(sep).join("/")), rel).toContain(rel);
     }
     // 공용 관문은 실제로 세션 판정을 부른다.
-    for (const gate of ["src/lib/admin-page-auth.ts", "src/actions/cleaning-assign-guards.ts", "src/lib/checkin/server.ts", "src/lib/admin-session.ts"]) {
+    for (const gate of ["src/lib/admin-page-auth.ts", "src/actions/cleaning-assign-guards.ts", "src/lib/checkin/server.ts", "src/lib/admin-session.ts", "src/lib/ai-yura/chat/chat-server.ts"]) {
       expect(readFileSync(join(ROOT, gate), "utf8"), gate).toMatch(/\b(getCurrentAppSession|getAdminSessionForApi)\(/);
     }
     // 세션 판정은 메서드 · 주소를 본다(서버 액션 POST · 비밀 경로 → 지원 보기 세션 없음).
     const session = readFileSync(join(ROOT, "src/lib/session.ts"), "utf8");
     expect(session).toContain("supportSessionRequestAllowed(await readForwardedRequest())");
+  });
+
+  it("유라 채팅 액션 — 내보낸 함수 하나하나가 withAccess( 를 거친다(새 액션이 관문 없이 더해지면 실패)", () => {
+    const source = readFileSync(join(ROOT, "src/actions/yura-chat.ts"), "utf8");
+    // "use server" 파일이라 값으로 내보낼 수 있는 것은 async 함수뿐이다 — 다른 모양의 내보내기는 없어야 한다.
+    const valueExports = source.match(/^export\s+(?!type\b|interface\b)[^\n]*/gm) ?? [];
+    expect(valueExports.filter((line) => !/^export async function \w+\(/.test(line))).toEqual([]);
+    const parts = source.split(/^export async function /m).slice(1);
+    expect(parts.length).toBe(valueExports.length);
+    expect(parts.length).toBeGreaterThanOrEqual(11);
+    const missing = parts
+      .filter((body) => !/\breturn withAccess\(/.test(body))
+      .map((body) => body.slice(0, body.indexOf("(")));
+    expect(missing).toEqual([]);
+    // withAccess 자체가 세션을 먼저 본다.
+    const gate = source.slice(source.indexOf("async function withAccess"), source.indexOf("export async function"));
+    expect(gate).toMatch(/const access = await getYuraChatAccess\(\);\s*if \(!access\) return FORBIDDEN;/);
   });
 
   it("matcher — 동적 주소의 이미지 이름(x.png)도 미들웨어를 지난다, 진짜 공개 이미지만 건너뛴다", () => {

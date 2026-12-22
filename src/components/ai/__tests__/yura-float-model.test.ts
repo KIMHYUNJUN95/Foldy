@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   createYuraDeferQueue,
   readYuraSnapshotResponse,
+  readYuraSnapshotOutcome,
   yuraMustDefer,
   YURA_DEFAULT_PREFS,
   YURA_HIDDEN_SNAPSHOT,
+  keepYuraSnapshotWhileHeld,
   parseYuraPrefs,
   shouldShowBubble,
   yuraEventsBetween,
@@ -549,5 +551,41 @@ describe("폰 탭 바 중앙 편집 버튼 비켜 놓기", () => {
     expect(yuraMaxYAt(area, 195 - S / 2)).toBe(728 - S);
     expect(yuraMaxYAt(area, 2)).toBe(754 - S);
     expect(yuraMaxYAt(area, area.maxX)).toBe(754 - S);
+  });
+});
+
+describe("keepYuraSnapshotWhileHeld — 채팅이 열려 있는 동안 조회 실패", () => {
+  const shown = { ...YURA_HIDDEN_SNAPSHOT, visible: true };
+  it("채팅이 열려 있고 조회가 실패(비-200 · 읽기 실패)했으면 직전의 보이는 한 장을 둔다", () => {
+    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, true, false)).toBe(shown);
+  });
+  it("서버가 제대로 답한 숨김(200 + visible:false — AI 꺼짐 · 권한 회수)은 채팅이 열려 있어도 따른다", () => {
+    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, true, true)).toBe(YURA_HIDDEN_SNAPSHOT);
+  });
+  it("채팅이 닫혀 있으면 숨김 한 장을 그대로 따른다", () => {
+    expect(keepYuraSnapshotWhileHeld(shown, YURA_HIDDEN_SNAPSHOT, false, false)).toBe(YURA_HIDDEN_SNAPSHOT);
+  });
+  it("보이는 새 한 장은 늘 새것으로 바꾼다 · 직전 것이 없으면 온 것을 쓴다", () => {
+    const next = { ...shown };
+    expect(keepYuraSnapshotWhileHeld(shown, next, true, true)).toBe(next);
+    expect(keepYuraSnapshotWhileHeld(null, YURA_HIDDEN_SNAPSHOT, true, false)).toBe(YURA_HIDDEN_SNAPSHOT);
+  });
+});
+
+describe("readYuraSnapshotOutcome — 서버가 답한 것과 못 읽은 것을 가른다", () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  it("200 + visible 이 참 · 거짓으로 온 것만 답한 것", async () => {
+    expect(await readYuraSnapshotOutcome(json({ visible: false }))).toEqual({ answered: true, value: YURA_HIDDEN_SNAPSHOT });
+    expect((await readYuraSnapshotOutcome(json({ visible: true, manage: true }))).answered).toBe(true);
+  });
+  it("503 · HTML · 깨진 JSON · visible 없는 몸은 못 읽은 것(숨김 한 장)", async () => {
+    for (const res of [
+      json({ error: "maintenance" }, 503),
+      new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } }),
+      new Response("{", { status: 200, headers: { "content-type": "application/json" } }),
+      json({ manage: true }),
+    ]) {
+      expect(await readYuraSnapshotOutcome(res)).toEqual({ answered: false, value: YURA_HIDDEN_SNAPSHOT });
+    }
   });
 });

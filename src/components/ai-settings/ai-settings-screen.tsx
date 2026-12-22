@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { revokeAiConsent, setAiPaused } from "@/actions/ai-setup";
+import { setYuraMemoryEnabledAction } from "@/actions/yura-chat";
 import { setupError } from "@/components/admin/ai-setup/ai-setup-parts";
 import type { AiSetupCopy } from "@/components/admin/ai-setup/ai-setup-view";
 import {
@@ -22,6 +23,7 @@ import {
   AiSettingsView,
   type AiSettingsCopy,
   type AiSettingsViewState,
+  type AiSettingsYura,
 } from "./ai-settings-view";
 
 type Props = {
@@ -29,6 +31,8 @@ type Props = {
   state: AiSettingsViewState;
   usage: AiUsageSummary;
   access: AiSettingsAccess;
+  /** 회사 설정 「유라 기억」(51b §11-2). null = 읽지 못함. */
+  yura: AiSettingsYura | null;
   variant: "pc" | "mobile";
   localeTag: string;
   timeZone: string | null;
@@ -38,7 +42,7 @@ type Props = {
 };
 
 /**
- * 설정 › AI 저장 · 알림(51a §12-1). 멈추기 · 다시 켜기 · 동의 거두기를 부르고 화면을 다시 읽는다 — 권한은 서버가 다시 거른다.
+ * 설정 › AI 저장 · 알림(51a §12-1). 멈추기 · 다시 켜기 · 동의 거두기 · 「유라 기억」 끄고 켜기(51b §11-2)를 부르고 화면을 다시 읽는다 — 권한은 서버가 다시 거른다.
  * PC 는 대시보드 공용 알림(AdminToast), 모바일은 앱 공용 알림(TaskToast).
  */
 export function AiSettingsScreen(props: Props) {
@@ -51,6 +55,8 @@ export function AiSettingsScreen(props: Props) {
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [refreshing, startRefresh] = useTransition();
+  /** 방금 누른 「유라 기억」 값 — 저장하고 다시 읽는 동안만 보여 준다(누르자마자 움직이게). 실패하면 바로 버린다. */
+  const [memoryPending, setMemoryPending] = useState<boolean | null>(null);
   /** 방금 바꾼 멈춤 값 — 다시 읽은 뒤 바뀐 버튼(또는 머리)으로 초점을 한 번만 옮긴다. */
   const target = useRef<boolean | null>(null);
 
@@ -81,6 +87,7 @@ export function AiSettingsScreen(props: Props) {
     if (saving || refreshing) return;
     setSaving(true);
     const result = await call().catch(() => null);
+    if (!result?.ok) setMemoryPending(null);
     if (result?.ok) {
       haptic("success");
       notify(okMessage, false);
@@ -99,24 +106,45 @@ export function AiSettingsScreen(props: Props) {
     setSaving(false);
   };
 
-  const onPause = (paused: boolean) =>
+  const busy = saving || refreshing;
+  const onMemory = (enabled: boolean) => {
+    if (busy) return;
+    setMemoryPending(enabled);
+    void run(
+      () => setYuraMemoryEnabledAction({ enabled }),
+      enabled ? copy.yura.onToast : copy.yura.offToast,
+      null,
+    );
+  };
+  const yura =
+    props.yura && busy && memoryPending !== null
+      ? { ...props.yura, memoryEnabled: memoryPending }
+      : props.yura;
+
+  const onPause = (paused: boolean) => {
+    setMemoryPending(null);
     void run(
       () => setAiPaused(paused),
       paused ? copy.setup.on.pausedToast : copy.setup.on.resumedToast,
       paused,
     );
-  const onRevoke = (kind: AiSetupConsentKind) =>
+  };
+  const onRevoke = (kind: AiSetupConsentKind) => {
+    setMemoryPending(null);
     void run(
       () => revokeAiConsent(kind),
       copy.setup.consent.withdrawnToast,
       null,
     );
+  };
 
   return (
     <>
       <AiSettingsView
         {...props}
-        saving={saving || refreshing}
+        saving={busy}
+        yura={yura}
+        onMemory={onMemory}
         onPause={onPause}
         onRevoke={onRevoke}
       />

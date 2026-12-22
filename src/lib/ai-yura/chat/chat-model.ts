@@ -6,6 +6,9 @@ import { hasOrganizationContext } from "@/lib/session-context";
 /** 대화의 주인 — 서버가 세션에서만 만든다. 화면이 보낸 회사 · 사람 id 는 받지 않는다. */
 export type YuraOwner = { organizationId: string; userId: string };
 
+/** 주인 표시(「사람id:회사id」) — 셸(yura-float.tsx)과 서버(목록 액션 응답)가 같은 모양으로 만든다. 화면이 이미 아는 자기 id 둘뿐이다. */
+export const yuraChatOwnerKey = (userId: string, organizationId: string) => `${userId}:${organizationId}`;
+
 export type YuraError = "forbidden" | "not_found" | "invalid" | "failed";
 export type YuraResult<T> = { ok: true; data: T } | { ok: false; error: YuraError };
 

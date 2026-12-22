@@ -415,15 +415,34 @@ export function createYuraDeferQueue() {
  * 오류 표시 · 재시도 없음(다음 조회는 원래 주기대로).
  */
 export async function readYuraSnapshotResponse(res: Response): Promise<YuraSnapshot> {
-  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return YURA_HIDDEN_SNAPSHOT;
+  return (await readYuraSnapshotOutcome(res)).value;
+}
+
+/**
+ * 한 장과 함께 「서버가 제대로 답했나」(`answered`)를 준다: 200 JSON 이고 `visible` 이 참 · 거짓으로 왔을 때만 답한 것이다.
+ * 비-200(점검 503) · HTML(로그인 화면) · 깨진 JSON 은 못 읽은 것 — 값은 똑같이 숨김 한 장이지만 뜻이 다르다(아래).
+ */
+export async function readYuraSnapshotOutcome(res: Response): Promise<{ answered: boolean; value: YuraSnapshot }> {
+  const unread = { answered: false, value: YURA_HIDDEN_SNAPSHOT };
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return unread;
   try {
     const body: unknown = await res.json();
-    if (!body || typeof body !== "object" || Array.isArray(body)) return YURA_HIDDEN_SNAPSHOT;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return unread;
     const part = body as Partial<YuraSnapshot>;
-    return part.visible === true ? { ...YURA_HIDDEN_SNAPSHOT, ...part } : YURA_HIDDEN_SNAPSHOT;
+    if (typeof part.visible !== "boolean") return unread;
+    return { answered: true, value: part.visible ? { ...YURA_HIDDEN_SNAPSHOT, ...part } : YURA_HIDDEN_SNAPSHOT };
   } catch {
-    return YURA_HIDDEN_SNAPSHOT;
+    return unread;
   }
+}
+
+/**
+ * 「유라에게 묻기」가 열려 있는 동안(`held`) 조회가 **실패**(`answered` 거짓 — 점검 503 · 로그인 HTML · 깨진 응답)해서 온 숨김
+ * 한 장은 직전의 보이는 한 장을 덮지 않는다 — 조회 한 번이 실패했다고 쓰던 채팅이 통째로 사라지지 않게.
+ * 서버가 제대로 답한 숨김(200 + `visible:false` — AI 를 껐다 · 권한이 회수됐다)은 채팅이 열려 있어도 그대로 따른다.
+ */
+export function keepYuraSnapshotWhileHeld(previous: YuraSnapshot | null, incoming: YuraSnapshot, held: boolean, answered: boolean): YuraSnapshot {
+  return held && !answered && previous?.visible && !incoming.visible ? previous : incoming;
 }
 
 /**

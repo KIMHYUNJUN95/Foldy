@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getAiSettingsPage } from "@/actions/ai-setup";
+import { getYuraMemoryEnabledAction } from "@/actions/yura-chat";
 import {
   AI_SETUP_PATH,
   resumeStep,
@@ -26,6 +27,7 @@ import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { hasOrganizationContext } from "@/lib/session";
+import { getYuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
 import "@/components/admin/settings/settings-white.css";
 import "@/components/guest-messages/guest-messages.css";
@@ -76,9 +78,11 @@ export default async function AdminAiSettingsPage() {
     );
   }
 
-  const [page, orgLocale] = await Promise.all([
+  const [page, orgLocale, memory] = await Promise.all([
     getAiSettingsPage().catch(() => null),
     getOrgLocale(session.organization.id).catch(() => null),
+    // 회사 설정 「유라 기억」(51b §11-2) — 못 읽으면 그 줄만 빠진다.
+    getYuraMemoryEnabledAction().catch(() => null),
   ]);
   const now = new Date();
   const copy = dictionary.aiSetup;
@@ -98,10 +102,19 @@ export default async function AdminAiSettingsPage() {
                 band: copy.band,
               },
               errors: copy.errors,
+              yura: getYuraMemorySettingsCopy(locale),
             }}
             state={pickAiSettingsState(page.state)}
             usage={page.usage}
             access={access}
+            yura={
+              memory?.ok
+                ? {
+                    memoryEnabled: memory.data.enabled,
+                    canManage: memory.data.canManage,
+                  }
+                : null
+            }
             variant="pc"
             localeTag={adminLocaleTag(locale)}
             timeZone={orgLocale?.timezone ?? null}

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { AiSettingsView, type AiSettingsViewState } from "@/components/ai-settings/ai-settings-view";
 import { getDictionary } from "@/lib/i18n";
+import { getYuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
 const consent = (over: Partial<AiSettingsViewState["consents"]["overseas_processing"]> = {}) => ({
   signed: true,
@@ -33,7 +34,7 @@ function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> =
   const d = getDictionary(locale);
   const html = renderToStaticMarkup(
     <AiSettingsView
-      copy={{ s: d.aiSettings, setup: { on: d.aiSetup.on, ask: d.aiSetup.ask, consent: d.aiSetup.consent, band: d.aiSetup.band } }}
+      copy={{ s: d.aiSettings, setup: { on: d.aiSetup.on, ask: d.aiSetup.ask, consent: d.aiSetup.consent, band: d.aiSetup.band }, yura: getYuraMemorySettingsCopy(locale) }}
       state={state(over)}
       usage={{ percent: 40, counts }}
       access={{ view: true, pause: true, resume: true, revoke: true }}
@@ -44,6 +45,8 @@ function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> =
       resetMonth={{ year: 2027, month: 1 }}
       resumeHref="/admin/ai-setup"
       saving={false}
+      yura={null}
+      onMemory={() => {}}
       onPause={() => {}}
       onRevoke={() => {}}
     />,

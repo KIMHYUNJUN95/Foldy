@@ -27,16 +27,21 @@ import {
   type AiSetupState,
 } from "@/lib/ai/setup-types";
 import type { Dictionary } from "@/lib/i18n";
+import type { YuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
 /**
  * 설정 › AI 한 화면(51a §12-1, 2026-12-18) — PC `/admin/settings/ai` · 모바일 `/mobile/settings/ai` 공용.
- * 머리(상태 · 멈추기/다시 켜기) · AI 를 쓰는 곳 · 동의 · 이번 달 사용량. 저장 · 알림은 감싼 쪽(PC / 모바일)이 맡는다.
+ * 머리(상태 · 멈추기/다시 켜기) · AI 를 쓰는 곳(+ 「유라 기억」 스위치, 51b §11-2) · 동의 · 이번 달 사용량. 저장 · 알림은 감싼 쪽(PC / 모바일)이 맡는다.
  * PC 는 세팅 마법사로 가는 링크가 있고, 모바일은 없다(마법사는 PC 만 · 대시보드와 모바일 완전 분리).
  */
 export type AiSettingsCopy = {
   s: Dictionary["aiSettings"];
   setup: Pick<AiSetupCopy, "on" | "ask" | "consent" | "band">;
+  yura: YuraMemorySettingsCopy;
 };
+
+/** 회사 설정 「유라 기억」(51b §11-2). canManage = 이 사람이 끄고 켤 수 있는지 — 서버가 정해 보내고 액션이 다시 거른다. */
+export type AiSettingsYura = { memoryEnabled: boolean; canManage: boolean };
 
 export type AiSettingsViewState = Pick<
   AiSetupState,
@@ -63,6 +68,9 @@ type Props = {
   /** 세팅 이어 하기 단계 링크(PC 만). */
   resumeHref: string;
   saving: boolean;
+  /** null = 설정을 읽지 못함 — 「유라 기억」 줄을 그리지 않는다. */
+  yura: AiSettingsYura | null;
+  onMemory: (enabled: boolean) => void;
   onPause: (paused: boolean) => void;
   onRevoke: (kind: AiSetupConsentKind) => void;
 };
@@ -131,6 +139,9 @@ export function AiSettingsView(props: Props) {
           status={status}
           variant={variant}
           canOpenSetup={access.view}
+          yura={props.yura}
+          saving={props.saving}
+          onMemory={props.onMemory}
         />
         <Consents
           copy={copy}
@@ -145,6 +156,7 @@ export function AiSettingsView(props: Props) {
       </div>
       <Usage
         s={s}
+        y={copy.yura}
         localeTag={localeTag}
         usage={usage}
         monthLabel={monthName(month, localeTag)}
@@ -370,11 +382,17 @@ function Uses({
   status,
   variant,
   canOpenSetup,
+  yura,
+  saving,
+  onMemory,
 }: {
   copy: AiSettingsCopy;
   status: AiSettingsStatus;
   variant: "pc" | "mobile";
   canOpenSetup: boolean;
+  yura: AiSettingsYura | null;
+  saving: boolean;
+  onMemory: (enabled: boolean) => void;
 }) {
   const s = copy.s;
   const label = aiUsageRowLabel(status);
@@ -400,6 +418,34 @@ function Uses({
           ) : null}
         </div>
       </div>
+      {yura ? (
+        <div className="ais-row ais-row--switch">
+          <div className="ais-row__text">
+            <strong id="ais-yura-memory">{copy.yura.memoryTitle}</strong>
+            <span>{copy.yura.memoryBody}</span>
+            {yura.canManage ? null : <span>{copy.yura.managerNote}</span>}
+          </div>
+          <div className="ais-row__end">
+            {yura.canManage ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={yura.memoryEnabled}
+                aria-labelledby="ais-yura-memory"
+                className={yura.memoryEnabled ? "ais-switch is-on" : "ais-switch"}
+                disabled={saving}
+                onClick={() => onMemory(!yura.memoryEnabled)}
+              >
+                <span aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="ais-label">
+                {yura.memoryEnabled ? copy.yura.stateOn : copy.yura.stateOff}
+              </span>
+            )}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -550,6 +596,7 @@ function Consents({
 
 function Usage({
   s,
+  y,
   usage,
   monthLabel,
   resetDate,
@@ -557,6 +604,7 @@ function Usage({
   localeTag,
 }: {
   s: Dictionary["aiSettings"];
+  y: YuraMemorySettingsCopy;
   localeTag: string;
   usage: AiUsageSummary;
   monthLabel: string;
@@ -567,7 +615,12 @@ function Usage({
   const num = new Intl.NumberFormat(localeTag);
   const empty =
     counts !== null &&
-    counts.drafts + counts.kbCandidates + counts.testChats === 0 &&
+    counts.drafts +
+      counts.kbCandidates +
+      counts.testChats +
+      counts.yuraChats +
+      counts.yuraMemories ===
+      0 &&
     !usage.percent;
   const full = usage.percent !== null && usage.percent >= 100;
   return (
@@ -616,6 +669,18 @@ function Usage({
                 <dt>{s.rowTest}</dt>
                 <dd className="num">
                   {s.count.replace("{n}", num.format(counts.testChats))}
+                </dd>
+              </div>
+              <div>
+                <dt>{y.rowChats}</dt>
+                <dd className="num">
+                  {s.count.replace("{n}", num.format(counts.yuraChats))}
+                </dd>
+              </div>
+              <div>
+                <dt>{y.rowMemories}</dt>
+                <dd className="num">
+                  {s.count.replace("{n}", num.format(counts.yuraMemories))}
                 </dd>
               </div>
             </dl>

@@ -30,6 +30,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Yura, type YuraState } from "@/components/ai/yura";
 import {
@@ -67,12 +68,18 @@ import {
 } from "@/components/ai/yura-float-model";
 import { YURA_MOTION, yuraMotionVars } from "@/components/ai/yura-motion";
 import { useYuraConversation } from "@/components/ai/yura-conversation";
+import { holdYuraSnapshot } from "@/components/ai/yura-snapshot";
+import { selectYuraOpenFor, useYuraChatSession, yuraChatStore } from "@/components/ai/yura-chat/yura-chat-store";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import type { Dictionary } from "@/lib/i18n";
 import { haptic } from "@/lib/haptics";
+import { yuraChatDictionary, yuraChatLocale } from "@/lib/yura-chat-i18n";
 import { waitingText } from "@/components/guest-messages/gm-format";
 import "@/components/ai/yura-float.css";
+
+// 「유라에게 묻기」 화면 — 열 때만 불러온다(평소 화면 묶음에 넣지 않는다).
+const YuraChatHost = dynamic(() => import("@/components/ai/yura-chat/yura-chat-host"), { ssr: false });
 
 type GmCopy = Dictionary["guestMessages"];
 type YuraCopy = GmCopy["assist"]["yura"];
@@ -385,6 +392,9 @@ export function YuraFloatLayer({
   }, [userId, surface]);
 
   const [panelOpen, setPanelOpen] = useState(false);
+  // 열림은 화면 밖 저장소에 — 대시보드는 페이지마다 셸(과 이 층)이 새로 붙어서, 여기 state 로 두면 페이지를 옮길 때 닫힌다.
+  const chatOpen = useYuraChatSession(selectYuraOpenFor(owner));
+  const chatRefocus = useRef(false);
   const [scrollHidden, setScrollHidden] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [typing, setTyping] = useState<"none" | "field" | "composer">("none");
@@ -673,6 +683,28 @@ export function YuraFloatLayer({
 
   const hidden =
     prefs.hidden || (!drag && !panelOpen && (scrollHidden || sheetOpen || typing === "field"));
+
+  // 채팅이 열려 있는 동안 서버 한 장 조회가 한 번 실패해도(숨김 한 장) 이 층 · 채팅이 사라지지 않게 잡아 둔다.
+  useEffect(() => {
+    if (!chatOpen) return;
+    holdYuraSnapshot(owner);
+    return () => holdYuraSnapshot(null);
+  }, [chatOpen, owner]);
+
+  // 대시보드 패널을 닫으면(Esc · 닫기 단추) 초점이 <body> 로 떨어진다 — 패널을 연 판은 이미 닫혔으니, 그 판을 연 유라로 돌려준다.
+  // 유라는 패널(role="dialog")이 사라진 뒤에야 다시 나타나므로, 나타난 다음에 준다. 그 사이 다른 곳을 눌렀으면 건드리지 않는다.
+  const closeChat = useCallback(() => {
+    chatRefocus.current = surface === "admin";
+    yuraChatStore.close();
+  }, [surface]);
+  useEffect(() => {
+    if (chatOpen || hidden || !chatRefocus.current) return;
+    chatRefocus.current = false;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body) return;
+    yfRef.current?.querySelector<HTMLElement>(".yf__btn")?.focus({ preventScroll: true });
+  }, [chatOpen, hidden]);
+
   const face: YuraState = drag
     ? grabbing
       ? GRAB_FACE
@@ -1087,6 +1119,10 @@ export function YuraFloatLayer({
       atLeftCorner={isSameYuraSpot(area, home, YURA_HOME_BOTTOM_LEFT)}
       onResetHome={() => goHome(null)}
       onLeftCorner={() => goHome(YURA_HOME_BOTTOM_LEFT)}
+      onAsk={() => {
+        setPanelOpen(false);
+        yuraChatStore.open(owner);
+      }}
       onHideToday={() => {
         setPanelOpen(false);
         hideToday();
@@ -1110,6 +1146,7 @@ export function YuraFloatLayer({
           </FloatPopover>
         )
       ) : null}
+      {chatOpen ? <YuraChatHost surface={surface} manage={snapshot.manage} onClose={closeChat} /> : null}
     </>
   );
 }
@@ -1250,6 +1287,7 @@ function FloatPanelBody({
   atLeftCorner,
   onResetHome,
   onLeftCorner,
+  onAsk,
   onHideToday,
 }: {
   copy: YuraCopy;
@@ -1263,9 +1301,13 @@ function FloatPanelBody({
   atLeftCorner: boolean;
   onResetHome: () => void;
   onLeftCorner: () => void;
+  /** 「유라에게 묻기」 화면을 연다(이 판은 닫힌다). */
+  onAsk: () => void;
   onHideToday: () => void;
 }) {
   const f = copy.float;
+  // 묻기 화면의 문구는 따로 둔 사전에 있다(yura-chat-i18n) — 화면 언어는 서버가 <html lang> 에 적어 둔다.
+  const askLabel = yuraChatDictionary[yuraChatLocale(typeof document === "undefined" ? null : document.documentElement.lang)].entry;
   const prefs = useYuraFloatPrefs();
   const freqHint: Record<YuraFreq, string> = {
     often: f.freqOftenHint,
@@ -1281,6 +1323,13 @@ function FloatPanelBody({
           <b>{sentence}</b>
         </div>
       </div>
+
+      <button type="button" className="yfp-ask" onClick={onAsk}>
+        <span>{askLabel}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
 
       {awaiting !== null ? (
         awaiting > 0 ? (

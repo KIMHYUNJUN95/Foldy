@@ -358,6 +358,27 @@
   white-space: nowrap;
 }
 
+/* 「유라에게 묻기」 — 이 판의 주 동작. */
+.yfp-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+}
+.yfp-ask:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .yfp-link {
   display: flex;
   align-items: center;

@@ -6,8 +6,9 @@
  */
 
 import { useEffect, useSyncExternalStore } from "react";
+import { endYuraChat } from "@/components/ai/yura-chat/yura-chat-owner";
 import { YURA_MOTION } from "@/components/ai/yura-motion";
-import { readYuraSnapshotResponse, type YuraSnapshot } from "@/components/ai/yura-float-model";
+import { keepYuraSnapshotWhileHeld, readYuraSnapshotOutcome, type YuraSnapshot } from "@/components/ai/yura-float-model";
 
 type Entry = { owner: string; value: YuraSnapshot; at: number } | null;
 
@@ -15,15 +16,22 @@ let entry: Entry = null;
 let inFlight: { owner: string; promise: Promise<void> } | null = null;
 /** 다른 사람 요청이 도는 중에 사람이 바뀌면 — 끝나는 대로 이 사람 것을 바로 다시 묻는다. */
 let queuedOwner: string | null = null;
+/** 「유라에게 묻기」가 열려 있는 사람 — 그동안은 조회 실패로 온 숨김 한 장이 보이는 한 장을 덮지 않는다(`keepYuraSnapshotWhileHeld`). */
+let heldOwner: string | null = null;
 const listeners = new Set<() => void>();
+
+/** 채팅이 열리면 그 사람(`owner`)으로, 닫히면 `null` 로 부른다. */
+export function holdYuraSnapshot(owner: string | null) {
+  heldOwner = owner;
+}
 
 function emit() {
   listeners.forEach((fn) => fn());
 }
 
-async function fetchSnapshot(): Promise<YuraSnapshot> {
+async function fetchSnapshot(): Promise<{ answered: boolean; value: YuraSnapshot }> {
   const res = await fetch("/api/yura/snapshot", { cache: "no-store", credentials: "same-origin" });
-  return readYuraSnapshotResponse(res);
+  return readYuraSnapshotOutcome(res);
 }
 
 function load(owner: string): Promise<void> {
@@ -33,8 +41,11 @@ function load(owner: string): Promise<void> {
     return inFlight.promise;
   }
   const promise = fetchSnapshot()
-    .then((value) => {
-      entry = { owner, value, at: Date.now() };
+    .then(({ answered, value }) => {
+      const previous = entry?.owner === owner ? entry.value : null;
+      entry = { owner, value: keepYuraSnapshotWhileHeld(previous, value, heldOwner === owner, answered), at: Date.now() };
+      // 서버가 제대로 답한 숨김(AI 끔 · 권한 회수) — 층이 내려가니 채팅도 닫고 흐르던 답을 끊는다(다시 켜도 저절로 안 열린다).
+      if (answered && !value.visible) endYuraChat();
       emit();
     })
     .catch(() => {

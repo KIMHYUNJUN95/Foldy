@@ -1,0 +1,1031 @@
+/* 「유라에게 묻기」 — 흰 면 · 보라(--primary) · 공용 구분선(0.5px var(--separator)).
+   누름 반응은 globals.css 의 공용 규칙이 맡는다([data-sheet] · [role="dialog"] 안) — 여기서 :active 크기를 따로 주지 않는다.
+   고른 줄은 옅은 배경만(왼쪽 막대 없음). 세로 구분선은 쓰지 않고 목록 칸은 면 색으로 나눈다. */
+
+.yc,
+.yc-panel,
+.yc-menu,
+.yc-confirm {
+  --yc-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --yc-side: color-mix(in srgb, var(--foreground) 3.5%, var(--surface));
+  --yc-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+/* ── 겉: 모바일 시트 ─────────────────────────────────────────────────────── */
+
+/* 시트의 좌우 20px 여백을 지워 목록 · 머리줄이 끝까지 닿게 한다. 손잡이 칸(44px)은 손잡이(위 10px + 4px) 아래가 비어 있어
+   머리줄을 그만큼 올려 붙인다 — 머리줄도 끌어 닫는 손잡이라 끄는 자리는 줄지 않는다. */
+.yc-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: -22px -20px 0;
+}
+
+/* ── 겉: 대시보드 오른쪽 패널(옆에 떠 있고, 뒤 화면은 그대로 쓸 수 있다) ──── */
+
+/* 관리자 머리줄(72px — 검색 · Beds24 상태 · 알림 종) 아래에서 시작한다: 패널을 열어 둔 채로도 머리줄을 쓸 수 있게.
+   바깥 여백은 위 · 오른쪽 · 아래 모두 12px. 점검 · 지원 보기 띠가 뜨면 머리줄이 띠 높이(--sp-band-offset — <html> 에 걸려 있어
+   <body> 로 옮겨 그린 이 패널에도 닿는다)만큼 내려가므로 같이 내려간다. 높이는 top · bottom 으로 정해져 따로 셈하지 않는다. */
+.yc-panel {
+  position: fixed;
+  top: calc(var(--sp-band-offset, 0px) + 72px + 12px);
+  right: 12px;
+  bottom: 12px;
+  z-index: 75;
+  display: flex;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 0.5px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 24px 60px -20px rgba(15, 23, 42, 0.28);
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 220ms var(--yc-ease),
+    transform 220ms var(--yc-ease);
+}
+/* 등장 움직임은 사용자가 방금 열었을 때만 — 페이지를 옮겨 다시 붙은 패널(data-resumed)은 그 자리에 그대로 있는다. */
+@starting-style {
+  .yc-panel:not([data-resumed]) {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+/* 머리줄(z 20)의 펼침 목록(알림 · 세계 시각 · Beds24 · 손님 검색)이 열려 있는 동안은 머리줄 아래로 — 목록이 패널 위에 온다. */
+.yc-panel[data-under] {
+  z-index: 19;
+}
+.yc-panel[data-closing] {
+  opacity: 0;
+  transform: translateX(12px);
+  transition-duration: 150ms;
+}
+
+/* ── 틀 ──────────────────────────────────────────────────────────────────── */
+
+.yc {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.yc-side,
+.yc-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.yc-main {
+  flex: 1 1 auto;
+}
+.yc-side {
+  background: var(--yc-side);
+}
+
+.yc[data-surface="admin"] .yc-main {
+  flex: 0 0 400px;
+  width: 400px;
+}
+.yc[data-surface="admin"] .yc-side {
+  display: none;
+  flex: 0 0 264px;
+  width: 264px;
+}
+.yc[data-surface="admin"][data-list] .yc-side {
+  display: flex;
+}
+/* 목록이 옆에 보이는 동안의 목록 너비 — 알림(토스트)을 대화 칸 가운데에 띄울 때 쓴다. */
+.yc[data-surface="admin"][data-list] {
+  --yc-side-w: 264px;
+}
+.yc[data-surface="admin"] .yc-only-phone {
+  display: none;
+}
+
+/* 폰: 한 번에 한 칸. */
+.yc[data-surface="mobile"] .yc-side {
+  flex: 1 1 auto;
+  background: var(--surface);
+}
+.yc[data-surface="mobile"][data-pane="chat"] .yc-side,
+.yc[data-surface="mobile"][data-pane="list"] .yc-main {
+  display: none;
+}
+/* 폴드 · 태블릿: 목록과 대화를 나란히. */
+@media (min-width: 600px) {
+  .yc[data-surface="mobile"][data-pane] .yc-side {
+    display: flex;
+    flex: 0 0 272px;
+    width: 272px;
+    background: var(--yc-side);
+  }
+  .yc[data-surface="mobile"][data-pane] .yc-main {
+    display: flex;
+  }
+  .yc[data-surface="mobile"][data-pane] {
+    --yc-side-w: 272px;
+  }
+  .yc[data-surface="mobile"] .yc-only-phone,
+  .yc[data-surface="mobile"] .yc-list-toggle {
+    display: none;
+  }
+}
+@media (min-width: 1000px) and (min-height: 600px) {
+  .yc[data-surface="mobile"][data-pane] .yc-side {
+    flex-basis: 300px;
+    width: 300px;
+  }
+  .yc[data-surface="mobile"][data-pane] {
+    --yc-side-w: 300px;
+  }
+}
+
+/* ── 머리줄 ──────────────────────────────────────────────────────────────── */
+
+.yc-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px 8px 4px 8px;
+  border-bottom: 0.5px solid var(--separator);
+}
+.yc[data-surface="mobile"] .yc-head {
+  padding-top: 0;
+  touch-action: none;
+}
+.yc-head--side {
+  padding-left: 16px;
+}
+.yc-head__yura {
+  flex: none;
+  margin: 0 6px 0 4px;
+}
+.yc-head__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yc-icon-btn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  transition: background-color 150ms ease;
+}
+.yc[data-surface="admin"] .yc-icon-btn,
+.yc-menu .yc-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.yc-icon-btn[aria-expanded="true"] {
+  background: var(--yc-hover);
+  color: var(--foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  .yc-icon-btn:hover {
+    background: var(--yc-hover);
+    color: var(--foreground);
+  }
+}
+
+.yc :focus-visible,
+.yc-menu :focus-visible,
+.yc-confirm :focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* ── 단추 ────────────────────────────────────────────────────────────────── */
+
+.yc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--yc-hover);
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+.yc-btn:disabled {
+  opacity: 0.5;
+}
+.yc-btn--danger {
+  background: var(--destructive);
+  color: #fff;
+}
+
+/* ── 대화 ────────────────────────────────────────────────────────────────── */
+
+.yc-thread {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.yc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.yc[data-surface="mobile"] .yc-scroll,
+.yc[data-surface="mobile"] .yc-list__scroll {
+  scrollbar-width: none;
+}
+.yc[data-surface="mobile"] .yc-scroll::-webkit-scrollbar,
+.yc[data-surface="mobile"] .yc-list__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.yc-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 16px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+.yc-msgs {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 680px;
+  margin: 0 auto;
+}
+.yc-older {
+  display: flex;
+  justify-content: center;
+}
+.yc-msg {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.yc-msg--user {
+  align-items: flex-end;
+}
+.yc-bubble {
+  max-width: 86%;
+  padding: 9px 14px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--primary-tint);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.yc-msg[data-pending] .yc-bubble {
+  opacity: 0.72;
+}
+.yc-answer {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 새로 생긴 말만 살짝 올라온다(다시 열어 본 대화는 그대로 있다). */
+.yc-msg[data-pending],
+.yc-msg[aria-busy="true"] {
+  animation: yc-rise 220ms var(--yc-ease) both;
+}
+@keyframes yc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.yc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.yc-answer + .yc-status {
+  margin-top: 8px;
+}
+
+.yc-ungrounded {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--yc-hover);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-wrap: pretty;
+}
+
+.yc-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+/* 긴 근거는 줄 너비 안에서 말줄임 — 칸(li)이 내용만큼 늘어나지 않게 막아야 칩의 max-width 가 먹는다. */
+.yc-evidence > li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.yc-chip {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  color: var(--foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease;
+}
+/* 눌리는 자리는 보이는 것보다 넉넉하게(위아래 6px). */
+a.yc-chip {
+  position: relative;
+}
+a.yc-chip::after {
+  position: absolute;
+  inset: -6px 0;
+  content: "";
+}
+.yc-chip svg {
+  flex: none;
+  color: var(--primary);
+}
+.yc-chip__kind {
+  flex: none;
+  color: var(--primary);
+  font-weight: 600;
+}
+.yc-chip[data-static] .yc-chip__kind {
+  color: var(--muted-foreground);
+}
+.yc-chip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  a.yc-chip:hover {
+    background: var(--primary-tint);
+  }
+}
+
+/* ── 첫 화면 ─────────────────────────────────────────────────────────────── */
+
+.yc-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 24px 4px 8px;
+  text-align: center;
+}
+.yc-intro__title {
+  margin-top: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.yc-intro__sub {
+  margin-top: 6px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.yc-suggest {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+  margin-top: 20px;
+}
+.yc-suggest__btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  font-size: 14px;
+  text-align: left;
+  text-wrap: pretty;
+  transition: background-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .yc-suggest__btn:hover {
+    background: var(--primary-tint);
+  }
+}
+
+/* ── 막힘 · 입력 ─────────────────────────────────────────────────────────── */
+
+.yc-block {
+  flex: none;
+  margin: 0 12px 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--destructive-bg);
+  color: var(--destructive);
+  font-size: 13.5px;
+  text-wrap: pretty;
+  animation: yc-rise 200ms var(--yc-ease) both;
+}
+.yc-block[data-deny] {
+  background: var(--yc-hover);
+  color: var(--foreground);
+}
+.yc-block b {
+  display: block;
+  font-weight: 650;
+}
+.yc-block__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 2px;
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.yc-composer {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 5px 5px 5px 14px;
+  border-radius: 22px;
+  background: var(--yc-side);
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  transition: box-shadow 150ms ease;
+}
+.yc[data-surface="mobile"] .yc-composer {
+  margin-bottom: 4px;
+}
+.yc-composer:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.yc-composer[data-locked] {
+  opacity: 0.55;
+}
+.yc-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 132px;
+  padding: 8px 0;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  /* iOS 는 16px 보다 작은 입력 칸에 초점이 가면 화면을 키운다. */
+  font-size: 16px;
+  line-height: 1.4;
+  outline: none;
+}
+.yc .yc-input:focus-visible {
+  outline: none;
+}
+.yc[data-surface="admin"] .yc-input {
+  font-size: 14.5px;
+}
+.yc-input::placeholder {
+  color: var(--muted-foreground);
+}
+.yc-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  transition:
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+/* 보이는 것은 36px, 눌리는 자리는 44px. */
+.yc-send {
+  position: relative;
+}
+.yc-send::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+.yc-send:disabled {
+  background: color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+.yc-send[data-stop] {
+  background: var(--foreground);
+}
+
+/* ── 목록 ────────────────────────────────────────────────────────────────── */
+
+.yc-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.yc-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 6px;
+  padding: 0 4px 0 12px;
+  border-radius: 12px;
+  background: var(--yc-hover);
+  color: var(--muted-foreground);
+}
+.yc-search:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.yc-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 16px;
+  outline: none;
+}
+.yc .yc-search__input:focus-visible {
+  outline: none;
+}
+.yc[data-surface="admin"] .yc-search__input {
+  height: 36px;
+  font-size: 14px;
+}
+.yc-search__input::-webkit-search-cancel-button {
+  display: none;
+}
+.yc-search__clear {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.yc-search__clear svg {
+  width: 16px;
+  height: 16px;
+}
+.yc-list__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 12px;
+}
+.yc-list__sec {
+  padding: 12px 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.yc-list__note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: pretty;
+}
+.yc-list__more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0 2px;
+}
+.yc-list__nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+.yc-list__nav span {
+  flex: 1 1 auto;
+}
+.yc-list__nav[data-back] {
+  gap: 4px;
+  margin-top: 0;
+}
+.yc-list__nav[data-back] svg {
+  transform: rotate(180deg);
+}
+.yc-scroll > .yc-list__nav {
+  width: auto;
+  margin: -6px 0 6px -8px;
+  padding-right: 12px;
+}
+
+.yc-rows[data-stale] {
+  opacity: 0.6;
+  transition: opacity 150ms ease;
+}
+.yc-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  transition: background-color 150ms ease;
+}
+.yc-row[data-selected] {
+  background: var(--primary-tint);
+}
+.yc-row__open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 7px 0 7px 8px;
+  border-radius: 12px;
+  text-align: left;
+}
+.yc-row__title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.yc-row__star {
+  display: inline-grid;
+  flex: none;
+  color: var(--primary);
+}
+.yc-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.yc-row__snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.yc-row__snippet mark {
+  border-radius: 3px;
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 600;
+}
+.yc-row[data-selected] .yc-row__snippet mark {
+  background: transparent;
+}
+.yc-row__when {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.yc-row__more {
+  align-self: center;
+}
+@media (hover: hover) and (pointer: fine) {
+  .yc-row:not([data-selected], [data-renaming]):hover,
+  .yc-list__nav:hover {
+    background: var(--yc-hover);
+  }
+}
+
+.yc-rename {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 4px 0 8px;
+}
+.yc-rename__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+  color: var(--foreground);
+  font-size: 16px;
+  outline: none;
+}
+.yc .yc-rename__input:focus-visible {
+  outline: none;
+}
+.yc[data-surface="admin"] .yc-rename__input {
+  font-size: 14px;
+}
+.yc-rename__save {
+  flex: none;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* ── 기억 ────────────────────────────────────────────────────────────────── */
+
+.yc-memory {
+  max-width: 680px;
+  margin: 0 auto;
+}
+.yc-memory__intro {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.yc-memory__off {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--yc-hover);
+  font-size: 13.5px;
+  text-wrap: pretty;
+}
+.yc-memories {
+  margin-top: 8px;
+}
+.yc-mem {
+  padding: 14px 0 6px;
+  border-bottom: 0.5px solid var(--separator);
+}
+.yc-mem:last-child {
+  border-bottom: 0;
+}
+.yc-mem__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.yc-mem__from {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.yc-mem__when {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.yc-mem__text {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 14.5px;
+}
+.yc-mem__delete {
+  min-height: 40px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: var(--destructive);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+/* ── ⋯ 메뉴(<body> 로 나간다) ────────────────────────────────────────────── */
+
+.yc-menu {
+  position: fixed;
+  z-index: 130;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 0.5px rgba(15, 23, 42, 0.1),
+    0 4px 10px rgba(15, 23, 42, 0.06),
+    0 16px 40px -12px rgba(15, 23, 42, 0.24);
+  color: var(--foreground);
+  transform-origin: top right;
+  animation: yc-pop 160ms var(--yc-ease) both;
+}
+.yc-menu[data-up] {
+  transform-origin: bottom right;
+}
+@keyframes yc-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+/* 바깥 14 = 안 8 + 여백 6 */
+.yc-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14.5px;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.yc-menu__item[data-danger] {
+  color: var(--destructive);
+}
+.yc-menu__item:focus-visible {
+  background: var(--yc-hover);
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .yc-menu__item:hover {
+    background: var(--yc-hover);
+  }
+}
+
+/* ── 가운데 확인 창 ──────────────────────────────────────────────────────── */
+
+.yc-confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(2, 6, 23, 0.45);
+  animation: yc-fade 200ms ease-out both;
+}
+.yc-confirm__card {
+  width: min(340px, 100%);
+  padding: 22px 20px 16px;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 30px 80px -30px rgba(2, 6, 23, 0.6);
+  animation: yc-pop 200ms var(--yc-ease) both;
+}
+.yc-confirm__title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.yc-confirm__body {
+  margin-top: 6px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.yc-confirm__row {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+.yc-confirm__row .yc-btn {
+  flex: 1 1 0;
+  min-height: 46px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+@keyframes yc-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── 알림 ────────────────────────────────────────────────────────────────── */
+
+/* 입력 줄 위 8px 에 띄운다 — 입력 줄은 글이 길어지면 커지므로(최대 다섯 줄쯤) 그 높이를 받아 쓴다(yura-chat-thread.tsx).
+   받는 높이에는 입력 줄 아래 여백이 안 들어 있어 따로 더한다(모바일 4px · 대시보드 12px). 목록이 옆에 보이면 대화 칸 가운데에 온다. */
+.yc-toast-slot {
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--yc-composer-h, 64px) + 4px + 8px);
+  left: calc(var(--yc-side-w, 0px) + 12px);
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.yc[data-surface="admin"] .yc-toast-slot {
+  bottom: calc(var(--yc-composer-h, 64px) + 12px + 8px);
+}
+.yc-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 6px 0 16px;
+  border-radius: 14px;
+  background: #1c1b22;
+  color: #fff;
+  box-shadow: 0 10px 30px -10px rgba(2, 6, 23, 0.5);
+  font-size: 14px;
+  pointer-events: auto;
+  /* 등장 · 퇴장은 공용 토스트 모션(.toast-pop + useToastMotion)이 맡는다. */
+}
+.yc-toast > span {
+  padding-right: 10px;
+}
+.yc-toast__action {
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: #cdbdff;
+  font-weight: 650;
+}
+
+/* ── 마우스를 올렸을 때(대시보드 · 마우스 달린 태블릿) ───────────────────── */
+
+@media (hover: hover) and (pointer: fine) {
+  .yc-btn:hover:not(:disabled),
+  .yc-mem__delete:hover,
+  .yc-rename__save:hover,
+  .yc-search__clear:hover,
+  .yc-block__link:hover {
+    background-image: linear-gradient(var(--yc-hover), var(--yc-hover));
+  }
+  .yc-send:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .yc-toast__action:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* ── 움직임을 줄였을 때: 자리 이동 없이 투명도만 ─────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .yc-panel,
+  .yc-panel[data-closing] {
+    transform: none;
+    transition-property: opacity;
+  }
+  .yc-msg[data-pending],
+  .yc-msg[aria-busy="true"],
+  .yc-block,
+  .yc-menu,
+  .yc-confirm__card {
+    animation-name: yc-fade;
+  }
+}

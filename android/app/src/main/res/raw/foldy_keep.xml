@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Capacitor의 Cordova 설정 파서가 이름으로 읽는 cap sync 생성 파일. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@xml/config" />

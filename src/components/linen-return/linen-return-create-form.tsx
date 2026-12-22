@@ -71,6 +71,7 @@ export function LinenReturnCreateForm({
 }: LinenReturnCreateFormProps) {
   const isEdit = mode === "edit";
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const draftKey = linenDraftKey(mode, building, recordId);
 
@@ -165,6 +166,7 @@ export function LinenReturnCreateForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos) return;
     if (lockRef.current) return;
     setError(null);
     if (lines.length === 0) {
@@ -329,6 +331,7 @@ export function LinenReturnCreateForm({
           </div>
         ) : null}
         <AnnouncementImageUploader
+          onBusy={setPreparingPhotos}
           addImagesLabel={imgCopy.addPhotos}
           errorCountExceeded={imgCopy.errorCount}
           errorSizeExceeded={imgCopy.errorSize}
@@ -349,7 +352,7 @@ export function LinenReturnCreateForm({
       ) : null}
 
       <div className="lnw-submit">
-        <button className="ofw-submit" disabled={busy || total === 0} type="submit">
+        <button className="ofw-submit" disabled={preparingPhotos || busy || total === 0} type="submit">
           {busy ? <span className="ofw-spin" aria-hidden="true" /> : null}
           {(isEdit ? copy.wSaveN : copy.wSubmitN).replace("{n}", String(total))}
         </button>

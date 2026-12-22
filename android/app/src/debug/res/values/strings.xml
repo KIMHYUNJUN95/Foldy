@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">Foldy Dev</string>
+    <string name="title_activity_main" translatable="false">Foldy Dev</string>
+</resources>

@@ -253,7 +253,7 @@ Google 은 앱 내 WebView 의 OAuth 를 막는다(`403 disallowed_useragent`). 
   (위치 · 진동 · 공유 · 키보드 · 글자 크기 · 앱 안 브라우저 적용).
 - 규칙 2: 웹 방식 대체가 불가능한 변경이면 `MIN_NATIVE_BUILD` 를 올린다 → 그보다 낮은 빌드에는 `NativeUpdateGate` 가 「Foldy 업데이트」
   화면으로 앱 전체를 덮는다(Android = Play 스토어 버튼, iOS = App Store ID 가 생기기 전까지 안내만). **올리기 전에 그 빌드가 두 스토어에 배포돼 있어야 한다.**
-- 빌드 번호: Android `versionCode` · iOS `CURRENT_PROJECT_VERSION` 을 같은 숫자로 맞추고 스토어에 올릴 때마다 1씩 올린다. 지금 **2**(키보드 · 진동 · 공유 · 글자 크기 플러그인).
+- 빌드 번호: Android `versionCode` · iOS `CURRENT_PROJECT_VERSION` 을 같은 숫자로 맞추고 스토어에 올릴 때마다 1씩 올린다. 2026-12-22 직원 앱 Android·iOS 프로젝트는 1.0 (5)로 맞췄다. 빌드 전 루트에서 `node scripts/dev/mobile-version-check.mjs`로 확인한다. 스토어 등록 상태는 별도로 확인한다.
 
 **앱에서 끈 것 · 고정한 것**
 - **서비스 워커 끔**: 앱에서는 등록하지 않고, 예전 빌드가 남긴 것은 다음 실행 때 해제 + 캐시 삭제(`service-worker-register.tsx`). 앱은 늘 최신 배포를 띄우는데
@@ -420,3 +420,10 @@ Reason:
 ### 남은 일
 
 남은 항목 · 순서 · 담당 · 진행 상태는 **`docs/planning/17-app-release-plan.md`** 한 곳에서 관리한다(Android 포함).
+
+### Android 개발판과 배포판 분리 (2026-12-22)
+
+- 직원 개발판은 `com.harutokyo.foldy.debug` 및 `http://127.0.0.1:3000`을 쓴다. 개발 서버와 `adb reverse tcp:3000 tcp:3000`으로 연결한다. 배포판은 `npx cap sync android` 뒤 운영 주소와 HTTPS 설정을 검사한다.
+- 키오스크 개발판은 `com.harutokyo.checkin.kiosk.debug` 및 `http://127.0.0.1:3100`을 쓴다. `adb reverse tcp:3100 tcp:3100`으로 연결한다. 기기 등록·잠금 시험은 개인 기기와 분리한 에뮬레이터에서 진행한다.
+- 키오스크 배포판은 직원 앱과 별도 서명 키를 쓴다. `apps/checkin-kiosk`에서 `./gradlew -PkioskSigningFile=/절대경로/keystore.properties :app:assembleRelease :app:bundleRelease`를 실행한다. 위의 네 항목을 쓰며 storeFile은 절대 경로로 지정한다. 속성 파일이 없으면 미서명 결과물이다. 키와 비밀번호는 저장소·배포물 밖에 보관하고 별도 안전한 장소에 백업한다.
+- 두 앱 모두 `apksigner verify --print-certs`와 `jarsigner -verify`로 결과물을 확인한다. 기존 배포 이력이 있으면 등록된 업로드 인증서와 비교한 후 올린다. 기기 관리자 등록은 실제 배포판의 패키지로 한다.

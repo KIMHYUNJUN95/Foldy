@@ -2,46 +2,8 @@
 
 import { useSyncExternalStore } from "react";
 import { WifiOff } from "lucide-react";
-import { hasNativePlugin } from "@/lib/native-app";
+import { isConnected, subscribeConnectivity } from "@/lib/mobile-connectivity";
 import { cn } from "@/lib/utils";
-
-/** 앱에서 OS 가 알려 준 연결 상태(`@capacitor/network`). 모르면 null — 브라우저 값(`navigator.onLine`)을 쓴다. */
-let nativeConnected: boolean | null = null;
-
-function subscribe(onChange: () => void) {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  let disposed = false;
-  let removeNative: (() => void) | null = null;
-  // 앱에서는 OS 의 연결 상태를 믿는다(2026-10-22) — iOS WebView 의 `navigator.onLine` · online/offline 이벤트는 늦거나 틀릴 때가 있다.
-  // 플러그인이 없는 옛 앱 빌드 · 브라우저 · PWA 는 브라우저 값 그대로.
-  if (hasNativePlugin("Network")) {
-    void (async () => {
-      try {
-        const { Network } = await import("@capacitor/network");
-        const listener = await Network.addListener("networkStatusChange", (status) => {
-          nativeConnected = status.connected;
-          onChange();
-        });
-        if (disposed) {
-          void listener.remove();
-          return;
-        }
-        removeNative = () => void listener.remove();
-        nativeConnected = (await Network.getStatus()).connected;
-        onChange();
-      } catch {
-        // 실패하면 브라우저 값으로
-      }
-    })();
-  }
-  return () => {
-    disposed = true;
-    removeNative?.();
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-}
 
 /**
  * 오프라인 표시 (2026-10-22 출시 점검 D2 · N6) — 연결이 끊기면 셸 위쪽에 작은 알약이 내려온다.
@@ -52,8 +14,8 @@ function subscribe(onChange: () => void) {
  */
 export function OfflinePill({ label }: { label: string }) {
   const offline = useSyncExternalStore(
-    subscribe,
-    () => (nativeConnected === null ? !navigator.onLine : !nativeConnected),
+    subscribeConnectivity,
+    () => !isConnected(),
     () => false,
   );
   return (

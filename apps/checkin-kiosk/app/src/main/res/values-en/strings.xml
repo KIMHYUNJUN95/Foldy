@@ -118,7 +118,7 @@
     <string name="field_age">Age</string>
     <string name="field_age_hint">e.g. 32</string>
     <string name="field_contact">Contact — phone or email, one is enough</string>
-    <string name="field_contact_hint">e.g. +81-90-1234-5678</string>
+    <string name="field_contact_hint">e.g. +81 90 1234 5678</string>
     <string name="field_gender">Sex</string>
     <string name="gender_male">Male</string>
     <string name="gender_female">Female</string>
@@ -191,7 +191,7 @@
     <string name="fast_face_sub">5 seconds of your face</string>
     <string name="fast_recording">Recording</string>
     <string name="fast_face_after">Moves on to the next person by itself</string>
-    <string name="fast_review_title">All %1$d read</string>
+    <string name="fast_review_title">Scanned: %1$d</string>
     <string name="fast_review_body">Take one look. Tap a wrong line to fix it.</string>
     <string name="fast_review_warn_digits">One number doesn\'t match — tap to check</string>
     <string name="fast_review_warn_missing">Something is missing — tap to fill in</string>
@@ -205,7 +205,7 @@
     <string name="addr_latin_note">English letters only</string>
     <string name="addr_label">Home address</string>
     <string name="addr_example">e.g. 12 Main St, Apt 3, Chicago, USA</string>
-    <string name="addr_example_jp">e.g. 1-2-3 Minato-ku, Tokyo, Sample Bldg 101</string>
+    <string name="addr_example_jp">e.g. 1‑2‑3 Minato-ku, Tokyo, Sample Bldg 101</string>
     <string name="addr_same_q">Do all %1$s guests live at this address?</string>
     <string name="addr_yes_all">Yes, all the same</string>
     <string name="addr_no_some">No, someone lives elsewhere</string>

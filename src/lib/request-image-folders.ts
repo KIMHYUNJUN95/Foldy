@@ -33,3 +33,6 @@ export const REQUEST_IMAGE_FOLDERS_ALL_MEMBERS = [
 export const REQUEST_IMAGE_USER_FOLDERS = REQUEST_IMAGE_FOLDERS_ALL_MEMBERS;
 
 export type RequestImageFolder = (typeof REQUEST_IMAGE_USER_FOLDERS)[number];
+
+// 네 칸 경로의 세 번째 칸은 RLS가 UUID로 제한한다. 업무 모바일 정리 대상만 이 전용 공간에 둔다.
+export const MOBILE_TASK_UPLOAD_DIR = "017477ab-724b-482c-825e-9008c628af04";

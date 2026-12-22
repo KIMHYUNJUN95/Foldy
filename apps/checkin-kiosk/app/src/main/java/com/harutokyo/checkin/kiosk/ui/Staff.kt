@@ -158,3 +158,6 @@ private fun PinStep(pin: StaffPin?, guard: PinGuard, checkPin: suspend (String) 
     Spacer(Modifier.height(14.dp))
     OutlineButton(str(R.string.staff_close), onClick = onCancel)
 }
+
+internal fun staffExitStep(owner: Boolean, locked: Boolean) =
+    if (owner && !locked) StaffStep.Pin else StaffStep.Closed

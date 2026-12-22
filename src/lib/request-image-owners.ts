@@ -1,10 +1,16 @@
 import "server-only";
+import { MOBILE_TASK_UPLOAD_DIR } from "@/lib/request-image-folders";
 import { storagePathFromPublicUrl } from "@/lib/storage-url-guard";
 
 // request-images 파일을 그 사용자가 올렸는가(storage.objects.owner_id) — 근태 정정 · 연차 사진의 본인 확인(2026-11-27).
 // 함수: supabase/migrations/202611270002_request_image_owners.sql (service role 전용).
 
 type RpcClient = {
+  storage?: {
+    from(bucket: string): {
+      info(path: string): Promise<{ data: { createdAt: string } | null; error: unknown }>;
+    };
+  };
   rpc: (
     fn: "request_image_owners",
     args: { p_names: string[] },
@@ -48,5 +54,29 @@ export async function newRequestImagesOwnedBy(
     if (!path) return false;
     paths.push(path);
   }
-  return requestImagesOwnedBy(client, paths, userId);
+  const owned = await requestImagesOwnedBy(client, paths, userId);
+  if (owned !== true) return owned;
+
+  // 일일 정리는 48시간 이후에만 실행한다. 오래 보관된 미연결 사진이 정리와 동시에 새 기록에 연결되지 않게 한다.
+  const pending = [...new Set(paths)].filter(path => {
+    const [, folder, dir, file] = path.split("/");
+    return (folder === "task-images" || folder === "task-update-images") &&
+      dir === MOBILE_TASK_UPLOAD_DIR && file?.startsWith("mobile-v1-");
+  });
+  if (!pending.length) return true;
+  if (!client.storage) return "error";
+  try {
+    const bucket = client.storage.from("request-images");
+    for (let index = 0; index < pending.length; index += 5) {
+      const entries = await Promise.all(pending.slice(index, index + 5).map(path => bucket.info(path)));
+      for (const { data, error } of entries) {
+        if (error || !data?.createdAt) return "error";
+        const age = Date.now() - Date.parse(data.createdAt);
+        if (!Number.isFinite(age) || age < 0 || age >= 86_400_000) return false;
+      }
+    }
+    return true;
+  } catch {
+    return "error";
+  }
 }

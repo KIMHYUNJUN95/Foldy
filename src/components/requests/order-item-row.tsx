@@ -2,45 +2,13 @@
 // [쇼핑몰 검색(링크가 있으면 주소)] · 사진(n/5) · × → 펼치면 상품 링크 + 붙여넣기 · Amazon/IKEA 에서 찾기 · 메모.
 "use client";
 
-import { memo, useCallback, useId, useRef, useState } from "react";
+import { memo, useId, useState } from "react";
 import { Camera, Clipboard, ExternalLink, Search, X } from "lucide-react";
-import type { PreviewItem } from "@/components/announcements/announcement-image-uploader";
+import { usePhotoSelection, type PreviewItem } from "@/components/announcements/announcement-image-uploader";
 import type { Dictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const MAX_PHOTOS = 5;
-const PHOTO_ALLOWED_TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
-const PHOTO_MAX_BYTES = 8 * 1024 * 1024;
-const PHOTO_MAX_DIM = 1600;
-const PHOTO_COMPRESS_QUALITY = 0.75;
-
-async function compressPhoto(file: File): Promise<File> {
-  if (file.type === "image/gif") return file;
-  const bitmap = await createImageBitmap(file);
-  let { width, height } = bitmap;
-  if (width > PHOTO_MAX_DIM || height > PHOTO_MAX_DIM) {
-    if (width >= height) { height = Math.round((height * PHOTO_MAX_DIM) / width); width = PHOTO_MAX_DIM; }
-    else { width = Math.round((width * PHOTO_MAX_DIM) / height); height = PHOTO_MAX_DIM; }
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = width; canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return file;
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  const outputType = file.type === "image/png" ? "image/png" : file.type === "image/webp" ? "image/webp" : "image/jpeg";
-  return new Promise((resolve) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) { resolve(file); return; }
-        const ext = outputType.split("/")[1];
-        resolve(new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.${ext}`, { type: outputType }));
-      },
-      outputType,
-      PHOTO_COMPRESS_QUALITY,
-    );
-  });
-}
 
 export type OrderLinkDomain = "amazon" | "ikea" | "other" | null;
 
@@ -64,7 +32,7 @@ type OrderItemRowProps = {
   onPasteLink: (id: string) => Promise<void>;
   onPhotosChange: (id: string, photos: PreviewItem[]) => void;
   onRemove: (id: string) => void;
-  photos: PreviewItem[];
+  onPhotoBusy: (id: string, busy: boolean) => void;
 };
 
 /** 상품 링크의 짧은 주소(「amazon.co.jp」 · 「ikea.com/jp」). 링크가 없거나 형식이 아니면 null. */
@@ -92,53 +60,20 @@ function OrderItemRowComponent({
   onPasteLink,
   onPhotosChange,
   onRemove,
-  photos,
+  onPhotoBusy,
 }: OrderItemRowProps) {
   const [advancedOpen, setAdvancedOpen] = useState(Boolean(item.link || item.memo));
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handlePhotoChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const selected = Array.from(e.target.files ?? []);
-      e.target.value = "";
-      if (selected.length === 0) return;
-
-      const invalidType = selected.find((f) => !PHOTO_ALLOWED_TYPES.includes(f.type));
-      if (invalidType) { setPhotoError(imgCopy.errorType); return; }
-
-      if (photos.length + selected.length > MAX_PHOTOS) { setPhotoError(imgCopy.errorCount); return; }
-
-      const tooBig = selected.find((f) => f.size > PHOTO_MAX_BYTES);
-      if (tooBig) { setPhotoError(imgCopy.errorSize); return; }
-
-      setPhotoError(null);
-
-      const newItems: PreviewItem[] = await Promise.all(
-        selected.map(async (file) => {
-          const compressed = await compressPhoto(file);
-          return {
-            id: `${Date.now()}-${Math.random()}`,
-            file: compressed,
-            previewUrl: URL.createObjectURL(compressed),
-          };
-        }),
-      );
-
-      onPhotosChange(item.id, [...photos, ...newItems]);
-    },
-    [imgCopy, item.id, onPhotosChange, photos],
-  );
-
-  const removePhoto = useCallback(
-    (photoId: string) => {
-      const target = photos.find((p) => p.id === photoId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      onPhotosChange(item.id, photos.filter((p) => p.id !== photoId));
-      setPhotoError(null);
-    },
-    [item.id, onPhotosChange, photos],
-  );
+  const {
+    items: photos, error: photoError, pickInputRef: fileInputRef, handlePickChange: handlePhotoChange,
+    removeItem: removePhoto, draft, compressing,
+  } = usePhotoSelection({
+    maxImages: MAX_PHOTOS,
+    errorTypeInvalid: imgCopy.errorType,
+    errorCountExceeded: imgCopy.errorCount,
+    errorSizeExceeded: imgCopy.errorSize,
+    onChange: (next) => onPhotosChange(item.id, next),
+    onBusy: (busy) => onPhotoBusy(item.id, busy),
+  });
 
   const hasLinkWarning = item.link.trim().length > 0 && domain === null;
   const host = linkHost(item.link);
@@ -192,6 +127,8 @@ function OrderItemRowComponent({
           <span>{host ?? copy.itemAdvancedToggle}</span>
         </button>
         <button
+          data-photo-draft={draft}
+          aria-busy={compressing}
           aria-label={imgCopy.addPhotos}
           className="ofw-ib"
           disabled={photos.length >= MAX_PHOTOS}

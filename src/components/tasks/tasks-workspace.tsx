@@ -246,6 +246,15 @@ export function TasksWorkspace({
   const [view, setView] = useState<View>(initialView);
   /** 지시 탭 안의 받은/보낸 세그먼트. */
   const [instrTab, setInstrTab] = useState<"recv" | "sent">("recv");
+  useEffect(() => {
+    function resetView(event: Event) {
+      if (!(event instanceof CustomEvent) || event.detail !== "tasks") return;
+      setView("today");
+      setInstrTab("recv");
+    }
+    window.addEventListener("foldy:tab-retap", resetView);
+    return () => window.removeEventListener("foldy:tab-retap", resetView);
+  }, []);
   /**
    * 완료 토글의 낙관적 반영 — **일회성과 반복이 같은 방식을 쓴다.**
    *

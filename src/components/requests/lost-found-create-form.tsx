@@ -57,6 +57,7 @@ export function LostFoundCreateForm({
 
   const [retryForm, setRetryForm] = useState<FormData | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [selectedBuilding, setSelectedBuilding] = useState(inferredInitialBuilding);
   const [selectedRoom, setSelectedRoom] = useState(inferredInitialRoom);
@@ -89,6 +90,7 @@ export function LostFoundCreateForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos) return;
     setValidationError(null);
 
     if (!selectedBuilding) {
@@ -227,6 +229,7 @@ export function LostFoundCreateForm({
               <textarea className="ofw-nf__in ofw-ta" name="memo" placeholder={copy.memoPlaceholder} rows={2} />
             </label>
             <AnnouncementImageUploader
+              onBusy={setPreparingPhotos}
               addImagesLabel={imgCopy.addPhotos}
               errorCountExceeded={imgCopy.errorCount}
               errorSizeExceeded={imgCopy.errorSize}
@@ -246,7 +249,7 @@ export function LostFoundCreateForm({
           ) : null}
 
           <RequesterLine label={copy.wFrom} name={reporterName} />
-          <button className="ofw-submit" disabled={isPending} type="submit">
+          <button className="ofw-submit" disabled={preparingPhotos || isPending} type="submit">
             {copy.wSubmit}
           </button>
         </div>

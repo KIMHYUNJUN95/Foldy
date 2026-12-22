@@ -2,7 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { PreviewItem } from "@/components/announcements/announcement-image-uploader";
-import type { RequestImageFolder } from "@/lib/request-image-folders";
+import { MOBILE_TASK_UPLOAD_DIR, type RequestImageFolder } from "@/lib/request-image-folders";
 import { requireStoragePublicObjectUrl } from "@/lib/storage-public-url";
 
 const BUCKET = "request-images";
@@ -24,6 +24,7 @@ export async function uploadRequestImages(params: {
   organizationId: string;
   requestId: string;
   requestType: RequestImageType;
+  mobileTaskUpload?: boolean;
 }) {
   const { items, organizationId, requestId, requestType } = params;
   const supabase = getSupabaseBrowserClient();
@@ -32,7 +33,9 @@ export async function uploadRequestImages(params: {
 
   for (const item of items) {
     const ext = getFileExtension(item.file);
-    const path = `${organizationId}/${requestType}/${requestId}/${crypto.randomUUID()}.${ext}`;
+    const task = params.mobileTaskUpload && (requestType === "task-images" || requestType === "task-update-images");
+    const dir = task ? MOBILE_TASK_UPLOAD_DIR : requestId;
+    const path = `${organizationId}/${requestType}/${dir}/${task ? "mobile-v1-" : ""}${crypto.randomUUID()}.${ext}`;
     const url = publicUrlOf(path); // 올리기 전에 — 기준 주소가 없으면 올리지 않고 실패(PMS 0-F)
 
     const { error } = await supabase.storage

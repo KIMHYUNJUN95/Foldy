@@ -20,11 +20,13 @@ object Kiosk {
 
     fun isLocked(context: Context): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        return manager.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        return manager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_LOCKED
     }
 
     fun lock(activity: Activity) {
-        if (!isDeviceOwner(activity) || isLocked(activity)) return
+        // 일반 화면 고정은 완전 잠금으로 표시하지 않는다. 이미 관리 정책으로
+        // 잠긴 앱도 재부팅 뒤 홈 연결과 허용 목록은 다시 확인한다.
+        if (!isDeviceOwner(activity)) return
         val dpm = dpm(activity)
         val admin = admin(activity)
         dpm.setLockTaskPackages(admin, arrayOf(activity.packageName))
@@ -38,7 +40,10 @@ object Kiosk {
             },
             ComponentName(activity, MainActivity::class.java),
         )
-        activity.startLockTask()
+        val manager = activity.getSystemService(ActivityManager::class.java) ?: return
+        if (manager.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE &&
+            dpm.isLockTaskPermitted(activity.packageName)
+        ) activity.startLockTask()
     }
 
     /** 직원 메뉴 「잠금 풀기」 — 설정 앱 · 재시작이 필요할 때. 다시 잠그거나 앱을 다시 열면 잠긴다. */

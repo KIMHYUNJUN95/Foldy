@@ -118,7 +118,7 @@
     <string name="field_age">年龄</string>
     <string name="field_age_hint">例: 32</string>
     <string name="field_contact">联系方式（电话或邮箱，填一个即可）</string>
-    <string name="field_contact_hint">例: +81-90-1234-5678</string>
+    <string name="field_contact_hint">例: +81 90 1234 5678</string>
     <string name="field_gender">性别</string>
     <string name="gender_male">男</string>
     <string name="gender_female">女</string>
@@ -205,7 +205,7 @@
     <string name="addr_latin_note">仅限英文字母</string>
     <string name="addr_label">家庭住址</string>
     <string name="addr_example">例如: 12 Main St, Apt 3, Chicago, USA</string>
-    <string name="addr_example_jp">例如: 東京都港区1-2-3 ○○ビル 101</string>
+    <string name="addr_example_jp">例如: 東京都港区1‑2‑3 ○○ビル 101</string>
     <string name="addr_same_q">%1$s位客人都住在这个地址吗？</string>
     <string name="addr_yes_all">是的，全部相同</string>
     <string name="addr_no_some">不是，有人地址不同</string>

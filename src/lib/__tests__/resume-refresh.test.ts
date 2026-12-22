@@ -216,3 +216,74 @@ it("짧은 복귀에서도 같은 갱신 함수만 묶고 다른 라우터는 �
   expect(other).toHaveBeenCalledOnce();
   subs.forEach(sub => sub.dispose());
 });
+
+function network(onLine: boolean) {
+  vi.stubGlobal("navigator", { onLine });
+  window.dispatchEvent(new Event(onLine ? "online" : "offline"));
+}
+
+it("오프라인 복귀 뒤 재연결과 실시간 조회를 합치고 사진 초안을 지킨다", () => {
+  const live = createResumeLiveScheduler(state);
+  doc.photoDraft = true;
+  network(false);
+  resume();
+  expect(pending).not.toHaveBeenCalled();
+  network(true);
+  live.onReconnect();
+  network(true);
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(state.reload).not.toHaveBeenCalled();
+  live.dispose();
+});
+
+it("숨은 동안 연결이 회복되면 보일 때 한 번만 읽는다", () => {
+  visibility("hidden");
+  network(false);
+  network(true);
+  vi.advanceTimersByTime(300_000);
+  expect(state.refresh).not.toHaveBeenCalled();
+  visibility("visible");
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(pending).not.toHaveBeenCalled();
+});
+
+it("재연결 직후 잠깐 숨겼으면 대기 중이던 조회를 다음 복귀로 넘긴다", () => {
+  network(false);
+  network(true);
+  resume(1_000);
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledOnce();
+});
+
+const nativeStatus = vi.hoisted(() => ({
+  emit: (_status: { connected: boolean }) => { void _status; },
+  remove: vi.fn(async () => {}),
+}));
+vi.mock("@capacitor/network", () => ({
+  Network: {
+    async addListener(_event: string, handler: typeof nativeStatus.emit) {
+      nativeStatus.emit = handler;
+      return { remove: nativeStatus.remove };
+    },
+    getStatus: async () => ({ connected: false }),
+  },
+}));
+
+it("WebView의 offline 상태가 늦게 풀려도 OS 재연결을 한 번 처리한다", async () => {
+  state.cleanup();
+  Object.assign(window, { Capacitor: { isNativePlatform: () => true, isPluginAvailable: () => true } });
+  network(false);
+  ResumeRefresh();
+  await vi.dynamicImportSettled();
+  resume();
+  nativeStatus.emit({ connected: true });
+  nativeStatus.emit({ connected: true });
+  network(true);
+  vi.advanceTimersByTime(700);
+  expect(state.refresh).toHaveBeenCalledOnce();
+  expect(state.reload).not.toHaveBeenCalled();
+  state.cleanup();
+  expect(nativeStatus.remove).toHaveBeenCalledOnce();
+});

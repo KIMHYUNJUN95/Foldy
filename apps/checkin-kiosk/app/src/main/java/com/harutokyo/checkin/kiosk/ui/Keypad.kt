@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,12 +21,12 @@ import androidx.compose.ui.unit.sp
 
 /** 숫자 칸(등록 코드 · 직원 PIN). 숫자만 받아 시스템 키보드를 띄우지 않는다. */
 @Composable
-fun Digits(value: String, length: Int, masked: Boolean = false) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+fun Digits(value: String, length: Int, masked: Boolean = false, compact: Boolean = false) {
+    Row(Modifier.widthIn(max = (length * 66 - 10).dp), horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)) {
         repeat(length) { index ->
             val char = value.getOrNull(index)
             Box(
-                Modifier.sizeIn(minWidth = 56.dp, minHeight = 72.dp).background(if (char != null) G.Surface else G.Bg, Radius),
+                Modifier.weight(1f).sizeIn(minHeight = if (compact) 48.dp else 72.dp).background(if (char != null) G.Surface else G.Bg, Radius),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -34,7 +36,7 @@ fun Digits(value: String, length: Int, masked: Boolean = false) {
                         else -> char.toString()
                     },
                     color = if (char == null) G.LineStrong else G.Text,
-                    fontSize = if (masked) 20.sp else 34.sp,
+                    fontSize = if (masked) 20.sp else if (compact) 24.sp else 34.sp,
                     fontWeight = FontWeight.Medium,
                 )
             }
@@ -44,18 +46,18 @@ fun Digits(value: String, length: Int, masked: Boolean = false) {
 
 /** 3×4 숫자판. ⌫ 은 한 글자 지우기. */
 @Composable
-fun Keypad(onDigit: (Char) -> Unit, onDelete: () -> Unit) {
+fun Keypad(keyHeight: Dp = 84.dp, onDigit: (Char) -> Unit, onDelete: () -> Unit) {
     val rows = listOf("123", "456", "789", " 0<")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         for (row in rows) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.widthIn(max = 384.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (key in row) {
                     if (key == ' ') {
-                        Box(Modifier.size(120.dp, 84.dp))
+                        Box(Modifier.weight(1f).height(keyHeight))
                         continue
                     }
                     Box(
-                        Modifier.size(120.dp, 84.dp).background(G.Surface, Radius)
+                        Modifier.weight(1f).height(keyHeight).background(G.Surface, Radius)
                             .clickable(role = Role.Button) { if (key == '<') onDelete() else onDigit(key) },
                         contentAlignment = Alignment.Center,
                     ) {

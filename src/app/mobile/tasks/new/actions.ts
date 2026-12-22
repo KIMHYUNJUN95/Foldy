@@ -209,7 +209,15 @@ export async function createTask(formData: FormData) {
 
   if (!result.ok) {
     if (result.error === "project_not_found") redirect("/mobile/tasks?view=projects");
-    redirect(`/mobile/tasks/new?error=${result.error}`);
+    const retry = new URLSearchParams({ error: result.error });
+    const project = cleanText(formData.get("projectId"));
+    const section = cleanText(formData.get("sectionId"));
+    const seed = cleanText(formData.get("draftSeed"));
+    if (/^[a-f0-9]{64}$/.test(seed)) retry.set("seed", seed);
+    if (project) retry.set("project", project);
+    if (project && section) retry.set("section", section);
+    if (cleanText(formData.get("draftDirective") ?? formData.get("directive")) === "1") retry.set("directive", "1");
+    redirect(`/mobile/tasks/new?${retry}`);
   }
   // 프로젝트 할 일은 프로젝트 상세로, 일반 할 일은 새 할 일을 연다.
   if (result.projectId) {

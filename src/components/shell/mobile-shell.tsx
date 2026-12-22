@@ -283,16 +283,6 @@ export function MobileShell({
   const [isReadyToRefresh, setReadyToRefresh] = useState(false);
   const [isRefreshPending, startRefreshTransition] = useTransition();
   const router = useRouter();
-  /**
-   * 하단 탭 재탭 리셋용 리마운트 키.
-   *
-   * 화면 안쪽 상태(내부 탭·검색어·필터·선택 모드)는 전부 각 화면 컴포넌트의 로컬 state 라 같은
-   * URL 로 다시 와도 라우팅으로는 풀리지 않는다. 화면마다 리스너를 다는 대신 **콘텐츠 서브트리를
-   * 통째로 리마운트**해 모든 탭이 별도 배선 없이 초기화되게 한다(2026-08-03).
-   *
-   * 서버 컴포넌트 결과는 이미 element 로 넘어와 있어 리마운트해도 재요청이 일어나지 않는다.
-   */
-  const [contentKey, setContentKey] = useState(0);
   const pathname = usePathname();
   // 하이드레이션 중이면 true — 서버와 같은 「움직임 없음」으로 첫 그림을 맞춘다(`consumeScreenEntrance` 머리말).
   const hydrating = useSyncExternalStore(noopSubscribe, hydratingOnClient, hydratingOnServer);
@@ -392,7 +382,7 @@ export function MobileShell({
       timers.forEach(clearTimeout);
       io?.disconnect();
     };
-  }, [pathname, contentKey]);
+  }, [pathname]);
 
   // 사용자 맞춤 하단 탭(가운데 "추가" 편집 시트로 바꾼다).
   const initialNavIds = resolveBottomNavItems(session?.user.bottomNavTabs).map(
@@ -904,7 +894,8 @@ export function MobileShell({
           }
 
           el?.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
-          setContentKey((k) => k + 1);
+          // 전체 화면을 다시 만들면 입력하던 글과 첨부가 사라진다. 필요한 화면만 보기 상태를 되돌린다.
+          window.dispatchEvent(new CustomEvent("foldy:tab-retap", { detail: item.id }));
         }}
       >
         <span className="ico">
@@ -1234,7 +1225,6 @@ export function MobileShell({
                 <div
                   className={cn(wide ? undefined : cn("fold:mx-auto fold:max-w-[760px]", split && "tablet:max-w-none"), entranceClass)}
                   data-shell-column=""
-                  key={contentKey}
                   // 끝나면 클래스를 뗀다 — `animation-fill-mode: both` 가 남기는 transform 이 이 칸을 `position: fixed` 자손의
                   // 기준 상자로 만든다(스와이프 뒤로가기 · 시트 · 고정 막대).
                   onAnimationEnd={(event) => {

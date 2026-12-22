@@ -118,7 +118,7 @@
     <string name="field_age">나이</string>
     <string name="field_age_hint">예: 32</string>
     <string name="field_contact">연락처 — 전화나 이메일 하나</string>
-    <string name="field_contact_hint">예: +81-90-1234-5678</string>
+    <string name="field_contact_hint">예: +81 90 1234 5678</string>
     <string name="field_gender">성별</string>
     <string name="gender_male">남</string>
     <string name="gender_female">여</string>
@@ -205,7 +205,7 @@
     <string name="addr_latin_note">영어 글자만 입력돼요</string>
     <string name="addr_label">집 주소</string>
     <string name="addr_example">예: 12 Main St, Apt 3, Chicago, USA</string>
-    <string name="addr_example_jp">예: Tokyo-to Minato-ku 1-2-3, ABC Bldg 101</string>
+    <string name="addr_example_jp">예: Tokyo-to Minato-ku 1‑2‑3, ABC Bldg 101</string>
     <string name="addr_same_q">%1$s 모두 이 주소에 사시나요?</string>
     <string name="addr_yes_all">네, 모두 같아요</string>
     <string name="addr_no_some">아니요, 다른 분이 있어요</string>

@@ -56,6 +56,7 @@ export function LostFoundLinkedForm({
   roomCatalog,
 }: LostFoundLinkedFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [itemName, setItemName] = useState("");
   const [memo, setMemo] = useState("");
@@ -75,6 +76,7 @@ export function LostFoundLinkedForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos) return;
 
     if (!defaultBuilding) {
       setValidationError(copy.errors.missing_building);
@@ -199,6 +201,7 @@ export function LostFoundLinkedForm({
           <SectionLabel index={3}>{copy.form.sectionPhotos}</SectionLabel>
           <div className={PANEL_CLASS}>
             <AnnouncementImageUploader
+              onBusy={setPreparingPhotos}
               addImagesLabel={imgCopy.addPhotos}
               errorCountExceeded={imgCopy.errorCount}
               errorSizeExceeded={imgCopy.errorSize}
@@ -230,7 +233,7 @@ export function LostFoundLinkedForm({
 
         <Button
           className="h-[52px] w-full rounded-[14px] bg-primary text-base font-semibold text-white hover:bg-[var(--primary-hover)]"
-          disabled={isPending}
+          disabled={preparingPhotos || isPending}
           type="submit"
         >
           <Package className="mr-2 size-5" aria-hidden="true" />

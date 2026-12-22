@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Permissions -->
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 출퇴근 QR 스캔 · 사진 첨부(카메라), 출퇴근 인증 순간의 위치. 웹(getUserMedia · Geolocation)이 요청하면
+         Capacitor 의 WebChromeClient 가 런타임 권한을 묻는다 (2026-10-06). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <!-- 백업 끔(2026-10-09): 앱 데이터에는 WebView 로그인 쿠키가 있다. 클라우드 백업 · 기기 이전으로 다른 기기에 로그인 상태가 복원되지 않게
          allowBackup=false(Android 11 이하) + dataExtractionRules(12 이상, 클라우드 · 기기 이전 모두 제외). 새 기기에서는 다시 로그인한다. -->
@@ -8,6 +24,7 @@
          targetSdk 36 은 기본값이 켜짐이지만 명시해 둔다. -->
 
     <application
+        tools:targetApi="33"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -37,7 +54,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.harutokyo.foldy" />
+                <data android:scheme="${applicationId}" />
             </intent-filter>
 
             <!-- 앱 아이콘 꾹 누르기 메뉴(2026-10-22) — res/xml/shortcuts.xml. -->
@@ -57,17 +74,4 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
-
-    <!-- Permissions -->
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 출퇴근 QR 스캔 · 사진 첨부(카메라), 출퇴근 인증 순간의 위치. 웹(getUserMedia · Geolocation)이 요청하면
-         Capacitor 의 WebChromeClient 가 런타임 권한을 묻는다 (2026-10-06). -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 </manifest>

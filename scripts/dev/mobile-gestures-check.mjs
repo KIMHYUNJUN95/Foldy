@@ -244,6 +244,22 @@ try {
       await p.setViewportSize({width,height:844});
     }
     await loadShell();
+    await p.evaluate(() => {
+      const tab = document.querySelector(".tabbar__item.is-active");
+      const old = location.href;
+      history.replaceState(null, "", tab.href);
+      const column = document.querySelector("[data-shell-column]");
+      const draft = document.createElement("textarea");
+      draft.value = "draft";
+      column.append(draft);
+      window.addEventListener("foldy:tab-retap", e => { window.retap = e.detail; }, {once:true});
+      tab.click();
+      history.replaceState(null, "", old);
+    });
+    await wait(100);
+    assert.equal(await p.evaluate(() => window.retap), "home");
+    assert.equal(await p.locator("[data-shell-column] textarea").inputValue({timeout:1000}), "draft");
+    await p.locator("[data-shell-column] textarea").evaluate(el => el.remove());
     await c.send("Emulation.setCPUThrottlingRate", { rate });
     const touch = (type, x, y) =>
       c.send("Input.dispatchTouchEvent", { type: "touch" + type, touchPoints: x ? [{ x, y }] : [] });

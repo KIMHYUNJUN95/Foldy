@@ -16,7 +16,8 @@ import { ContextLinkSection, type LinkedContext } from "@/components/tasks/conte
 import { ContextPickerSheet } from "@/components/tasks/context-picker-sheet";
 import type { Dictionary } from "@/lib/i18n";
 import type { ShareableUser } from "@/lib/tasks";
-import { browserSessionStorage, readOrgItem, removeOrgItem, writeOrgItem } from "@/lib/org-storage";
+import { readTaskDraft, storeTaskDraft, taskDraftName } from "@/lib/task-mobile-draft";
+import { taskFeedback } from "@/lib/task-feedback";
 import { cn } from "@/lib/utils";
 import "./tasks-white.css";
 
@@ -69,6 +70,7 @@ export function TaskCreateForm({
   defaultDate,
   defaultDirective = false,
   defaultTitle,
+  draftSeed = "",
   headerTitle,
   imgCopy,
   initial,
@@ -77,6 +79,8 @@ export function TaskCreateForm({
   maxImages = 5,
   mode = "create",
   organizationId,
+  userId,
+  expectedUpdatedAt = "",
   projectId,
   sectionId,
   serverError,
@@ -93,6 +97,7 @@ export function TaskCreateForm({
   // 빠른 추가(Quick Add)에서 넘어온 미리 채운 제목(생성 모드만). 캘린더 날짜 미리 채우기(`defaultDate`)가
   // 계속 동작하도록 `initial` 과 따로 둔다.
   defaultTitle?: string;
+  draftSeed?: string;
   headerTitle: string;
   imgCopy: Dictionary["requestImages"];
   initial?: TaskInitial;
@@ -102,6 +107,8 @@ export function TaskCreateForm({
   maxImages?: number;
   mode?: "create" | "edit";
   organizationId: string;
+  userId: string;
+  expectedUpdatedAt?: string;
   /** 설정되면 프로젝트 업무다 — project_id(+ 선택 section_id)와 함께 저장되고
    *  업무별 공유 섹션은 숨긴다(프로젝트 멤버십이 공유를 결정). */
   projectId?: string;
@@ -110,8 +117,15 @@ export function TaskCreateForm({
   taskId?: string;
   users: ShareableUser[];
 }) {
+  const feedback = taskFeedback(locale);
+  const [selectionError, setSelectionError] = useState(false);
+  const [hasFiles, setHasFiles] = useState(false);
+  const [reattach, setReattach] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [version] = useState(expectedUpdatedAt);
   const isEdit = mode === "edit";
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
 
   // 단일 날짜 모델(A안, 2026-07-24): 폼은 날짜를 하나만 노출하고 제출 때 due_at 에 매핑한다.
@@ -153,13 +167,11 @@ export function TaskCreateForm({
   }
 
   // ── 작성 중 초안 보존 ──────────────────────────────────────
-  // "예약 보기" 를 누르면 캘린더로 이동하고(router.push) 뒤로 가기가 이
-  // 폼을 다시 마운트하므로 입력한 내용이 전부 사라진다. 작성 중인 값을 sessionStorage 에 복제해 두면
-  // 왕복(또는 실수로 나가는 경우)에도 복원된다. 저장에 성공하거나 명시적으로
-  // 목록으로 돌아갈 때 지운다. (아직 업로드하지 않은 새 사진은 File 객체라 직렬화할 수 없어서
-  // 왕복해도 복원되지 않는 유일한 필드다.)
-  // 회사마다 따로(`foldy:org:<id>:taskDraft:…`, PMS 0-B) — 회사를 바꿔도 다른 회사 초안이 붙지 않는다.
-  const draftName = `taskDraft:${mode}:${taskId ?? "new"}`;
+  const draftName = taskDraftName(userId, taskId, projectId, sectionId, defaultDirective, draftSeed);
+  const baseline = useRef<string | null>(null);
+  const changed = useRef(false);
+  const lastDraft = useRef<string | null>(null);
+  const restoring = useRef(false);
   const hydratedRef = useRef(false);
   const submittedRef = useRef(false);
   // 재진입(더블탭) 차단 전용 — `submittedRef` 는 초안 저장 억제 용도로 이미 쓰이고 있어 이름을
@@ -175,26 +187,28 @@ export function TaskCreateForm({
 
   // 저장소 오류(사생활 보호 모드 / 용량 초과)는 org-storage 가 삼킨다.
   const clearDraft = useCallback(() => {
-    removeOrgItem(browserSessionStorage(), organizationId, draftName);
-  }, [organizationId, draftName]);
+    storeTaskDraft(organizationId, draftName, version, null);
+  }, [organizationId, draftName, version]);
 
   /** 제출을 되돌릴 수 있는 상태로 — 다시 누를 수 있고 초안 저장도 다시 켜진다. */
   const unlockSubmit = useCallback(() => {
     submitLockRef.current = false;
     submittedRef.current = false;
     setIsSubmitting(false);
+    setSaving(false);
   }, []);
 
   /**
    * 서버 액션 실행. 액션은 성공 · 검증 실패 모두 `redirect()` 로 끝난다(2026-10-26 정리):
    * - `?error=` 가 붙은 리다이렉트 = 실패 → 잠금을 풀고 오류를 보여 준다. **초안은 지우지 않는다.**
-   * - 그 밖의 리다이렉트 = 성공 → 이제서야 초안을 지운다(예전엔 제출 전에 지워, 실패하면 입력이 날아갔다).
+   * - 저장 완료 주소에서만 초안을 지운다. 로그인·권한 이동은 초안을 유지한다.
    * - 리다이렉트가 아닌 throw(네트워크 등) = 실패.
    * 리다이렉트 에러는 다시 던져 Next 가 이동을 마치게 한다.
    */
   const submitAction = useCallback(
     (action: (fd: FormData) => Promise<void>, formData: FormData) => {
       submittedRef.current = true;
+      setSaving(true);
       startTransition(async () => {
         try {
           await action(formData);
@@ -206,27 +220,28 @@ export function TaskCreateForm({
             setError(copy.errors.save_failed);
             return;
           }
-          let code: string | null = null;
-          try {
-            code = new URL(target, window.location.origin).searchParams.get("error");
-          } catch {
-            code = null;
-          }
-          if (code) {
-            unlockSubmit();
-            setError(copy.errors[code] ?? copy.errors.save_failed);
-          } else {
+          const destination = new URL(target, window.location.origin);
+          const code = destination.searchParams.get("error");
+          const confirmed = isEdit
+            ? destination.pathname === `/mobile/tasks/${taskId}`
+            : projectId
+              ? destination.pathname === `/mobile/tasks/projects/${projectId}`
+              : destination.searchParams.get("created") === "1";
+          if (!code && confirmed) {
             clearDraft();
+          } else {
+            unlockSubmit();
+            if (code) setError(destination.searchParams.get("conflict") === "1" ? feedback.conflict : copy.errors[code] ?? copy.errors.save_failed);
           }
           throw e;
         }
       });
     },
-    [clearDraft, copy.errors, unlockSubmit],
+    [clearDraft, copy.errors, unlockSubmit, feedback.conflict, taskId, isEdit, projectId],
   );
 
-  const persistDraft = useCallback(() => {
-    if (typeof window === "undefined" || submittedRef.current) return;
+  const persistDraft = useCallback((force: boolean | React.FormEvent = false) => {
+    if (typeof window === "undefined" || submittedRef.current || restoring.current) return;
     const form = formRef.current;
     const titleVal = (form?.elements.namedItem("title") as HTMLInputElement | null)?.value ?? "";
     const descVal =
@@ -245,24 +260,33 @@ export function TaskCreateForm({
       linkedCtx,
       more,
       existingImgUrls,
+      reattach: reattach || preparingPhotos || selectionError || hasFiles,
     };
-    writeOrgItem(browserSessionStorage(), organizationId, draftName, JSON.stringify(draft));
-  }, [organizationId, draftName, date, time, duration, priority, repeat, tags, shareIds, directive, linkedCtx, more, existingImgUrls]);
+    const serialized = JSON.stringify({ ...draft, more: undefined });
+    if (baseline.current === null) {
+      baseline.current = serialized;
+      return;
+    }
+    if (force !== true && serialized === lastDraft.current) return;
+    lastDraft.current = serialized;
+    const dirty = force === true || baseline.current !== serialized;
+    if (dirty || changed.current) storeTaskDraft(organizationId, draftName, version, dirty ? draft : null);
+    changed.current = dirty;
+  }, [organizationId, draftName, version, date, time, duration, priority, repeat, tags, shareIds, directive, linkedCtx, more, existingImgUrls, preparingPhotos, selectionError, reattach, hasFiles]);
 
-  // 마운트 시 한 번 복원한다(저장 effect 가 초기 상태로 덮어쓰기 전에).
   useEffect(() => {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
-    if (typeof window === "undefined") return;
-    // 예전 키(회사 이름 없음)에 남은 초안은 지금 회사 키로 한 번 옮긴다. 저장소 오류는 null.
-    const raw = readOrgItem(browserSessionStorage(), organizationId, draftName, draftName);
-    if (!raw) return;
-    let d: Record<string, unknown>;
-    try {
-      d = JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      return; // 형식이 깨진 초안 — 무시
+    persistDraft();
+    const d = readTaskDraft(organizationId, draftName, version);
+    if (!d) return;
+    if (d === "stale") {
+      queueMicrotask(() => setError(feedback.conflict));
+      return;
     }
+    restoring.current = true;
+    changed.current = true;
+    lastDraft.current = JSON.stringify({ ...d, more: undefined });
     // 비제어 input: DOM 값을 직접 복원한다.
     const form = formRef.current;
     if (form) {
@@ -274,6 +298,8 @@ export function TaskCreateForm({
     // 상태 필드: effect 본문에서 setState 를 동기 호출하지 않도록 마이크로태스크에서 적용하고
     // (react-hooks/set-state-in-effect), 페인트 전에 끝나므로 깜빡임도 없다.
     queueMicrotask(() => {
+      restoring.current = false;
+      if (d.reattach === true) setReattach(true);
       if (typeof d.date === "string") setDate(d.date);
       if (typeof d.time === "string") setTime(d.time);
       if (typeof d.duration === "number") setDuration(d.duration);
@@ -293,7 +319,7 @@ export function TaskCreateForm({
       if (Array.isArray(d.existingImgUrls))
         setExistingImgUrls(d.existingImgUrls.filter((x): x is string => typeof x === "string"));
     });
-  }, [organizationId, draftName]);
+  }, [organizationId, draftName, version, persistDraft, feedback.conflict]);
 
   // 추적하는 값이 바뀔 때마다 저장한다(초기 복원이 끝난 뒤).
   useEffect(() => {
@@ -317,6 +343,7 @@ export function TaskCreateForm({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos || selectionError || reattach) return;
     // 동기 재진입 가드 — 사진 업로드 await 가 끝나기 전까지 `isPending` 이 켜지지 않아, 그 사이
     // 두 번째 탭이 여기까지 다시 들어올 수 있었다. ref 는 리렌더를 기다리지 않으므로 첫 두 탭도 막는다.
     if (submitLockRef.current) return;
@@ -360,6 +387,11 @@ export function TaskCreateForm({
     formData.set("repeat", repeat);
     formData.set("tagsJson", JSON.stringify(tags));
     formData.set("shareJson", JSON.stringify(shareIds));
+    if (draftSeed) {
+      formData.set("draftSeed", draftSeed);
+      persistDraft(true);
+    }
+    formData.set("draftDirective", defaultDirective ? "1" : "0");
     formData.set("directive", directive && shareIds.length > 0 ? "1" : "0");
     formData.set("ctxPropertyId", linkedCtx?.propertyId ?? "");
     formData.set("ctxRoomId", linkedCtx?.roomId ?? "");
@@ -368,6 +400,7 @@ export function TaskCreateForm({
 
     if (isEdit) {
       formData.set("taskId", taskId ?? "");
+      formData.set("expectedUpdatedAt", version);
       for (const url of existingImgUrls) formData.append("imageUrls", url);
       const newPhotos = uploaderRef.current?.getItems() ?? [];
       const newSlots = Math.max(0, maxImages - existingImgUrls.length);
@@ -386,6 +419,7 @@ export function TaskCreateForm({
             items: newPhotos,
             organizationId,
             requestId,
+            mobileTaskUpload: true,
             requestType: "task-images",
           });
           for (const url of imageUrls) formData.append("imageUrls", url);
@@ -407,6 +441,7 @@ export function TaskCreateForm({
         items: photos,
         organizationId,
         requestId,
+        mobileTaskUpload: true,
         requestType: "task-images",
       });
       for (const url of imageUrls) formData.append("imageUrls", url);
@@ -469,18 +504,29 @@ export function TaskCreateForm({
               : "";
 
   return (
-    <form className="tkw tkw-form" onSubmit={handleSubmit} ref={formRef}>
+    <form className="tkw tkw-form" inert={isSubmitting || isPending} onSubmit={handleSubmit} ref={formRef}>
       {/* 프로젝트 연결 — 프로젝트 업무 생성 때만 있음(숨김, createTask 가 읽음). */}
       {projectId ? <input name="projectId" type="hidden" value={projectId} /> : null}
       {sectionId ? <input name="sectionId" type="hidden" value={sectionId} /> : null}
       {/* 머리 — 제목 + 오른쪽 저장(뒤로가기는 화면 스와이프). 화이트 리디자인(2026-10-15): 이름표 칸 · 칩. */}
       <div className="tkw-form__head">
         <h1>{headerTitle}</h1>
-        <button className="tkw-btn is-pri" disabled={isPending || isSubmitting} type="submit">
+        <button className="tkw-btn is-pri" disabled={selectionError || reattach || preparingPhotos || isPending || isSubmitting} type="submit">
           {copy.save}
         </button>
       </div>
 
+      {preparingPhotos || isSubmitting ? (
+        <p role="status">{preparingPhotos ? feedback.preparing : saving ? feedback.saving : feedback.uploading}</p>
+      ) : null}
+      {selectionError && !more ? (
+        <button className="tkw-form__err" type="button" onClick={() => setMore(true)}>{feedback.invalid} · {copy.sectionPhotos}</button>
+      ) : null}
+      {reattach ? (
+        <div className="tkw-form__err" role="alert">
+          {feedback.reattach} <button type="button" onClick={() => setReattach(false)}>{feedback.dismiss}</button>
+        </div>
+      ) : null}
       {error ? <p className="tkw-form__err">{error}</p> : null}
 
       <label className="tkw-nf">
@@ -611,8 +657,7 @@ export function TaskCreateForm({
         {moreHint ? <span>— {moreHint}</span> : null}
       </button>
 
-      {more ? (
-        <>
+      <div style={{ display: more ? "contents" : "none" }}>
           <div className="tkw-fsec">
             <span className="tkw-fsec__l">{copy.sectionPriority}</span>
             <div className="tkw-chips" role="radiogroup" aria-label={copy.sectionPriority}>
@@ -703,6 +748,13 @@ export function TaskCreateForm({
             {existingImgUrls.length < maxImages ? (
               <div className="tkw-uploader">
                 <AnnouncementImageUploader
+                  onBusy={setPreparingPhotos}
+                  onSelectionError={setSelectionError}
+                  dismissErrorLabel={feedback.dismiss}
+                  onItemsChange={(items) => {
+                    setHasFiles(items.length > 0);
+                    if (items.length) setReattach(false);
+                  }}
                   addImagesLabel={imgCopy.addPhotos}
                   errorCountExceeded={maxImages === 20 ? copy.photosCountError20 : imgCopy.errorCount}
                   errorSizeExceeded={imgCopy.errorSize}
@@ -710,7 +762,7 @@ export function TaskCreateForm({
                   imageAttachmentsLabel={imgCopy.attachments}
                   imageLimitLabel={maxImages === 20 ? copy.photosMax20 : imgCopy.limit}
                   imageRemoveLabel={imgCopy.remove}
-                  maxImages={maxImages}
+                  maxImages={maxImages - existingImgUrls.length}
                   ref={uploaderRef}
                 />
               </div>
@@ -718,8 +770,7 @@ export function TaskCreateForm({
               <p className="tkw-hint">{maxImages === 20 ? copy.photosMax20 : copy.photosMax}</p>
             )}
           </div>
-        </>
-      ) : null}
+      </div>
 
       {scheduleOpen ? (
         <TaskSchedulePicker

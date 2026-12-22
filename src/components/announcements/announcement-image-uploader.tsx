@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { queuePhoto } from "@/lib/photo-queue";
 import { Camera, X } from "lucide-react";
 
 const DEFAULT_MAX_IMAGES = 5;
@@ -27,6 +28,10 @@ export type AnnouncementImageUploaderHandle = {
 };
 
 type Props = {
+  onSelectionError?: (failed: boolean) => void;
+  dismissErrorLabel?: string;
+  onItemsChange?: (items: PreviewItem[]) => void;
+  onBusy?: (busy: boolean) => void;
   addImagesLabel: string;
   errorCountExceeded: string;
   errorSizeExceeded: string;
@@ -44,25 +49,29 @@ type Props = {
 export type CompressOptions = { maxDim?: number; quality?: number; type?: "image/jpeg" };
 
 export async function compressImageFile(file: File, options: CompressOptions = {}): Promise<File> {
+  return queuePhoto(() => compressOne(file, options));
+}
+
+async function compressOne(file: File, options: CompressOptions): Promise<File> {
   // GIF: 애니메이션을 보존하기 위해 압축 생략
   if (file.type === "image/gif" && !options.type) return file;
 
   const maxDim = options.maxDim ?? MAX_DIM;
-  const bitmap = await createImageBitmap(file);
-  let { width, height } = bitmap;
-
-  if (width > maxDim || height > maxDim) {
-    if (width >= height) {
-      height = Math.round((height * maxDim) / width);
-      width = maxDim;
-    } else {
-      width = Math.round((width * maxDim) / height);
-      height = maxDim;
-    }
-  }
-
   const canvas = document.createElement("canvas");
+  const bitmap = await createImageBitmap(file);
   try {
+    let { width, height } = bitmap;
+
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
+
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext("2d");
@@ -86,7 +95,7 @@ export async function compressImageFile(file: File, options: CompressOptions = {
         ? "image/webp"
         : "image/jpeg";
 
-  return new Promise((resolve) => {
+  return new Promise<File>((resolve) => {
     canvas.toBlob(
       (blob) => {
         if (!blob) {
@@ -100,7 +109,7 @@ export async function compressImageFile(file: File, options: CompressOptions = {
       outputType,
       options.quality ?? COMPRESS_QUALITY,
     );
-  });
+  }).finally(() => { canvas.width = canvas.height = 0; });
 }
 
 export const AnnouncementImageUploader = forwardRef<
@@ -115,98 +124,20 @@ export const AnnouncementImageUploader = forwardRef<
     imageAttachmentsLabel,
     imageLimitLabel,
     imageRemoveLabel,
+    onBusy, onSelectionError, dismissErrorLabel, onItemsChange,
     maxImages = DEFAULT_MAX_IMAGES,
     variant = "default",
   },
   ref,
 ) {
-  const [items, setItems] = useState<PreviewItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [compressing, setCompressing] = useState(false);
-  const draft = items.length > 0 || compressing ? "true" : undefined;
-  const pickInputRef = useRef<HTMLInputElement>(null);
-  // 비동기 압축 도중의 선택도 한도에 포함한다. 완료한 URL은 렌더 전에 바로 등록한다.
-  const itemsRef = useRef(items);
-  const reserved = useRef(0);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
-      itemsRef.current = [];
-    };
-  }, []);
-
-  useImperativeHandle(ref, () => ({ getItems: () => itemsRef.current }), []);
-
-  const handlePickChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const selected = Array.from(e.target.files ?? []);
-      // 삭제 후에 같은 파일을 다시 고를 수 있도록 초기화
-      e.target.value = "";
-      if (selected.length === 0) return;
-
-      // 검증: 형식
-      const invalidType = selected.find((f) => !ALLOWED_TYPES.includes(f.type));
-      if (invalidType) {
-        setError(errorTypeInvalid);
-        return;
-      }
-
-      // 검증: 개수 (현재 항목 기준)
-      if (itemsRef.current.length + reserved.current + selected.length > maxImages) {
-        setError(errorCountExceeded);
-        return;
-      }
-
-      // 검증: 크기 (압축 전 원본 파일 기준)
-      const tooBig = selected.find((f) => f.size > MAX_BYTES);
-      if (tooBig) {
-        setError(errorSizeExceeded);
-        return;
-      }
-
-      setError(null);
-
-      reserved.current += selected.length;
-      setCompressing(true);
-      const newItems: PreviewItem[] = [];
-      try {
-        const files = await Promise.all(selected.map(file => compressImageFile(file)));
-        if (!mounted.current) return;
-        for (const file of files) {
-          newItems.push({
-            id: `${Date.now()}-${Math.random()}`,
-            file,
-            previewUrl: URL.createObjectURL(file),
-          });
-        }
-        itemsRef.current = [...itemsRef.current, ...newItems];
-        setItems(itemsRef.current);
-      } catch {
-        for (const item of newItems) URL.revokeObjectURL(item.previewUrl);
-        if (mounted.current) setError(errorTypeInvalid);
-      } finally {
-        reserved.current -= selected.length;
-        if (mounted.current && reserved.current === 0) setCompressing(false);
-      }
-    },
-    [errorTypeInvalid, errorCountExceeded, errorSizeExceeded, maxImages],
-  );
-
-  const removeItem = useCallback((id: string) => {
-    const item = itemsRef.current.find(i => i.id === id);
-    if (item) URL.revokeObjectURL(item.previewUrl);
-    itemsRef.current = itemsRef.current.filter(i => i.id !== id);
-    setItems(itemsRef.current);
-    setError(null);
-  }, []);
+  const { items, error, dismissError, draft, pickInputRef, handlePickChange, removeItem, itemsRef, compressing } =
+    usePhotoSelection({ errorTypeInvalid, errorCountExceeded, errorSizeExceeded, maxImages, onBusy, onSelectionError, onChange: onItemsChange });
+  useEffect(() => () => onBusy?.(false), [onBusy]);
+  useImperativeHandle(ref, () => ({ getItems: () => itemsRef.current }), [itemsRef]);
 
   if (variant === "white") {
     return (
-      <div className="ofw-photos" data-photo-draft={draft}>
+      <div className="ofw-photos" data-photo-draft={draft} aria-busy={compressing}>
         <span className="ofw-photos__k">
           {imageAttachmentsLabel} <em>· {items.length}/{maxImages}</em>
         </span>
@@ -239,6 +170,9 @@ export const AnnouncementImageUploader = forwardRef<
         {error !== null ? (
           <p className="ofw-err" role="alert">
             {error}
+            {dismissErrorLabel ? (
+              <button type="button" className="ml-2 min-h-11 underline" onClick={dismissError}>{dismissErrorLabel}</button>
+            ) : null}
           </p>
         ) : null}
       </div>
@@ -246,7 +180,7 @@ export const AnnouncementImageUploader = forwardRef<
   }
 
   return (
-    <div className="flex flex-col gap-2.5" data-photo-draft={draft}>
+    <div className="flex flex-col gap-2.5" data-photo-draft={draft} aria-busy={compressing}>
       <span className="text-xs font-semibold text-muted-foreground">{imageAttachmentsLabel}</span>
 
       {/* 미리보기 & 추가 버튼을 가로 스크롤 행에 배치 */}
@@ -303,6 +237,9 @@ export const AnnouncementImageUploader = forwardRef<
       {error !== null && (
         <p className="text-xs font-semibold text-destructive" role="alert">
           {error}
+          {dismissErrorLabel ? (
+            <button type="button" className="ml-2 min-h-11 underline" onClick={dismissError}>{dismissErrorLabel}</button>
+          ) : null}
         </p>
       )}
 
@@ -312,3 +249,112 @@ export const AnnouncementImageUploader = forwardRef<
     </div>
   );
 });
+
+export function usePhotoSelection({
+  errorTypeInvalid, errorCountExceeded, errorSizeExceeded, maxImages, onChange, onBusy, onSelectionError,
+}: Pick<Props, "onSelectionError" | "errorTypeInvalid" | "errorCountExceeded" | "errorSizeExceeded"> & {
+  maxImages: number;
+  onChange?: (items: PreviewItem[]) => void;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const [items, setItems] = useState<PreviewItem[]>([]);
+  const [error, setMessage] = useState<string | null>(null);
+  const setError = useCallback((message: string | null) => {
+    setMessage(message);
+    onSelectionError?.(message !== null);
+  }, [onSelectionError]);
+  const [compressing, setCompressing] = useState(false);
+  const draft = items.length > 0 || compressing ? "true" : undefined;
+  const pickInputRef = useRef<HTMLInputElement>(null);
+  // 비동기 압축 도중의 선택도 한도에 포함한다. 완료한 URL은 렌더 전에 바로 등록한다.
+  const itemsRef = useRef(items);
+  const reserved = useRef(0);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
+      itemsRef.current = [];
+    };
+  }, []);
+
+  const handlePickChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const selected = Array.from(e.target.files ?? []);
+      // 삭제 후에 같은 파일을 다시 고를 수 있도록 초기화
+      e.target.value = "";
+      if (selected.length === 0) return;
+
+      // 검증: 형식
+      const invalidType = selected.find((f) => !ALLOWED_TYPES.includes(f.type));
+      if (invalidType) {
+        setError(errorTypeInvalid);
+        return;
+      }
+
+      // 검증: 개수 (현재 항목 기준)
+      if (itemsRef.current.length + reserved.current + selected.length > maxImages) {
+        setError(errorCountExceeded);
+        return;
+      }
+
+      // 검증: 크기 (압축 전 원본 파일 기준)
+      const tooBig = selected.find((f) => f.size > MAX_BYTES);
+      if (tooBig) {
+        setError(errorSizeExceeded);
+        return;
+      }
+
+      setError(null);
+
+      reserved.current += selected.length;
+      setCompressing(true);
+      onBusy?.(true);
+      const newItems: PreviewItem[] = [];
+      try {
+        const files = await queuePhoto(async () => {
+          const batch: File[] = [];
+          for (const file of selected) {
+            if (!mounted.current) break;
+            batch.push(await compressOne(file, {}));
+          }
+          return batch;
+        });
+        if (!mounted.current) return;
+        for (const file of files) {
+          newItems.push({
+            id: `${Date.now()}-${Math.random()}`,
+            file,
+            previewUrl: URL.createObjectURL(file),
+          });
+        }
+        itemsRef.current = [...itemsRef.current, ...newItems];
+        setItems(itemsRef.current);
+        onChange?.(itemsRef.current);
+      } catch {
+        for (const item of newItems) URL.revokeObjectURL(item.previewUrl);
+        if (mounted.current) setError(errorTypeInvalid);
+      } finally {
+        reserved.current -= selected.length;
+        if (mounted.current && reserved.current === 0) {
+          setCompressing(false);
+          onBusy?.(false);
+        }
+      }
+    },
+    [errorTypeInvalid, errorCountExceeded, errorSizeExceeded, maxImages, onBusy, onChange, setError],
+  );
+
+  const removeItem = useCallback((id: string) => {
+    const item = itemsRef.current.find(i => i.id === id);
+    if (item) URL.revokeObjectURL(item.previewUrl);
+    itemsRef.current = itemsRef.current.filter(i => i.id !== id);
+    setItems(itemsRef.current);
+    onChange?.(itemsRef.current);
+    if (!onSelectionError) setError(null);
+  }, [onChange, onSelectionError, setError]);
+
+  return { items, error, dismissError: () => setError(null), draft, pickInputRef, handlePickChange, removeItem, itemsRef, compressing };
+}

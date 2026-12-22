@@ -54,6 +54,7 @@ export function MaintenanceHandlingForm({
   const busyRef = useRef(false);
   // 저장에 성공하면 고른 사진을 비운다(업로더를 새로 그림) — 예전엔 남아 있어 다음 저장 때 같은 사진이 또 올라갔다.
   const [uploaderKey, setUploaderKey] = useState(0);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle | null>(null);
   const remainingPhotos = Math.max(0, MAINTENANCE_RESOLUTION_IMAGE_LIMIT - existingPhotoCount);
 
@@ -67,6 +68,7 @@ export function MaintenanceHandlingForm({
   }
 
   async function handleSave() {
+    if (preparingPhotos) return;
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -166,6 +168,7 @@ export function MaintenanceHandlingForm({
         </span>
         {remainingPhotos > 0 ? (
           <AnnouncementImageUploader
+            onBusy={setPreparingPhotos}
             addImagesLabel={imgCopy.addPhotos}
             errorCountExceeded={imgCopy.errorCount}
             errorSizeExceeded={imgCopy.errorSize}
@@ -188,7 +191,7 @@ export function MaintenanceHandlingForm({
         </p>
       ) : null}
 
-      <button className={`mdw-save${saved ? " is-saved" : ""}`} disabled={busy} onClick={handleSave} type="button">
+      <button className={`mdw-save${saved ? " is-saved" : ""}`} disabled={preparingPhotos || busy} onClick={handleSave} type="button">
         {saved ? (
           <>
             <Check aria-hidden="true" />

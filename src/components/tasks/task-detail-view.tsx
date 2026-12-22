@@ -4,9 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { RequestImage } from "@/components/request-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ImageIcon, Inbox, MoreHorizontal, Pencil, Plus, Send, SkipForward, Trash2, UserMinus, UserPlus } from "lucide-react";
+import { AlertTriangle, Inbox, MoreHorizontal, Pencil, Plus, SkipForward, Trash2, UserMinus, UserPlus } from "lucide-react";
 import {
-  addTaskUpdate,
   completeTask,
   deleteTask,
   moveTaskToInbox,
@@ -17,13 +16,9 @@ import {
   shareTaskWithUsers,
   skipOccurrenceOn,
 } from "@/app/mobile/tasks/[id]/actions";
-import {
-  AnnouncementImageUploader,
-  type AnnouncementImageUploaderHandle,
-} from "@/components/announcements/announcement-image-uploader";
+import { TaskNoteForm } from "./task-note-form";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { ImageLightbox } from "@/components/shell/image-lightbox";
-import { uploadRequestImages } from "@/components/requests/request-image-upload";
 import { calendarHref } from "@/components/tasks/linked-context-block";
 import { PhotoGallery } from "@/components/tasks/photo-gallery";
 import { SharePicker } from "@/components/tasks/share-picker";
@@ -157,17 +152,12 @@ export function TaskDetailView({
   const inboxToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<{ userId: string; name: string } | null>(null);
-  const [updatePhotosOpen, setUpdatePhotosOpen] = useState(false);
-  const [updateError, setUpdateError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
-  const [isUpdating, startUpdateTransition] = useTransition();
   const [isTogglingStatus, startStatusTransition] = useTransition();
   const [isSkippingOccurrence, startSkipTransition] = useTransition();
   // 누른 상태를 서버 응답 전에 먼저 보여 준다(세그먼트가 미끄러지듯 옮겨 감). 응답이 오면 실제 값으로 맞춰진다.
   const [pendingStatus, setPendingStatus] = useState<"open" | "in_progress" | "done" | null>(null);
   const [statusError, setStatusError] = useState(false);
-  const updateBodyRef = useRef<HTMLInputElement>(null);
-  const updateUploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const shareFormRef = useRef<HTMLFormElement>(null);
   const shareInputRef = useRef<HTMLInputElement>(null);
 
@@ -302,42 +292,6 @@ export function TaskDetailView({
       shareInputRef.current.value = JSON.stringify(ids);
       shareFormRef.current.requestSubmit();
     }
-  }
-
-  async function handleUpdateSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setUpdateError(null);
-    const body = updateBodyRef.current?.value.trim() ?? "";
-    const photos = updateUploaderRef.current?.getItems() ?? [];
-    if (!body && photos.length === 0) return;
-
-    const formData = new FormData();
-    formData.set("taskId", task.id);
-    formData.set("body", body);
-
-    if (photos.length > 0) {
-      try {
-        const { imageUrls } = await uploadRequestImages({
-          items: photos,
-          organizationId: task.organizationId,
-          requestId: crypto.randomUUID(),
-          requestType: "task-update-images",
-        });
-        for (const url of imageUrls) formData.append("imageUrls", url);
-      } catch {
-        // 실패를 삼키지 말고 드러낸다: 입력한 텍스트와
-        // 선택한 사진을 그대로 두어 다시 시도할 수 있게 한다. 아무것도 제출되지 않았다.
-        setUpdateError(copy.errors.upload_failed);
-        return;
-      }
-    }
-
-    if (updateBodyRef.current) updateBodyRef.current.value = "";
-    setUpdatePhotosOpen(false);
-    haptic("light");
-    startUpdateTransition(async () => {
-      await addTaskUpdate(formData);
-    });
   }
 
   // ── 정보 목록 ────────────────────────────────────────────────────────────────
@@ -604,45 +558,16 @@ export function TaskDetailView({
             </div>
           ),
         )}
-        {updatePhotosOpen ? (
-          <div className="tkw-up__photos">
-            <AnnouncementImageUploader
-              addImagesLabel={imgCopy.addPhotos}
-              errorCountExceeded={imgCopy.errorCount}
-              errorSizeExceeded={imgCopy.errorSize}
-              errorTypeInvalid={imgCopy.errorType}
-              imageAttachmentsLabel={imgCopy.attachments}
-              imageLimitLabel={imgCopy.limit}
-              imageRemoveLabel={imgCopy.remove}
-              ref={updateUploaderRef}
-            />
-          </div>
-        ) : null}
-        <form className="tkw-up__form" onSubmit={handleUpdateSubmit}>
-          <button
-            aria-label={copy.sectionPhotos}
-            aria-pressed={updatePhotosOpen}
-            className={cn("tkw-up__ib", updatePhotosOpen && "is-on")}
-            onClick={() => setUpdatePhotosOpen((v) => !v)}
-            type="button"
-          >
-            <ImageIcon aria-hidden="true" />
-          </button>
-          <input
-            aria-label={copy.updatePlaceholder}
-            enterKeyHint="send"
-            placeholder={copy.updatePlaceholder}
-            ref={updateBodyRef}
-          />
-          <button aria-label={copy.updateLog} className="tkw-up__ib is-send" disabled={isUpdating} type="submit">
-            <Send aria-hidden="true" />
-          </button>
-        </form>
-        {updateError ? (
-          <p className="tkw-err" role="alert">
-            {updateError}
-          </p>
-        ) : null}
+        <TaskNoteForm
+          key={JSON.stringify([task.organizationId, currentUserId, task.id])}
+          taskId={task.id}
+          organizationId={task.organizationId}
+          userId={currentUserId}
+          savedNotes={task.updates}
+          locale={locale}
+          copy={copy}
+          imgCopy={imgCopy}
+        />
       </div>
 
       {/* 숨은 공유 추가 폼 (선택기가 제출) */}

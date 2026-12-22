@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 앱 아이콘 꾹 누르기 메뉴(2026-10-22). 누르면 com.harutokyo.foldy://open/<id> 로 앱을 연다 → 웹이 정해 둔 화면으로 이동
      (src/lib/native-app.ts NATIVE_SHORTCUT_PATHS · NativeAuthBridge). id 는 iOS Info.plist UIApplicationShortcutItems 의 type 과 같다. -->
-<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+<shortcuts xmlns:tools="http://schemas.android.com/tools" tools:targetApi="25" xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_attendance"

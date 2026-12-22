@@ -232,6 +232,15 @@ fun KioskRoot(model: KioskViewModel = viewModel()) {
         }
     }
 
+    // 닫기 · 시간 만료 · 재등록 모두 실제 잠금을 확인한다. 실패하면 직원 권한을 버리고 PIN으로 돌아간다.
+    fun closeStaff(): Boolean {
+        if (staff == StaffStep.Closed) return true
+        val owner = Kiosk.isDeviceOwner(activity)
+        if (owner && !Kiosk.isLocked(activity)) Kiosk.lock(activity)
+        staff = staffExitStep(owner, Kiosk.isLocked(activity))
+        return staff == StaffStep.Closed
+    }
+
     // 손님 화면이든 직원 PIN · 메뉴든 손을 떼고 idleSecondsInput 지나면 G1 로(직원 창이 열린 채 남지 않게).
     val idleSeconds = state.contract?.idleSecondsInput ?: 240
     // 통화 중(부르는 중 · 연결 중 · 통화 중)에는 세지 않는다 — 통화 도중 처음 화면으로 돌아가지 않게. 끝나면 새로 센다.
@@ -240,8 +249,8 @@ fun KioskRoot(model: KioskViewModel = viewModel()) {
         if (callBusy) return@LaunchedEffect
         if (screen == Screen.Language && staff == StaffStep.Closed) return@LaunchedEffect
         delay(idleSeconds * 1000L)
+        closeStaff()
         reset()
-        staff = StaffStep.Closed
     }
 
     // 걸린 시간: 처음으로 돌아온 뒤 첫 손길부터 「language」 단계가 시작된다(G1 에 서 있던 시간은 재지 않는다).
@@ -616,19 +625,18 @@ fun KioskRoot(model: KioskViewModel = viewModel()) {
                     device = state.device,
                     locked = locked,
                     deviceOwner = Kiosk.isDeviceOwner(activity),
-                    onStep = { staff = it },
+                    onStep = { if (it == StaffStep.Closed) closeStaff() else staff = it },
                     onRefresh = { scope.launch { model.refreshSettings() } },
                     onUnlock = {
                         Kiosk.unlock(activity)
-                        locked = false
+                        locked = Kiosk.isLocked(activity)
                     },
                     onLock = {
                         Kiosk.lock(activity)
-                        locked = Kiosk.isDeviceOwner(activity)
+                        locked = Kiosk.isLocked(activity)
                     },
                     onReenroll = {
-                        staff = StaffStep.Closed
-                        model.forget()
+                        if (closeStaff()) model.forget()
                     },
                 )
             }

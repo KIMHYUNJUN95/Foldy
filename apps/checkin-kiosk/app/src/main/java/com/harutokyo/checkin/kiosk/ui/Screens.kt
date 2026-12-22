@@ -50,8 +50,8 @@ private fun TopBar(onStaff: () -> Unit) {
 
 /** 위는 스크롤, 아래 줄(단추)은 늘 보이게. */
 @Composable
-internal fun ScrollPage(bottom: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().then(GUTTER)) {
+internal fun ScrollPage(compactPadding: Boolean = false, bottom: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().then(if (compactPadding) Modifier.padding(16.dp) else GUTTER)) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { content() }
         if (bottom != null) {
             Spacer(Modifier.height(16.dp))
@@ -60,6 +60,9 @@ internal fun ScrollPage(bottom: (@Composable () -> Unit)? = null, content: @Comp
     }
 }
 
+// 짧은 화면에서도 안내·코드·오류·제출 공간을 남기고 4행을 배치한다.
+internal fun enrollKeyHeight(heightDp: Float) = ((heightDp - 320f) / 4f).coerceIn(48f, 84f)
+
 /** E — 기기 등록(관리자 화면이 낸 8자리 코드). */
 @Composable
 fun EnrollScreen(revoked: Boolean, onSubmit: suspend (String) -> EnrollError?) {
@@ -67,46 +70,51 @@ fun EnrollScreen(revoked: Boolean, onSubmit: suspend (String) -> EnrollError?) {
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<EnrollError?>(null) }
     val scope = rememberCoroutineScope()
-    ScrollPage(bottom = {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            PrimaryButton(
-                if (working) str(R.string.enroll_working) else str(R.string.enroll_submit),
-                enabled = code.length == 8 && !working,
-            ) {
-                working = true
-                scope.launch {
-                    error = onSubmit(code)
-                    working = false
-                    if (error != null) code = ""
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 900.dp || maxWidth < 640.dp
+        val keyHeight = enrollKeyHeight(maxHeight.value).dp
+        ScrollPage(compactPadding = compact, bottom = {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PrimaryButton(
+                    if (working) str(R.string.enroll_working) else str(R.string.enroll_submit),
+                    enabled = code.length == 8 && !working,
+                ) {
+                    working = true
+                    scope.launch {
+                        error = onSubmit(code)
+                        working = false
+                        if (error != null) code = ""
+                    }
                 }
             }
-        }
-    }) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(40.dp))
-            Text(str(R.string.enroll_title), color = G.Text, fontSize = 36.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(12.dp))
-            Text(str(R.string.enroll_body), color = G.Muted, fontSize = 17.sp)
-            if (revoked) {
-                Spacer(Modifier.height(16.dp))
-                Text(str(R.string.revoked), color = G.Sand, fontSize = 16.sp)
-            }
-            Spacer(Modifier.height(40.dp))
-            Digits(code, 8)
-            Box(Modifier.heightIn(min = 48.dp).padding(vertical = 12.dp)) {
-                val message = when (error) {
-                    EnrollError.Invalid -> str(R.string.enroll_invalid)
-                    EnrollError.RateLimited -> str(R.string.enroll_rate)
-                    EnrollError.Network -> str(R.string.error_network)
-                    EnrollError.Server -> str(R.string.error_server)
-                    null -> null
+        }) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(if (compact) 8.dp else 40.dp))
+                Text(str(R.string.enroll_title), color = G.Text, fontSize = if (compact) 26.sp else 36.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
+                Text(str(R.string.enroll_body), color = G.Muted, fontSize = 17.sp)
+                if (revoked) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(str(R.string.revoked), color = G.Sand, fontSize = 16.sp)
                 }
-                if (message != null) Text(message, color = G.Error, fontSize = 16.sp)
+                Spacer(Modifier.height(if (compact) 8.dp else 40.dp))
+                Digits(code, 8, compact = compact)
+                Box(Modifier.heightIn(min = if (compact) 32.dp else 48.dp).padding(vertical = if (compact) 4.dp else 12.dp)) {
+                    val message = when (error) {
+                        EnrollError.Invalid -> str(R.string.enroll_invalid)
+                        EnrollError.RateLimited -> str(R.string.enroll_rate)
+                        EnrollError.Network -> str(R.string.error_network)
+                        EnrollError.Server -> str(R.string.error_server)
+                        null -> null
+                    }
+                    if (message != null) Text(message, color = G.Error, fontSize = 16.sp)
+                }
+                Keypad(
+                    keyHeight = keyHeight,
+                    onDigit = { if (code.length < 8 && !working) { code += it; error = null } },
+                    onDelete = { if (!working) code = code.dropLast(1) },
+                )
             }
-            Keypad(
-                onDigit = { if (code.length < 8 && !working) { code += it; error = null } },
-                onDelete = { if (!working) code = code.dropLast(1) },
-            )
         }
     }
 }
@@ -123,6 +131,9 @@ private val LANGS = listOf(
 /** 언어 버튼에 쓰는 그 언어 이름(「日本語」 · 「English」 …). */
 fun languageName(code: String): String = LANGS.firstOrNull { it.code == code }?.name ?: code
 
+// 좁은 분할 화면은 가로가 더 길어도 한 열로 둔다.
+internal fun useWideLayout(widthDp: Float, heightDp: Float) = widthDp >= 720f && widthDp > heightDp
+
 /** G1 — 언어 고르기. 손님이 없을 때 늘 이 화면. */
 @Composable
 fun LanguageScreen(
@@ -134,7 +145,7 @@ fun LanguageScreen(
     onPick: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > maxHeight
+        val wide = useWideLayout(maxWidth.value, maxHeight.value)
         ScrollPage(bottom = if (hasContacts) ({ OutlineButton("Call staff", sub = "スタッフを呼ぶ", onClick = onCall) }) else null) {
             TopBar(onStaff)
             if (!online) {
@@ -176,7 +187,7 @@ fun LanguageScreen(
 fun MenuScreen(language: String, onBack: () -> Unit, onLanguage: () -> Unit, onPick: (String) -> Unit) {
     val name = LANGS.firstOrNull { it.code == language }?.name ?: language
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth > maxHeight
+        val wide = useWideLayout(maxWidth.value, maxHeight.value)
         ScrollPage {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlineButton(str(R.string.back), onClick = onBack)

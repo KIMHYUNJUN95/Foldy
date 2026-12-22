@@ -98,6 +98,16 @@ export function OrderCreateForm({
   // 품목 사진은 「요청 보내기」 때 한 줄로 모아 올리고 확인 시트에서 사진마다 진행 · 실패한 사진만 다시(2026-10-15, 시안 Motion-C-Upload-Phone).
   const uploads = usePhotoUpload(organizationId, "order-images");
   /** 품목별 사진 목록 (itemId → PreviewItem[]) */
+  const [busyPhotos, setBusyPhotos] = useState<Set<string>>(new Set());
+  const handlePhotoBusy = useCallback((id: string, busy: boolean) => {
+    setBusyPhotos(current => {
+      const next = new Set(current);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const preparing = items.some(item => busyPhotos.has(item.id));
   const [itemPhotos, setItemPhotos] = useState<Record<string, PreviewItem[]>>({});
 
   const buildingRef = useRef<HTMLDivElement>(null);
@@ -151,15 +161,14 @@ export function OrderCreateForm({
       delete next[id];
       return next;
     });
-    // 삭제된 품목의 사진 blob URL 해제
+    handlePhotoBusy(id, false);
+    // 미리보기 URL은 품목이 사라질 때 usePhotoSelection에서 해제한다.
     setItemPhotos((current) => {
-      const photos = current[id] ?? [];
-      for (const p of photos) URL.revokeObjectURL(p.previewUrl);
       const next = { ...current };
       delete next[id];
       return next;
     });
-  }, []);
+  }, [handlePhotoBusy]);
 
   const handlePhotosChange = useCallback((id: string, photos: PreviewItem[]) => {
     setItemPhotos((current) => ({ ...current, [id]: photos }));
@@ -189,6 +198,7 @@ export function OrderCreateForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparing) return;
     setFormMessage(null);
     if (!building) {
       setFormMessage(copy.confirmMissing);
@@ -308,7 +318,7 @@ export function OrderCreateForm({
                 onPasteLink={pasteLink}
                 onPhotosChange={handlePhotosChange}
                 onRemove={removeItem}
-                photos={itemPhotos[item.id] ?? []}
+                onPhotoBusy={handlePhotoBusy}
               />
             ))}
             {items.length < ORDER_ITEM_LIMITS.maxItems ? (
@@ -357,7 +367,7 @@ export function OrderCreateForm({
           {formMessage ? <p className="ofw-err">{formMessage}</p> : null}
 
           <RequesterLine label={copy.wFrom} name={reporterName} />
-          <button className="ofw-submit" disabled={isPending} type="submit">
+          <button className="ofw-submit" aria-busy={preparing} disabled={isPending || preparing} type="submit">
             {copy.wSubmit}
           </button>
         </div>

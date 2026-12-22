@@ -64,6 +64,7 @@ export function MaintenanceCreateForm({
 
   const [retryForm, setRetryForm] = useState<FormData | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [selectedBuilding, setSelectedBuilding] = useState(inferredInitialBuilding);
   const [selectedRoom, setSelectedRoom] = useState(inferredInitialRoom);
@@ -95,6 +96,7 @@ export function MaintenanceCreateForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos) return;
     setValidationError(null);
 
     if (!selectedBuilding) {
@@ -244,6 +246,7 @@ export function MaintenanceCreateForm({
               <textarea className="ofw-nf__in ofw-ta" name="description" placeholder={copy.descriptionPlaceholder} rows={3} />
             </label>
             <AnnouncementImageUploader
+              onBusy={setPreparingPhotos}
               addImagesLabel={imgCopy.addPhotos}
               errorCountExceeded={imgCopy.errorCount}
               errorSizeExceeded={imgCopy.errorSize}
@@ -263,7 +266,7 @@ export function MaintenanceCreateForm({
           ) : null}
 
           <RequesterLine label={copy.wFrom} name={reporterName} />
-          <button className="ofw-submit" disabled={isPending} type="submit">
+          <button className="ofw-submit" disabled={preparingPhotos || isPending} type="submit">
             {copy.wSubmit}
           </button>
         </div>

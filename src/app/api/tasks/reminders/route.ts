@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cleanupTaskUploads } from "@/lib/task-upload-cleanup";
 import { cleanupUnconfirmedSignups } from "@/lib/auth/unconfirmed-signup-cleanup";
 import { cleanupExpiredIdDocuments, cleanupOrphanIdUploads } from "@/lib/staff-documents/retention";
 import { runTaskReminders, type TaskReminderResult } from "@/lib/notifications/task-reminders";
@@ -171,7 +172,8 @@ async function handle(request: NextRequest) {
     const idUploadCleanup = cleanup ? await guarded("id_upload_cleanup", () => cleanupOrphanIdUploads(service)) : skipped;
     const scheduledRunsCleanup = cleanup ? await guarded("scheduled_runs_cleanup", () => pruneScheduledRuns(service, now)) : skipped;
 
-    return NextResponse.json({ ok: true, tasks, signupCleanup, idDocumentCleanup, idUploadCleanup, scheduledRunsCleanup, idDocumentExpiry });
+    const taskUploadCleanup = cleanup ? await guarded("task_upload_cleanup", () => cleanupTaskUploads(service, now)) : skipped;
+    return NextResponse.json({ ok: true, tasks, taskUploadCleanup, signupCleanup, idDocumentCleanup, idUploadCleanup, scheduledRunsCleanup, idDocumentExpiry });
   } catch (error) {
     console.error("[tasks/reminders] failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
     return NextResponse.json({ ok: false, error: "reminders_failed" }, { status: 500 });

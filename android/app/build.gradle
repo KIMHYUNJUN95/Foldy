@@ -17,7 +17,8 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // versionCode = 스토어에 올릴 때마다 1씩 올린다(같은 번호는 다시 올릴 수 없다). 웹의 MIN_NATIVE_BUILD(src/lib/native-app.ts)와 비교된다.
         // 2 = 키보드 · 진동 · 공유 · 글자 크기 플러그인 추가(2026-10-09). iOS CURRENT_PROJECT_VERSION 과 맞춘다.
-        versionCode 2
+        // 5 = 직원 앱 공통 빌드 번호. scripts/dev/mobile-version-check.mjs로 검증.
+        versionCode 5
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -26,6 +27,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    sourceSets.debug.assets.srcDir(layout.buildDirectory.dir("generated/foldy/debugAssets"))
     signingConfigs {
         release {
             if (keystoreProperties['storeFile']) {
@@ -37,6 +39,10 @@ android {
         }
     }
     buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
         release {
             if (keystoreProperties['storeFile']) {
                 signingConfig signingConfigs.release
@@ -74,4 +80,35 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// cap sync가 main에 쓴 운영 주소와 오프라인 복귀 주소를 개발 패키지에 넣지 않는다.
+def configFile = file("src/main/assets/capacitor.config.json")
+def debugAssets = layout.buildDirectory.dir("generated/foldy/debugAssets")
+def prepareLocal = tasks.register("prepareFoldyDebugAssets") {
+    inputs.file(configFile)
+    outputs.dir(debugAssets)
+    doLast {
+        def config = new groovy.json.JsonSlurper().parse(configFile)
+        config.appId = "com.harutokyo.foldy.debug"
+        config.appName = "Foldy Dev"
+        config.server = [url: "http://127.0.0.1:3000", cleartext: true]
+        def output = debugAssets.get().asFile
+        new File(output, "public").mkdirs()
+        new File(output, "capacitor.config.json").text = groovy.json.JsonOutput.toJson(config)
+        new File(output, "public/index.html").text = '<!doctype html><a href="http://127.0.0.1:3000/">Foldy Dev</a>'
+    }
+}
+def verifyRelease = tasks.register("verifyFoldyReleaseOrigin") {
+    inputs.file(configFile)
+    doLast {
+        def config = new groovy.json.JsonSlurper().parse(configFile)
+        if (config.server.url != "https://stay-ops-two.vercel.app" || config.server.cleartext != false) {
+            throw new GradleException("Release requires the Foldy production origin. Run cap sync android without CAP_SERVER_URL.")
+        }
+    }
+}
+tasks.configureEach {
+    if (name == "mergeDebugAssets" || name == "testDebugUnitTest" || name == "testReleaseUnitTest") dependsOn prepareLocal
+    if (name == "mergeReleaseAssets" || name == "testReleaseUnitTest") dependsOn verifyRelease
 }

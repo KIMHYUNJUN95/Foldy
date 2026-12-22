@@ -23,7 +23,8 @@ class UploadQueueTest {
 
     @Test
     fun mapsServerAnswersToRetryGiveUpOrGone() {
-        fun r(status: Int, body: String) = uploadResultOf(status, kotlinx.serialization.json.Json { ignoreUnknownKeys = true }.decodeFromString<SaveResponse>(body))
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        fun r(status: Int, body: String) = uploadResultOf(status, json.decodeFromString<SaveResponse>(body))
         assertEquals(UploadResult.Ok, r(200, """{"ok":true}"""))
         assertEquals(UploadResult.Gone, r(409, """{"ok":false,"error":"session_gone"}"""))
         assertEquals(UploadResult.Revoked, r(401, """{"ok":false,"error":"unauthorized"}"""))

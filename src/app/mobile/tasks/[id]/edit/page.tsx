@@ -1,3 +1,4 @@
+import { taskFeedback } from "@/lib/task-feedback";
 import { redirect } from "next/navigation";
 import { TaskCreateForm } from "@/components/tasks/task-create-form";
 import { MobileShell } from "@/components/shell/mobile-shell";
@@ -11,7 +12,7 @@ import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 
 type PageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; conflict?: string }>;
 };
 
 export default async function MobileTaskEditPage({ params, searchParams }: PageProps) {
@@ -50,7 +51,7 @@ export default async function MobileTaskEditPage({ params, searchParams }: PageP
   const dict = getDictionary(locale);
   const buildingNames = await getSessionBuildingNames(session, locale);
   const copy = dict.tasks;
-  const serverError = query.error ? copy.errors[query.error] ?? copy.errors.save_failed : null;
+  const serverError = query.conflict === "1" ? taskFeedback(locale).conflict : query.error ? copy.errors[query.error] ?? copy.errors.save_failed : null;
 
   const [users, navBadges] = await Promise.all([
     getShareableUsers(session),
@@ -60,6 +61,9 @@ export default async function MobileTaskEditPage({ params, searchParams }: PageP
   return (
     <MobileShell activeItem="tasks" badges={navBadges} title={copy.editTask}>
       <TaskCreateForm
+        userId={session.user.id}
+        key={JSON.stringify([session.organization.id, session.user.id, task.id, query.conflict === "1" ? task.updatedAt : null])}
+        expectedUpdatedAt={task.updatedAt}
         buildingLabels={buildingNames}
         copy={copy}
         defaultDate={null}

@@ -69,6 +69,7 @@ export function LostFoundHandlingForm({
   const busyRef = useRef(false);
   // 저장에 성공하면 고른 사진을 비운다(업로더를 새로 그림) — 예전엔 남아 있어 다음 저장 때 같은 사진이 또 올라갔다.
   const [uploaderKey, setUploaderKey] = useState(0);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle | null>(null);
   const remainingPhotos = Math.max(0, LOST_FOUND_HANDLING_IMAGE_LIMIT - existingPhotoCount);
 
@@ -151,6 +152,7 @@ export function LostFoundHandlingForm({
   }
 
   function handleSaveClick() {
+    if (preparingPhotos) return;
     if (needsReturnConfirm) {
       setConfirmOpen(true);
       return;
@@ -243,6 +245,7 @@ export function LostFoundHandlingForm({
           </span>
           {remainingPhotos > 0 ? (
             <AnnouncementImageUploader
+              onBusy={setPreparingPhotos}
               addImagesLabel={imgCopy.addPhotos}
               errorCountExceeded={imgCopy.errorCount}
               errorSizeExceeded={imgCopy.errorSize}
@@ -265,7 +268,7 @@ export function LostFoundHandlingForm({
           </p>
         ) : null}
 
-        <button className={`mdw-save${saved ? " is-saved" : ""}`} disabled={busy} onClick={handleSaveClick} type="button">
+        <button className={`mdw-save${saved ? " is-saved" : ""}`} disabled={preparingPhotos || busy} onClick={handleSaveClick} type="button">
           {saved ? (
             <>
               <Check aria-hidden="true" />

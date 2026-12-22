@@ -136,12 +136,18 @@ fun passportsToShow(stay: KioskStay, repShot: Boolean): Int {
     return count
 }
 
+private val regionsByIso3 by lazy {
+    java.util.Locale.getISOCountries()
+        .map { java.util.Locale.Builder().setRegion(it).build() }
+        .associateBy { it.isO3Country }
+}
+
 /** ISO3 국가 코드 → 그 언어 나라 이름. 모르는 코드(UNO 등)는 코드 그대로. */
 fun countryName(code3: String, locale: java.util.Locale): String {
     val code = code3.trim().uppercase()
     if (code.isEmpty()) return ""
-    val region = java.util.Locale.getISOCountries().firstOrNull { java.util.Locale("", it).isO3Country == code } ?: return code
-    return java.util.Locale("", region).getDisplayCountry(locale).ifBlank { code }
+    val region = regionsByIso3[code] ?: return code
+    return region.getDisplayCountry(locale).ifBlank { code }
 }
 
 /** 이번에 저장한 한 분의 입력(검토 화면 한 줄 · 다시 고치기용). */
@@ -187,7 +193,7 @@ fun seatLineOf(stay: KioskStay, index: Int, repShot: Boolean): SeatLine {
     return when {
         full && index == 0 && repShot -> SeatLine.RepShot
         full -> SeatLine.Todo
-        guest != null && !guest.hasFaceVideo -> SeatLine.FaceOnly
+        !guest.hasFaceVideo -> SeatLine.FaceOnly
         else -> SeatLine.Done
     }
 }

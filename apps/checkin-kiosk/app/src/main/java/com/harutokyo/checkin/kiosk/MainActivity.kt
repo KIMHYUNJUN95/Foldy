@@ -13,9 +13,9 @@ import com.harutokyo.checkin.kiosk.ui.KioskRoot
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 화면 항상 켜짐(FR-D02). 화면 캡처 · 녹화 막기(FR-D04)는 배포판만 — 개발판은 화면 확인용 캡처가 필요하다.
+        // 개발 기기에도 여권·얼굴이 보일 수 있어 모든 빌드에서 캡처를 차단한다.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (!BuildConfig.DEBUG) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent { KioskRoot() }
     }

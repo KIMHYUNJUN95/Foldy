@@ -72,6 +72,7 @@ export function MaintenanceLinkedForm({
   roomCatalog,
 }: MaintenanceLinkedFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
   const uploaderRef = useRef<AnnouncementImageUploaderHandle>(null);
   const [issueTitle, setIssueTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -105,6 +106,7 @@ export function MaintenanceLinkedForm({
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (preparingPhotos) return;
     if (!issueTitle.trim()) {
       setValidationError(copy.errors.missing_issue_title);
       return;
@@ -273,6 +275,7 @@ export function MaintenanceLinkedForm({
           <SectionLabel index={3}>{copy.form.sectionPhotos}</SectionLabel>
           <div className={PANEL_CLASS}>
             <AnnouncementImageUploader
+              onBusy={setPreparingPhotos}
               addImagesLabel={imgCopy.addPhotos}
               errorCountExceeded={imgCopy.errorCount}
               errorSizeExceeded={imgCopy.errorSize}
@@ -304,7 +307,7 @@ export function MaintenanceLinkedForm({
 
         <Button
           className="h-[52px] w-full rounded-[14px] bg-primary text-base font-semibold text-white hover:bg-[var(--primary-hover)]"
-          disabled={isPending}
+          disabled={preparingPhotos || isPending}
           type="submit"
         >
           <Wrench className="mr-2 size-5" aria-hidden="true" />

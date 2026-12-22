@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { beginResume } from "@/lib/resume-live-refresh";
+import { isConnected, subscribeConnectivity } from "@/lib/mobile-connectivity";
+import { beginResume, createResumeLiveScheduler } from "@/lib/resume-live-refresh";
 import { hasOpenOverlay } from "@/lib/swipe-back/controller";
 
 /** 이만큼 넘게 나가 있다 돌아오면 새로 고친다. */
@@ -46,7 +47,7 @@ async function deployChanged(signal: AbortSignal) {
  * 이제 5분 넘게 나가 있다 돌아오면(`visibilitychange` — 앱 WebView 도 백그라운드에서 hidden 이 된다):
  * - 그사이 **새 배포**가 나갔고 입력 · 시트 중이 아니면 통째로 다시 불러온다 — 앱은 배포된 웹을 띄우므로 이게 곧 앱 업데이트다.
  * - 아니면 `router.refresh()` — 화면 · 스크롤 · 입력은 그대로 두고 서버 내용만 새로 받는다.
- * 오프라인이면 아무것도 안 한다(오프라인 알약이 알린다). 상세 docs/product/16-mobile-navigation.md 「앱으로 돌아오면 새로 고침」.
+ * 오프라인이면 연결이 돌아올 때까지 기다린다(오프라인 알약이 알린다). 상세 docs/product/16-mobile-navigation.md 「앱으로 돌아오면 새로 고침」.
  */
 export function ResumeRefresh() {
   const router = useRouter();
@@ -58,6 +59,35 @@ export function ResumeRefresh() {
     let pending: AbortController | undefined;
     // 확인을 마치기 전에 다시 숨기면 같은 화면으로 복귀할 때만 재시도한다.
     let unfinishedHref: string | undefined;
+
+    let reconnect = createResumeLiveScheduler(router);
+    let offline = !isConnected();
+    let deferred = false;
+
+    function recover() {
+      deferred = false;
+      // 재연결은 배포가 바뀌어도 문서 전체를 교체하지 않는다. 실시간 구독과 같은 프레임에 합친다.
+      if (navigator.onLine) reconnect.onReconnect();
+      else {
+        // WebView가 OS 연결 복구보다 늦을 때 일반 스케줄러는 조회하지 않는다.
+        resume = beginResume(router);
+        resume.refresh();
+      }
+    }
+
+    const unsubscribe = subscribeConnectivity(() => {
+      if (!isConnected()) {
+        offline = true;
+        reconnect.dispose();
+        reconnect = createResumeLiveScheduler(router);
+        cancel();
+        return;
+      }
+      if (!offline) return;
+      offline = false;
+      if (hiddenAt !== null || document.visibilityState !== "visible") deferred = true;
+      else recover();
+    });
 
     function cancel() {
       pending?.abort();
@@ -81,7 +111,16 @@ export function ResumeRefresh() {
       const href = window.location.href;
       const retry = unfinishedHref === href;
       unfinishedHref = undefined;
-      if ((!retry && away < STALE_MS) || !navigator.onLine) return;
+      if (!isConnected()) {
+        offline = true;
+        return;
+      }
+      reconnect.onVisible();
+      if (deferred) {
+        recover();
+        return;
+      }
+      if (!retry && away < STALE_MS) return;
       const cycle = beginResume(router);
       resume = cycle;
       if (isEditing()) {
@@ -103,7 +142,7 @@ export function ResumeRefresh() {
         if (signal.aborted) return;
         unfinishedHref = undefined;
         cancel();
-        if (document.visibilityState !== "visible" || !navigator.onLine || window.location.href !== href) return;
+        if (document.visibilityState !== "visible" || !isConnected() || window.location.href !== href) return;
         if (changed && !edited && !isEditing()) window.location.reload();
         else cycle.refresh();
       }
@@ -118,6 +157,8 @@ export function ResumeRefresh() {
     return () => {
       resume?.dispose();
       cancel();
+      unsubscribe();
+      reconnect.dispose();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     };

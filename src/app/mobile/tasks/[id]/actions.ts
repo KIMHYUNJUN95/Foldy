@@ -316,6 +316,12 @@ export async function updateTaskCore(formData: FormData) {
     redirect(`/mobile/tasks/${id}/edit?error=forbidden`);
   }
 
+  // DB의 updated_at 원문을 비교한다. Date 변환은 마이크로초를 잃는다.
+  const expectedUpdatedAt = cleanText(formData.get("expectedUpdatedAt")) || undefined;
+  if (expectedUpdatedAt !== task.updatedAt) {
+    redirect(`/mobile/tasks/${id}/edit?error=save_failed&conflict=1`);
+  }
+
   const title = cleanText(formData.get("title"));
   if (!title) {
     redirect(`/mobile/tasks/${id}/edit?error=missing_title`);
@@ -419,13 +425,20 @@ export async function updateTaskCore(formData: FormData) {
   };
   // 이번 수정에서 작성자가 뗀 파일(서버가 가진 이전 집합에서 새 집합을 뺀 것).
   const removedImageUrls = task.imageUrls.filter((u) => !imageUrls.includes(u));
-  const { error } = await supabase
+  // 권한 확인 뒤 다른 사람이 먼저 저장한 경우도 UPDATE 자체에서 거절한다.
+  const { data: saved, error } = await supabase
     .from("tasks")
     .update(update)
     .eq("id", id)
-    .eq("organization_id", session.organization.id);
+    .eq("organization_id", session.organization.id)
+    .eq("updated_at", task.updatedAt)
+    .select("id")
+    .maybeSingle();
   if (error) {
     redirect(`/mobile/tasks/${id}/edit?error=save_failed`);
+  }
+  if (!saved) {
+    redirect(`/mobile/tasks/${id}/edit?error=save_failed&conflict=1`);
   }
   // DB 가 더는 참조하지 않게 된 뒤에만, 뗀 파일을 완전 삭제한다.
   await cleanupRemovedTaskImages(supabase, removedImageUrls, session.organization.id);
@@ -1349,36 +1362,64 @@ export async function addTaskUpdate(formData: FormData) {
   const body = cleanText(formData.get("body"));
   // 메모 사진은 우리 스토리지의 `{org}/task-update-images/` 객체만 받는다(2026-10-26) — 임의 URL 을
   // 심어 참여자 화면에 외부 이미지를 띄우는 것을 막는다.
-  const imageUrls = Array.from(new Set(formData.getAll("imageUrls").map((v) => String(v))))
-    .filter((u) => isOrgTaskImageUrl(u, session.organization.id, "task-update-images"))
-    .slice(0, 5);
-  if (!body && imageUrls.length === 0) {
-    redirect(detailPath(id));
+  const imageUrls = Array.from(new Set(formData.getAll("imageUrls").map(String)));
+  if ((!body && !imageUrls.length) || imageUrls.length > 5 ||
+      imageUrls.some(url => !isOrgTaskImageUrl(url, session.organization.id, "task-update-images"))) {
+    return false;
   }
-  const supabase = getSupabaseServiceClient();
-  if ((await newRequestImagesOwnedBy(supabase, imageUrls, [], session.user.id)) !== true) {
-    redirect(detailPath(id, "save_failed"));
+
+  const noteId = cleanText(formData.get("noteId"));
+  if (noteId && !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(noteId)) return false;
+  // 응답을 잃고 다시 보낸 경우, 회사와 접근 권한을 확인하며 읽은 이 업무의 기록만 대조한다.
+  const previous = noteId ? task.updates.find(update => update.id === noteId) : undefined;
+  if (previous && (previous.type !== "note" || previous.byUserId !== session.user.id ||
+      previous.body !== (body || null) || JSON.stringify(previous.imageUrls) !== JSON.stringify(imageUrls))) {
+    return false;
   }
-  await bestEffortWrite(
-    "task_updates: insert",
-    supabase.from("task_updates").insert({
-        task_id: id,
-        created_by_user_id: session.user.id,
-        update_type: "note",
-        body: body || null,
-        image_urls: imageUrls,
-      })
-  );
-  await notify(
-    id,
-    otherParticipantIds(task, session.user.id),
-    session.user.id,
-    session.organization.id,
-    "task_updated",
-    "note",
-    task.title,
-    `task_note:${id}:${Date.now()}`,
-  );
-  await logTaskActivity(session, task, "task.comment", { metadata: { photo_count: imageUrls.length } });
-  redirect(detailPath(id));
+  try {
+    const supabase = getSupabaseServiceClient();
+    if ((await newRequestImagesOwnedBy(supabase, imageUrls, previous?.imageUrls ?? [], session.user.id)) !== true) return false;
+    if (!previous) {
+      const saved = await mustWrite(
+        "task_updates: insert",
+        supabase.from("task_updates").insert({
+          ...(noteId ? { id: noteId } : {}),
+          task_id: task.id,
+          created_by_user_id: session.user.id,
+          update_type: "note",
+          body: body || null,
+          image_urls: imageUrls,
+        }),
+      );
+      if (!saved) return false;
+    }
+  } catch {
+    console.error("[task-note] save failed");
+    return false;
+  }
+
+  // 이미 저장된 메모를 후속 처리 실패로 다시 보내지 않도록 한다.
+  const refresh = Promise.resolve().then(() => revalidatePath(detailPath(id)));
+  if (previous) {
+    await refresh.catch(() => console.warn("[task-note] refresh failed"));
+    return true;
+  }
+  const results = await Promise.allSettled([
+    notify(
+      id,
+      otherParticipantIds(task, session.user.id),
+      session.user.id,
+      session.organization.id,
+      "task_updated",
+      "note",
+      task.title,
+      `task_note:${id}:${Date.now()}`,
+    ),
+    logTaskActivity(session, task, "task.comment", { metadata: { photo_count: imageUrls.length } }),
+    refresh,
+  ]);
+  if (results.some(result => result.status === "rejected")) {
+    console.warn("[task-note] post-save step failed");
+  }
+  return true;
 }

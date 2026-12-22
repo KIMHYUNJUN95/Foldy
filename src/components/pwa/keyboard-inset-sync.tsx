@@ -97,6 +97,15 @@ export function KeyboardInsetSync() {
       if (delta) scroller.scrollTop += delta;
     };
 
+    // iPhone 대화창은 키보드가 움직이는 동안 전체 목록을 다시 배치하지 않는다.
+    let reply: HTMLElement | null = null;
+    let slide: { foot: HTMLElement; body: HTMLElement | null; contentEdge: number | null; scroll: HTMLElement } | null = null;
+    const stopSlide = () => {
+      slide?.foot.style.removeProperty("transform");
+      slide?.body?.style.removeProperty("transform");
+      slide = null;
+    };
+
     const update = (event?: Event) => {
       const viewport = parentView ?? vv;
       const hostHeight = host.innerHeight;
@@ -106,11 +115,51 @@ export function KeyboardInsetSync() {
       visibleBottom = bounds.bottom;
       const keyboardOpen = visibleTop > 0 || visibleBottom < window.innerHeight - 1;
       const inset = Math.round(window.innerHeight - visibleBottom);
+      const focused = document.activeElement;
+      const footer = focused?.closest<HTMLElement>(".gm-mthread .gm-mfoot");
+      if (footer) reply = footer;
+      else if (focused && focused !== document.body && focused.matches("input,textarea,select,[contenteditable]")) reply = null;
+      if (moving && reply?.isConnected && !frame && window.innerWidth < 600 && !visibleTop) {
+        if (slide?.foot !== reply) {
+          stopSlide();
+          const scroll = reply.closest<HTMLElement>("[data-shell-scroll]");
+          if (scroll) {
+            const follow = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 80;
+            // 닫을 때도 처음부터 전체 폭과 높이를 확보해 sticky 영역이 잘리지 않게 한다.
+            root.style.setProperty("--keyboard-inset", "0px");
+            root.style.setProperty("--keyboard-viewport-height", window.innerHeight + "px");
+            if (follow) scroll.scrollTop = scroll.scrollHeight;
+            const body = follow
+              ? reply.parentElement?.querySelector<HTMLElement>(":scope > .gm-mthread__body") ?? null : null;
+            // 짧은 대화는 마지막 말 아래 빈 공간을 먼저 소진한다.
+            const end = body?.lastElementChild;
+            const contentEdge = body && end && scroll.scrollHeight <= scroll.clientHeight
+              ? end.getBoundingClientRect().bottom + parseFloat(getComputedStyle(body).paddingBottom)
+                + reply.getBoundingClientRect().height : null;
+            slide = { foot: reply, body, scroll, contentEdge };
+            clearTimeout(timer);
+          }
+        }
+        if (slide) {
+          // 탭 막대도 이동할 수 있어 변환되지 않은 스크롤 영역의 끝을 기준으로 삼는다.
+          const edge = slide.scroll.getBoundingClientRect().bottom;
+          const offset = visibleBottom - edge;
+          slide.foot.style.transform = `translate3d(0,${Math.min(0, offset)}px,0)`;
+          if (slide.body) {
+            const shift = Math.min(visibleBottom, edge) - (slide.contentEdge ?? edge);
+            slide.body.style.transform = `translate3d(0,${Math.min(0, shift)}px,0)`;
+          }
+          return;
+        }
+      }
+      const pinned = slide?.body ? slide.scroll : null;
+      stopSlide();
+      if (!keyboardOpen && !moving) reply = null;
       const previousInset = root.style.getPropertyValue("--keyboard-inset");
       // useThreadFollow와 같은 하단 80px 기준. 여백이 늘기 전 맨 아래였을 때만 마지막 말을 따라간다.
-      const thread = keyboardOpen && inset > (parseFloat(previousInset) || 0)
+      const thread = pinned ?? (keyboardOpen && inset > (parseFloat(previousInset) || 0)
         ? document.activeElement?.closest(".gm-mthread")?.closest<HTMLElement>("[data-shell-scroll]")
-        : null;
+        : null);
       const following = thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop <= 80;
       // 높이가 같아도 포커스가 옮겨졌을 수 있으므로 입력칸 노출 검사는 계속한다.
       if (previousInset !== inset + "px") root.style.setProperty("--keyboard-inset", inset + "px");
@@ -165,6 +214,7 @@ export function KeyboardInsetSync() {
     return () => {
       clearTimeout(timer);
       clearSpace();
+      stopSlide();
       stop?.();
       host.removeEventListener(signal, readHeight);
       if (!frame) delete shared.foldyKeyboardFrame;

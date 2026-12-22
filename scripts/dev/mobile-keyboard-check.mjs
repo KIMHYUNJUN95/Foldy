@@ -336,6 +336,51 @@ try {
       });
       assert.deepEqual(offsets, [0, 110, 196, 302, 328, 241, 128, 0]);
     }
+    if (width === 430) {
+      await page.evaluate(()=>{window.readOnly=false;window.draw()});
+      const trace = await field.evaluate(el => {
+        window.dispatchEvent(new Event("foldy:keyboard-ready"));
+        el.focus();
+        const scroll = document.querySelector("[data-shell-scroll]");
+        const foot = el.closest(".gm-mfoot");
+        scroll.scrollTop = scroll.scrollHeight;
+        const heights = [112, 210, 306, 172, 328, 245, 128, 0];
+        return heights.map(height => {
+          window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+            detail: { height, moving: height !== 328 && height !== 0 },
+          }));
+          if (height === 328) el.blur();
+          return [scroll.clientHeight, scroll.scrollTop, Math.round(innerHeight - foot.getBoundingClientRect().bottom)];
+        });
+      });
+      console.log("keyboard trace", trace);
+      assert.deepEqual(trace.map(row => row[2]), [112,210,306,172,328,245,128,80]);
+      for (const i of [0,1,2,3,5,6]) assert.deepEqual(trace[i].slice(0,2),trace[7].slice(0,2));
+      const overlap = await field.evaluate(el => {
+        const scroll = document.querySelector("[data-shell-scroll]");
+        const foot = el.closest(".gm-mfoot");
+        const last = document.querySelector("#last");
+        last.parentElement.style.minHeight = "0";
+        last.style.marginTop = "0";
+        last.style.flex = "none";
+        last.style.height = Math.max(1, last.parentElement.clientHeight - 132) + "px";
+        el.focus();
+        return [122, 254, 328, 328, 0].map((height, i) => {
+          if (i === 1) scroll.dataset.tabbar = "hidden";
+          if (i === 2) delete scroll.dataset.tabbar;
+          window.dispatchEvent(new CustomEvent("foldy:keyboard-frame", {
+            detail: { height, moving: i < 3 },
+          }));
+          const box = foot.getBoundingClientRect();
+          return [Math.round(innerHeight - box.bottom), Math.round(box.top - last.getBoundingClientRect().bottom)];
+        });
+      });
+      console.log("short thread", overlap);
+      assert.deepEqual(overlap.map(row => row[0]), [122,254,328,328,80]);
+      assert.ok(overlap.every(row => row[1] >= 0));
+      assert.equal(overlap[1][1], overlap[3][1]);
+      assert.equal(overlap[2][1], overlap[3][1]);
+    }
     await page.close();
   }
   // 태블릿 오른쪽 상세 칸은 iframe 자체의 viewport가 줄어들지 않는다.

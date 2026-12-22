@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Foldy 시험판",
+    "slug": "foldy-staff-pilot",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.foldy.staff.pilot",
+      "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
+        "CFBundleLocalizations": [
+          "ko",
+          "ja",
+          "en"
+        ],
+        "CFBundleAllowMixedLocalizations": true
+      }
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "app.foldy.staff.pilot"
+    },
+    "scheme": "foldy-staff-pilot"
+  }
+}

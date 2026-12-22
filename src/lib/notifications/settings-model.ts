@@ -36,7 +36,7 @@ const GROUP_PREFIX: readonly [string, SettingGroup][] = [
   ["staff_document.", "staff"],
   ["residence_card.", "staff"],
   ["member.", "staff"],
-  ["payroll.", "money"],
+  ["payroll.", "staff"],
   ["order.", "money"],
 ];
 

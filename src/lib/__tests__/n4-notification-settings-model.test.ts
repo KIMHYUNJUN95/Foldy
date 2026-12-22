@@ -26,7 +26,8 @@ describe("묶음 · 기능 꺼진 알림 숨기기", () => {
     expect(settingGroupOf("cleaning.assignment_changed")).toBe("cleaning");
     expect(settingGroupOf("maintenance.urgent")).toBe("maintenance");
     expect(settingGroupOf("leave.requested")).toBe("staff");
-    expect(settingGroupOf("payroll.approval_overdue")).toBe("money");
+    expect(settingGroupOf("payroll.approval_overdue")).toBe("staff");
+    expect(settingGroupOf("order.requested")).toBe("money");
     expect(settingGroupOf("bug_report.created")).toBe("other");
   });
 

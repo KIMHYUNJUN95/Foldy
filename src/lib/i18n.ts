@@ -13860,7 +13860,7 @@ const FALLBACK_DICTIONARY = {
       cleaning: "Cleaning & bookings",
       maintenance: "Repairs",
       staff: "Staff",
-      money: "Money & orders",
+      money: "Supply orders",
       other: "Other",
     },
     urgencies: {
@@ -27747,7 +27747,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         cleaning: "청소 · 예약",
         maintenance: "수리",
         staff: "직원",
-        money: "돈 · 주문",
+        money: "비품 주문",
         other: "기타",
       },
       urgencies: {
@@ -41605,7 +41605,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         cleaning: "清掃・予約",
         maintenance: "修理",
         staff: "スタッフ",
-        money: "お金・注文",
+        money: "備品注文",
         other: "その他",
       },
       urgencies: {

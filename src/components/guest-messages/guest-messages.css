@@ -71,6 +71,7 @@
 .gm-link:focus-visible,
 .gm-row:focus-visible,
 .gm-chipbtn:focus-visible,
+.gm-native-edit:focus-visible,
 .gm-send-round:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
 .gm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
@@ -266,6 +267,10 @@
 /* 비었을 땐 눌릴 듯한 옅은 보라 대신 회색 — 글자가 들어오면 보라로 150ms. */
 .gm-send-round:disabled { background: #ececf0; color: #9a98a6; }
 .gm-composer--phone .gm-composer__row { position: relative; }
+.gm-composer--phone .gm-native-edit {
+  position: absolute; inset: 0; z-index: 2;
+  border: 0; border-radius: 22px; padding: 0; background: transparent; cursor: text;
+}
 /* AI 강조용 입력칸(z-index 1)이 보내기 버튼의 탭을 가로채지 않도록 한다. */
 .gm-composer--phone .gm-send-round { position: absolute; z-index: 3; right: 4px; bottom: 4px; width: 38px; height: 38px; }
 /* 보이는 원은 38 — 누르는 자리는 44 로 넓힌다(HIG). */

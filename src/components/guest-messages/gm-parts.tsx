@@ -1692,6 +1692,7 @@ function StaffComposer({
             <label
               className={fading && aiDraft ? "gm-field ax-fade" : "gm-field"}
               htmlFor={inputId}
+              inert={native}
               data-mode={mode}
               data-draft={draftActive || aiDraft ? "" : undefined}
               data-ai={aiDraft || aiLoading ? "" : undefined}
@@ -1717,14 +1718,8 @@ function StaffComposer({
                   addPhotos(files);
                 }}
                 readOnly={aiLoading || native}
-                onClick={native ? openEditor : undefined}
                 aria-busy={aiLoading || undefined}
                 onKeyDown={(event) => {
-                  if (native && event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    void openEditor();
-                    return;
-                  }
                   const action = replyKeyAction(
                     {
                       key: event.key,
@@ -1746,6 +1741,14 @@ function StaffComposer({
                 disabled={mode === "reply" && Boolean(row.replyBlock)}
               />
             </label>
+            {native ? (
+              <button
+                type="button"
+                className="gm-native-edit"
+                aria-label={text ? `${label}, ${text}` : label}
+                onClick={openEditor}
+              />
+            ) : null}
             {variant === "phone" ? (
               <button
                 type="button"

@@ -18,6 +18,10 @@ export async function checkNativeReply(browser, output) {
       window.sent.push(payload.body);
       return {ok:false,errorKey:"unexpected"};
     };
+    window.fieldFocus=0;
+    document.addEventListener("focusin",event=>{
+      if(event.target.matches(".gm-field__input")) window.fieldFocus++;
+    });
     window.edits=[];
     window.dismissed=[];
     window.nativeBridge={
@@ -33,10 +37,18 @@ export async function checkNativeReply(browser, output) {
       dismiss:async ({id})=>{window.dismissed.push(id)},
     };
   });
-  for (const file of output) if (file.type==="chunk") await page.addScriptTag({content:file.code});
+  for (const file of output) {
+    if (file.type==="chunk") await page.addScriptTag({content:file.code});
+    else if (file.fileName.endsWith(".css")) await page.addStyleTag({content:String(file.source)});
+  }
   const field=page.locator(".gm-field__input");
   const open=async n=>{
-    await field.tap();
+    // 실제 좌표를 탭한다. textarea.click()은 iOS의 포커스 이동을 재현하지 못한다.
+    await field.scrollIntoViewIfNeeded();
+    const box=await field.boundingBox();
+    const before=await page.evaluate(()=>window.fieldFocus);
+    await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+    assert.equal(await page.evaluate(()=>window.fieldFocus),before,"Web input took focus before native editor");
     await page.waitForFunction(n=>window.edits.length===n,n);
   };
   await open(1);
@@ -47,6 +59,10 @@ export async function checkNativeReply(browser, output) {
   });
   await field.waitFor();
   assert.equal(await field.inputValue(),"안녕하세요 日本語");
+  assert.ok(await page.locator(".gm-send-round").evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+  }), "Native trigger obscures Send");
   await open(2);
   assert.equal(await page.evaluate(()=>window.edits[1].text),"안녕하세요 日本語");
   await page.evaluate(()=>window.finish("최종 입력 🙂",true));

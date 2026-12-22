@@ -159,6 +159,61 @@ export function maskNames(text: string, names: ReadonlyArray<string | null | und
   return text.replace(new RegExp(source, "giu"), MASK);
 }
 
+// 인사말의 이름 — 대화의 손님 이름과 표기가 다르거나(한자 · 자동 메일의 예약자 이름) 이름을 모를 때도 남지 않게. 글 첫머리 · 줄 첫머리만 본다.
+const NAME_TOKEN = "(?:\\[…\\]|(?:Mr|Mrs|Ms|Miss|Dr)\\.?|\\p{L}\\.(?=\\s)|\\p{L}[\\p{L}\\p{M}'’-]*)";
+const GREETING_NAME_RE = new RegExp(
+  `((?:^|\\n)[ \\t]*)(Dear|Hi|Hello|Hey|Good (?:morning|afternoon|evening|day)|Bonjour|Hola|Hallo|Ciao|Ch(?:er|ère)|Estimad[oa]|Liebe[rs]?|Car[oa])([ ,、]+)(${NAME_TOKEN}(?:[ \\t]+${NAME_TOKEN}){0,4})(?=[ \\t]*(?:[,!.，、！。:\\n]|$))`,
+  "giu",
+);
+/** 「Hello! 이름」 만 있는 줄. */
+const GREETING_LINE_RE = new RegExp(`((?:^|\\n)[ \\t]*)(Hi|Hello|Hey|Hola|Bonjour|Ciao)([!.！]+[ \\t]*)(${NAME_TOKEN}(?:[ \\t]+${NAME_TOKEN}){0,3})(?=[ \\t]*\\n)`, "giu");
+/** 쉼표 없이 이어 쓴 「Dear 이름 Thank you …」 — 첫 낱말만. */
+const DEAR_NAME_RE = new RegExp(`((?:^|\\n)[ \\t]*)(Dear)([ \\t]+)(${NAME_TOKEN})(?=[ \\t]+\\S)`, "giu");
+const NOT_A_NAME = new Set(
+  "a again all an and any available both check-in check-out checkin checkout colleague colleagues congratulations customer customers dear everybody everyone folks friend friends future great guest guests host hosts is lady ladies gentleman gentlemen madam madams no now of ok okay or our parking partner please potential sir sirs sorry sure team thank thanks the there traveler travelers traveller travellers unfortunately valued visitor visitors welcome yes you".split(" "),
+);
+// 한자 · 가타카나 · 로마자 이름만(히라가나가 섞이면 문장이다 — 「鍵は管理人さんへ」). 「さん」 은 직원을 부르는 말이라 보지 않는다.
+const JA_NAME_RE = /((?:^|\n)[ \t\u3000]*(?:(?:こんにちは|こんばんは|おはようございます|はじめまして|お世話になっております)[ \u3000、,。.!！\n]*)?)((?:[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}ー・ \u3000]|\[…\]){0,24}(?:[\p{Script=Han}\p{Script=Katakana}\p{Script=Latin}ー]|\[…\]))([ \u3000]?(?:様|さま))(?=[\s、,。.!！]|へ(?:\s|$)|$)/gu;
+const JA_NOT_NAME_RE = /(?:客|皆|々|ゲスト|オーナー|ホスト|スタッフ|人|名|者|員|法人|団体|会社|家族|同|仕|模|多|有|各位)$/u;
+// 「이름님,」 처럼 부르는 자리만. 인사말 바로 뒤에서는 띄어쓰기로 이어져도 이름이다.
+const KO_NAME_RE = /((?:^|\n)[ \t]*(?:안녕하세요|안녕하십니까|반갑습니다)?[ \t,.!~]*)((?:[가-힣]{2,5}|\[…\]|[A-Za-z]+(?: [A-Za-z]+){0,3}))( ?(?:고객님|게스트님|님))(?=[,.!~\n]|$|\s+안녕|(?<=(?:안녕하세요|안녕하십니까|반갑습니다)[^\n]{0,30})\s)/gu;
+const KO_NOT_NAME = new Set(["고객", "투숙객", "게스트", "선생", "사장", "대표", "여러분", "예약자", "방문객", "부모", "매니저", "직원", "관리자", "담당자", "호스트", "기사", "안녕하세요", "안녕하십니까", "반갑습니다", "모든", "다른", "다음", "이전", "우리", "저희", "소중한", "외국인", "dear", "guest"]);
+const ZH_NAME_RE = /((?:^|\n)[ \t]*(?:尊敬的|亲爱的|親愛的))([^\s，,：:!！。]{1,20})(?=[ \t]*(?:[，,：:!！\n]|$))/gu;
+const ZH_NOT_NAME_RE = /客|宾|賓|朋友|各位/u;
+
+/** 인사말의 고객 이름 가리기(「Dear 이름,」 · 「이름様」 · 「이름님,」 · 「尊敬的이름」). 「Dear Guest」 · 「お客様」 · 「고객님」 은 그대로. */
+export function maskGreetingNames(text: string): string {
+  if (!text) return text;
+  const maskWords = (words: string, capital: boolean): string | null => {
+    const tokens = words.split(/([ \t]+)/);
+    const isName = (token: string, index: number) => index % 2 === 0 && !NOT_A_NAME.has(token.toLowerCase());
+    const first = tokens.findIndex(isName);
+    if (first < 0) return null;
+    // 「Hello check-in …」 처럼 문장이 바로 이어진 것은 이름이 아니다.
+    if (capital && tokens.length > 1 && tokens.some((token, index) => isName(token, index) && /^\p{Ll}/u.test(token))) return null;
+    const last = tokens.findLastIndex(isName);
+    return `${tokens.slice(0, first).join("")}${MASK}${tokens.slice(last + 1).join("")}`;
+  };
+  return text
+    .replace(GREETING_NAME_RE, (all: string, start: string, hello: string, gap: string, words: string, offset: number, whole: string) => {
+      const letter = /^(?:dear|ch|estimad|liebe|car)/i.test(hello);
+      const next = whole.slice(offset + all.length).trimStart()[0] ?? "";
+      // 「Hello, Free parking available.」 · 「Hello Elevator Access:」 — 편지 첫머리가 아니면 쉼표 뒤 · 마침표 앞 · 쌍점 앞은 문장일 수 있다.
+      if (!letter && (next === ":" || ((/[,、]/.test(gap) || /[.。]/.test(next)) && /[ \t]/.test(words)))) return all;
+      if (!letter && /[,、]/.test(gap) && /^\p{Ll}/u.test(words)) return all;
+      const masked = maskWords(words, !letter);
+      return masked === null ? all : `${start}${hello}${gap}${masked}`;
+    })
+    .replace(GREETING_LINE_RE, (all, start: string, hello: string, gap: string, words: string) => {
+      const masked = maskWords(words, true);
+      return masked === null ? all : `${start}${hello}${gap}${masked}`;
+    })
+    .replace(DEAR_NAME_RE, (all, start: string, hello: string, gap: string, word: string) => (NOT_A_NAME.has(word.toLowerCase()) ? all : `${start}${hello}${gap}${MASK}`))
+    .replace(JA_NAME_RE, (all, start: string, name: string, title: string) => (JA_NOT_NAME_RE.test(name) ? all : `${start}${MASK}${title}`))
+    .replace(KO_NAME_RE, (all, start: string, name: string, title: string) => (KO_NOT_NAME.has(name.toLowerCase()) ? all : `${start}${MASK}${title}`))
+    .replace(ZH_NAME_RE, (all, start: string, name: string) => (ZH_NOT_NAME_RE.test(name) ? all : `${start}${MASK}`));
+}
+
 /** 손님 연락처 가리기(URL · 메일 · 전화) — 질문 글에. */
 function maskContacts(text: string): string {
   return text.replace(URL_RE, MASK).replace(EMAIL_RE, MASK).replace(PHONE_RE, MASK);
@@ -174,7 +229,7 @@ export function maskQuestion(text: string, codes: readonly string[], names: Read
  *  띄어쓰기 · 하이픈으로 나눠 쓴 숫자(「1 2 3 4」 · 「12-34」)는 비밀 낱말이 든 문장 안에서만 가린다(시간 · 거리는 남김). */
 export function maskPastReply(text: string, codes: readonly string[], names: ReadonlyArray<string | null | undefined> = []): string {
   let out = maskEntryCodes(text, codes).split(MASKED_CODE).join(MASK);
-  out = maskNames(out, names);
+  out = maskGreetingNames(maskNames(out, names));
   out = out.replace(URL_RE, MASK).replace(EMAIL_RE, MASK).replace(AMOUNT_RE, MASK).replace(PHONE_RE, MASK);
   out = maskSplitCodesInSecretSentences(out.replace(ROOM_RE, MASK)).replace(DIGITS_RE, MASK);
   return collapseMasks(out).slice(0, 4000);

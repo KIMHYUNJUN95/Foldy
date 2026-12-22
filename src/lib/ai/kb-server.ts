@@ -7,6 +7,7 @@ import "server-only";
  * - 비밀 값(와이파이 · 출입 번호)은 이 파일 밖으로 나가지 않는다 — 글에서 자리 표시로 바꾸는 데만 쓴다.
  */
 
+import { maskGreetingNames } from "@/lib/guest-messages/ai-assist-model";
 import { getOrgBuildingCatalog, getOrgBuildingNames } from "@/lib/buildings/catalog";
 import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
 import {
@@ -270,7 +271,10 @@ export async function loadCandidateRows(
 /** 후보 → 화면 모양. 글 속 실제 비밀 값은 자리 표시로 바꿔 보여 준다(값은 화면에 안 나감). */
 export function candidateForView(row: CandidateRow, secrets: KbSecretValues): KbCandidate {
   const candidate = toKbCandidate(row);
-  const clean = (text: string | null) => (text ? replaceSecretValues(text, secrets).body : text);
+  // 예전에 가져온 지난 대화에는 인사말의 고객 이름이 남아 있을 수 있다 — 화면 · 번역 · 정리 모두 가린 글로.
+  const past = row.source === "past_conversation";
+  const cleanText = (text: string) => replaceSecretValues(past ? maskGreetingNames(text) : text, secrets).body;
+  const clean = (text: string | null) => (text ? cleanText(text) : text);
   return {
     ...candidate,
     question: clean(candidate.question),
@@ -280,7 +284,7 @@ export function candidateForView(row: CandidateRow, secrets: KbSecretValues): Kb
       ? {
           review: {
             ...candidate.review,
-            texts: Object.fromEntries(Object.entries(candidate.review.texts).map(([lang, body]) => [lang, replaceSecretValues(body, secrets).body])),
+            texts: Object.fromEntries(Object.entries(candidate.review.texts).map(([lang, body]) => [lang, cleanText(body)])),
           },
         }
       : {}),

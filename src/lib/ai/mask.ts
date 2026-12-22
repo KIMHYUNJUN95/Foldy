@@ -4,7 +4,7 @@
  * **손님 메시지 AI**(초안 · 임베딩 · 과거 답 후보)에서 모델 · 임베딩으로 나가는 글이 `maskForModel` 을 지난다. 어댑터
  * (`src/lib/ai/providers/*`)는 `MaskedText` 만 받고, 그냥 글자를 받으면 던진다. 다른 AI 기능(재류카드 읽기 등)은 이 범위 밖.
  *
- * - `source: "guest"` — 손님이 쓴 글 · 손님 대화에서 나온 글: 비밀 값(출입 번호 · 와이파이) · 이름 · 이메일 · 전화 ·
+ * - `source: "guest"` — 손님이 쓴 글 · 손님 대화에서 나온 글: 비밀 값(출입 번호 · 와이파이) · 이름(인사말의 이름도) · 이메일 · 전화 ·
  *   일본 주소 · 예약 번호 · 여권 · 재류카드 · 카드 번호.
  * - `source: "org"` — 회사가 넣은 글(건물 안내 · 정해 둔 문구 · 지시문 · 직원 답): 비밀 값만. 건물 주소 · 회사 전화는 회사 데이터라 남긴다.
  *
@@ -13,7 +13,7 @@
  * 그 결과도 이 함수를 한 번 더 지난다(멱등).
  */
 
-import { MASK, maskNames } from "@/lib/guest-messages/ai-assist-model";
+import { MASK, maskGreetingNames, maskNames } from "@/lib/guest-messages/ai-assist-model";
 
 export { MASK };
 
@@ -186,7 +186,7 @@ export function maskForModel(text: string, ctx: MaskContext): MaskedText {
   out = maskExact(out, ctx.reservationNumbers ?? []);
   // 이메일이 먼저 — 로컬 부분이 이름과 같아도(emma@…) 도메인까지 한 번에 가린다.
   out = maskPatterns(out, CONTACT_PATTERNS);
-  out = maskNames(out, ctx.names ?? []);
+  out = maskGreetingNames(maskNames(out, ctx.names ?? []));
   return seal(maskPatterns(out, OTHER_PATTERNS, { keepDates: true }));
 }
 

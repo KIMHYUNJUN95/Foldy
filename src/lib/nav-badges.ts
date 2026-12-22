@@ -122,7 +122,7 @@ export async function countUnclaimedHandoffs(
 export async function loadReviewCountRows(supabase: SupabaseClient<Database>, organizationId: string) {
   return supabase
     .from("knowledge_candidates")
-    .select("id, topic_key, building_id, kind:draft_body->>kind, review_state:draft_body->>review_state, needs_building:draft_body->review->>needs_building")
+    .select("id, topic_key, building_id, kind:draft_body->>kind, review_state:draft_body->>review_state, needs_building:draft_body->review->>needs_building, option:draft_body->review->>option")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .order("created_at", { ascending: false })

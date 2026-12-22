@@ -33,6 +33,7 @@ export function readReview(draftBody: unknown): KbCandidateReview | null {
   return {
     state,
     option: typeof review.option === "string" ? review.option : "",
+    also: Array.isArray(review.also) ? review.also.filter((id): id is string => typeof id === "string") : [],
     texts,
     needsBuilding: review.needs_building === true,
     check: review.check === true,
@@ -40,10 +41,14 @@ export function readReview(draftBody: unknown): KbCandidateReview | null {
   };
 }
 
-/** 검토 한 건의 열쇠 — (주제, 건물). 주제를 못 정한 답은 줄마다 따로(서로 다른 이야기를 한 답으로 묶지 않게). */
-export function reviewUnitKey(row: { id: string; topicKey: string | null; buildingId: string | null; needsBuilding: boolean }): string {
+/**
+ * 검토 한 건의 열쇠 — (주제, 건물). 주제를 못 정한 답은 줄마다 따로(서로 다른 이야기를 한 답으로 묶지 않게).
+ * 건물을 모르는 답은 답마다 따로 — 서로 다른 건물 이야기일 수 있어, 하나를 고르면 나머지가 사라지는 「불일치」로 묶지 않는다.
+ */
+export function reviewUnitKey(row: { id: string; topicKey: string | null; buildingId: string | null; needsBuilding: boolean; option: string }): string {
   if (!row.topicKey) return `row:${row.id}`;
-  return `${row.topicKey}|${row.needsBuilding ? "?" : (row.buildingId ?? "org")}`;
+  if (row.needsBuilding) return `${row.topicKey}|?|${row.option || row.id}`;
+  return `${row.topicKey}|${row.buildingId ?? "org"}`;
 }
 
 export type KbReviewOption = {
@@ -51,6 +56,8 @@ export type KbReviewOption = {
   texts: Record<string, string>;
   ids: string[];
   rows: KbCandidate[];
+  /** 근거로 보여 줄 답장 — `rows` + 내용이 같이 들어간 다른 답의 줄. */
+  evidence: KbCandidate[];
   /** 직원 답장 수(묶음 횟수의 합) · 가장 최근 답장 시각. */
   count: number;
   latestAt: string | null;
@@ -92,11 +99,13 @@ function toUnit(key: string, rows: KbCandidate[], currentItemId: string | null):
   const options = [...groups].map(([option, members]): KbReviewOption => {
     const sorted = [...members].sort((a, b) => latestOf(b).localeCompare(latestOf(a)));
     const texts = sorted[0].review?.texts ?? {};
+    const also = new Set(sorted.flatMap((row) => row.review?.also ?? []));
     return {
       key: option,
       texts,
       ids: sorted.map((row) => row.id),
       rows: sorted,
+      evidence: [...sorted, ...rows.filter((row) => also.has(row.id) && !members.includes(row))],
       count: sorted.reduce((sum, row) => sum + countOf(row), 0),
       latestAt: latestOf(sorted[0]) || null,
       stale: false,
@@ -139,7 +148,7 @@ export function reviewBuckets(candidates: readonly KbCandidate[], currentItemOf:
     if (row.importDraft?.kind !== "past_reply") others.push(row);
     else if (row.review?.state !== "ready") unsorted.push(row);
     else {
-      const key = reviewUnitKey({ ...row, needsBuilding: row.review.needsBuilding });
+      const key = reviewUnitKey({ ...row, needsBuilding: row.review.needsBuilding, option: row.review.option });
       units.set(key, [...(units.get(key) ?? []), row]);
     }
   }
@@ -163,6 +172,7 @@ export type KbReviewCountRow = {
   kind: unknown;
   review_state: unknown;
   needs_building: unknown;
+  option?: unknown;
 };
 
 /** DB 줄(가벼운 칸만) → `reviewCount` 와 같은 수. */
@@ -173,7 +183,7 @@ export function countReviewRows(rows: readonly KbReviewCountRow[]): number {
     else if (row.review_state !== "ready") keys.add("unsorted");
     else {
       const needsBuilding = row.needs_building === true || row.needs_building === "true";
-      keys.add(reviewUnitKey({ id: row.id, topicKey: row.topic_key, buildingId: row.building_id, needsBuilding }));
+      keys.add(reviewUnitKey({ id: row.id, topicKey: row.topic_key, buildingId: row.building_id, needsBuilding, option: typeof row.option === "string" ? row.option : "" }));
     }
   }
   return keys.size;
@@ -203,12 +213,132 @@ export const hasMaskedValue = (text: string): boolean => MASK_RE.test(text);
 
 // ── 숫자 판정 ──────────────────────────────────────────────────────────────────
 
-function numbersIn(text: string): number[] {
-  return [...text.normalize("NFKC").matchAll(/\d+/g)].map((match) => Number(match[0]));
+/** 숫자가 세는 것 — 숫자 낱말은 단위까지 같을 때만 근거가 된다(「second floor」 가 「14:00」 의 근거가 되지 않게). */
+type Unit = "floor" | "night" | "month" | "week" | "day" | "year" | "hour" | "minute" | "clock" | "person" | "item";
+
+// 숫자 바로 뒤 글로 단위를 읽는다(긴 단위 먼저). 한국어 단위 뒤에는 조사만 올 수 있다 — 「네 시설」 · 「네 주차」 는 숫자가 아니다.
+const KO_AFTER = "(?=$|[^가-힣]|까지|부터|이|가|은|는|을|를|에|도|만|와|과|당|마다|씩|정도|입|동안|반|후|전|째|경|쯤)";
+const UNITS: ReadonlyArray<[Unit, RegExp]> = [
+  ["month", new RegExp(`^\\s*(?:개월|달${KO_AFTER}|[かヶヵカケ]月|个月|個月|months?\\b)`, "u")],
+  ["week", new RegExp(`^\\s*(?:주일|주간|주${KO_AFTER}|週間|周|weeks?\\b)`, "u")],
+  ["night", new RegExp(`^\\s*(?:박${KO_AFTER}|泊|晩|晚|nights?\\b)`, "u")],
+  ["hour", new RegExp(`^\\s*(?:시간|時間|小时|小時|hours?\\b|hrs?\\b)`, "u")],
+  ["clock", new RegExp(`^\\s*(?:시${KO_AFTER}|時|时|点|點|:\\d{2}|[ap]\\.?m\\b|o'clock\\b)`, "u")],
+  ["floor", new RegExp(`^\\s*(?:층${KO_AFTER}|階|楼|樓|层|層|(?:st|nd|rd|th)?\\s*(?:floors?|storeys?|stories)\\b)`, "u")],
+  ["person", new RegExp(`^\\s*(?:명|인${KO_AFTER}|분${KO_AFTER}|사람|人|名|(?:persons?|people|guests?|adults?|child|children)\\b)`, "u")],
+  ["minute", new RegExp(`^\\s*(?:分(?=間|以内|前|後|ほど|钟|鐘|$|[^\\p{L}])|minutes?\\b|mins?\\b)`, "u")],
+  ["year", new RegExp(`^\\s*(?:년|年|years?\\b)`, "u")],
+  ["day", new RegExp(`^\\s*(?:일${KO_AFTER}|日(?!中)|days?\\b)`, "u")],
+  ["item", new RegExp(`^\\s*(?:(?:개|번|대|장|곳|가지|잔|병)${KO_AFTER}|個|个|つ|枚|本|台|袋|箱|件|部屋)`, "u")],
+  ["item", /^\s+(?!(?:a|an|am|and|are|as|at|be|before|after|by|can|day|do|for|from|has|have|if|in|is|it|may|more|of|on|only|or|per|please|so|than|that|the|then|there|this|time|to|until|was|we|when|where|which|who|will|with|you|your)\b)[a-z]{3,}/u],
+];
+const unitAfter = (rest: string): Unit | null => UNITS.find(([, re]) => re.test(rest))?.[0] ?? null;
+
+type Counted = { n: number; unit: Unit | null; perUnit: boolean };
+const plain = (text: string) => text.normalize("NFKC").toLowerCase();
+
+function numbersIn(text: string): Counted[] {
+  const source = plain(text);
+  return [...source.matchAll(/\d+/g)].map((match) => {
+    const at = match.index ?? 0;
+    const rest = source.slice(at + match[0].length);
+    const minute = /\d:$/.test(source.slice(0, at)) || /^\s*분(?!들|이서)/.test(rest);
+    return {
+      n: Number(match[0]),
+      unit: minute ? "minute" : unitAfter(rest),
+      // 「1박당」 · 「1名につき」 — 제한이 아니라 요금 · 규칙의 단위.
+      perUnit: match[0] === "1" && /^\s*(?:[가-힣]{1,3}(?:당|마다)(?![가-힣])|[^\s\d、。,.]{1,3}(?:につき|あたり|当たり|ごと))/u.test(rest),
+    };
+  });
 }
 
-/** 정리한 답에 원문에 없는 숫자가 있나 — 시각 표기 차이(오후 3시 ↔ 15:00)와 「:00」 은 봐준다. */
+const EN_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const EN_ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
+const EN_TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const EN_WORDS = new Map<string, number>([
+  ...EN_ONES.map((word, n): [string, number] => [word, n]).slice(1),
+  ...Object.entries(EN_TENS),
+  ...Object.entries(EN_TENS).flatMap(([word, tens]) => EN_ONES.slice(1, 10).map((one, n): [string, number] => [`${word}-${one}`, tens + n + 1])),
+  ["single", 1],
+]);
+const EN_WORD_RE = new RegExp(`\\b(?:(?:${Object.keys(EN_TENS).join("|")})[- ](?:${EN_ONES.slice(1, 10).join("|")})|[a-z]+)\\b`, "g");
+const KO_WORDS: ReadonlyArray<[string, number]> = [["열두", 12], ["열한", 11], ["열", 10], ["아홉", 9], ["여덟", 8], ["일곱", 7], ["여섯", 6], ["다섯", 5], ["네", 4], ["세", 3], ["두", 2], ["한", 1]];
+const KO_WORD_RE = new RegExp(`(?<![가-힣])(${KO_WORDS.map(([word]) => word).join("|")})(?=\\s?[가-힣])`, "gu");
+const JA_TSU: Record<string, number> = { ひと: 1, ふた: 2, みっ: 3, よっ: 4, いつ: 5, むっ: 6, なな: 7, やっ: 8, ここの: 9 };
+const KANJI_RE = /(?<![一二两兩三四五六七八九十])([二两兩三四五六七八九]?十[一二三四五六七八九]?|[一二两兩三四五六七八九])/gu;
+const KANJI = "〇一二三四五六七八九";
+const kanjiDigit = (char: string) => (char === "两" || char === "兩" ? 2 : KANJI.indexOf(char));
+/** 숫자가 아닌 흔한 말 — 十分(충분히) · 一時(잠시) · 一点(조금) · 一層(한층). */
+const KANJI_IDIOM_RE = /^(?:十分(?![間前後以ほ钟鐘])|一[時时点點層层])/u;
+
+/** 근거 글의 숫자 낱말(first floor · 두 개 · 三階 · 正午 …). 단위를 읽지 못하면 버린다. */
+function numberWordsIn(text: string): Array<{ n: number; unit: Unit }> {
+  const source = plain(text);
+  const out: Array<{ n: number; unit: Unit }> = [];
+  const add = (n: number, unit: Unit | null) => {
+    if (unit) out.push({ n, unit });
+  };
+  for (const match of source.matchAll(EN_WORD_RE)) {
+    const n = EN_WORDS.get(match[0].replace(" ", "-"));
+    if (n !== undefined) add(n, unitAfter(source.slice((match.index ?? 0) + match[0].length).replace(/^-/, " ")));
+  }
+  for (const [, unit] of source.matchAll(/\ban? (hour|week|month)\b/g)) add(1, unit as Unit);
+  for (const [, word] of source.matchAll(/\b([a-z]+)[- ](?:floor|storey)\b/g)) if (EN_ORDINALS.indexOf(word) > 0) add(EN_ORDINALS.indexOf(word), "floor");
+  for (const match of source.matchAll(KO_WORD_RE)) add(KO_WORDS.find(([word]) => word === match[1])![1], unitAfter(source.slice((match.index ?? 0) + match[0].length)));
+  for (const match of source.matchAll(KANJI_RE)) {
+    const at = match.index ?? 0;
+    if (KANJI_IDIOM_RE.test(source.slice(at))) continue;
+    const [tens, ones] = match[1].split("十");
+    const n = ones === undefined ? kanjiDigit(tens) : (tens ? kanjiDigit(tens) : 1) * 10 + (ones ? kanjiDigit(ones) : 0);
+    add(n, unitAfter(source.slice(at + match[1].length)));
+  }
+  for (const [word, n] of Object.entries(JA_TSU)) if (source.includes(`${word}つ`)) add(n, "item");
+  if (/하루/.test(source)) add(1, "day");
+  if (/이틀/.test(source)) add(2, "day");
+  if (/사흘/.test(source)) add(3, "day");
+  if (/ひとり/.test(source)) add(1, "person");
+  if (/ふたり/.test(source)) add(2, "person");
+  if (/정오|正午|\b(?:noon|midday)\b/.test(source)) add(12, "clock");
+  if (/자정|\bmidnight\b/.test(source)) add(24, "clock");
+  if (/시\s?반(?=$|[^가-힣]|에|까지|부터|이|경|쯤)|[時时点點]半|半時間|半小[时時]|반\s?시간|\bhalf (?:an hour|past)\b/.test(source)) add(30, "minute");
+  return out;
+}
+
+/** 근거가 「~마다 · per ~」 로 말한 단위 — 답의 「1박당」 같은 표기에만 쓴다. */
+function perUnitsIn(text: string): Set<Unit> {
+  const source = plain(text);
+  const units = [...source.matchAll(/\b(?:per|each|every|an?)(?= [a-z])/g)].map((match) => unitAfter(source.slice((match.index ?? 0) + match[0].length)));
+  for (const match of source.matchAll(/(?<=^|[\s\d])(개|박|명|인|시간|일)(?=당(?![가-힣])|마다)/gu)) units.push(unitAfter(match[1]));
+  for (const match of source.matchAll(/毎(泊|日|週|月)/gu)) units.push(match[1] === "週" ? "week" : match[1] === "月" ? "month" : unitAfter(match[1]));
+  return new Set(units.filter((unit): unit is Unit => unit !== null));
+}
+
+function unsupportedNumbers(text: string, sources: readonly string[]): number[] {
+  const digits = new Set(sources.flatMap((source) => numbersIn(source).map(({ n }) => n)));
+  const words = sources.flatMap(numberWordsIn);
+  const per = new Set(sources.flatMap((source) => [...perUnitsIn(source)]));
+  return numbersIn(text).flatMap(({ n, unit, perUnit }) => {
+    if (n === 0 || digits.has(n) || (n <= 12 && digits.has(n + 12)) || (n > 12 && n <= 24 && digits.has(n - 12))) return [];
+    if (words.some((word) => word.unit === unit && (word.n === n || (unit === "clock" && word.n % 12 === n % 12)))) return [];
+    return perUnit && unit && per.has(unit) ? [] : [n];
+  });
+}
+
+/** 정리한 답에 원문에 없는 숫자가 있나 — 시각 표기 차이(오후 3시 ↔ 15:00) · 「:00」 · 단위까지 같은 숫자 낱말(first floor ↔ 1층)은 봐준다. */
 export function hasUnsupportedNumber(text: string, sources: readonly string[]): boolean {
-  const known = new Set(sources.flatMap(numbersIn));
-  return numbersIn(text).some((n) => n !== 0 && !known.has(n) && !(n <= 12 && known.has(n + 12)) && !(n > 12 && n <= 24 && known.has(n - 12)));
+  return unsupportedNumbers(text, sources).length > 0;
+}
+
+/**
+ * 다른 선택지에서 빌린 숫자가 다투는 값일 수 있나 — 자기 답장의 숫자를 버리고 상대 답장의 숫자를 쓴 글(「15시」 답이 「16시」 로 바뀜).
+ * 다투지 않는 내용을 더했을 뿐이면 자기 답장의 숫자는 그대로 남아 있다.
+ */
+export function swapsNumbers(text: string, own: readonly string[]): boolean {
+  return unsupportedNumbers(text, own).length > 0 && own.some((source) => unsupportedNumbers(source, [text]).length > 0);
+}
+
+/** 같은 답인데 언어마다 숫자가 다른가 — 한 언어에만 있는 시각 · 기간은 번역이 갈린 것이다. */
+export function textsDisagree(texts: Readonly<Record<string, string>>): boolean {
+  const bodies = Object.values(texts);
+  return bodies.some((body) => bodies.some((other) => other !== body && hasUnsupportedNumber(body, [other])));
 }

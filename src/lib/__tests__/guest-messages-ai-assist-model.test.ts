@@ -11,6 +11,7 @@ import {
   filterChecks,
   guestEntryCodeFor,
   hasUnfilledPlaceholder,
+  maskGreetingNames,
   maskNames,
   maskPastReply,
   maskQuestion,
@@ -257,5 +258,75 @@ describe("{wifi} 앞 이름표 떼기", () => {
     expect(stripWifiLabelBeforeToken("Wi-Fi情報：{wifi}")).toBe("{wifi}");
     expect(stripWifiLabelBeforeToken("  WiFi details : {wifi}")).toBe("  {wifi}");
     expect(stripWifiLabelBeforeToken("Please use the Wi-Fi below.\n{wifi}")).toBe("Please use the Wi-Fi below.\n{wifi}");
+  });
+});
+
+describe("인사말 이름 가리기", () => {
+  it.each([
+    ["Dear Testa Sampleton,\nCheck-in is at 15:00.", "Dear […],\nCheck-in is at 15:00."],
+    ["Dear […] Sampleton,\nHello", "Dear […],\nHello"],
+    ["Dear Mr. Sampleton,", "Dear […],"],
+    ["Hi testa, the key is here.", "Hi […], the key is here."],
+    ["Hi Testa! The key is here.", "Hi […]! The key is here."],
+    ["Good morning, Testa.\nThe key is here.", "Good morning, […].\nThe key is here."],
+    ["Dear Testa\nThank you.", "Dear […]\nThank you."],
+    ["Hello! 試\nThank you for your reservation.", "Hello! […]\nThank you for your reservation."],
+    ["══════\n\nTESTASAMPLE様\n\n本メールは", "══════\n\n[…]様\n\n本メールは"],
+    ["Hi Testa,\n\nMerry Christmas", "Hi […],\n\nMerry Christmas"],
+    ["山本試験様\nご予約ありがとうございます。", "[…]様\nご予約ありがとうございます。"],
+    ["こんにちは、試験 花子様。15時からです。", "こんにちは、[…]様。15時からです。"],
+    ["テスト・サンプル 様、ありがとうございます", "[…] 様、ありがとうございます"],
+    ["Testa Sampleton様\n", "[…]様\n"],
+    ["홍시험님, 안녕하세요.", "[…]님, 안녕하세요."],
+    ["홍시험님 안녕하세요.", "[…]님 안녕하세요."],
+    ["안녕하세요 홍시험 고객님, 체크인은 15시입니다.", "안녕하세요 […] 고객님, 체크인은 15시입니다."],
+    ["尊敬的王试验先生，您好", "尊敬的[…]，您好"],
+  ])("%j", (input, output) => {
+    expect(maskGreetingNames(input)).toBe(output);
+  });
+
+  it.each([
+    "お一人様:2000円です",
+    "お子様、乳幼児は無料です",
+    "鍵は管理人さんへ返してください",
+    "チェックインは担当の佐藤さんへ",
+    "田中さん、来週は休みです",
+    "부모님 동반 미성년자는 숙박 가능합니다",
+    "이전 손님 퇴실 후 청소합니다",
+    "예약 손님 외 출입 금지",
+    "Hello, Free Parking Available.",
+    "Hello Elevator Access: the left side",
+    "Hello! Welcome\nCheck-in is at 15:00.",
+    "Hello the package has arrived!",
+    "Hi, this is Stay Sample. The key is here.",
+    "현장 매니저 님에게 확인했습니다",
+    "Dear Guest,\nCheck-in is at 15:00.",
+    "Dear valued guests,\nHello",
+    "Dear Sir or Madam,",
+    "Hello, check-in is at 15:00.",
+    "Hi there! The key is here.",
+    "Hello Thank you for your message.",
+    "Hello! Shinjuku Station is close.",
+    "お客様\nご予約ありがとうございます。",
+    "皆様、こんにちは",
+    "お客様の様子を確認します",
+    "同様、他のお部屋も15時からです",
+    "2名様、ご利用いただけます",
+    "ゲストの皆様、ゴミは分別してください",
+    "고객님, 안녕하세요.",
+    "안녕하세요 고객님, 체크인은 15시입니다.",
+    "투숙객님, 안녕하세요",
+    "고객님 안녕하세요",
+    "尊敬的客人，您好",
+    "Check-in is at 15:00, Dear is a word.",
+  ])("이름이 아니면 그대로: %j", (input) => {
+    expect(maskGreetingNames(input)).toBe(input);
+  });
+
+  it("저장할 답 · 여러 번 지나도 같다", () => {
+    const once = maskPastReply("Dear Testa Sampleton,\nCheck-in is at 15:00.", []);
+    expect(once).not.toMatch(/Testa|Sampleton/);
+    expect(once).toContain("15:00");
+    expect(maskPastReply(once, [])).toBe(once);
   });
 });

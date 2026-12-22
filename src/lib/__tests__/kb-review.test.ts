@@ -151,6 +151,54 @@ describe("모델 답 읽기", () => {
     expect(hasUnsupportedNumber("오후 3시부터", ["from 15:00"])).toBe(false);
     expect(hasUnsupportedNumber("요금은 2000엔입니다", ["요금은 3000엔입니다"])).toBe(true);
   });
+
+  it.each([
+    ["1층에 있습니다", "It is on the first floor."],
+    ["6개월 동안 보관합니다", "We keep it for six months."],
+    ["ロッカーは1つです", "There is a single locker."],
+    ["짐 1개당 요금이 있습니다", "The fee is for one suitcase."],
+    ["1박당 요금입니다", "The fee is charged per night."],
+    ["체크아웃은 12시까지", "Check-out is by noon."],
+    ["at 2:30 PM", "오후 두 시 반에"],
+    ["Up to 24 hours", "up to twenty-four hours"],
+    ["3階にあります", "三階にございます"],
+    ["2 keys", "열쇠는 두 개입니다"],
+    ["5분 거리", "It is a five-minute walk."],
+    ["1시간 전에 연락", "Please call an hour before arrival."],
+    ["10분", "十分ほどかかります"],
+  ])("근거의 숫자 낱말도 숫자로 본다: %s", (body, source) => {
+    expect(hasUnsupportedNumber(body, [source])).toBe(false);
+  });
+
+  it.each([
+    ["오후 1시까지", "Check-out is until 12:00."],
+    ["짐은 1개까지", "Up to two bags."],
+    ["2층에 있습니다", "It is on the first floor."],
+    ["1층에 있습니다", "The fee is charged per night."],
+    ["3개월 동안 보관", "We keep it for six months."],
+    ["2泊", "一緒にお越しください"],
+    ["Check-in is from 13:00", "Check-in is from 3 pm. Once you arrive, open the key box."],
+    ["Checkout is 14:00", "Checkout is 11:00. The lounge is on the second floor."],
+    ["Check-in 15:00", "Check-in 16:00. There are three towels."],
+    ["30 days", "We keep luggage 7 days. Half of the lockers are free."],
+    ["최대 4명", "네 시설 이용은 최대 2명입니다"],
+    ["체크인은 16시", "네 주차는 불가합니다. 체크인은 15시입니다"],
+    ["10時まで", "チェックアウトは11時です。十分ご注意ください"],
+    ["13時から", "チェックインは15時です。一番近い駅は東口です"],
+    ["10点", "退房时间是11点。十分感谢"],
+    ["최대 1명", "해당 객실은 최대 2명입니다"],
+    ["Minimum stay is 1 night", "Minimum stay is 2 nights. Every room has wifi."],
+    ["1枚", "タオルは3枚です。毎日交換します"],
+    ["1시간 전까지", "3시간 전까지 연락해 주세요. 사람마다 다릅니다"],
+    ["최소 1박", "The fee is charged per night. Minimum two nights."],
+  ])("근거와 다른 숫자는 여전히 확인 표시: %s", (body, source) => {
+    expect(hasUnsupportedNumber(body, [source])).toBe(true);
+  });
+
+  it("다른 선택지의 답장에서 가져온 공통 내용은 also 로 읽는다", () => {
+    const out = readMerged({ options: [{ ...option([1], "a"), also: [3, 1, 9] }, { ...option([2], "b"), also: [3] }, option([3], "c")] }, 3, ["ko"], false);
+    expect(out?.map((entry) => entry.also)).toEqual([[3], [3], []]);
+  });
 });
 
 describe("답장 정리", () => {
@@ -189,6 +237,91 @@ describe("답장 정리", () => {
     const { fresh } = reviewBuckets([1, 2, 3].map((n) => toKbCandidate(rowOf(n) as never)), () => null);
     expect(fresh).toHaveLength(3);
     expect(fresh.filter((unit) => unit.needsBuilding)).toHaveLength(1);
+  });
+
+  it("건물을 모르는 답은 내용이 다르면 서로 다른 건 — 하나를 승인해도 나머지가 사라지지 않는다", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "The router is by the door"), reply(2, "The router is in the closet"), reply(3, "Router: by the door"));
+    let prompt = "";
+    const call = model(() => ({ topic: "wifi", place: "unknown" }), (lines, user) => {
+      prompt = user;
+      const at = (word: string) => lines.flatMap((line, i) => (line.includes(word) ? [i + 1] : []));
+      return [{ ...option(at("door"), "By the door"), also: at("closet") }, option(at("closet"), "In the closet")];
+    });
+    await run(call);
+    expect(prompt).toContain("Building: unknown");
+    const buckets = reviewBuckets([1, 2, 3].map((n) => toKbCandidate(rowOf(n) as never)), () => null);
+    expect(buckets.conflicts).toHaveLength(0);
+    expect(buckets.fresh.map((unit) => unit.ids.length).sort()).toEqual([1, 2]);
+    expect(buckets.fresh.every((unit) => unit.options[0].evidence.length === unit.ids.length)).toBe(true);
+    const light = [1, 2, 3].map((n) => {
+      const review = rowOf(n).draft_body.review as Record<string, unknown>;
+      return { id: cid(n), topic_key: "wifi", building_id: null, kind: "past_reply", review_state: "ready", needs_building: "true", option: review.option };
+    });
+    expect(countReviewRows(light)).toBe(reviewCount(buckets));
+  });
+
+  it("공통 내용의 숫자는 그 답장도 근거로 보고, 근거 목록에도 같이 보여 준다", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "Until 11:00"), reply(2, "Until 13:00"), reply(3, "The fee is 40 per hour"));
+    const call = model(() => ({}), (lines) => {
+      const at = (word: string) => lines.flatMap((line, i) => (line.includes(word) ? [i + 1] : []));
+      return [{ ...option([...at("11:00"), ...at("40")], "Until 11:00, 40 per hour"), also: [] }, { ...option(at("13:00"), "Until 13:00, 40 per hour"), also: at("40") }];
+    });
+    await run(call);
+    const [unit] = reviewBuckets([1, 2, 3].map((n) => toKbCandidate(rowOf(n) as never)), () => null).conflicts;
+    const second = unit.options.find((entry) => entry.ids.includes(cid(2)))!;
+    expect(second.check).toBe(false);
+    expect(second.ids).toEqual([cid(2)]);
+    expect(second.evidence.map((row) => row.id)).toEqual([cid(2), cid(3)]);
+  });
+
+  it("다투는 숫자가 선택지 사이에서 바뀌면 확인 표시", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "Check-in from 15:00"), reply(2, "Check-in from 16:00"));
+    await run(model(() => ({}), () => [{ ...option([1], "Check-in from 16:00"), also: [2] }, { ...option([2], "Check-in from 16:00"), also: [1] }]));
+    expect(rowOf(1).draft_body.review).toMatchObject({ check: true });
+    expect(rowOf(2).draft_body.review).toMatchObject({ check: false });
+  });
+
+  it("건물을 모르는 답이 많아도 비슷한 답과 합치고, 다시 쓰는 양은 늘지 않는다", async () => {
+    const names = Array.from({ length: 20 }, (_, i) => `The ${["alpha", "bravo", "charlie", "delta", "echo"][i % 5]} ${["heater", "washer", "router", "stove"][i % 4]} number ${i + 101} is here`);
+    names.forEach((name, i) => service.tables.knowledge_candidates.push(reply(i + 1, name)));
+    const sizes: number[] = [];
+    const call = model(() => ({ topic: "wifi", place: "unknown" }), (lines) => {
+      sizes.push(lines.length);
+      const groups = new Map<string, number[]>();
+      lines.forEach((line, i) => { const key = /number (\d+)/.exec(line)![1]; groups.set(key, [...(groups.get(key) ?? []), i + 1]); });
+      return [...groups].map(([key, members]) => option(members, `number ${key} is here`));
+    });
+    await run(call);
+    service.tables.knowledge_candidates.push(reply(21, `${names[17]}!`));
+    await run(call);
+    expect(sizes).toEqual([20, 9]);
+    const views = service.tables.knowledge_candidates.filter((r) => r.status === "pending").map((r) => toKbCandidate(r as never));
+    expect(reviewCount(reviewBuckets(views, () => null))).toBe(20);
+  });
+
+  it("언어마다 숫자가 다르면 확인 표시", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "Open 9:00, last entry 17:00"));
+    await run(model(() => ({}), () => [{ ...option([1], "Open from 9:00, last entry 17:00"), text_ko: "9:00부터 엽니다" }]));
+    expect(rowOf(1).draft_body.review).toMatchObject({ check: true });
+  });
+
+  it("다시 모을 때는 합쳐 둔 답을 보낸다 — 대표가 아닌 답장의 내용이 빠지지 않게", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "Heating is by remote", { count: 5 }), reply(2, "Towels are in the closet"));
+    const seen: string[] = [];
+    const call = model(() => ({}), (lines, user) => (seen.push(user), [option(lines.map((_, i) => i + 1), "Heating by remote. Towels in the closet.")]));
+    await run(call);
+    service.tables.knowledge_candidates.push(reply(3, "The TV has no channels"));
+    await run(call);
+    expect(seen[1]).toContain("Heating by remote. Towels in the closet. (ko)");
+    expect(seen[1]).toContain("The TV has no channels");
+  });
+
+  it("인사말의 고객 이름은 모델에 보내지 않는다", async () => {
+    service.tables.knowledge_candidates.push(reply(1, "Dear Testa Sampleton,\nCheck-in starts at 15:00."));
+    const users: string[] = [];
+    await run(model(() => ({}), (lines, user) => (users.push(user), [option([1], "From 15:00")])));
+    expect(users[0]).toContain("15:00");
+    expect(users[0]).not.toMatch(/Testa|Sampleton/);
   });
 
   it("근거가 승인 상한보다 많아도 선택지는 모두 남는다", async () => {

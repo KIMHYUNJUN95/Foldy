@@ -365,7 +365,7 @@ function ReviewForm({
     if (!ready || deciding) return;
     onApprove(unit.ids, { topicKey, scope: buildingId ? "building" : "org", buildingId, texts, replacesItemId: replaces?.id ?? null });
   };
-  const rows = option ? option.rows : unit.options.flatMap((entry) => entry.rows);
+  const rows = option ? option.evidence : unit.options.flatMap((entry) => entry.rows);
 
   return (
     <>
@@ -456,6 +456,7 @@ function ReviewForm({
                 options={[{ value: "org", label: buildingName(null) }, ...grid.buildings.map((building) => ({ value: building.id, label: building.name }))]}
               />
               {replaces ? <p className="kb-sec__line">{review.replaces}</p> : null}
+              {replaces && replaces.id !== unit.currentItemId ? <ReplacedAnswer key={replaces.id} itemId={replaces.id} locale={locale} baseLang={baseLang} copy={copy} label={review.current} /> : null}
             </div>
           </>
         ) : null}
@@ -544,6 +545,19 @@ function CurrentAnswer({
     };
   }, [itemId, locale, baseLang, onLoad]);
   return value === null ? copy.loading : value === false ? copy.errors.failed : value;
+}
+
+/** 고른 적용 범위에 이미 있는 답 — 무엇이 바뀌는지 승인 전에 보여 준다. */
+function ReplacedAnswer({ itemId, locale, baseLang, copy, label }: { itemId: string; locale: string; baseLang: string; copy: KbCopy; label: string }) {
+  const [value, setValue] = useState<string | false | null>(null);
+  return (
+    <>
+      <p className="kb-sec__label">{label}</p>
+      <p className="kb-sec__line">
+        <CurrentAnswer itemId={itemId} locale={locale} baseLang={baseLang} value={value} onLoad={setValue} copy={copy} />
+      </p>
+    </>
+  );
 }
 
 function languageName(lang: string, localeTag: string): string {

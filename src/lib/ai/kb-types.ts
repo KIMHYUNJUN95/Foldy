@@ -109,6 +109,8 @@ export type KbCandidateReview = {
   state: "sorted" | "ready" | "excluded";
   /** 같은 답끼리 같은 값(같은 주제 · 건물 안에서). */
   option: string;
+  /** 이 답에 내용이 같이 들어간 다른 답의 줄 id — 근거로 같이 보여 준다. */
+  also: string[];
   /** 정리한 답(언어별). */
   texts: Record<string, string>;
   /** 건물마다 다른 이야기인데 어느 건물인지 모름 — 승인 전에 사람이 고른다. */

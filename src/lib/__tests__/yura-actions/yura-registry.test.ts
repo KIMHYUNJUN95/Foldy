@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { YURA_TOOL_DEFINITIONS as FROM_OLD_PATH } from "@/lib/ai-yura/chat/chat-tools";
+import { YURA_BUNDLES, YURA_CORE_BUNDLE_KEY, YURA_TOOL_DEFINITIONS, runYuraTool, yuraToolDefinitions } from "@/lib/ai-yura/tools/registry";
+import type { YuraTool, YuraToolContext, YuraToolLoaders } from "@/lib/ai-yura/tools/types";
+
+/** 유라 묶음 등록부(Y5-0) — 문서 51c §2-2. 핵심 묶음 = 옮기기 전의 6개 도구 그대로. */
+
+const ORG = "00000000-0000-4000-8000-00000000000a";
+const USER = "10000000-0000-4000-8000-000000000001";
+const ctx = (capabilities: string[]): YuraToolContext => ({ context: null, session: { capabilities, organization: { id: ORG }, user: { id: USER } } as never, surface: "admin", today: "2026-12-22" });
+/** 어느 읽기든 부르면 실패하는 로더 — 권한 없는 세션에서는 읽기 자체가 일어나면 안 된다. */
+const untouchable = new Proxy({}, { get: (_target, name) => () => Promise.reject(new Error(`loader ${String(name)} must not run`)) }) as YuraToolLoaders;
+
+beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => undefined));
+
+describe("등록부", () => {
+  it("핵심 묶음이 맨 앞이고, 모델에 보내는 도구는 옮기기 전과 같은 6개 · 같은 순서다", () => {
+    expect(YURA_BUNDLES[0].key).toBe(YURA_CORE_BUNDLE_KEY);
+    expect(YURA_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual(["today_arrivals_departures", "sales_summary", "find_reservations", "reservation_detail", "cleaning_status", "open_handoffs"]);
+    expect(FROM_OLD_PATH).toBe(YURA_TOOL_DEFINITIONS);
+  });
+
+  it("모델에는 이름 · 설명 · 입력만 나간다(판정 칸 · 실행 함수는 나가지 않는다)", () => {
+    for (const definition of yuraToolDefinitions(YURA_BUNDLES.flatMap((bundle) => bundle.tools))) {
+      expect(Object.keys(definition).sort()).toEqual(["description", "input_schema", "name"]);
+    }
+  });
+
+  it("도구 설명 · 묶음 낱말에 회사 값이 없다", () => {
+    const text = JSON.stringify(YURA_BUNDLES.map((bundle) => [bundle.keywords, bundle.summary, yuraToolDefinitions(bundle.tools)]));
+    for (const word of ["Haru", "하루", "STAY ARI", "Tokyo", "도쿄", "東京", "Arakicho", "아라키초", "Okubo", "오쿠보", "yen", "JPY", "¥", "Beds24"]) expect(text).not.toContain(word);
+  });
+
+  it("가드가 loader 인 도구는 권한 없는 세션에서 읽지 않고 no_permission", async () => {
+    const guarded = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => tool.guard === "loader");
+    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs"]);
+    for (const tool of guarded) {
+      expect(await runYuraTool(tool.name, {}, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
+    }
+  });
+
+  it("권한 키가 정해진 도구는 모두, 그 키가 없으면 읽지 않고 no_permission", async () => {
+    const gated = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => Array.isArray(tool.capability));
+    expect(gated).toHaveLength(5);
+    for (const tool of gated) {
+      expect(await runYuraTool(tool.name, { query: "kim" }, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
+    }
+  });
+});
+
+describe("runYuraTool", () => {
+  const demo = (over: Partial<YuraTool> = {}): YuraTool => ({
+    action: "src/lib/demo.ts#demo",
+    capability: "member",
+    description: "Demo.",
+    guard: "in-lib",
+    input_schema: { additionalProperties: false, properties: {}, type: "object" },
+    name: "demo_tool",
+    outside: "none",
+    permissionSource: "session",
+    risk: "read",
+    run: async () => ({ data: { ran: true }, evidence: [], ok: true }),
+    secretOutput: false,
+    ...over,
+  });
+
+  it("실린 도구만 부를 수 있다 — 등록돼 있어도 이번 질문에 실리지 않았으면 invalid_input", async () => {
+    expect(await runYuraTool("demo_tool", {}, ctx([]), untouchable, [demo()])).toEqual({ data: { ran: true }, evidence: [], ok: true });
+    expect(await runYuraTool("demo_tool", {}, ctx([]), untouchable)).toEqual({ error: "invalid_input", ok: false });
+    expect(await runYuraTool("demo_tool", {}, ctx([]), untouchable, [])).toEqual({ error: "invalid_input", ok: false });
+  });
+
+  it("쓰는 도구는 모델의 호출만으로 실행되지 않는다(확인 카드 전)", async () => {
+    const ran = vi.fn(async () => ({ data: {}, evidence: [], ok: true as const }));
+    for (const risk of ["low", "medium", "high"] as const) {
+      expect(await runYuraTool("demo_tool", {}, ctx(["ops_admin.access"]), untouchable, [demo({ risk, run: ran })])).toEqual({ error: "invalid_input", ok: false });
+    }
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("던지지 않는다 — 실행이 던지면 failed, 입력이 객체가 아니면 invalid_input", async () => {
+    const boom = demo({
+      run: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(await runYuraTool("demo_tool", {}, ctx([]), untouchable, [boom])).toEqual({ error: "failed", ok: false });
+    for (const input of [null, "x", [], 3]) expect(await runYuraTool("demo_tool", input, ctx([]), untouchable, [demo()])).toEqual({ error: "invalid_input", ok: false });
+  });
+});

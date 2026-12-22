@@ -1,0 +1,198 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+import { resolveYuraBundleLevels, yuraLevelAllows } from "@/lib/ai-yura/tools/bundle-levels";
+import { YURA_LOAD_BUNDLE_DEFINITION, initialYuraBundles, loadableYuraBundles, pickYuraBundles, yuraBundleListLines, yuraLoadedTools } from "@/lib/ai-yura/tools/bundle-select";
+import { loadYuraBundleSettings } from "@/lib/ai-yura/tools/bundle-settings";
+import { YURA_BUNDLES } from "@/lib/ai-yura/tools/registry";
+import type { YuraBundle, YuraBundleLevel, YuraTool } from "@/lib/ai-yura/tools/types";
+
+/** 묶음 고르기 · 회사 스위치(Y5-0) — 문서 51c §2-3 · §6-2. 지금 등록된 묶음은 핵심뿐이라 시험용 묶음으로 본다. */
+
+const ORG = "00000000-0000-4000-8000-00000000000a";
+const tool = (name: string, risk: YuraTool["risk"] = "read"): YuraTool => ({
+  action: `src/lib/demo.ts#${name}`,
+  capability: "member",
+  description: `${name}.`,
+  guard: "in-lib",
+  input_schema: { additionalProperties: false, properties: {}, type: "object" },
+  name,
+  outside: "none",
+  permissionSource: "session",
+  risk,
+  run: async () => ({ data: {}, evidence: [], ok: true }),
+  secretOutput: false,
+});
+const bundle = (key: string, over: Partial<YuraBundle> = {}): YuraBundle => ({
+  anyCapability: [],
+  defaultLevel: "read",
+  key,
+  keywords: { en: [key], ja: [`${key}ジャ`], ko: [`${key}케이`] },
+  summary: `About ${key}.`,
+  surfaces: ["admin", "mobile"],
+  tools: [tool(`${key}_read`), tool(`${key}_write`, "medium"), tool(`${key}_send`, "high")],
+  ...over,
+});
+const CORE = YURA_BUNDLES[0];
+const PAYROLL = bundle("payroll", { anyCapability: ["ops_admin.access"], keywords: { en: ["payroll", "salary"], ja: ["給与"], ko: ["급여", "월급"] } });
+const TASKS = bundle("tasks", { featureKey: "tasks", keywords: { en: ["task", "todo"], ja: ["タスク"], ko: ["할 일"] }, screens: ["task", "/admin/tasks"] });
+const LEAVE = bundle("leave", { keywords: { en: ["leave", "day off"], ja: ["休暇"], ko: ["연차", "휴가"] }, surfaces: ["mobile"] });
+const NOTICE = bundle("notice", { keywords: { en: ["notice", "rate"], ja: ["お知らせ"], ko: ["공지"] } });
+const ALL = [CORE, PAYROLL, TASKS, LEAVE, NOTICE];
+const session = (over: Record<string, unknown> = {}) => ({ capabilities: ["ops_admin.access"], enabledFeatures: ["tasks"], organization: { id: ORG }, supportMode: null, ...over }) as never;
+const levelsOf = (rows: Record<string, YuraBundleLevel> = {}) => resolveYuraBundleLevels(ALL, { levels: new Map(Object.entries(rows)), ok: true });
+const keys = (list: readonly YuraBundle[]) => list.map((item) => item.key);
+
+beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => undefined));
+
+describe("회사 스위치 — 값의 규칙", () => {
+  it("줄이 없으면 등록부 기본값(읽기) — 빈 회사도 바로 동작한다", () => {
+    expect([...levelsOf()]).toEqual([["core", "read"], ["payroll", "read"], ["tasks", "read"], ["leave", "read"], ["notice", "read"]]);
+  });
+  it("줄이 있으면 그 값", () => {
+    const levels = levelsOf({ leave: "high", payroll: "off", tasks: "write" });
+    expect([levels.get("payroll"), levels.get("tasks"), levels.get("leave")]).toEqual(["off", "write", "high"]);
+  });
+  it("읽지 못하면 읽기는 기본값, 쓰기는 닫힌다", () => {
+    const levels = resolveYuraBundleLevels([CORE, PAYROLL, bundle("closed", { defaultLevel: "off" })], { ok: false });
+    expect([...levels]).toEqual([["core", "read"], ["payroll", "read"], ["closed", "off"]]);
+    expect(yuraLoadedTools(new Set(["payroll"]), levels, ALL).map((t) => t.name)).toEqual([...CORE.tools.map((t) => t.name), "payroll_read"]);
+  });
+  it("핵심 묶음은 끌 수 없다", () => {
+    expect(levelsOf({ core: "off" }).get("core")).toBe("read");
+  });
+  it("값마다 열리는 위험: 읽기 → read · 낮음 · 중간 → write · 높음 → high", () => {
+    const table = (["off", "read", "write", "high"] as const).map((level) => (["read", "low", "medium", "high"] as const).map((risk) => yuraLevelAllows(level, risk)));
+    expect(table).toEqual([
+      [false, false, false, false],
+      [true, false, false, false],
+      [true, true, true, false],
+      [true, true, true, true],
+    ]);
+  });
+});
+
+describe("회사 스위치 — 읽기", () => {
+  const reader = (result: { data: unknown; error: { code?: string } | null } | Error) => {
+    const seen: string[] = [];
+    return {
+      seen,
+      service: {
+        from: (table: string) => ({
+          select: (columns: string) => ({
+            eq: async (column: string, value: string) => {
+              seen.push(`${table}|${columns}|${column}=${value}`);
+              if (result instanceof Error) throw result;
+              return result;
+            },
+          }),
+        }),
+      } as never,
+    };
+  };
+  it("내 회사 줄만 읽는다(회사 칸을 직접 건다)", async () => {
+    const r = reader({ data: [{ bundle_key: "payroll", level: "write" }, { bundle_key: "tasks", level: "off" }], error: null });
+    const read = await loadYuraBundleSettings(r.service, ORG);
+    expect(r.seen).toEqual([`yura_bundle_settings|bundle_key, level|organization_id=${ORG}`]);
+    expect(read.ok && [...read.levels]).toEqual([["payroll", "write"], ["tasks", "off"]]);
+  });
+  it("줄이 없으면 빈 값(= 기본값으로 동작)", async () => {
+    const read = await loadYuraBundleSettings(reader({ data: [], error: null }).service, ORG);
+    expect(read.ok && read.levels.size).toBe(0);
+  });
+  it("모르는 값의 줄은 꺼짐으로 본다", async () => {
+    const read = await loadYuraBundleSettings(reader({ data: [{ bundle_key: "payroll", level: "everything" }], error: null }).service, ORG);
+    expect(read.ok && read.levels.get("payroll")).toBe("off");
+  });
+  it("오류 · 표 없음 · 던짐 → ok: false(던지지 않는다)", async () => {
+    expect(await loadYuraBundleSettings(reader({ data: null, error: { code: "42P01" } }).service, ORG)).toEqual({ ok: false });
+    expect(await loadYuraBundleSettings(reader({ data: null, error: {} }).service, ORG)).toEqual({ ok: false });
+    expect(await loadYuraBundleSettings(reader(new Error("network")).service, ORG)).toEqual({ ok: false });
+  });
+});
+
+describe("실을 수 있는 묶음 — 거르기", () => {
+  const loadable = (s: unknown, surface: "admin" | "mobile" = "admin", rows: Record<string, YuraBundleLevel> = {}) => keys(loadableYuraBundles({ levels: levelsOf(rows), session: s as never, surface }, ALL));
+  it("핵심 묶음은 목록에 없다(늘 실린다), 나머지는 등록부 순서", () => {
+    expect(loadable(session())).toEqual(["payroll", "tasks", "notice"]);
+    expect(loadable(session(), "mobile")).toEqual(["payroll", "tasks", "leave", "notice"]);
+  });
+  it("회사 스위치가 꺼진 묶음은 없다", () => {
+    expect(loadable(session(), "admin", { payroll: "off" })).toEqual(["tasks", "notice"]);
+  });
+  it("기능 스위치(D11)가 꺼진 회사에는 그 묶음이 없다", () => {
+    expect(loadable(session({ enabledFeatures: [] }))).toEqual(["payroll", "notice"]);
+  });
+  it("anyCapability 가 하나도 없으면 없다 — 비어 있는 묶음(본인 것)은 누구에게나 있다", () => {
+    expect(loadable(session({ capabilities: [] }))).toEqual(["tasks", "notice"]);
+  });
+  it("지원 보기 세션에는 묶음이 하나도 없다", () => {
+    expect(loadable(session({ supportMode: { organizationId: ORG } }))).toEqual([]);
+  });
+  it("지금 등록부(핵심뿐)에서는 실을 묶음이 없다 → load_bundle · 묶음 목록이 붙지 않는다", () => {
+    const now = loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(), ok: true }), session: session(), surface: "admin" });
+    expect(now).toEqual([]);
+    expect(yuraBundleListLines(now)).toEqual([]);
+  });
+});
+
+describe("첫 고르기 — 낱말 · 화면", () => {
+  const mobile = loadableYuraBundles({ levels: levelsOf(), session: session(), surface: "mobile" }, ALL);
+  const pick = (question: string, context: { kind: string; id?: string; path?: string } | null = null, already: string[] = []) => pickYuraBundles({ context, question }, mobile, new Set(already));
+  it("세 언어 모두 고른다", () => {
+    expect(pick("이번 달 급여 얼마야?")).toEqual(["payroll"]);
+    expect(pick("今月の給与は？")).toEqual(["payroll"]);
+    expect(pick("What is my Salary this month?")).toEqual(["payroll"]);
+  });
+  it("맞는 낱말이 없으면 아무것도 싣지 않는다", () => {
+    expect(pick("오늘 체크인 몇 건이야?")).toEqual([]);
+  });
+  it("영어는 낱말의 앞에서만 맞춘다", () => {
+    expect(pick("please separate these")).toEqual([]);
+    expect(pick("what is the rate?")).toEqual(["notice"]);
+  });
+  it("최대 2개 — 많이 맞은 순, 같으면 등록부 순서", () => {
+    expect(pick("급여 월급 그리고 연차 공지 할 일")).toEqual(["payroll", "tasks"]);
+    expect(pick("연차 휴가 공지 할 일")).toEqual(["leave", "tasks"]);
+  });
+  it("보고 있는 화면의 묶음을 먼저 싣는다(화면 종류 · 주소)", () => {
+    expect(pick("이거 언제까지야?", { id: "t1", kind: "task" })).toEqual(["tasks"]);
+    expect(pick("이거 언제까지야?", { kind: "page", path: "/admin/tasks/today" })).toEqual(["tasks"]);
+    expect(pick("급여 연차", { kind: "task" })).toEqual(["tasks", "payroll"]);
+  });
+  it("이미 실은 묶음은 세지 않는다", () => {
+    expect(pick("급여 연차 공지", null, ["payroll"])).toEqual(["leave", "notice"]);
+  });
+  it("대화 안에서는 더하기만 — 지난 질문이 고른 묶음이 그대로 실려 있다", () => {
+    const history = [
+      { content: "급여 알려줘", context: null, role: "user" as const },
+      { content: "급여는 … 할 일 연차 공지", context: null, role: "assistant" as const },
+      { content: "연차는?", context: null, role: "user" as const },
+    ];
+    expect([...initialYuraBundles({ context: null, history, question: "고마워" }, mobile)]).toEqual(["payroll", "leave"]);
+    expect([...initialYuraBundles({ context: null, history, question: "공지도 보여줘" }, mobile)]).toEqual(["payroll", "leave", "notice"]);
+  });
+});
+
+describe("실린 도구 · 지시문", () => {
+  it("도구 순서는 받은 순서와 상관없이 핵심 → 등록부 순서", () => {
+    const names = yuraLoadedTools(new Set(["notice", "payroll"]), levelsOf(), ALL).map((t) => t.name);
+    expect(names).toEqual([...CORE.tools.map((t) => t.name), "payroll_read", "notice_read"]);
+  });
+  it("회사가 연 위험까지만 실린다", () => {
+    const names = (level: YuraBundleLevel) => yuraLoadedTools(new Set(["payroll"]), levelsOf({ payroll: level }), ALL).map((t) => t.name).filter((n) => n.startsWith("payroll"));
+    expect(names("read")).toEqual(["payroll_read"]);
+    expect(names("write")).toEqual(["payroll_read", "payroll_write"]);
+    expect(names("high")).toEqual(["payroll_read", "payroll_write", "payroll_send"]);
+  });
+  it("묶음 목록은 한 줄에 하나(이름 + 한 줄 설명) — 걸러진 묶음은 이름도 없다", () => {
+    const admin = loadableYuraBundles({ levels: levelsOf({ payroll: "off" }), session: session(), surface: "admin" }, ALL);
+    const lines = yuraBundleListLines(admin);
+    expect(lines.slice(1)).toEqual(["<bundles>", "- tasks: About tasks.", "- notice: About notice.", "</bundles>"]);
+    expect(lines.join("\n")).not.toMatch(/payroll|leave/);
+  });
+  it("load_bundle 설명에는 묶음 이름이 없다(사람마다 같은 글)", () => {
+    expect(JSON.stringify(YURA_LOAD_BUNDLE_DEFINITION)).not.toMatch(/payroll|tasks|enum/);
+    expect(YURA_LOAD_BUNDLE_DEFINITION.input_schema.required).toEqual(["key"]);
+  });
+});

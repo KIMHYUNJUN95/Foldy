@@ -11425,6 +11425,39 @@ export type Database = {
           },
         ]
       }
+      /** 유라 Y5-0 — 회사별 도구 묶음 스위치. 줄이 없으면 등록부 기본값. 서비스 키로만 읽고 쓴다(51c §6-2). */
+      yura_bundle_settings: {
+        Row: {
+          organization_id: string
+          bundle_key: string
+          level: "off" | "read" | "write" | "high"
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          bundle_key: string
+          level: "off" | "read" | "write" | "high"
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          bundle_key?: string
+          level?: "off" | "read" | "write" | "high"
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "yura_bundle_settings_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       yura_conversations: {
         Row: {
           archived_at: string | null

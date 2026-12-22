@@ -366,6 +366,17 @@ This project uses Tokyo operating dates in several important flows.
 - Leave remote-history placeholder migrations alone unless there is a very strong reason
 - If schema changes, update DB types and related docs in the same cycle
 
+### Yura action registry (2026-12-22, Y5-0)
+
+- Files: `src/lib/ai-yura/tools/registry.ts`(묶음 · 도구) · `planned-actions.ts`(예정) · `excluded-actions.ts`(제외), 테스트 `src/lib/__tests__/yura-actions/yura-action-coverage.test.ts`
+- 유라(AI 비서)는 Foldy 의 모든 조작을 사용자 권한대로 하는 것이 목표다. 그래서 **`"use server"` 파일에서 내보내는 함수는 모두** 아래 셋 가운데 정확히 한 곳에 적혀 있어야 한다(열쇠 = `파일 경로#함수 이름`).
+  1. 등록된 도구의 `action` — 유라가 이미 쓴다.
+  2. `YURA_PLANNED_ACTIONS` — 도구로 만들 예정. `bundle`(묶음) · `risk`(read · low · medium · high) · `stage`(만들 묶음)를 적는다. 손님에게 나가거나 Beds24 · 돈을 바꾸면 `outside` 를 적고 `risk` 는 `high`.
+  3. `YURA_EXCLUDED_ACTIONS` — 유라가 하지 않는다. `reason`(8가지 코드: 화면 보조 · 파일 내보내기 · 파일 올리기 · 비밀값 · 금지 · 대체 · 운영자 · 로그인) + 비어 있지 않은 `note`.
+- 새 서버 액션을 더하거나, 이름을 바꾸거나, 지우면 같은 작업에서 이 목록을 고친다. 안 고치면 테스트가 실패한다(「새 서버 액션 `…` 이 유라에 등록되지 않았습니다. 도구로 등록하거나 제외 목록에 이유를 적으세요.」).
+- 위험을 낮춰 적지 않는다. 기준은 `docs/product/51c-yura-actions-plan.md` §4-1, 절대 하지 않는 것은 §5-7.
+- `"use server"` 파일에서는 `export *` · 이름을 바꿔 내보내기를 쓰지 않는다(테스트가 함수 이름을 읽지 못한다).
+
 ### Beds24
 
 - Files: `src/lib/beds24/*`, `src/app/api/beds24/*`, `src/app/api/dev/beds24/*`

@@ -3367,3 +3367,12 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 채널로 가는 글에는 손님 글 · 손님 이름 · 직원 개인 정보를 넣지 않는다(고정 문구 + 건물 · 방 코드 · 날짜). 그래서 채널에는 따로 「볼 권한」 검사가 없다 — 채널에 누가 있는지는 회사가 메신저에서 정한다. 링크는 대시보드(`/admin`)만이고 열 때 권한을 다시 본다.
 - 실제 DB 시험: `src/lib/__tests__/notification-channels-sql.test.ts`(PGlite — 권한 있는 구성원은 자기 회사만, 권한 없는 구성원 0줄, authenticated 쓰기 거부, anon 읽기 거부, 다시 채우기 함수 authenticated 거부). 서버 액션: `notification-channel-actions.test.ts`(권한 없음 forbidden · 다른 회사 채널 id not_found · env 웹훅만으로는 연결 아님). 역할 시험 SQL `scripts/dev/notif-slack-queue-role-sim.sql` 도 새 키 모양으로 고쳤다(로컬 Supabase 전용 · rollback).
 
+## 2026-12-22 유라 도구 묶음 스위치 `yura_bundle_settings` (`202701290101`, Y5-0, **운영 적용 전**)
+
+- 회사마다 유라의 도구 묶음을 어디까지 쓸지(`off` · `read` · `write` · `high`). 줄이 없으면 앱 등록부 기본값. 설계 [51c](../product/51c-yura-actions-plan.md) §6-2.
+- GRANT: **public · anon · authenticated = 없음** · service_role = select · insert · update · delete 만(TRUNCATE 없음). `organization_features` 와 같은 방식 — 앱은 서비스 키로만 읽고 `organization_id` 를 직접 건다(`src/lib/ai-yura/tools/bundle-settings.ts`, 회사 id 는 세션 값).
+- RLS 켬. 정책 select 하나 `yura_bundle_settings_select_members`(활성 구성원 · 자기 회사) — GRANT 가 되돌아가도 다른 회사 줄이 보이지 않게 하는 이중 잠금. 쓰기 정책 없음.
+- `organization_id` 는 서비스 키로도 못 바꾼다(`forbid_organization_id_change` 트리거, 42501).
+- 읽기 오류(표 없음 포함): 읽기 도구는 기본값, **쓰기 도구는 닫힘** — `organization_features`(못 읽으면 켬)와 반대다.
+- 쓰는 화면 · 서버 액션은 아직 없다(Y6-0). 만들 때 `guest_messages.manage` 를 서버에서 확인하고 지원 보기는 막는다.
+- 실제 DB 시험(PGlite): `src/lib/__tests__/yura-actions/yura-bundle-settings-sql.test.ts` — 두 역할의 읽기 · 쓰기 · TRUNCATE 거부, 정지된 구성원 0줄, 회사 바꾸기 거부, 모르는 값 거부.

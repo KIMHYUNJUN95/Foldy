@@ -14,6 +14,7 @@ import { recallYuraMemories, refreshYuraMemoryFor } from "@/lib/ai-yura/chat/cha
 import { resolveYuraChatAccess } from "@/lib/ai-yura/chat/chat-server";
 import { appendYuraTurn, getYuraConversation } from "@/lib/ai-yura/chat/chat-store";
 import { yuraToolLoaders } from "@/lib/ai-yura/chat/chat-tool-loaders";
+import { loadYuraBundleSettings } from "@/lib/ai-yura/tools/bundle-settings";
 import { readOrgLocale } from "@/lib/org-locale";
 import { zonedToday } from "@/lib/zoned-date";
 
@@ -107,6 +108,8 @@ export async function POST(request: NextRequest) {
     {
       deadlineAt: requestStartedAt + ANSWER_BUDGET_MS,
       gate: () => checkYuraChatGate(db.service, owner.organizationId, now),
+      // 회사 스위치(Y5-0) — 핵심 말고 다른 묶음이 등록돼 있을 때만 불린다. 못 읽으면 쓰기는 닫힌다.
+      loadBundleLevels: () => loadYuraBundleSettings(db.service, owner.organizationId),
       loadHistory: async (id) => {
         const loaded = await getYuraConversation(db, owner, id, { limit: 20 });
         return loaded.ok ? { data: loaded.data.messages, ok: true } : loaded;

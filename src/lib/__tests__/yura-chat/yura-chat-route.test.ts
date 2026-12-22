@@ -8,6 +8,8 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   after: vi.fn(),
+  answerDeps: vi.fn(),
+  bundleSettings: vi.fn(),
   embed: vi.fn(),
   gate: vi.fn(),
   locale: vi.fn(),
@@ -22,6 +24,11 @@ vi.mock("@/lib/ai/run-budget", () => ({ reserveYuraRun: mocks.reserve, settleAiR
 vi.mock("@/lib/ai-yura/chat/chat-llm", () => ({ callYuraModel: mocks.model, callYuraSummarizer: mocks.summarize }));
 vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: mocks.embed }));
 vi.mock("@/lib/ai-yura/chat/chat-tool-loaders", () => ({ yuraToolLoaders: {} }));
+vi.mock("@/lib/ai-yura/tools/bundle-settings", () => ({ loadYuraBundleSettings: mocks.bundleSettings }));
+vi.mock("@/lib/ai-yura/chat/chat-answer", async (original) => {
+  const real = await original<typeof import("@/lib/ai-yura/chat/chat-answer")>();
+  return { ...real, answerYuraQuestion: (...args: Parameters<typeof real.answerYuraQuestion>) => { mocks.answerDeps(args[0]); return real.answerYuraQuestion(...args); } };
+});
 vi.mock("@/lib/org-locale", () => ({ readOrgLocale: mocks.locale }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: mocks.after }));
 
@@ -147,6 +154,17 @@ describe("POST /api/ai-yura/chat — 들어오는 문", () => {
     expect(mocks.reserve.mock.calls[0][1]).toMatchObject({ kind: "yura_chat", organizationId: ORG_A, reserveMicroUsd: 80_000, userId: ANNA });
     expect(fake.tables.yura_messages.every((row) => row.organization_id === ORG_A)).toBe(true);
     expect(fake.tables.yura_conversations[0]).toMatchObject({ organization_id: ORG_A, user_id: ANNA });
+  });
+
+  it("회사 스위치는 서비스 키로, 세션의 회사 것만 읽게 넘긴다", async () => {
+    signIn();
+    mocks.bundleSettings.mockResolvedValue({ levels: new Map(), ok: true });
+    await (await post({ organizationId: "evil-org", question: "hi", surface: "admin" })).text();
+    // 지금은 핵심 묶음뿐이라 답 만들기가 부르지 않는다.
+    expect(mocks.bundleSettings).not.toHaveBeenCalled();
+    const { access } = await mocks.access.mock.results[0].value;
+    await mocks.answerDeps.mock.calls[0][0].loadBundleLevels();
+    expect(mocks.bundleSettings).toHaveBeenCalledWith(access.db.service, ORG_A);
   });
 });
 

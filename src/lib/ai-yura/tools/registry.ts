@@ -1,0 +1,48 @@
+import { YURA_CORE_BUNDLE } from "./core-bundle";
+import type { YuraBundle, YuraTool, YuraToolContext, YuraToolDefinition, YuraToolLoaders, YuraToolResult } from "./types";
+
+/**
+ * 유라 묶음 등록부(Y5-0) — 문서 51c §2-2.
+ *
+ * - **순서가 계약이다.** 핵심 묶음이 맨 앞, 그 뒤는 여기 적힌 순서 그대로 모델에 실린다(더하기만 — 끼워 넣거나 순서를 바꾸면 캐시가 깨진다).
+ *   새 묶음은 **맨 뒤에** 더한다.
+ * - 쓰는 도구(위험 `low` 이상)는 확인 카드(Y6)가 생기기 전까지 실행되지 않는다 — `runYuraTool` 이 막는다.
+ */
+export const YURA_CORE_BUNDLE_KEY = "core";
+
+export const YURA_BUNDLES: readonly YuraBundle[] = [YURA_CORE_BUNDLE];
+
+/** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */
+export function yuraToolDefinitions(tools: readonly YuraTool[]): YuraToolDefinition[] {
+  return tools.map((tool) => ({ description: tool.description, input_schema: tool.input_schema, name: tool.name }));
+}
+
+const CORE_TOOLS = YURA_CORE_BUNDLE.tools;
+
+/** 핵심 묶음의 도구 설명 — 묶음을 하나도 더 싣지 않은 질문이 보내는 목록. */
+export const YURA_TOOL_DEFINITIONS: readonly YuraToolDefinition[] = yuraToolDefinitions(CORE_TOOLS);
+
+const refuse = (error: Extract<YuraToolResult, { ok: false }>["error"]): YuraToolResult => ({ error, ok: false });
+
+/**
+ * 도구 한 번 실행. 던지지 않는다 — 실패는 `failed`(원인은 기록에 이름만, 내용은 남기지 않는다).
+ * `tools` = 이번 질문에 실린 도구. 실리지 않은 도구는 이름을 알아도 부를 수 없다(`invalid_input`).
+ */
+export async function runYuraTool(
+  name: string,
+  input: unknown,
+  ctx: YuraToolContext,
+  loaders: YuraToolLoaders,
+  tools: readonly YuraTool[] = CORE_TOOLS,
+): Promise<YuraToolResult> {
+  const tool = tools.find((item) => item.name === name);
+  if (!tool || !input || typeof input !== "object" || Array.isArray(input)) return refuse("invalid_input");
+  // 쓰는 도구는 확인 카드(Y6)를 거쳐서만 실행된다 — 모델의 호출만으로는 아무것도 바뀌지 않는다.
+  if (tool.risk !== "read") return refuse("invalid_input");
+  try {
+    return await tool.run(input as Record<string, unknown>, ctx, loaders);
+  } catch (error) {
+    console.error("[yura-chat] tool failed", name, error instanceof Error ? error.name : "unknown");
+    return refuse("failed");
+  }
+}

@@ -162,6 +162,10 @@ destructive actions that are not undoable. No soft delete for other entities wit
 - **Shared mobile UX** (`mobile-shell.tsx`): pull-to-refresh, header hide/show, sidebar, bottom tabs.
 - **Database and migrations** (`supabase/migrations/*`, `src/types/database.ts`): add new migrations, never rewrite
   applied ones or remote-history placeholders; schema change → update DB types + docs in the same cycle.
+- **Yura action registry** (`src/lib/ai-yura/tools/*`): every exported function in a `"use server"` file must be in
+  exactly one of — a registered tool's `action`, `YURA_PLANNED_ACTIONS` (bundle · risk · stage), or
+  `YURA_EXCLUDED_ACTIONS` (reason · note). Adding / renaming / deleting a server action without it fails
+  `src/lib/__tests__/yura-actions/yura-action-coverage.test.ts` (`docs/product/51c-…` §7).
 - **Beds24** (`src/lib/beds24/*`, `src/app/api/beds24/*`): webhook-first; no return to frequent polling without
   approval; never print tokens or secrets.
 

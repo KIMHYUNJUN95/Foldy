@@ -23,6 +23,40 @@ const SUMMARY_TIMEOUT_MS = 30_000;
 const FAKE_SUMMARY = "[fake] The user asked Yura questions in local test mode.";
 const FAKE_ANSWER = "[fake] Yura chat is running in local test mode.";
 
+/**
+ * 프롬프트 캐싱(문서 51c §2-5) — 이 파일에만 둔다(모델 회사마다 방식이 다르다). 앞에서부터 같은 부분까지만 다시 쓰이므로 잘 안 바뀌는 것이 앞이다:
+ *   도구 설명 → 끊는 점 ① → 지시문의 고정 부분 → 끊는 점 ② → 지시문의 바뀌는 부분(묶음 목록 · 메모) → 지난 차례 → 끊는 점 ③ → 이번 질문 · 도구 결과.
+ * 끊는 점은 요청 하나에 4개까지다. 앞부분이 모델의 최소 길이보다 짧으면 표시는 무시되고(오류 아님) 제값으로 계산된다.
+ * 캐시에 쓰는 값 · 읽는 값은 `toUsage` 가 요금표대로 센다.
+ */
+const CACHE_POINT = { type: "ephemeral" } as const;
+type CacheHint = NonNullable<Parameters<YuraModel>[0]["cache"]>;
+
+function cachedTools(tools: Parameters<YuraModel>[0]["tools"], cache: CacheHint | undefined): Anthropic.ToolUnion[] {
+  // 스트리밍 + 우리 도구 → 입력을 만들어지는 대로 받는다. 입력 검사는 `runYuraTool` 이 한다(틀리면 invalid_input).
+  return tools.map((tool, index) => ({
+    ...tool,
+    eager_input_streaming: true,
+    ...(cache && index === tools.length - 1 ? { cache_control: CACHE_POINT } : {}),
+  })) as Anthropic.ToolUnion[];
+}
+
+function cachedSystem(system: string, cache: CacheHint | undefined): string | Anthropic.TextBlockParam[] {
+  const fixed = cache ? system.slice(0, cache.systemFixedChars) : "";
+  if (!cache || !fixed) return system;
+  const rest = system.slice(cache.systemFixedChars);
+  return [{ cache_control: CACHE_POINT, text: fixed, type: "text" }, ...(rest.trim() ? [{ text: rest, type: "text" as const }] : [])];
+}
+
+function cachedMessages(messages: Parameters<YuraModel>[0]["messages"], cache: CacheHint | undefined): Anthropic.MessageParam[] {
+  const last = cache ? cache.priorMessages - 1 : -1;
+  return messages.map((message, index) => {
+    // 지난 차례는 글(string)로만 온다. 빈 글에는 표시를 붙일 수 없다.
+    if (index !== last || typeof message.content !== "string" || !message.content) return message;
+    return { content: [{ cache_control: CACHE_POINT, text: message.content, type: "text" }], role: message.role };
+  }) as Anthropic.MessageParam[];
+}
+
 const noUsage = (): ModelUsage => ({ costMicroUsd: 0, inputTokens: 0, model: GUEST_AI_CONFIG.draftModel, outputTokens: 0 });
 
 function toUsage(raw: Pick<Anthropic.Usage, "cache_creation_input_tokens" | "cache_read_input_tokens" | "input_tokens" | "output_tokens">): ModelUsage {
@@ -64,13 +98,12 @@ export const callYuraModel: YuraModel = async (request): Promise<YuraModelStep> 
     const stream = new Anthropic().messages.stream(
       {
         max_tokens: MAX_TOKENS,
-        messages: request.messages as Anthropic.MessageParam[],
+        messages: cachedMessages(request.messages, request.cache),
         model: GUEST_AI_CONFIG.draftModel,
         output_config: { effort: "low" },
-        system: request.system,
+        system: cachedSystem(request.system, request.cache),
         thinking: { type: "adaptive" },
-        // 스트리밍 + 우리 도구 → 입력을 만들어지는 대로 받는다. 입력 검사는 `runYuraTool` 이 한다(틀리면 invalid_input).
-        tools: request.tools.map((tool) => ({ ...tool, eager_input_streaming: true })) as Anthropic.ToolUnion[],
+        tools: cachedTools(request.tools, request.cache),
       },
       { maxRetries: 1, signal: request.signal, timeout: CALL_TIMEOUT_MS },
     );

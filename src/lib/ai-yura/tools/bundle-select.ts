@@ -1,0 +1,108 @@
+import { sessionHasFeature } from "@/config/features";
+import type { AppSession } from "@/lib/session";
+import type { YuraMessageContext } from "../chat/chat-model";
+import { yuraLevelAllows } from "./bundle-levels";
+import { YURA_BUNDLES, YURA_CORE_BUNDLE_KEY } from "./registry";
+import type { YuraBundle, YuraBundleLevel, YuraSurface, YuraTool, YuraToolDefinition } from "./types";
+
+/**
+ * 질문마다 어떤 묶음을 싣는가(Y5-0) — 문서 51c §2-3. 순수하다(DB · 네트워크 없음).
+ *
+ * 1. 핵심 묶음은 늘 싣는다.
+ * 2. 첫 고르기는 공짜로: 질문의 낱말 + 보고 있는 화면. 질문 하나에 최대 2개.
+ * 3. 모자라면 모델이 `load_bundle(key)` 로 더 싣는다 — 지시문에 「이 사람이 쓸 수 있는 묶음」이 한 줄씩 있다.
+ * 4. 대화 안에서는 **더하기만** 한다. 순서는 등록부 순서로 고정(캐시가 깨지지 않게).
+ * 5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · 이 화면 쪽이 아님 · 지원 보기.
+ *    **걸러진 묶음은 이름도 모델에 보이지 않는다.**
+ */
+
+export const YURA_LOAD_BUNDLE_TOOL = "load_bundle";
+export const YURA_FIRST_PICK_MAX = 2;
+/** 화면이 그 묶음의 것이면 낱말 몇 개가 맞은 것으로 칠지. */
+const SCREEN_SCORE = 2;
+
+/** 이 사람 · 이 화면 쪽에서 실을 수 있는 묶음(핵심 묶음 제외, 등록부 순서). */
+export function loadableYuraBundles(
+  input: { session: AppSession; surface: YuraSurface; levels: ReadonlyMap<string, YuraBundleLevel> },
+  bundles: readonly YuraBundle[] = YURA_BUNDLES,
+): YuraBundle[] {
+  // 지원 보기(운영자가 고객 회사를 들여다보는 세션)에는 묶음이 없다.
+  if (input.session.supportMode) return [];
+  const capabilities: readonly string[] = input.session.capabilities;
+  return bundles.filter((bundle) => {
+    if (bundle.key === YURA_CORE_BUNDLE_KEY) return false;
+    if ((input.levels.get(bundle.key) ?? "off") === "off") return false;
+    if (bundle.featureKey && !sessionHasFeature(input.session, bundle.featureKey)) return false;
+    if (bundle.anyCapability.length > 0 && !bundle.anyCapability.some((key) => capabilities.includes(key))) return false;
+    return bundle.surfaces.includes(input.surface);
+  });
+}
+
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageContext | null): number {
+  let score = 0;
+  // 한국어 · 일본어는 띄어쓰기에 기대지 않는다(조사 · 붙여 쓰기). 영어는 낱말의 앞에서만 맞춘다("rate" 가 "separate" 에 맞지 않게).
+  for (const word of [...bundle.keywords.ko, ...bundle.keywords.ja]) if (question.includes(normalize(word))) score += 1;
+  for (const word of bundle.keywords.en) if (new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalize(word))}`).test(question)) score += 1;
+  if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? Boolean(context.path?.startsWith(screen)) : context.kind === screen))) score += SCREEN_SCORE;
+  return score;
+}
+
+/** 이 질문에 새로 실을 묶음(최대 2개). 이미 실은 것은 세지 않는다. 점수가 같으면 등록부 순서. */
+export function pickYuraBundles(input: { question: string; context: YuraMessageContext | null }, loadable: readonly YuraBundle[], already: ReadonlySet<string> = new Set()): string[] {
+  const question = normalize(input.question);
+  return loadable
+    .filter((bundle) => !already.has(bundle.key))
+    .map((bundle, order) => ({ key: bundle.key, order, score: bundleScore(bundle, question, input.context) }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .slice(0, YURA_FIRST_PICK_MAX)
+    .map((item) => item.key);
+}
+
+/**
+ * 이번 질문을 시작할 때 실려 있는 묶음: 이 대화의 지난 질문들이 고른 것(같은 규칙으로 다시 계산 — 더하기만) + 이번 질문이 고른 것.
+ * 저장하는 상태가 없으므로, 같은 대화 · 같은 권한이면 앞부분이 늘 같다.
+ */
+export function initialYuraBundles(
+  input: { history: ReadonlyArray<{ role: "user" | "assistant"; content: string; context: YuraMessageContext | null }>; question: string; context: YuraMessageContext | null },
+  loadable: readonly YuraBundle[],
+): Set<string> {
+  const loaded = new Set<string>();
+  const turns = [...input.history.filter((message) => message.role === "user"), { content: input.question, context: input.context }];
+  for (const turn of turns) for (const key of pickYuraBundles({ context: turn.context, question: turn.content }, loadable, loaded)) loaded.add(key);
+  return loaded;
+}
+
+/** 모델에 실을 도구: 핵심 → 실은 묶음(등록부 순서). 회사 스위치 값이 허락하는 위험까지만. */
+export function yuraLoadedTools(loaded: ReadonlySet<string>, levels: ReadonlyMap<string, YuraBundleLevel>, bundles: readonly YuraBundle[] = YURA_BUNDLES): YuraTool[] {
+  return bundles
+    .filter((bundle) => bundle.key === YURA_CORE_BUNDLE_KEY || loaded.has(bundle.key))
+    .flatMap((bundle) => bundle.tools.filter((tool) => yuraLevelAllows(levels.get(bundle.key) ?? "off", tool.risk)));
+}
+
+/** 「묶음 더 싣기」 도구 — 실을 수 있는 묶음이 하나라도 있을 때만 모델에 보낸다. 이름 목록(enum)을 넣지 않아 사람마다 같은 글이다. */
+export const YURA_LOAD_BUNDLE_DEFINITION: YuraToolDefinition = {
+  description:
+    "Add one more tool bundle from the <bundles> list when the tools you already have cannot answer the question. Give the bundle key exactly as listed. Its tools become available right away, then use them to answer.",
+  input_schema: {
+    additionalProperties: false,
+    properties: { key: { description: "Bundle key from the <bundles> list.", type: "string" } },
+    required: ["key"],
+    type: "object",
+  },
+  name: YURA_LOAD_BUNDLE_TOOL,
+};
+
+/** 지시문의 바뀌는 부분에 넣는 「쓸 수 있는 묶음」 줄들. 실을 수 있는 묶음이 없으면 빈 목록(아무것도 더하지 않는다). */
+export function yuraBundleListLines(loadable: readonly YuraBundle[]): string[] {
+  if (loadable.length === 0) return [];
+  return [
+    `More tools exist in bundles. The block below lists every bundle this person may use, one per line as "key: what it covers". When the tools you have cannot answer, call ${YURA_LOAD_BUNDLE_TOOL} with one key before saying you cannot check. Never mention bundles or keys in your answer.`,
+    "<bundles>",
+    ...loadable.map((bundle) => `- ${bundle.key}: ${bundle.summary}`),
+    "</bundles>",
+  ];
+}

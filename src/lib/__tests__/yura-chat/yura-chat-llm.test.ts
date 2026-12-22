@@ -100,6 +100,60 @@ describe("callYuraModel — 요청", () => {
   });
 });
 
+describe("callYuraModel — 프롬프트 캐싱(문서 51c §2-5)", () => {
+  const POINT = { type: "ephemeral" };
+  const send = async (over: Record<string, unknown>) => {
+    sdk.state.next = () => ({ content: [{ text: "ok", type: "text" }], stop_reason: "end_turn", usage });
+    await callYuraModel({ ...request(), ...over } as never);
+    return sdk.state.calls[0].body as { messages: Array<{ content: unknown; role: string }>; system: unknown; tools: Array<Record<string, unknown>> };
+  };
+  const marks = (body: unknown) => JSON.stringify(body).split('"cache_control"').length - 1;
+  const turns = [
+    { content: "어제 질문", role: "user" as const },
+    { content: "어제 답", role: "assistant" as const },
+    { content: "오늘 질문", role: "user" as const },
+  ];
+
+  it("자리 값이 없으면 표시를 하나도 붙이지 않는다(요청이 그대로다)", async () => {
+    const body = await send({ messages: turns });
+    expect(marks(body)).toBe(0);
+    expect(body.system).toBe("SYSTEM");
+    expect(body.messages).toEqual(turns);
+  });
+
+  it("끊는 점 3개 — ① 마지막 도구 ② 지시문의 고정 부분 ③ 직전 차례", async () => {
+    const body = await send({ cache: { priorMessages: 2, systemFixedChars: 5 }, messages: turns, system: "FIXED\n\nchanging part" });
+    expect(marks(body)).toBe(3);
+    expect(body.tools.map((tool) => tool.cache_control)).toEqual([...YURA_TOOL_DEFINITIONS.slice(1).map(() => undefined), POINT]);
+    expect(body.tools.map((tool) => tool.name)).toEqual(YURA_TOOL_DEFINITIONS.map((tool) => tool.name));
+    expect(body.system).toEqual([
+      { cache_control: POINT, text: "FIXED", type: "text" },
+      { text: "\n\nchanging part", type: "text" },
+    ]);
+    expect(body.messages).toEqual([turns[0], { content: [{ cache_control: POINT, text: "어제 답", type: "text" }], role: "assistant" }, turns[2]]);
+  });
+
+  it("바뀌는 부분이 없으면 지시문은 고정 덩어리 하나, 지난 차례가 없으면 ③ 은 없다", async () => {
+    const body = await send({ cache: { priorMessages: 0, systemFixedChars: 6 } });
+    expect(marks(body)).toBe(2);
+    expect(body.system).toEqual([{ cache_control: POINT, text: "SYSTEM", type: "text" }]);
+    expect(body.messages).toEqual([{ content: "hi", role: "user" }]);
+  });
+
+  it("도구 결과가 붙은 뒤에도 끊는 점은 같은 자리 — 이번 질문 · 도구 결과에는 붙지 않는다", async () => {
+    const loop = [...turns, { content: [{ id: "tu-1", input: {}, name: "x", type: "tool_use" }], role: "assistant" as const }, { content: [{ content: "{}", tool_use_id: "tu-1", type: "tool_result" }], role: "user" as const }];
+    const body = await send({ cache: { priorMessages: 2, systemFixedChars: 6 }, messages: loop });
+    expect(marks(body)).toBe(3);
+    expect(marks(body.messages.slice(2))).toBe(0);
+  });
+
+  it("끊는 점은 4개를 넘지 않는다 · 빈 글에는 붙이지 않는다", async () => {
+    const body = await send({ cache: { priorMessages: 1, systemFixedChars: 0 }, messages: [{ content: "", role: "assistant" }, turns[2]] });
+    expect(marks(body)).toBe(1);
+    expect(body.system).toBe("SYSTEM");
+  });
+});
+
 describe("callYuraModel — 결과", () => {
   it("end_turn → 글을 이어 붙여 end, 조각은 onText 로, 비용은 손님 답장 요금표로", async () => {
     sdk.state.texts = ["오늘 ", "3건"];

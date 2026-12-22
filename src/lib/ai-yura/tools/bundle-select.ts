@@ -12,7 +12,7 @@ import type { YuraBundle, YuraBundleLevel, YuraSurface, YuraTool, YuraToolDefini
  * 2. 첫 고르기는 공짜로: 질문의 낱말 + 보고 있는 화면. 질문 하나에 최대 2개.
  * 3. 모자라면 모델이 `load_bundle(key)` 로 더 싣는다 — 지시문에 「이 사람이 쓸 수 있는 묶음」이 한 줄씩 있다.
  * 4. 대화 안에서는 **더하기만** 한다. 순서는 등록부 순서로 고정(캐시가 깨지지 않게).
- * 5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · 이 화면 쪽이 아님 · 지원 보기.
+ * 5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 이 화면 쪽이 아님 · 지원 보기.
  *    **걸러진 묶음은 이름도 모델에 보이지 않는다.**
  */
 
@@ -34,6 +34,7 @@ export function loadableYuraBundles(
     if ((input.levels.get(bundle.key) ?? "off") === "off") return false;
     if (bundle.featureKey && !sessionHasFeature(input.session, bundle.featureKey)) return false;
     if (bundle.anyCapability.length > 0 && !bundle.anyCapability.some((key) => capabilities.includes(key))) return false;
+    if (bundle.allCapability && !bundle.allCapability.every((key) => capabilities.includes(key))) return false;
     return bundle.surfaces.includes(input.surface);
   });
 }

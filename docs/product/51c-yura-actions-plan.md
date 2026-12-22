@@ -7,7 +7,7 @@
 
 ## 0. 한눈에
 
-- 지금 유라의 도구는 읽기 6개뿐이다(`src/lib/ai-yura/chat/chat-tools.ts:98-146`, 권한 판정 `:186-327`). 「오늘 빈방」 같은 질문에 답하지 못한다 — 빈방을 주는 서버 읽기 함수가 아예 없다(§8 Y5-1). → **2026-12-22 Y5-1 에서 빈방 도구 2개를 더해 8개가 됐다(커밋 전 — §8-1).**
+- 지금 유라의 도구는 읽기 6개뿐이다(`src/lib/ai-yura/chat/chat-tools.ts:98-146`, 권한 판정 `:186-327`). 「오늘 빈방」 같은 질문에 답하지 못한다 — 빈방을 주는 서버 읽기 함수가 아예 없다(§8 Y5-1). → **2026-12-22 Y5-1 에서 빈방 도구 2개를 더해 8개가 됐다(main 4576c6fb, 2026-12-22 — §8-1).** Y5-2 에서 핵심 밖의 첫 묶음 2개(판매 캘린더 5개 · 매출 3개 도구)를 더했다(커밋 전 — §8-1).
 - 목표: 화면에서 사람이 할 수 있는 일은 유라에게 말로도 시킬 수 있다. 단, **그 사람이 화면에서 할 수 있는 만큼만.**
 - 세 단계: **Y5 = 모든 읽기** → **Y6 = 위험 낮음 · 중간 쓰기** → **Y7 = 위험 높음 쓰기.**
 - 분류 결과(610개): 읽기 95 · 낮음 155 · 중간 112 · 높음 61 · 유라가 안 함 187 (§4).
@@ -57,6 +57,7 @@ Y5-0 전: `YURA_TOOL_DEFINITIONS`(도구 설명) + `HANDLERS`(순수 함수) + �
 | `key` | 묶음 이름(영문 식별자). 회사 스위치 · 사용량 집계의 키. |
 | `featureKey` | D11 기능 스위치에 묶인 묶음이면 그 키(`tasks` 등). 꺼진 회사에는 없다. |
 | `anyCapability` | 이 중 하나도 없으면 묶음을 아예 싣지 않는다(도구 설명도 모델에 안 보임). 본인 것 묶음은 비워 둔다. |
+| `allCapability` | (선택) 이 중 하나라도 없으면 묶음을 싣지 않는다 — `anyCapability` 에 더해 「모두 필요」한 조건. 화면에 들어가는 문이 따로 있는 묶음용(판매 두 묶음 = `admin_web.access`). 이 칸이 없는 묶음은 예전 그대로다. |
 | `keywords` | ko · ja · en 낱말 — 묶음 고르기의 첫 단계(§2-3). 회사 고유 낱말은 넣지 않는다. |
 | `surfaces` | `admin` · `mobile` 중 어디서 쓰는가. |
 | `summary` | 모델에 보이는 한 줄 설명(「쓸 수 있는 묶음」 목록). |
@@ -99,7 +100,7 @@ Y5-0 전: `YURA_TOOL_DEFINITIONS`(도구 설명) + `HANDLERS`(순수 함수) + �
 2. **첫 고르기는 공짜로**: 질문의 낱말 + 지금 보고 있는 화면(`YuraToolContext.context`) + 이 대화에서 이미 실은 묶음. 최대 2개.
 3. **모자라면 모델이 부른다**: 핵심 묶음의 `load_bundle(key)`. 시스템 지시문에 「이 사람이 쓸 수 있는 묶음 목록」을 한 줄씩(이름 + 한 줄 설명) 적어 둔다. 모델이 부르면 다음 단계부터 그 묶음의 도구가 실린다.
 4. **한 번 실은 묶음은 그 대화가 끝날 때까지 뺀다 하지 않는다**(더하기만). 캐시가 깨지지 않게 하려는 것이다(§2-5). 지금 구현은 낱말 · 화면으로 고른 묶음만 이렇게 남고, 모델이 `load_bundle` 로 실은 묶음은 그 질문 안에서만 남는다(§8-1 「Y5-0 에서 정한 세부」).
-5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · 지원 보기 세션. **권한 없는 묶음은 이름도 모델에 보이지 않는다.**
+5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 지원 보기 세션. **권한 없는 묶음은 이름도 모델에 보이지 않는다.**
 
 `load_bundle` 은 도구 호출 6번에 **세지 않는다**(2026-12-22 확정 — §9 질문 13). 데이터 찾기 6번이 그대로 남는다. 6번이 맞는지는 Y5-0 에서 실제 질문으로 재서 정한다.
 
@@ -235,9 +236,9 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| loadRoomAvailability (864) · loadReservationDetail (1279) · loadReservationMoveTargets (1706) · loadReservationMoveMonth (1770) · loadOpsChangeHistory (2285) | ops-calendar.ts | A · `ops_calendar.view` | 읽기 | 상세는 지금도 씀. 돈 칸은 `ops_admin.access` 있을 때만 |
-| loadOpsSalesSummary (2728) | 〃 | A · view + `ops_admin.access`(:2734) | 읽기 | 지금도 씀 |
-| searchOpsReservations (54) · loadOpsReservationPlacement (179) | ops-calendar-search.ts | A · `ops_calendar.view` | 읽기 | 둘째는 「화면에서 보기」 링크용 |
+| loadRoomAvailability (864) · loadReservationDetail (1279) · loadReservationMoveTargets (1706) · loadReservationMoveMonth (1770) · loadOpsChangeHistory (2285) | ops-calendar.ts | A · `ops_calendar.view` | 읽기 | 상세는 지금도 씀. 돈 칸은 `ops_admin.access` 있을 때만. **Y5-2**: `loadRoomAvailability` → `room_availability` · `loadReservationMoveTargets` → `reservation_move_targets` · `loadOpsChangeHistory` → `price_change_history`. `loadReservationMoveMonth` 는 제외(모바일 달력의 막힌 날 칠하기용 — 옮길 방은 `reservation_move_targets` 가 답함) |
+| loadOpsSalesSummary (2728) | 〃 | A · view + `ops_admin.access`(:2734) | 읽기 | 지금도 씀 — 핵심 `sales_summary` 가 같은 본체(`getOpsSalesSummary`)를 읽어 제외 목록에 `replaced` 로 옮김(Y5-2) |
+| searchOpsReservations (54) · loadOpsReservationPlacement (179) | ops-calendar-search.ts | A · `ops_calendar.view` | 읽기 | 둘째는 「화면에서 보기」 링크용 — 도구로 만들지 않고 제외(`replaced`): 답은 `reservation_detail`, `reservation_move_targets` 의 읽기가 안에서 부름(Y5-2) |
 | submitPriceChange (281) · submitMinStayChange (394) | ops-calendar.ts | A · `ops_calendar.write` | 높음 | Beds24 가격 쓰기(대기열). 되돌리기 `revertPriceJob` |
 | submitRoomBlock (794) · submitRoomUnblock (802) | 〃 | 〃 | 높음 | 판매 멈춤 · 다시 열기. 되돌리기 `revertBlockChange` |
 | submitManualBooking (917) | 〃 | 〃 | 높음 | Beds24 예약 생성. 전화번호는 하이픈 구분 |
@@ -252,7 +253,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 가드 · 권한 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| loadBuildingGuestInfoAction (163) | B 만 | 읽기 | |
+| loadBuildingGuestInfoAction (163) | B 만 | 읽기 | **Y5-9 로 옮김**(2026-12-22) — 건물의 손님 안내(오시는 길 · 이용 안내)라 판매 질문과 다르고, 안내 글에 출입 번호 같은 비밀값이 섞일 수 있어 「설정 · 건물 정보」 묶음에서 비밀값 거르기와 같이 다룬다 |
 | saveReservationInternalNoteAction (39) | B 만 — 전용 키 없음 | 낮음 | 가드가 넓다(§5-4). 유라에 싣기 전에 의도 확인 |
 | savePropertyOperationInfoAction (75) | B + `property_info.edit` | 중간 | |
 | saveBuildingGuestInfoAction (119) | B + `property_info.edit` | 중간 | AI 손님 답장의 근거가 바뀜 |
@@ -261,7 +262,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| loadRoomOtaLinks (47) | src/actions/ops-ota-links.ts | A · `ops_calendar.view` + `room_links.access` | 읽기 | |
+| loadRoomOtaLinks (47) | src/actions/ops-ota-links.ts | A · `ops_calendar.view` + `room_links.access` | 읽기 | **Y5-2** `room_ota_links` — 손님이 보는 주소만, 관리 화면(호스트) 주소는 모델로 보내지 않음 |
 | connectRoomOtaLink (70) · connectBookingHostLink (143) | 〃 | 〃 | 낮음 | |
 | saveRoomListingLink (36) · saveBuildingListingLink (42) · renameManualBuilding (117) · addManualRoom (178) · renameManualRoom (271) | src/app/admin/ops/room-links/actions.ts | **C** · `room_links.access` | 낮음 | lib 본체(`src/lib/room-links-write.ts`)로 |
 | deleteManualBuilding (156) · deleteManualRoom (314) | 〃 | **C** | 높음 | 바로 지워짐. 건물은 방 · 링크까지 같이 |
@@ -817,7 +818,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 - **줄이 없으면 등록부의 기본값**(D11 `organization_features` 와 같은 방식 — `src/config/features.ts` 머리말). 새 회사는 표가 비어 있어도 바로 동작한다.
 - 권한: 읽기 · 쓰기 모두 **서버가 서비스 키로만**(쓰기는 서버 액션의 권한 판정 뒤). 로그인한 사용자에게 표 권한을 주지 않는다 — D11 `organization_features` 와 같다(2026-12-22 사용자 결정). RLS 의 「활성 구성원 · 자기 회사」 select 정책은 이중 잠금으로만 남긴다. `TRUNCATE` 등 넓은 권한은 서비스 키에도 없다. `organization_id` 는 바꿀 수 없다.
 - 묶음 키 목록은 앱 등록부가 기준이고 DB 는 키 모양과 `level` 값만 본다 — 묶음이 늘 때 마이그레이션이 필요 없다.
-- **배포 순서**: 핵심 말고 다른 묶음을 처음 등록하는 배포 전에 운영 DB 에 표를 먼저 적용한다. **Y5-1(빈방)은 해당하지 않는다** — 도구 2개가 핵심 묶음에 들어가 이 표를 읽지 않는다(2026-12-22 고침. 예전 글은 「Y5-1 전」이었다). 표가 없어도 멈추지는 않지만(읽기 기본값 · 쓰기 닫힘) 질문마다 오류 로그가 남는다.
+- **배포 순서**: 핵심 말고 다른 묶음을 처음 등록하는 배포 전에 운영 DB 에 표를 먼저 적용한다. **Y5-1(빈방)은 해당하지 않는다** — 도구 2개가 핵심 묶음에 들어가 이 표를 읽지 않는다(2026-12-22 고침. 예전 글은 「Y5-1 전」이었다). 표가 없어도 멈추지는 않지만(읽기 기본값 · 쓰기 닫힘) 질문마다 오류 로그가 남는다. **Y5-2 배포가 바로 그 배포다** — 핵심 밖의 묶음(`sales_calendar` · `sales_reports`)을 처음 등록해, 이때부터 실을 묶음이 하나라도 있는 사람의 질문마다 이 표를 한 번 읽는다. 그래서 **`202701290101` 을 Y5-2 배포 전에 운영 DB 에 적용한다(운영 적용은 사용자의 따로 승인).** 먼저 적용하지 못한 채 배포되면 읽기 도구는 기본값으로 동작하고(테스트 `yura-chat/yura-chat-bundles.test.ts` 「실제 등록부」), 그 질문마다 서버 로그에 `[yura-chat] bundle settings read failed` 한 줄이 남는다.
 - 읽기 실패 때: **쓰기는 닫고, 읽기는 기본값으로**(스위치를 못 읽었다고 손님에게 글이 나가면 안 된다). D11 은 「못 읽으면 켬」이지만 여기는 반대다 — 쓰기는 보안에 가깝다.
 - 판정 자리: 묶음 고르기(§2-3) · 제안 만들기 · 「실행」 — 세 곳 모두.
 - 대안: `ai_org_settings` 에 JSON 칸 하나. 표를 안 늘리지만 묶음별 바꾼 사람 · 시각을 남기기 어렵다 → 새 표를 추천.
@@ -903,8 +904,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | 묶음 | 범위 | 끝난 기준 |
 | --- | --- | --- |
 | **Y5-0 틀** | 등록부 · 제외 목록 · §7 테스트(610개 첫 입력) · 묶음 고르기와 `load_bundle` · 캐싱 · 지금 6개 도구를 새 틀로 옮김 · 회사 스위치 표(읽기 값만) · `chat-tools.ts` 머리말 번호 고침 | 지금 되는 질문이 그대로 되고, 한 질문 비용이 지금보다 늘지 않음. 새 서버 액션을 하나 더하면 테스트가 실패함 |
-| **Y5-1 빈방** (맨 먼저 · 2026-12-22 구현 · 커밋 전) | 핵심 묶음에 읽기 도구 2개. **`vacant_rooms`** = 예약 캘린더가 읽는 `getAdminCalendarDashboardData`(`src/lib/admin-calendar-dashboard.ts`) 의 방 · 예약 · 차단을 그 화면의 식(`occupiedRoomsOn` · `collectBlockedRooms` · `splitVacantRooms`)에 넣음. 오늘 · 날짜 지정 · 건물별. 판매 막힌 빈방은 따로 셈(§9 질문 1). **`vacant_gaps`** = 판매 캘린더가 읽는 `getOpsCalendarData`(`src/lib/ops-calendar.ts`)의 줄을 그 화면의 판정(`opsUrgentVacantCells` · `opsVacantGaps`)에 넣음. 두 로더 모두 안에 권한 판정이 없어 도구가 `canViewOpsCalendar` 를 먼저 본다(`vacant_gaps` 는 판매 캘린더 화면처럼 관리자 웹 접근 `hasAdminWebAccess` 도). **출처를 바꾼 이유(2026-12-22 사용자 결정)**: 처음 계획은 빈방 수도 `getOpsCalendarData` 였는데, 그쪽에는 예약 캘린더가 빼는 건물까지 들어 있어 「빈방 N」이 예약 캘린더와 달라진다 — 빈방 수는 예약 캘린더 기준, 빈 구간은 판매 캘린더 기준으로 나눴다 | 「오늘 빈방 알려줘」에 화면(예약 캘린더 · 모바일)과 같은 숫자로 답함. 건물 하나도 없는 회사에서 「등록된 숙소가 없어요」 |
-| **Y5-2 예약 · 판매** | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 | 돈은 `ops_admin.access` 있을 때만. 파일 내보내기 대신 숫자로 답하고 화면 링크 |
+| **Y5-1 빈방** (맨 먼저 · main 4576c6fb, 2026-12-22) | 핵심 묶음에 읽기 도구 2개. **`vacant_rooms`** = 예약 캘린더가 읽는 `getAdminCalendarDashboardData`(`src/lib/admin-calendar-dashboard.ts`) 의 방 · 예약 · 차단을 그 화면의 식(`occupiedRoomsOn` · `collectBlockedRooms` · `splitVacantRooms`)에 넣음. 오늘 · 날짜 지정 · 건물별. 판매 막힌 빈방은 따로 셈(§9 질문 1). **`vacant_gaps`** = 판매 캘린더가 읽는 `getOpsCalendarData`(`src/lib/ops-calendar.ts`)의 줄을 그 화면의 판정(`opsUrgentVacantCells` · `opsVacantGaps`)에 넣음. 두 로더 모두 안에 권한 판정이 없어 도구가 `canViewOpsCalendar` 를 먼저 본다(`vacant_gaps` 는 판매 캘린더 화면처럼 관리자 웹 접근 `hasAdminWebAccess` 도). **출처를 바꾼 이유(2026-12-22 사용자 결정)**: 처음 계획은 빈방 수도 `getOpsCalendarData` 였는데, 그쪽에는 예약 캘린더가 빼는 건물까지 들어 있어 「빈방 N」이 예약 캘린더와 달라진다 — 빈방 수는 예약 캘린더 기준, 빈 구간은 판매 캘린더 기준으로 나눴다 | 「오늘 빈방 알려줘」에 화면(예약 캘린더 · 모바일)과 같은 숫자로 답함. 건물 하나도 없는 회사에서 「등록된 숙소가 없어요」 |
+| **Y5-2 예약 · 판매** (2026-12-22 구현) | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 — 핵심 밖의 새 묶음 2개(`sales_calendar` 도구 5개 · `sales_reports` 도구 3개). 아래 「Y5-2 진행」 | 돈은 `ops_admin.access` 있을 때만(매출 · 가동률 · 국가별 합계는 이대로. 최근 예약 금액 · 가격 변경 이력은 지금 판매 캘린더 화면처럼 `ops_calendar.view` 에게도 보임 — 그대로 둘지 사용자 판정 대기). 파일 내보내기 대신 숫자로 답하고 화면 링크 |
 | **Y5-3 청소** | 오늘 · 날짜별 청소, 청소 기록, 배정 현황 · 안 채워진 수 · 추천 미리 보기, 한 사람의 달 근무, 린넨 | 스태프는 자기 것만(`getMyTodayCleaningSessions`) |
 | **Y5-4 손님 메시지** | 받은 편지함 · 찾기 · 대화 한 건, 넘긴 일 목록 · 한 건, 지식 · 후보 · 참고 자료, 자동 안내 규칙 · 예정, 저장 답장 | 출입 번호 · 코드는 결과에 없음(테스트). 손님 글 속 지시를 따르지 않음(주입 시험 5개) |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건 | 주문 · 수리의 DB 권한(§5-2)에서 화면과 같은 결과 |
@@ -913,7 +914,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
 | **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
 
-**Y5-0 진행(2026-12-22 구현 · 커밋 전)**
+**Y5-0 진행(2026-12-22 구현)**
 
 | 항목 | 상태 | 자리 |
 | --- | --- | --- |
@@ -924,9 +925,9 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | 프롬프트 캐싱 | 끝 | `chat/chat-llm.ts`(모델 연결부만) |
 | 회사 스위치 읽기 규칙 | 끝 | `tools/bundle-levels.ts` · `bundle-settings.ts` |
 | 회사 스위치 표 `yura_bundle_settings` | 끝(**운영 적용 전** — 따로 승인) | 마이그레이션 `202701290101_yura_bundle_settings.sql` · 역할 시험 `yura-actions/yura-bundle-settings-sql.test.ts` |
-| 채팅 길(`/api/ai-yura/chat`)에 스위치 읽기 연결 | 끝 | 지금은 묶음이 핵심뿐이라 표를 읽지 않는다 |
+| 채팅 길(`/api/ai-yura/chat`)에 스위치 읽기 연결 | 끝 | Y5-1 까지는 묶음이 핵심뿐이라 표를 읽지 않았다. **Y5-2 부터 읽는다**(실을 묶음이 있는 사람의 질문마다 한 번 — §6-2 배포 순서) |
 
-**Y5-1 진행(2026-12-22 구현 · 커밋 전)** — DB 변경 없음 · 새 묶음 없음(회사 스위치 표와 무관)
+**Y5-1 진행(main 4576c6fb, 2026-12-22)** — DB 변경 없음 · 새 묶음 없음(회사 스위치 표와 무관)
 
 | 항목 | 상태 | 자리 |
 | --- | --- | --- |
@@ -935,6 +936,48 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | 판매 캘린더 판정 모으기(화면과 같은 식) | 끝 | `tools/sales-vacancy.ts` — 격자 · 모바일 화면의 식과 어긋나면 `yura-chat/yura-vacancy.test.ts` 가 실패 |
 | 방 목록 읽기 실패를 가르는 값 `roomsLoadFailed` | 끝 | `admin-calendar-dashboard.ts`(읽은 기간 `operationalWindow` 도) · `ops-calendar.ts`. 화면 동작은 그대로 |
 | 화면 문구(찾아보는 중 2줄 · 근거 「빈방」) ko · ja · en | 끝 | `src/lib/yura-chat-i18n.ts` |
+
+**Y5-2 진행(2026-12-22 구현)** — DB 변경 없음. 핵심 밖의 묶음을 처음 등록한다 → 배포 전에 `202701290101` 운영 적용(§6-2 · 따로 승인)
+
+| 항목 | 상태 | 자리 |
+| --- | --- | --- |
+| 묶음 `sales_calendar`(도구 5개) | 끝 | `tools/sales-calendar-bundle.ts` — 등록부 둘째 |
+| 묶음 `sales_reports`(도구 3개) | 끝 | `tools/sales-reports-bundle.ts` — 등록부 셋째 |
+| 읽기 포장 9개(줄 키 · 유닛 · 관리 화면 주소 · 연락처를 버림) | 끝 | `chat/chat-tool-loaders.ts` 의 `opsRooms` · `roomAvailability` · `moveTargets` · `changeHistory` · `recentBookings` · `roomOtaLinks` · `revenueMonth` · `revenueCompare` · `countries` |
+| 옮기기 패널이 액션에 넣는 인자(화면과 같은 식) | 끝 | `tools/sales-calendar-args.ts` 의 `moveTargetsCall` — PC · 모바일 화면의 식과 어긋나면 `yura-chat/yura-sales-calendar.test.ts` 가 실패 |
+| 예정 목록에서 7줄 지움 · 제외 목록에 3줄 | 끝 | `tools/planned-actions.ts` · `excluded-actions.ts` |
+| 화면 문구(찾아보는 중 8줄 · 근거 종류 3개) ko · ja · en | 끝 | `src/lib/yura-chat-i18n.ts` |
+| 테스트 | 끝 | `yura-chat/yura-sales-calendar.test.ts` · `yura-sales-reports.test.ts`(낱말 고르기 포함) · `yura-chat-bundles.test.ts` 「실제 등록부」 |
+
+| 도구 | 묶음 | 화면이 읽는 그 함수 | 권한(화면의 문과 같음) |
+| --- | --- | --- | --- |
+| `room_availability` | sales_calendar | `loadRoomAvailability`(`src/actions/ops-calendar.ts`) | 판매 캘린더 보기 + 관리자 웹 접근 |
+| `reservation_move_targets` | 〃 | `loadOpsReservationPlacement` → `loadReservationMoveTargets` | 〃 |
+| `price_change_history` | 〃 | `loadOpsChangeHistory`(인자 없이 — 최근 7일) | 〃 |
+| `recent_bookings` | 〃 | `getOpsRecentBookings`(`src/lib/ops-calendar.ts`) — 화면의 읽기(`src/app/api/ops/calendar/reads.ts`)와 같은 인자 | 〃 (본체에 판정이 없어 도구가 먼저 봄) |
+| `room_ota_links` | 〃 | `loadRoomOtaLinks`(`src/actions/ops-ota-links.ts`) | 판매 캘린더 보기 + 객실 링크 권한(`room_links.access`) 둘 다 + 관리자 웹 접근 |
+| `revenue_report` | sales_reports | `getOpsRevenueData`(월 모드) + `buildRevenueSummary` · `buildOccupancySummary` | 매출 권한(`ops_admin.access`) + 관리자 웹 접근 |
+| `revenue_compare` | 〃 | `getOpsRevenueCompareData` + `totalOf` · `groupProperties` | 〃 |
+| `bookings_by_country` | 〃 | `resolveCountriesFilters` → `getOpsCountriesData` | 〃 |
+
+Y5-2 에서 정한 세부:
+
+- **건물 · 객실은 이름으로만 받는다.** 모델은 줄 키 · 유닛 id 를 모른다. 서버가 판매 캘린더의 방 줄(`getOpsRoomLines` — 격자와 같은 줄 키 · 유닛 · 이름 · 순서)에서 건물 이름 → 객실 이름 순서로 찾는다. 객실은 **적힌 이름 그대로(대소문자 무시) 먼저**, 없을 때만 있는 정규화 함수로 맞춘다. 못 찾으면 `propertyNotFound` · `roomNotFound` + 후보 이름(객실 60개까지), 같은 이름이 여럿이면 고르지 않고 `roomAmbiguous`. 결과에는 예약 id 말고 내부 id 가 없다.
+- **`room_availability`**: 기간을 안 주면 화면의 오늘부터 30밤, 최대 62밤(옮기기 액션의 상한과 같다). 끝은 「마지막 밤」으로 받고 액션에는 다음 날을 배타 끝으로 넘긴다. 예약된 밤(`booked`) · 팔 수 없는 밤(`closedOrNoRate`) · 빈 밤을 따로 준다. **`closedOrNoRate` 는 「판매를 막았거나 아직 요금 정보를 받지 못한 밤」** 이다 — 본체(`readOpsRoomUnavailableNights`)가 두 경우를 한 목록으로만 돌려주어 도구가 나눌 수 없다. 추측으로 나누지 않고, 설명이 모델에게 「어느 쪽인지 모른다고 말하라」고 시킨다(화면 · 본체 판정은 그대로).
+- **`reservation_move_targets`**: 옮기기 패널과 같은 인자 — 같은 건물의 유닛 있는 줄 전부, 박수 그대로, 날짜를 옮겨 물으면 지금 줄로 묶지 않음. 지난 날짜로 옮기는 것은 화면처럼 받지 않는다. **옮길 수 없는 예약은 방 목록 대신 사유(`cannotMove`)로 답한다**: 취소된 예약(`cancelled`) · 문의/예약 요청(`inquiry_or_request`) — 화면 패널이 옮기기 버튼을 내지 않는 조건과 같다 —, 체크아웃이 오늘이거나 지난 예약(`stay_ended` — 화면은 버튼은 보이지만 저장할 때 `past_stay` 로 거절한다), 62박 초과(`stay_too_long` + `maxNights`), 방이 80줄을 넘는 건물(`too_many_rooms` + `max` · `roomsTotal` — 입력 잘못이 아니라 여기서 못 보는 크기라 판매 캘린더로 안내). 사유는 액션을 부르기 전에 정한다. 겹치는 예약의 손님 이름(`clashGuest`)은 패널에 보이는 그대로다.
+- **`price_change_history`**: 화면이 처음 여는 범위(최근 7일)만. 묶음 20개까지(넘는 수 `changesOmitted` · 전체 `changesTotal`), 묶음 하나의 객실 이름 8개까지. 칸 하나하나(`cells`)는 넘기지 않고 묶음의 합계(칸 수 · 값의 범위)만. 더 오래된 기록이 있으면 `hasOlder`, 다 못 읽었으면 `incomplete`. 시각(`at` · `window.from`)은 화면이 적는 시간대의 현지 시각이다(아래 「시각」).
+- **`recent_bookings`**: 화면 패널과 같은 범위 — 보고 있는 창(오늘부터 30일 또는 고른 달)에 숙박이 걸친 예약 × 고른 건물 × 예약이 들어온 기간(기본 최근 48시간, 직접 고르면 31일까지 · 시작일 0시 ~ 끝날 24시). 고른 기간을 쓸 수 없으면 화면은 조용히 기본으로 돌아가지만 유라는 다른 기간의 목록을 답하지 않게 `invalid_input`. 20건까지. **같은 기간에 들어왔지만 숙박이 그 창 밖인 예약은 `bookedOutsideStayWindow` 로 따로** 알린다(수 `count` · 10건까지의 목록 · 넘는 수 · 살펴본 숙박 범위 `staysChecked`) — 화면 숫자(`bookings`)와 더하지 않는다. 같은 함수(`getOpsRecentBookings`)를 숙박 범위만 넓혀 한 번 더 읽고 화면 목록에 있는 예약을 뺀 것이다. 넓힌 범위는 **물어본 예약 시각 기간의 시작 날짜(오늘보다 늦지 않게) ~ 오늘 + 364일** — 그 기간에 들어와 이미 끝난 숙박(어제 들어와 오늘 체크아웃한 1박 등)도 잡힌다. `staysChecked` 가 실제로 읽은 범위를 말한다. 그 범위 밖(1년 뒤보다 먼 숙박 등)은 모른다고 설명에 적었고, 이 읽기가 실패하면 0 이 아니라 `{ unknown: true }`. 읽기 비용: 질문 한 번에 1년치 숙박 범위의 예약 읽기가 한 번 더 든다(화면 범위 읽기와 병렬). 이 넓은 읽기는 가격 개입 계산을 건너뛴다(`skipPriceWins` — 창 밖 예약에는 그 표시를 싣지 않으므로 1년치 계산을 돌리고 버리지 않는다. 기본값과 화면 호출은 그대로다). 시각(`bookedAt` · `booked.from` · `booked.to`)은 화면이 적는 시간대의 현지 시각이다. 손님은 이름까지만(`find_reservations` 와 같은 수준) — 전화 · 메일 · 메모 · 예약 원본은 포장에서 버린다. 금액은 판매 캘린더를 보는 사람이 패널에서 이미 보는 값이다.
+- **`room_ota_links`**: 손님이 보는 주소(`guestUrl`)만 준다. PC 팝오버에는 관리 화면(호스트) 주소도 보이지만 **모델로 보내지 않는다**(화면과 다른 점 — 일부러). 연결 여부(`connected`)는 준다. 도구에 `secretOutput` 표시.
+- **`revenue_report` 와 `sales_summary` 의 역할**: 빠른 합계(이번 달 · 앞으로 30일)는 핵심 `sales_summary`(판매 캘린더 기준), 전년 대비 · 채널 구성 · 건물별 · 15달 추이 · 앞으로의 가동률은 `revenue_report`(매출 분석 · 객실 가동률 화면 기준). 두 화면이 세는 범위가 달라 설명이 「섞지 말라」고 시킨다. `revenue_report` 는 **한 달만** 받는다(모바일 화면과 같은 월 모드) — 더 긴 기간은 `revenue_compare`. 달은 2000-01 부터 오늘에서 3년 뒤까지만 받고, 밖이면 **읽기 전에** `invalid_input` 이다(본체가 첫 예약 달부터 물어본 달까지의 집계를 계산 · 저장하므로 먼 미래 달 하나가 수백 달의 쓰기가 된다. 3년은 화면 직접 기간의 최장 폭과 같은 숫자). 이번 달 ADR · RevPAR 가 없으면(팔린 밤 · 팔 수 있는 밤 0) 그 증감도 `null` — PC 콘솔과 같은 조건이고 공용 `buildRevenueSummary` 는 그대로다. **가동률의 두 분모**: 그 달의 숫자(`occupancy.pct` · `availableNights` · `vacantNights`)는 화면처럼 그 달에 팔린 밤이 있는 건물만 세고(「문 열기 전」 규칙), 「앞으로」(`forward`)는 모든 방 × 일수다. 그래서 예약이 없는 앞달은 그 달의 분모가 0 이고 빈 밤은 `forward` 에만 있다 — `forward` 는 물어본 달도 빼지 않고 싣고, 설명이 「이번 달 · 앞달의 빈 밤은 forward 를 쓰고, forward 에 없는 달은 여기서 모른다고 말하라」고 시킨다. `availableNights` 가 0 이면 `vacantNights` 는 0 이 아니라 `null`(「빈 밤 0 = 만실」로 읽히지 않게). 건물별 목록은 화면처럼 이번 기간에 팔린 건물이고, 작년 같은 달에만 팔린 건물은 `soldOnlyLastYear`(+ 넘는 수)로 따로 싣는다. 합계는 화면처럼 회사 설정에서 뺀 건물을 빼고, 뺀 건물 이름을 `excludedProperties` 로 알린다. 「앞으로」 달 수는 묻는 쪽 화면과 같다(PC 6 · 모바일 3).
+- **`revenue_compare`**: 기본값은 화면과 같다(A = 지난달, B = A 의 전년 같은 기간). B 에 판매 기록이 없으면 증감을 내지 않는다(`noComparisonRecord`). 기간은 `revenue_report` 와 같은 범위(2000-01-01 ~ 오늘 + 3년)여야 하고, 3년을 넘는 기간은 본체가 조용히 3년으로 자르므로 읽기 전에 `invalid_input` 으로 거절한다. 비교 화면은 PC 에만 있어 모바일에서 물으면 근거 링크 없이 답한다.
+- **`bookings_by_country`**: 화면이 주소 값을 푸는 그 함수에 같은 모양으로 넘긴다 — 기간을 안 고르면 화면 기본(지난달까지 꽉 찬 12달), 「오늘」은 회사 시간대. **기간 종류(`period`)를 안 적고 값만 주면 값에서 종류를 정한다**(달 · 연도 · 날짜 범위 중 하나만 있을 때). 종류가 섞였거나, 적은 종류와 값이 안 맞거나, 본체가 못 읽는 기간(2000년 전 · 2100년 뒤 · 3년 초과)이면 `invalid_input` — 화면은 조용히 기본 기간으로 돌아가지만 유라는 다른 기간의 숫자를 답하지 않는다. 읽은 결과의 종류 · 기간이 물어본 것과 다르면 `failed`, 근거 링크는 실제로 읽은 종류 · 기간으로 만든다. 본체는 목록에 없는 건물 이름을 「전체」로 읽으므로, 건물을 골랐는데 전체로 풀리면 이 회사 건물 목록에서 이름을 다시 맞춰 한 번 더 읽거나 `propertyNotFound` 로 답한다. 나라는 15개까지 + 나머지 수 + 전체 수. 작년과 견줄 수 없으면 이유만 준다. 예약이 하나도 없는 회사는 `noReservationsYet`.
+- **숫자의 모양**: 금액 · 건수 · 박수는 화면 값 그대로, 비율 · 평균(%, ADR, RevPAR, 평균 숙박)은 소수 한 자리. 통화 코드는 회사 설정에서.
+- **권한**: 두 묶음 모두 화면처럼 관리자 웹 접근(`hasAdminWebAccess`)까지 본다. 도구 정의의 `capability` 칸으로는 이 조건을 적을 수 없어 `run` 이 읽기 전에 본다(Y5-1 `vacant_gaps` 와 같다). 묶음 목록에는 `anyCapability` 로 거르므로 매출 권한이 없는 사람에게는 매출 묶음의 이름도 나가지 않는다. 관리자 웹 접근은 묶음의 `allCapability: ["admin_web.access"]` 로도 거른다(`hasAdminWebAccess` 가 보는 그 권한) — 접근이 없는 사람에게는 두 묶음의 이름 · 설명이 실리지 않고 `load_bundle` 로도 못 싣는다. `run` 안의 확인은 그대로 둔다(두 겹).
+- **「오늘」**: 판매 캘린더 · 매출 화면 로더의 오늘은 지금 도쿄 기준 값이고 국가별은 회사 시간대다 — 도구도 각 화면을 그대로 따른다(화면과 같은 숫자 우선). 최근 예약의 직접 고른 날짜도 화면 패널처럼 도쿄 0시 기준이다. 화면이 회사 시간대를 따르게 되면 같이 바뀐다.
+- **시각**: 예약이 들어온 시각 · 변경 이력의 시각 · 창의 시작 시각은 UTC 가 아니라 **화면이 적는 시간대의 현지 시각 + 시차**(`2026-12-21T19:00+09:00` 모양)로 준다 — 모델이 시각을 9시간 틀리게 읽지 않게. 최근 예약 패널 · 변경 이력 화면이 지금 도쿄로 고정해 적으므로 도구도 기존 도쿄 시간 도우미(`tokyoParts`)를 쓴다. 회사 시간대(`org-locale`)와 다를 수 있다 — 화면을 따른 것이고, 화면이 회사 시간대로 바뀌면 `screenLocalTime` 한 곳만 바꾼다.
+- **근거**: 판매 캘린더 도구 → 판매 캘린더(`mode` · `start` 또는 `ym`) + 예약 3건까지, 매출 → 매출 분석 · 객실 가동률(`ym`), 견주기 → PC 매출 비교(`am` · `af` · `at` · `bm` · `bf` · `bt`), 국가별 → 국가별 예약 현황(`mode` · `basis` · 기간). 근거 종류는 `revenue` · `occupancy` · `countries` 3개를 더했다.
+- **방 줄 읽기**: 건물 · 객실 이름을 풀 때(`room_availability` · `room_ota_links` · `reservation_move_targets` · 건물을 고른 `recent_bookings`) 판매 캘린더 30일치를 통째로 읽지 않고 `getOpsRoomLines(session)`(`src/lib/ops-calendar.ts`)로 방 목록만 읽는다. 줄 키 · 유닛 · 이름 · 순서가 `getOpsCalendarData` 의 줄과 같다는 것을 테스트(`ops-calendar-room-lines.test.ts`)로 묶어 두었다(보관한 건물이 있는 회사 포함 — 두 쪽 모두 그 건물의 방을 뺀다). 다른 점 하나: 격자는 방 목록에 없는데 예약에만 있는 방도 줄로 만들지만 이 함수에는 없다(그 방은 이름으로 찾을 수 없다). 읽기 실패는 빈 목록이 아니라 `failed`. `bookings_by_country` 는 건물 이름을 다시 맞출 때 두 번 읽는다.
+- **`loadBuildingGuestInfoAction` 은 Y5-9 로**: 건물의 손님 안내(오시는 길 · 이용 안내)라 판매 질문과 다르고, 안내 글에 비밀값이 섞일 수 있다 — 설정 · 건물 정보 묶음에서 비밀값 거르기와 같이 다룬다.
 
 Y5-1 에서 정한 세부:
 
@@ -958,7 +1001,7 @@ Y5-0 에서 정한 세부:
 - **이미 실린 묶음 · 없는 묶음 · 권한 밖 묶음**을 부르면 보통 도구처럼 한 번으로 세고, 뒤의 둘은 구별 없이 `not_found`(이름이 있는지도 알려 주지 않는다).
 - **모델이 실은 묶음은 그 질문 안에서만 남는다.** 낱말 · 화면으로 고른 묶음은 지난 질문들을 다시 읽어 그대로 되살리지만(더하기만), 모델이 `load_bundle` 로 실은 것은 저장하지 않는다 — 다음 질문에서 또 필요하면 다시 싣는다. 대화에 남기려면 `yura_conversations` 에 칸이 하나 필요하다(뒤 묶음에서 판단).
 - **핵심 묶음은 끌 수 없다.** 표에 `core = off` 줄이 있어도 읽기로 본다 — 유라 자체를 끄는 것은 AI 동의 · 멈춤이다.
-- **실을 묶음이 하나도 없는 사람**(지금의 모든 사람 · 지원 보기)에게는 `load_bundle` 도구도 묶음 목록도 붙지 않는다 → 요청이 Y4 때와 같다.
+- **실을 묶음이 하나도 없는 사람**(Y5-1 까지는 모든 사람, Y5-2 부터는 판매 권한이 없는 사람 · 지원 보기)에게는 `load_bundle` 도구도 묶음 목록도 붙지 않는다 → 요청이 Y4 때와 같다.
 - 캐시 끊는 점은 3개만 쓴다(4개까지 가능). 도구 결과 뒤에 네 번째를 두지 않은 이유: 도구를 한 번만 쓰는 질문이 대부분이라 캐시에 쓰는 값(1.25배)만 내고 다시 읽을 일이 없다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기

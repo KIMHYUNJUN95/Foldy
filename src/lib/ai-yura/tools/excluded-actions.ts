@@ -89,7 +89,12 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/notification-settings.ts#acknowledgeNotificationIncident": { note: "「내가 봤다」는 사람이 실제로 본 것이어야 함", reason: "forbidden" },
   "src/actions/notification-settings.ts#saveNotificationOffHoursRecipients": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 밤에 체크인 급한 호출이 누구에게 가는가", reason: "screen_only" },
 
+  // src/actions/ops-calendar-search.ts
+  "src/actions/ops-calendar-search.ts#loadOpsReservationPlacement": { note: "예약이 놓인 줄을 찾는 화면용 읽기 — 유라는 reservation_detail 로 답하고, reservation_move_targets 의 읽기가 안에서 부른다", reason: "replaced" },
+
   // src/actions/ops-calendar.ts
+  "src/actions/ops-calendar.ts#loadOpsSalesSummary": { note: "핵심 묶음의 sales_summary 가 같은 본체(getOpsSalesSummary)를 읽는다", reason: "replaced" },
+  "src/actions/ops-calendar.ts#loadReservationMoveMonth": { note: "모바일 옮기기 달력의 막힌 날 칠하기용 — 옮길 수 있는지는 reservation_move_targets 가 날짜를 받아 답한다", reason: "screen_only" },
   "src/actions/ops-calendar.ts#submitReservationCancel": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 되돌리기 없음. Y7 에서도 맨 마지막(§9 질문 4)", reason: "screen_only" },
 
   // src/actions/organization-switch.ts

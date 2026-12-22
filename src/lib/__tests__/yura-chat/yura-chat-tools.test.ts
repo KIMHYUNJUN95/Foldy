@@ -16,7 +16,20 @@ function ctx(capabilities: string[], surface: "admin" | "mobile" = "admin", cont
 }
 function loaders(over: Partial<YuraToolLoaders> = {}) {
   const calls: string[] = [];
+  // 핵심 묶음 밖(Y5-2)의 읽기 — 이 파일의 도구는 부르지 않는다. 불리면 실패로 드러난다.
+  const unused = async (): Promise<never> => {
+    throw new Error("unused loader");
+  };
   const base: YuraToolLoaders = {
+    changeHistory: unused,
+    countries: unused,
+    moveTargets: unused,
+    opsRooms: unused,
+    recentBookings: unused,
+    revenueCompare: unused,
+    revenueMonth: unused,
+    roomAvailability: unused,
+    roomOtaLinks: unused,
     cleaningDay: async (_s, date) => {
       calls.push(`cleaningDay:${date}`);
       return {

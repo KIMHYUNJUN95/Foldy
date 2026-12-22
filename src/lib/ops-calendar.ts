@@ -405,6 +405,37 @@ function sortRooms(rooms: OpsCalendarRoom[], catalog: Pick<BuildingCatalog, "lis
 }
 
 /**
+ * 판매 캘린더의 **방 줄만**(유라 Y5-2) — `getOpsCalendarData` 가 줄을 만드는 조각을 그대로 쓴다
+ * (활성 객실 목록 → 줄 키 → 유닛 달기 → 보관 건물 빼기 → 줄 순서). 예약 · 요금 · 차단은 읽지 않는다.
+ *
+ * 격자와 다른 점 하나: 격자는 **보고 있는 기간의 예약에만 있는 목록 밖 방**도 줄로 만든다. 여기에는 없다
+ * (그런 줄은 유닛이 없어 쓰기 · 가능 여부 조회 대상이 아니다).
+ * `null` = 방 목록을 못 읽었다(「방이 없는 회사」가 아니다). 줄 일치는 `ops-calendar-room-lines.test.ts` 가 고정한다.
+ */
+export async function getOpsRoomLines(session: AppSession): Promise<OpsCalendarRoom[] | null> {
+  const supabase = await getSessionSupabaseClient(session);
+  const result = await fetchRoomCatalogRows(session.organization.id, supabase);
+  if (result.error) {
+    console.error("[ops-calendar] room lines read failed", result.error);
+    return null;
+  }
+  const roomsByKey = new Map<string, OpsCalendarRoom>();
+  for (const entry of buildActiveRoomCatalog(result.data, { includeNonOperationalProperties: true }) ?? []) {
+    const key = toRoomAxisKey(entry.propertyName, entry.displayRoomLabel);
+    roomsByKey.set(key, { displayRoomLabel: entry.displayRoomLabel, key, propertyName: entry.propertyName, roomIds: [] });
+  }
+  for (const [roomUuid, roomKey] of mapRoomUnits(result.data).roomKeyByUuid) {
+    const room = roomsByKey.get(roomKey);
+    if (room && !room.roomIds.includes(roomUuid)) room.roomIds.push(roomUuid);
+  }
+  const buildingCatalog = await getSessionBuildingCatalog(session);
+  return sortRooms(
+    [...roomsByKey.values()].filter((room) => !isArchivedBuildingName(buildingCatalog, room.propertyName)),
+    buildingCatalog,
+  );
+}
+
+/**
  * 예약 한 건 → 캘린더의 **객실 행**.
  *
  * 격자와 수동 예약의 겹침 검사가 **같은 함수**를 쓴다 — 둘이 다르게 매칭하면 격자에는 빈
@@ -1913,7 +1944,15 @@ function priceWinOf(conversion: OpsPriceConversion | undefined): OpsRecentBookin
 
 export async function getOpsRecentBookings(
   session: AppSession,
-  filters: { properties?: readonly string[]; start: string; end: string; fromMs: number; toMs: number },
+  filters: {
+    properties?: readonly string[];
+    start: string;
+    end: string;
+    fromMs: number;
+    toMs: number;
+    /** true 면 가격 개입 계산(`getOpsPriceConversions`)을 건너뛴다 — 모든 줄의 `priceWin` 이 null. 화면은 쓰지 않는다(유라의 넓은 읽기용). */
+    skipPriceWins?: boolean;
+  },
 ): Promise<OpsRecentBooking[]> {
   const supabase = await getSessionSupabaseClient(session);
   const endExclusive = addDays(filters.end, 1);
@@ -1931,7 +1970,7 @@ export async function getOpsRecentBookings(
         .order("id", { ascending: true })
         .range(from, to) as unknown as SlimReservationPage,
     ),
-    getOpsPriceConversions(session, { end: filters.end, properties: filters.properties, start: filters.start }),
+    filters.skipPriceWins ? [] : getOpsPriceConversions(session, { end: filters.end, properties: filters.properties, start: filters.start }),
   ]);
   if (roomRowsResult.error) throw new Error(roomRowsResult.error.message);
   if (bookingsResult.error) throw new Error(bookingsResult.error.message);

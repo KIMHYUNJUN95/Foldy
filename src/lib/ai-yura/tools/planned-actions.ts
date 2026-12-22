@@ -220,15 +220,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/ops-automation.ts#sendAutomationNow": { bundle: "automation", outside: "channel", risk: "high", stage: "Y7" },
   "src/actions/ops-automation.ts#setAutomationEnabled": { bundle: "automation", risk: "medium", stage: "Y6" },
 
-  // src/actions/ops-calendar-search.ts
-  "src/actions/ops-calendar-search.ts#loadOpsReservationPlacement": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
-
   // src/actions/ops-calendar.ts
-  "src/actions/ops-calendar.ts#loadOpsChangeHistory": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
-  "src/actions/ops-calendar.ts#loadOpsSalesSummary": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
-  "src/actions/ops-calendar.ts#loadReservationMoveMonth": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
-  "src/actions/ops-calendar.ts#loadReservationMoveTargets": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
-  "src/actions/ops-calendar.ts#loadRoomAvailability": { bundle: "sales_calendar", risk: "read", stage: "Y5-2" },
   "src/actions/ops-calendar.ts#revertBeds24Change": { bundle: "sales_calendar", outside: "beds24", risk: "high", stage: "Y7" },
   "src/actions/ops-calendar.ts#revertBlockChange": { bundle: "sales_calendar", outside: "beds24", risk: "high", stage: "Y7" },
   "src/actions/ops-calendar.ts#revertPriceJob": { bundle: "sales_calendar", outside: "beds24", risk: "high", stage: "Y7" },
@@ -244,7 +236,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   // src/actions/ops-ota-links.ts
   "src/actions/ops-ota-links.ts#connectBookingHostLink": { bundle: "ota_links", risk: "low", stage: "Y6" },
   "src/actions/ops-ota-links.ts#connectRoomOtaLink": { bundle: "ota_links", risk: "low", stage: "Y6" },
-  "src/actions/ops-ota-links.ts#loadRoomOtaLinks": { bundle: "ota_links", risk: "read", stage: "Y5-2" },
 
   // src/actions/orders.ts
   "src/actions/orders.ts#canCurrentUserProcessOrders": { bundle: "orders", risk: "read", stage: "Y5-5" },
@@ -365,7 +356,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/attendance/roster/actions.ts#loadAdminAttendanceRoster": { bundle: "attendance", risk: "read", stage: "Y5-7" },
 
   // src/app/admin/calendar/actions.ts
-  "src/app/admin/calendar/actions.ts#loadBuildingGuestInfoAction": { bundle: "reservations", risk: "read", stage: "Y5-2" },
+  "src/app/admin/calendar/actions.ts#loadBuildingGuestInfoAction": { bundle: "reservations", risk: "read", stage: "Y5-9" },
   "src/app/admin/calendar/actions.ts#saveBuildingGuestInfoAction": { bundle: "reservations", risk: "medium", stage: "Y6" },
   "src/app/admin/calendar/actions.ts#savePropertyOperationInfoAction": { bundle: "reservations", risk: "medium", stage: "Y6" },
   "src/app/admin/calendar/actions.ts#saveReservationInternalNoteAction": { bundle: "reservations", risk: "low", stage: "Y6" },

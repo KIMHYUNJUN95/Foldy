@@ -1,5 +1,7 @@
 import type { Capability } from "@/config/capabilities";
 import type { FeatureKey } from "@/config/features";
+import type { OpsCountriesData } from "@/lib/ops-countries-view";
+import type { OpsRevenueCompareData, OpsRevenueData } from "@/lib/ops-revenue-server";
 import type { AppSession } from "@/lib/session";
 import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
 
@@ -102,6 +104,73 @@ export type YuraVacantGapsSnapshot = {
   urgent: Array<{ roomKey: string; date: string }>;
   gaps: Array<{ roomKey: string; start: string; checkOut: string; nights: number; averagePrice: number | null; minStay: number | null; openEnded: boolean }>;
 };
+/** 판매 캘린더의 방 줄 — `roomIds`(이 줄 뒤의 유닛)는 화면이 액션에 넘기는 값이라 도구 안에서만 쓰고 **결과에는 넣지 않는다**. */
+export type YuraOpsRoom = YuraRoomRef & { roomIds: string[] };
+export type YuraOpsRoomsSnapshot = { today: string; rooms: YuraOpsRoom[] };
+export type YuraMoveTargetState = "free" | "booked" | "unsellable" | "current";
+/**
+ * 후보를 돌려줄 수 없는 까닭 — 입력 잘못이 아니다.
+ * 화면이 옮기기를 내지 않는 예약(취소 · 문의/예약 요청) · 끝난 숙박(화면의 `past_stay`) · 액션이 받는 크기를 넘음(박수 · 후보 줄 수).
+ */
+export type YuraMoveBlockedReason = "cancelled" | "inquiry_or_request" | "stay_ended" | "stay_too_long" | "too_many_rooms";
+type YuraMoveAsked = {
+  reservation: { id: string; checkIn: string; checkOut: string; propertyName: string; roomLabel: string; isCancelled: boolean };
+  /** 물어본 날짜(체크인 · 체크아웃). 박수는 예약 그대로다. */
+  arrival: string;
+  departure: string;
+  datesChanged: boolean;
+};
+export type YuraMoveTargetsSnapshot = YuraMoveAsked & {
+  targets: Array<{ propertyName: string; roomLabel: string; state: YuraMoveTargetState; clashGuest: string | null }>;
+};
+/** `roomsTotal` 은 `too_many_rooms` 일 때만(같은 건물의 후보 줄 수). */
+export type YuraMoveBlockedSnapshot = YuraMoveAsked & { blocked: YuraMoveBlockedReason; roomsTotal?: number };
+type YuraValueRange = { min: number; max: number } | null;
+/** 바꾼 기록 한 묶음 — 칸 하나하나(`cells`)는 넘기지 않는다. */
+export type YuraChangeGroup = {
+  at: string;
+  by: string | null;
+  source: "app" | "beds24";
+  cellCount: number;
+  fields: Array<{ field: "price" | "minStay" | "block"; cells: number; from: YuraValueRange; to: YuraValueRange }>;
+  rooms: string[];
+  dateFrom: string;
+  dateTo: string;
+};
+export type YuraChangeHistorySnapshot = { groups: YuraChangeGroup[]; windowFrom: string; hasOlder: boolean; truncated: boolean };
+export type YuraRecentBookingsWindow = { mode: "rolling" } | { mode: "monthly"; month: string };
+export type YuraRecentBooking = {
+  id: string;
+  propertyName: string;
+  roomLabel: string;
+  guestName: string;
+  channel: string | null;
+  checkIn: string;
+  checkOut: string;
+  /** 화면이 보여 주는 시간대의 현지 시각(시간대가 붙은 형식). */
+  bookedAt: string;
+  amount: number;
+  priceWin: { oldAverage: number | null; newAverage: number | null; percent: number | null; hoursToBooking: number } | null;
+};
+export type YuraRecentBookingsSnapshot = {
+  /** 숙박이 걸쳐야 하는 기간(판매 캘린더가 보고 있는 창) — 양끝 포함. */
+  stayStart: string;
+  stayLastNight: string;
+  /** 예약이 들어온 시간대(화면과 같은 시간대의 현지 시각). `isDefault` = 지금부터 48시간 전 ~ 지금. */
+  bookedFrom: string;
+  bookedTo: string;
+  isDefault: boolean;
+  currencyCode: string;
+  bookings: YuraRecentBooking[];
+  /**
+   * 같은 시간대에 들어왔지만 숙박이 화면의 창 밖인 예약 — 화면 목록 · 숫자에는 없다.
+   * 숙박이 `checkedStart` ~ `checkedLastNight` 에 걸친 것만 봤다(그 밖은 모른다). null = 이 읽기에 실패했다(모른다).
+   */
+  outsideStayWindow: { checkedStart: string; checkedLastNight: string; bookings: YuraRecentBooking[] } | null;
+};
+/** 손님용 주소만. 관리 화면(호스트) 주소는 있는지만 알린다. */
+export type YuraOtaLink = { guestUrl: string | null; hasHostUrl: boolean } | null;
+export type YuraRevenuePeriod = { mode: "month" | "year" | "custom"; from: string; to: string };
 type Refusal<E extends string> = { ok: false; error: E };
 
 /** 실제 읽기 — 모두 이미 있는 서버 함수의 얇은 포장이다. null · throw = 읽기 실패. */
@@ -116,6 +185,21 @@ export type YuraToolLoaders = {
   vacantRooms(session: AppSession): Promise<YuraVacantRoomsSnapshot | null>;
   /** null = 방 목록 · 차단 · 요금 중 하나를 못 읽었다. */
   vacantGaps(session: AppSession): Promise<YuraVacantGapsSnapshot | null>;
+  /** 판매 캘린더의 방 줄(이름 → 줄 풀이용) — 방 목록만 읽는다. null = 방 목록을 못 읽었다. */
+  opsRooms(session: AppSession): Promise<YuraOpsRoomsSnapshot | null>;
+  roomAvailability(args: { roomKey: string; roomIds: string[]; from: string; toExclusive: string }): Promise<{ ok: true; booked: string[]; unsellable: string[] } | Refusal<"forbidden" | "bad_range" | "failed">>;
+  /** `arrival` 을 안 주면 예약의 지금 날짜. */
+  moveTargets(session: AppSession, args: { reservationId: string; arrival?: string }): Promise<({ ok: true } & (YuraMoveTargetsSnapshot | YuraMoveBlockedSnapshot)) | Refusal<"forbidden" | "not_found" | "failed">>;
+  changeHistory(): Promise<({ ok: true } & YuraChangeHistorySnapshot) | Refusal<"forbidden" | "failed">>;
+  /** `booked` = 예약이 들어온 날짜 범위(양끝 포함). 없으면 최근 48시간. `properties` 가 비면 전체. 실패는 던진다. */
+  recentBookings(session: AppSession, args: { window: YuraRecentBookingsWindow; properties: string[]; booked?: { from: string; to: string } }): Promise<YuraRecentBookingsSnapshot>;
+  roomOtaLinks(roomKey: string): Promise<{ ok: true; airbnb: YuraOtaLink; booking: YuraOtaLink } | Refusal<"forbidden" | "not_found" | "failed">>;
+  /** 매출 분석 · 객실 가동률 화면이 읽는 값 그대로(달 하나). `month` 가 없으면 화면의 이번 달. */
+  revenueMonth(session: AppSession, args: { month?: string; forward: number }): Promise<{ data: OpsRevenueData; currencyCode: string }>;
+  /** 매출 비교 화면이 읽는 값 그대로. 기간을 안 주면 화면 기본(A = 지난달 · B = 그 전년 같은 기간). */
+  revenueCompare(session: AppSession, args: { a?: YuraRevenuePeriod; b?: YuraRevenuePeriod }): Promise<{ data: OpsRevenueCompareData; currencyCode: string }>;
+  /** 국가별 예약 현황 — 주소 값과 같은 모양(`mode` · `ym` · `from` · `to` · `basis` · `building` · `channel`). null = 권한 없음(본체 판정). */
+  countries(session: AppSession, params: Record<string, string>): Promise<OpsCountriesData | null>;
 };
 
 /** 모델에게 보내는 도구 한 개(이 세 칸만 나간다). */
@@ -172,6 +256,8 @@ export type YuraBundle = {
   featureKey?: FeatureKey;
   /** 이 중 하나도 없으면 묶음을 싣지도, 이름을 보이지도 않는다. 본인 것 묶음은 비워 둔다. */
   anyCapability: readonly Capability[];
+  /** 「모두 필요」 — 하나라도 없으면 묶음을 싣지도, 이름을 보이지도 않는다(`anyCapability` 와 함께 본다). 없으면 조건 없음. */
+  allCapability?: readonly Capability[];
   /** 묶음 고르기의 첫 단계에 쓰는 낱말(소문자). 회사 고유 낱말은 넣지 않는다. */
   keywords: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
   surfaces: readonly YuraSurface[];

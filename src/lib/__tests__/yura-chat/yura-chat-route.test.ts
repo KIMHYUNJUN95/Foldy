@@ -80,6 +80,7 @@ beforeEach(() => {
   mocks.embed.mockResolvedValue([[0.1, 0.2]]);
   mocks.summarize.mockResolvedValue({ ok: true, text: "짧은 답을 좋아한다", usage });
   mocks.locale.mockResolvedValue({ currencyCode: "USD", timezone: "America/New_York" });
+  mocks.bundleSettings.mockResolvedValue({ levels: new Map(), ok: true });
   mocks.model.mockImplementation(async (request: { onText: (t: string) => void }) => {
     request.onText("안녕하세요");
     return { content: [], ok: true, stop: "end", text: "안녕하세요", usage };
@@ -158,12 +159,10 @@ describe("POST /api/ai-yura/chat — 들어오는 문", () => {
 
   it("회사 스위치는 서비스 키로, 세션의 회사 것만 읽게 넘긴다", async () => {
     signIn();
-    mocks.bundleSettings.mockResolvedValue({ levels: new Map(), ok: true });
     await (await post({ organizationId: "evil-org", question: "hi", surface: "admin" })).text();
-    // 지금은 핵심 묶음뿐이라 답 만들기가 부르지 않는다.
-    expect(mocks.bundleSettings).not.toHaveBeenCalled();
+    // 핵심 말고 다른 묶음이 등록된 뒤(Y5-2)로는 질문마다 한 번 읽는다.
     const { access } = await mocks.access.mock.results[0].value;
-    await mocks.answerDeps.mock.calls[0][0].loadBundleLevels();
+    expect(mocks.bundleSettings).toHaveBeenCalledTimes(1);
     expect(mocks.bundleSettings).toHaveBeenCalledWith(access.db.service, ORG_A);
   });
 });
@@ -247,6 +246,8 @@ describe("POST /api/ai-yura/chat — 답", () => {
     expect(mocks.after).toHaveBeenCalledTimes(1);
     const task = mocks.after.mock.calls[0][0] as () => Promise<unknown>;
     expect(mocks.settle).not.toHaveBeenCalled();
+    // 모델이 돌고 있을 때 그만둔 경우를 본다(그 전에 그만두면 「쓴 돈 없음」으로 따로 정산된다).
+    await vi.waitFor(() => expect(mocks.model).toHaveBeenCalled());
     await response.body!.cancel();
     await task();
     expect(mocks.settle).toHaveBeenCalledTimes(1);

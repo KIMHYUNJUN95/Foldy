@@ -33,7 +33,7 @@ describe("등록부", () => {
 
   it("가드가 loader 인 도구는 권한 없는 세션에서 읽지 않고 no_permission", async () => {
     const guarded = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => tool.guard === "loader");
-    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps"]);
+    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps", "recent_bookings", "revenue_report", "revenue_compare"]);
     for (const tool of guarded) {
       expect(await runYuraTool(tool.name, {}, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }
@@ -41,7 +41,7 @@ describe("등록부", () => {
 
   it("권한 키가 정해진 도구는 모두, 그 키가 없으면 읽지 않고 no_permission", async () => {
     const gated = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => Array.isArray(tool.capability));
-    expect(gated).toHaveLength(7);
+    expect(gated).toHaveLength(15);
     for (const tool of gated) {
       expect(await runYuraTool(tool.name, { query: "kim" }, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }

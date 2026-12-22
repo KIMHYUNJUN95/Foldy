@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 import { YURA_MEMORY_RECALL_TIMEOUT_MS, YURA_SYSTEM_PROMPT, answerYuraQuestion, yuraSystemPrompt, type YuraAnswerDeps, type YuraAnswerEvent, type YuraModelStep } from "@/lib/ai-yura/chat/chat-answer";
 import type { YuraMessage } from "@/lib/ai-yura/chat/chat-model";
 import type { YuraToolLoaders } from "@/lib/ai-yura/chat/chat-tools";
+import { YURA_BUNDLES } from "@/lib/ai-yura/tools/registry";
 
 /** 「유라에게 묻기」 Y2 — 답 만들기 흐름. 문 → 예약 → 모델 + 도구 → 저장 → 정산. 문서 51b §5. */
 
@@ -56,6 +57,8 @@ function harness(steps: Array<YuraModelStep | ((req: ModelRequest) => Promise<Yu
   } as unknown as YuraToolLoaders;
   let clock = 1_000;
   const deps: YuraAnswerDeps = {
+    // 여기서는 답 만들기 흐름만 본다 — 묶음 싣기는 yura-chat-bundles · yura-sales-bundles 테스트가 본다.
+    bundles: [YURA_BUNDLES[0]],
     gate: async () => {
       log.push("gate");
       return { memory: false, ok: true };

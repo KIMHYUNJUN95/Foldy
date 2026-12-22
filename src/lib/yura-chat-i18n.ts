@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -38,6 +38,14 @@ export const YURA_CHAT_TOOL_NAMES = [
   "open_handoffs",
   "vacant_rooms",
   "vacant_gaps",
+  "room_availability",
+  "reservation_move_targets",
+  "price_change_history",
+  "recent_bookings",
+  "room_ota_links",
+  "revenue_report",
+  "revenue_compare",
+  "bookings_by_country",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -167,6 +175,14 @@ export const yuraChatDictionary = {
       open_handoffs: "넘긴 일을 보는 중",
       vacant_rooms: "빈방을 보는 중",
       vacant_gaps: "빈 구간을 보는 중",
+      room_availability: "객실이 비었는지 보는 중",
+      reservation_move_targets: "옮길 수 있는 객실을 보는 중",
+      price_change_history: "변경 이력을 보는 중",
+      recent_bookings: "최근 예약을 보는 중",
+      room_ota_links: "객실 링크를 보는 중",
+      revenue_report: "매출 분석을 보는 중",
+      revenue_compare: "매출을 비교하는 중",
+      bookings_by_country: "국가별 예약을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -178,6 +194,9 @@ export const yuraChatDictionary = {
       cleaning: "청소",
       handoffs: "넘긴 일",
       vacancy: "빈방",
+      revenue: "매출 분석",
+      occupancy: "객실 가동률",
+      countries: "국가별 예약 현황",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -281,6 +300,14 @@ export const yuraChatDictionary = {
       open_handoffs: "引き継ぎを確認中",
       vacant_rooms: "空室を確認中",
       vacant_gaps: "空き期間を確認中",
+      room_availability: "客室の空きを確認中",
+      reservation_move_targets: "移動できる客室を確認中",
+      price_change_history: "変更履歴を確認中",
+      recent_bookings: "最近の予約を確認中",
+      room_ota_links: "客室リンクを確認中",
+      revenue_report: "売上分析を確認中",
+      revenue_compare: "売上を比較中",
+      bookings_by_country: "国別の予約を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -292,6 +319,9 @@ export const yuraChatDictionary = {
       cleaning: "清掃",
       handoffs: "引き継ぎ",
       vacancy: "空室",
+      revenue: "売上分析",
+      occupancy: "客室稼働率",
+      countries: "国別予約状況",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -395,6 +425,14 @@ export const yuraChatDictionary = {
       open_handoffs: "Checking handoffs",
       vacant_rooms: "Checking vacant rooms",
       vacant_gaps: "Checking open nights",
+      room_availability: "Checking room availability",
+      reservation_move_targets: "Checking rooms to move to",
+      price_change_history: "Checking change history",
+      recent_bookings: "Checking recent bookings",
+      room_ota_links: "Checking room links",
+      revenue_report: "Checking revenue analytics",
+      revenue_compare: "Comparing revenue",
+      bookings_by_country: "Checking bookings by country",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -406,6 +444,9 @@ export const yuraChatDictionary = {
       cleaning: "Cleaning",
       handoffs: "Handoffs",
       vacancy: "Vacant rooms",
+      revenue: "Revenue analytics",
+      occupancy: "Occupancy",
+      countries: "Bookings by country",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

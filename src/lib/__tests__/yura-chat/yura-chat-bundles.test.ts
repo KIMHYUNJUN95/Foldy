@@ -109,7 +109,7 @@ beforeEach(() => {
 
 describe("핵심 묶음만 있을 때 — 지금과 같다", () => {
   it("등록부에 핵심뿐이면 도구 · 지시문이 그대로고, 회사 스위치도 읽지 않는다", async () => {
-    const h = harness([text("3건이에요.")], { over: { bundles: undefined } });
+    const h = harness([text("3건이에요.")], { over: { bundles: [YURA_BUNDLES[0]] } });
     await h.run();
     expect(h.requests[0].tools).toEqual(YURA_TOOL_DEFINITIONS);
     expect(h.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
@@ -120,6 +120,45 @@ describe("핵심 묶음만 있을 때 — 지금과 같다", () => {
     await h.run("급여 알려줘");
     expect(h.names(0)).toEqual(CORE_NAMES);
     expect(h.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
+  });
+});
+
+describe("실제 등록부(Y5-2) — 판매 묶음 2개", () => {
+  const REAL = { bundles: undefined };
+  const SALES = ["ops_admin.access", "ops_calendar.view", "admin_web.access"];
+  const ASK = "지난달 매출 작년이랑 비교해줘";
+  it("회사 스위치 줄이 없어도(새 회사) 읽기 도구는 기본값으로 실린다", async () => {
+    const h = harness([text("네.")], { over: REAL, session: { capabilities: SALES } });
+    await h.run(ASK);
+    expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle", "revenue_report", "revenue_compare", "bookings_by_country"]);
+    expect(h.requests[0].system).toContain("- sales_calendar: ");
+    expect(h.levelReads()).toBe(1);
+  });
+  it("회사 스위치를 읽지 못해도(표 없음 · 읽기 실패) 읽기 도구는 기본값으로 실린다", async () => {
+    const h = harness([text("네.")], { over: { ...REAL, loadBundleLevels: async () => ({ ok: false }) }, session: { capabilities: SALES } });
+    await h.run(ASK);
+    expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle", "revenue_report", "revenue_compare", "bookings_by_country"]);
+  });
+  it("회사가 꺼 둔 묶음은 도구도 이름도 나가지 않는다", async () => {
+    const h = harness([text("네.")], { over: REAL, rows: { sales_reports: "off" }, session: { capabilities: SALES } });
+    await h.run(ASK);
+    expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
+    expect(h.requests[0].system).not.toContain("sales_reports");
+    expect(h.requests[0].system).toContain("- sales_calendar: ");
+    const off = harness([text("네.")], { over: REAL, rows: { sales_calendar: "off", sales_reports: "off" }, session: { capabilities: SALES } });
+    await off.run(ASK);
+    expect(off.names(0)).toEqual(CORE_NAMES);
+    expect(off.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
+  });
+  it("매출 권한이 없는 사람에게는 매출 묶음이 없다 — 판매 캘린더 묶음만", async () => {
+    const h = harness([text("네.")], { over: REAL, session: { capabilities: ["ops_calendar.view", "admin_web.access"] } });
+    await h.run(ASK);
+    expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
+    expect(h.requests[0].system).not.toContain("sales_reports");
+    const none = harness([text("네.")], { over: REAL, session: { capabilities: [] } });
+    await none.run(ASK);
+    expect(none.names(0)).toEqual(CORE_NAMES);
+    expect(none.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
   });
 });
 

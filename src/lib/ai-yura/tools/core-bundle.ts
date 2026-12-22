@@ -18,9 +18,9 @@ import type { YuraBundle, YuraRoomRef, YuraSurface, YuraTool, YuraToolError, Yur
  * - 도구의 순서 · 이름 · 설명을 바꾸면 모델에 보내는 앞부분이 달라져 캐시가 한 번 깨진다.
  */
 
-const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
-const QUERY_MAX = 100;
+export const QUERY_MAX = 100;
 const SEARCH_RESULTS_MAX = 10;
 const SEARCH_EVIDENCE_MAX = 3;
 /** 빈방 답에 싣는 방 이름 수(전체). 넘는 만큼은 수만 알린다 — 숫자(건수)는 줄이지 않는다. */
@@ -30,14 +30,14 @@ export const VACANT_GAPS_MAX = 20;
 export const URGENT_ROOMS_MAX = 20;
 const GAP_NIGHTS_MAX = 30;
 
-function isDateKey(value: unknown): value is string {
+export function isDateKey(value: unknown): value is string {
   if (typeof value !== "string" || !DATE_KEY.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-const refuse = (error: YuraToolError): YuraToolResult => ({ error, ok: false });
-const hrefs = {
+export const refuse = (error: YuraToolError): YuraToolResult => ({ error, ok: false });
+export const hrefs = {
   calendar: { admin: "/admin/calendar", mobile: "/mobile/calendar" },
   cleaning: { admin: "/admin/cleaning", mobile: "/mobile/cleaning" },
   handoffs: { admin: "/admin/handoffs", mobile: "/mobile/handoffs" },
@@ -45,7 +45,7 @@ const hrefs = {
 } as const;
 
 /** 예약 한 건의 근거 — 모바일은 그 예약을 바로 연다. 대시보드에는 한 건을 여는 주소가 없어 그 날짜의 판매 캘린더를 연다. */
-function reservationEvidence(surface: YuraSurface, item: { id: string; checkIn: string; checkOut: string }): YuraEvidenceRef {
+export function reservationEvidence(surface: YuraSurface, item: { id: string; checkIn: string; checkOut: string }): YuraEvidenceRef {
   const label = `${item.checkIn} – ${item.checkOut}`;
   return surface === "mobile"
     ? { href: hrefs.calendar.mobile, id: item.id, kind: "reservation", label, params: { month: item.checkIn.slice(0, 7), reservationId: item.id } }
@@ -53,18 +53,18 @@ function reservationEvidence(surface: YuraSurface, item: { id: string; checkIn: 
 }
 
 /** 건물 이름 입력 — undefined = 안 골랐다 · null = 모양이 틀렸다. */
-function propertyInput(raw: unknown): string | null | undefined {
+export function propertyInput(raw: unknown): string | null | undefined {
   if (raw === undefined) return undefined;
   return typeof raw === "string" && raw.trim() && raw.length <= QUERY_MAX ? raw.trim() : null;
 }
 
 /** 방 목록에 있는 건물 이름(목록 순서). */
-function propertyNames(rooms: readonly YuraRoomRef[]): string[] {
+export function propertyNames(rooms: readonly YuraRoomRef[]): string[] {
   return [...new Set(rooms.map((room) => room.propertyName))];
 }
 
 /** 사람이 쓴 건물 이름 → 방 목록의 이름. 화면과 같은 정규화를 거친 뒤 대소문자만 무시한다. 없으면 null — 전체 숫자를 그 건물 것처럼 답하지 않는다. */
-function matchProperty(wanted: string, names: readonly string[]): string | null {
+export function matchProperty(wanted: string, names: readonly string[]): string | null {
   const key = getCanonicalPropertyName(wanted).toLowerCase();
   return names.find((name) => name.toLowerCase() === key) ?? null;
 }

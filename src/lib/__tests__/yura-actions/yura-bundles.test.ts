@@ -7,7 +7,7 @@ import { loadYuraBundleSettings } from "@/lib/ai-yura/tools/bundle-settings";
 import { YURA_BUNDLES } from "@/lib/ai-yura/tools/registry";
 import type { YuraBundle, YuraBundleLevel, YuraTool } from "@/lib/ai-yura/tools/types";
 
-/** 묶음 고르기 · 회사 스위치(Y5-0) — 문서 51c §2-3 · §6-2. 지금 등록된 묶음은 핵심뿐이라 시험용 묶음으로 본다. */
+/** 묶음 고르기 · 회사 스위치(Y5-0) — 문서 51c §2-3 · §6-2. 규칙은 시험용 묶음으로 보고, 지금 등록부는 「지금 등록부」 줄에서 본다. */
 
 const ORG = "00000000-0000-4000-8000-00000000000a";
 const tool = (name: string, risk: YuraTool["risk"] = "read"): YuraTool => ({
@@ -129,10 +129,17 @@ describe("실을 수 있는 묶음 — 거르기", () => {
   it("지원 보기 세션에는 묶음이 하나도 없다", () => {
     expect(loadable(session({ supportMode: { organizationId: ORG } }))).toEqual([]);
   });
-  it("지금 등록부(핵심뿐)에서는 실을 묶음이 없다 → load_bundle · 묶음 목록이 붙지 않는다", () => {
-    const now = loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(), ok: true }), session: session(), surface: "admin" });
-    expect(now).toEqual([]);
-    expect(yuraBundleListLines(now)).toEqual([]);
+  it("지금 등록부: 판매 권한이 있는 사람에게만 판매 묶음이 있다 — 매출 묶음은 매출 권한이 있어야 한다", () => {
+    const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
+      keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
+    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports"]);
+    expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar"]);
+    expect(now(["admin_web.access"])).toEqual([]);
+    expect(now([])).toEqual([]);
+    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports"]);
+    // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
+    expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual([]);
+    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [] }), surface: "admin" }))).toEqual([]);
   });
 });
 

@@ -105,6 +105,9 @@ export type KbCandidate = {
 /** AI 가 제외한 이유 — 그 손님만의 일 · 지금 승인된 답과 같음 · 같은 검토 건에 근거가 너무 많음. */
 export type KbReviewExcludedReason = "one_off" | "covered" | "duplicate";
 
+/** 같은 이야기로 보이는데 숫자가 다른, 다른 주제의 답 한 문장. */
+export type KbReviewClash = { topicKey: string; buildingId: string | null; approved: boolean; sentence: string };
+
 export type KbCandidateReview = {
   state: "sorted" | "ready" | "excluded";
   /** 같은 답끼리 같은 값(같은 주제 · 건물 안에서). */
@@ -113,6 +116,10 @@ export type KbCandidateReview = {
   also: string[];
   /** 정리한 답(언어별). */
   texts: Record<string, string>;
+  /** 값이 건물 · 객실마다 다를 때 쓰는 답(언어별) — 값이 갈리지 않으면 비어 있다. */
+  varies: Record<string, string>;
+  /** 다른 주제의 답과 값이 다름 — 목록을 줄 때 서버가 계산한다(저장하지 않음). */
+  clashes?: KbReviewClash[];
   /** 건물마다 다른 이야기인데 어느 건물인지 모름 — 승인 전에 사람이 고른다. */
   needsBuilding: boolean;
   /** 원문에 없는 숫자가 있음 — 사람이 확인한다. */

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getKnowledgeItem, listExcludedReplies, restoreExcludedReply, translatePastReplies } from "@/actions/knowledge-base";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
-import { hasMaskedValue, reviewApproveTexts, reviewText, reviewUnitSignature, type KbReviewBuckets, type KbReviewUnit } from "@/lib/ai/kb-review-model";
+import { hasMaskedValue, lostSentences, reviewApproveTexts, reviewText, reviewUnitSignature, type KbReviewBuckets, type KbReviewUnit } from "@/lib/ai/kb-review-model";
 import type { KbCandidate, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import type { Dictionary, Locale } from "@/lib/i18n";
@@ -37,7 +37,7 @@ const placeText = (unit: KbReviewUnit, review: KbReviewDictionary, buildingName:
 /** 답 하나뿐이고 확인할 것이 없는 건 — 줄에서 바로 승인할 수 있다. */
 function quickItem(unit: KbReviewUnit, locale: string, baseLang: string): KbItemInput | null {
   const [only] = unit.options;
-  if (unit.conflict || !unit.topicKey || unit.needsBuilding || only.check) return null;
+  if (unit.conflict || !unit.topicKey || unit.needsBuilding || only.check || only.mixed || only.clashes.length > 0) return null;
   const texts = reviewApproveTexts(only, null, locale, baseLang);
   if (texts.length === 0) return null;
   return { topicKey: unit.topicKey, scope: unit.buildingId ? "building" : "org", buildingId: unit.buildingId, texts };
@@ -190,6 +190,7 @@ function ReviewRow({
         ))}
         {unit.options.length === 1 ? <span className="kb-rv__n">{repliesText(review, unit.count)}</span> : null}
         {unit.currentItemId ? <span className="kb-rv__n" data-tone="check">{review.differs}</span> : null}
+        {unit.options.some((option) => option.clashes.length > 0) ? <span className="kb-rv__n" data-tone="check">{review.clashTag}</span> : null}
       </button>
       {canWrite ? (
         <div className="kb-rv__acts">
@@ -240,6 +241,7 @@ function PanelFrame({ kicker, title, copy, onClose, children }: { kicker: string
 
 const CUSTOM = "custom";
 const CURRENT = "current";
+const VARIES = "varies";
 
 export function KbReviewPanel({
   unit,
@@ -329,7 +331,9 @@ function ReviewForm({
   const localeTag = adminLocaleTag(locale);
 
   const option = unit.options.find((entry) => entry.key === choice) ?? null;
-  const text = choice === CUSTOM ? custom : option ? reviewText(option.texts, locale, baseLang) : "";
+  // 고른 답의 글 — 선택지 하나, 또는 「건물이나 객실마다 다른 경우」.
+  const chosen = option ?? (choice === VARIES ? { texts: unit.varies } : null);
+  const text = choice === CUSTOM ? custom : chosen ? reviewText(chosen.texts, locale, baseLang) : "";
   const buildingId = place === "" || place === "org" ? null : place;
   const replaces =
     place === ""
@@ -337,12 +341,18 @@ function ReviewForm({
       : (grid.items.find(
           (item) => item.topicKey === topicKey && item.scope === (buildingId ? "building" : "org") && item.buildingId === buildingId && item.audience === "booked" && isLive(item),
         ) ?? null);
-  const texts = reviewApproveTexts(option, choice === CUSTOM ? custom : null, locale, baseLang);
+  const texts = reviewApproveTexts(chosen, choice === CUSTOM ? custom : null, locale, baseLang);
   // 저장되는 글 모두(보이지 않는 언어 포함)에 가려진 값이 없어야 한다.
   const masked = hasMaskedValue(text) || texts.some((entry) => hasMaskedValue(entry.body));
-  const baseText = option && locale !== baseLang ? texts.find((entry) => entry.lang === baseLang) : undefined;
-  const [current, setCurrent] = useState<string | false | null>(null);
-  const ready = !changed && Boolean(topicKey) && place !== "" && texts.length > 0 && !masked;
+  const baseText = chosen && locale !== baseLang ? texts.find((entry) => entry.lang === baseLang) : undefined;
+  const [current, setCurrent] = useState<LoadedTexts>(null);
+  const next = choice === CUSTOM ? { [locale]: custom } : (chosen?.texts ?? {});
+  // 고른 적용 범위에 이미 있는 답(지금 답과 다른 항목일 때) — 무엇이 바뀌는지 읽기 전에는 승인하지 못한다.
+  const [replaced, setReplaced] = useState<{ id: string; texts: LoadedTexts } | null>(null);
+  const other = replaces && replaces.id !== unit.currentItemId ? replaces : null;
+  const onReplaced = useCallback((loaded: LoadedTexts) => other && setReplaced({ id: other.id, texts: loaded }), [other]);
+  const before = !replaces ? false : other ? (replaced?.id === other.id ? replaced.texts : null) : current;
+  const ready = !changed && Boolean(topicKey) && place !== "" && texts.length > 0 && !masked && before !== null;
 
   const pick = (key: string) => {
     // 직접 입력은 지금 고른 답에서 시작한다 — 이미 쓴 글이 있으면 그대로.
@@ -401,6 +411,11 @@ function ReviewForm({
               {reviewText(entry.texts, locale, baseLang)}
             </Choice>
           ))}
+          {Object.keys(unit.varies).length > 0 ? (
+            <Choice name={name} value={VARIES} checked={choice === VARIES} disabled={!canWrite} onPick={pick} meta={review.varies}>
+              {reviewText(unit.varies, locale, baseLang)}
+            </Choice>
+          ) : null}
           {canWrite ? (
             <Choice name={name} value={CUSTOM} checked={choice === CUSTOM} onPick={pick}>
               {review.custom}
@@ -429,6 +444,14 @@ function ReviewForm({
           <p className="kb-sec__info">{review.maskNote}</p>
         ) : option?.check ? (
           <p className="kb-sec__info">{review.checkNote}</p>
+        ) : option?.mixed ? (
+          <p className="kb-sec__info">{review.mixedNote}</p>
+        ) : null}
+        {option && option.clashes.length > 0 ? (
+          <NoteList
+            label={review.clash}
+            lines={option.clashes.map((clash) => `${topicName(clash.topicKey)}, ${buildingName(clash.buildingId)}: ${clash.sentence}`)}
+          />
         ) : null}
         {canWrite && choice !== CURRENT ? (
           <>
@@ -456,7 +479,15 @@ function ReviewForm({
                 options={[{ value: "org", label: buildingName(null) }, ...grid.buildings.map((building) => ({ value: building.id, label: building.name }))]}
               />
               {replaces ? <p className="kb-sec__line">{review.replaces}</p> : null}
-              {replaces && replaces.id !== unit.currentItemId ? <ReplacedAnswer key={replaces.id} itemId={replaces.id} locale={locale} baseLang={baseLang} copy={copy} label={review.current} /> : null}
+              {other ? (
+                <>
+                  <p className="kb-sec__label">{review.current}</p>
+                  <p className="kb-sec__line">
+                    <CurrentAnswer key={other.id} itemId={other.id} locale={locale} baseLang={baseLang} value={before} onLoad={onReplaced} copy={copy} />
+                  </p>
+                </>
+              ) : null}
+              {before ? <NoteList label={review.lost} lines={lostSentences(before, next, locale, baseLang)} /> : null}
             </div>
           </>
         ) : null}
@@ -515,6 +546,9 @@ function Choice({
   );
 }
 
+/** 항목 글(언어별) — null = 읽는 중 · false = 못 읽음. */
+type LoadedTexts = Record<string, string> | false | null;
+
 function CurrentAnswer({
   itemId,
   locale,
@@ -526,16 +560,15 @@ function CurrentAnswer({
   itemId: string;
   locale: string;
   baseLang: string;
-  /** null = 읽는 중 · false = 못 읽음. */
-  value: string | false | null;
-  onLoad: (value: string | false) => void;
+  value: LoadedTexts;
+  onLoad: (value: LoadedTexts) => void;
   copy: KbCopy;
 }) {
   useEffect(() => {
     let alive = true;
     void getKnowledgeItem(itemId)
       .then((res) => {
-        if (alive) onLoad(res.ok ? reviewText(Object.fromEntries(res.item.texts.map((text) => [text.lang, text.body])), locale, baseLang) || false : false);
+        if (alive) onLoad(res.ok && res.item.texts.length > 0 ? Object.fromEntries(res.item.texts.map((text) => [text.lang, text.body])) : false);
       })
       .catch(() => {
         if (alive) onLoad(false);
@@ -543,20 +576,24 @@ function CurrentAnswer({
     return () => {
       alive = false;
     };
-  }, [itemId, locale, baseLang, onLoad]);
-  return value === null ? copy.loading : value === false ? copy.errors.failed : value;
+  }, [itemId, onLoad]);
+  return value === null ? copy.loading : value === false ? copy.errors.failed : reviewText(value, locale, baseLang);
 }
 
-/** 고른 적용 범위에 이미 있는 답 — 무엇이 바뀌는지 승인 전에 보여 준다. */
-function ReplacedAnswer({ itemId, locale, baseLang, copy, label }: { itemId: string; locale: string; baseLang: string; copy: KbCopy; label: string }) {
-  const [value, setValue] = useState<string | false | null>(null);
+/** 승인 전에 알아야 할 문장들 — 없으면 그리지 않는다. */
+function NoteList({ label, lines }: { label: string; lines: readonly string[] }) {
+  if (lines.length === 0) return null;
   return (
-    <>
+    <div className="kb-sec">
       <p className="kb-sec__label">{label}</p>
-      <p className="kb-sec__line">
-        <CurrentAnswer itemId={itemId} locale={locale} baseLang={baseLang} value={value} onLoad={setValue} copy={copy} />
-      </p>
-    </>
+      <ul className="kb-rv__evidence">
+        {lines.map((line, index) => (
+          <li key={index}>
+            <p>{line}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

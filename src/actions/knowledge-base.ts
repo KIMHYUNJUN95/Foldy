@@ -77,6 +77,7 @@ import type {
   KbUndoBlocked,
   KbUndoDismissResult,
 } from "@/lib/ai/kb-types";
+import { findClashes, type KbClashEntry } from "@/lib/ai/kb-review-model";
 import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
 import type { Json } from "@/types/database";
@@ -196,7 +197,11 @@ export async function listKnowledgeCandidates(): Promise<KbCandidatesResult> {
     ]);
     if (excluded.error) throw new Error(`excluded count: ${excluded.error.code ?? "unknown"}`);
     const views = rows.map((row) => candidateForView(row, secrets));
-    return { ok: true, candidates: await maskCandidateViews(service, auth.organizationId, views), excludedCount: excluded.count ?? 0 };
+    const candidates = await maskCandidateViews(service, auth.organizationId, views);
+    return { ok: true, candidates: await withClashes(service, auth.organizationId, auth.locale, candidates).catch((error) => {
+      logFailure("clashes", error);
+      return candidates;
+    }), excludedCount: excluded.count ?? 0 };
   } catch (error) {
     logFailure("candidates", error);
     return failed;
@@ -268,7 +273,7 @@ async function cleanTexts(service: Service, organizationId: string, texts: reado
 async function maskCandidateViews(service: Service, organizationId: string, views: KbCandidate[]): Promise<KbCandidate[]> {
   const texts: string[] = [];
   for (const view of views) {
-    texts.push(view.question ?? "", view.answer ?? "", ...Object.values(view.bodies), ...Object.values(view.review?.texts ?? {}));
+    texts.push(view.question ?? "", view.answer ?? "", ...Object.values(view.bodies), ...Object.values(view.review?.texts ?? {}), ...Object.values(view.review?.varies ?? {}));
   }
   const masked = await maskStoredAccessCodes(service, organizationId, texts);
   let at = 0;
@@ -277,10 +282,49 @@ async function maskCandidateViews(service: Service, organizationId: string, view
     const answer = masked[at++];
     const bodies = Object.fromEntries(Object.keys(view.bodies).map((lang) => [lang, masked[at++]]));
     const review = view.review
-      ? { ...view.review, texts: Object.fromEntries(Object.keys(view.review.texts).map((lang) => [lang, masked[at++]])) }
+      ? {
+          ...view.review,
+          texts: Object.fromEntries(Object.keys(view.review.texts).map((lang) => [lang, masked[at++]])),
+          varies: Object.fromEntries(Object.keys(view.review.varies).map((lang) => [lang, masked[at++]])),
+        }
       : (view.review ?? null);
     return { ...view, question: view.question === null ? null : question, answer: view.answer === null ? null : answer, bodies, review };
   });
+}
+
+const CLASH_MAX_ANSWERS = 300;
+
+/** 정리된 답마다 「다른 주제의 답과 값이 다름」 을 붙인다 — 지금 승인된 답 · 다른 검토 대기 답과 비교(저장하지 않고 볼 때마다). */
+async function withClashes(service: Service, organizationId: string, locale: string, candidates: KbCandidate[]): Promise<KbCandidate[]> {
+  const optionOf = (row: KbCandidate) => row.review?.option || row.id;
+  // 참고 표시라 많으면 앞에서부터만 본다 — 목록이 늦어지지 않게.
+  const ready = new Map<string, KbClashEntry>();
+  for (const row of candidates) {
+    if (row.review?.state !== "ready" || !row.topicKey || row.review.needsBuilding || ready.size >= CLASH_MAX_ANSWERS) continue;
+    ready.set(optionOf(row), { id: optionOf(row), topicKey: row.topicKey, buildingId: row.buildingId, approved: false, texts: row.review.texts });
+  }
+  if (ready.size === 0) return candidates;
+  const [ctx, items, texts] = await Promise.all([
+    loadKbOrgContext(service, organizationId),
+    loadItemRows(service, organizationId),
+    loadTextRows(service, organizationId),
+  ]);
+  const live = items.filter(
+    (item) =>
+      item.status === "approved" && item.audience === "booked" && item.scope !== "room" && (!item.valid_from || item.valid_from <= ctx.today) && (!item.valid_until || item.valid_until >= ctx.today),
+  );
+  const liveIds = new Set(live.map((item) => item.id));
+  const used = texts.filter((text) => liveIds.has(text.item_id));
+  const bodies = await maskStoredAccessCodes(service, organizationId, used.map((text) => text.body));
+  const approved = live.map((item): KbClashEntry => ({
+    id: item.id,
+    topicKey: item.topic_key,
+    buildingId: item.building_id,
+    approved: true,
+    texts: Object.fromEntries(used.flatMap((text, i) => (text.item_id === item.id ? [[text.lang, bodies[i]]] : []))),
+  }));
+  const clashes = findClashes([...ready.values(), ...approved], locale);
+  return candidates.map((row) => (row.review && clashes.has(optionOf(row)) ? { ...row, review: { ...row.review, clashes: clashes.get(optionOf(row)) } } : row));
 }
 
 /** 화면으로 보내는 항목 글도 저장소 값 가리기(지원 보기 포함) — 저장 때 가렸어도 옛 줄 · 나중에 넣은 값이 있을 수 있어서. */

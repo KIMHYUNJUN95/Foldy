@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import {
   KB_REVIEW_MAX_ROWS,
+  buildingsByAddress,
   countReviewRows,
+  findClashes,
+  hasForeignWords,
   hasUnsupportedNumber,
+  lostSentences,
   readReview,
   reviewApproveTexts,
   reviewBuckets,
@@ -56,7 +60,7 @@ vi.mock("@/lib/buildings/catalog", () => {
 });
 vi.mock("@/lib/guest-messages/guest-info-server", () => ({ loadBuildingGuestInfos: vi.fn(async () => []) }));
 
-import { organizePastReplies, readMerged, readSorted } from "@/lib/ai/kb-review-server";
+import { organizePastReplies, readMerged, readSorted, settlePlace } from "@/lib/ai/kb-review-server";
 import { approveKnowledgeCandidates, listExcludedReplies, listKnowledgeCandidates, restoreExcludedReply, translatePastReplies } from "@/actions/knowledge-base";
 
 const cid = (n: number) => `f0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -535,5 +539,180 @@ describe("서버 액션", () => {
     const res = await approveKnowledgeCandidates({ candidateIds: [cid(1), cid(2)], item: { topicKey: "parking", scope: "org", texts: [{ lang: "ko", body: "주차 불가" }, { lang: "en", body: "No parking" }] } });
     expect(res.ok).toBe(true);
     expect([rowOf(1).status, rowOf(2).status]).toEqual(["approved", "approved"]);
+  });
+});
+
+describe("v3 — 주소 · 빠진 내용 · 다른 주제의 숫자", () => {
+  const places = [
+    { id: BLD, code: "b1", name: "A", address: ["1-9-26 Sample-cho, Tokyo", "東京都見本町1丁目9番26号"] },
+    { id: BLD_2, code: "b2", name: "B", address: ["15-8 Example-machi, Tokyo"] },
+  ];
+  const at = (answer: string, buildingHint: string | null = null) => ({ answer, buildingHint });
+  const verdict = { reusable: true, topicKey: "wifi", buildingId: BLD as string | null, needsBuilding: false };
+
+  it("답장에 적힌 주소가 모델이 고른 건물보다 먼저다", () => {
+    expect(settlePlace(verdict, at("Our address is 15-8 Example-machi"), places)).toMatchObject({ buildingId: BLD_2, needsBuilding: false });
+    expect(settlePlace(verdict, at("見本町1丁目9番26号です"), places)).toEqual(verdict);
+    expect(settlePlace({ ...verdict, buildingId: "c" }, at("A: 1-9-26 Sample-cho / B: 15-8 Example-machi"), places)).toMatchObject({ buildingId: null, needsBuilding: true });
+    expect(settlePlace(verdict, at("It takes 15-8 minutes"), places)).toEqual(verdict);
+    expect(buildingsByAddress("Call 03-1111-2222", places)).toEqual([]);
+  });
+
+  it("회사 공통 답은 좁히지 않고, 묵은 건물과 주소가 다르면 사람에게 묻는다", () => {
+    const all = { ...verdict, buildingId: null };
+    expect(settlePlace(all, at("Keys are at the office: 15-8 Example-machi"), places)).toEqual(all);
+    expect(settlePlace(verdict, at("The office is 15-8 Example-machi", BLD), places)).toMatchObject({ buildingId: null, needsBuilding: true });
+  });
+  it.each([
+    ["Check-out can be extended 10:15-8:00", []],
+    ["The desk is open 15-8", []],
+    ["We are closed Dec 15-8", []],
+    ["15-8 hrs", []],
+    ["Tokyo 160-0007", []],
+    ["15−8 Example-machi", [BLD_2]],
+    ["1-9-26-301 Sample-cho", [BLD]],
+    ["9 1-9-26, 見本町", [BLD]],
+  ])("주소 읽기: %s", (text, ids) => {
+    expect(buildingsByAddress(text, places)).toEqual(ids);
+  });
+  it.each([
+    ["30-11 Arakicho, Shinjuku-ku, Tokyo", "In Tokyo, check-out can be extended 10:30-11:00."],
+    ["東京都新宿区荒木町30-11", "新宿区の施設はチェックアウト10:30-11:00まで延長できます"],
+    ["10-22 Kabukicho, Shinjuku-ku, Tokyo", "Our Tokyo front desk is open 10-22."],
+    ["東京都新宿区歌舞伎町10-22", "東京の受付は10-22です"],
+    ["12-25 Asakusa, Taito-ku, Tokyo", "We are closed 12-25 for all Tokyo properties"],
+    ["東京都台東区浅草12-25", "京都へは12-25に移動します"],
+    ["15-8 Yotsuya, Shinjuku-ku", "We are in Shinjuku. Fully booked Dec 15-8."],
+    ["서울시 마포구 서교동 10-22", "서울 지점은 10-22시 운영"],
+    ["2-10 Sample, Room 301, Osaka", "Room rate for 2-10 guests"],
+    ["10-22 Sample Building, Osaka", "The building is open 10-22"],
+    ["3-1 Marunouchi, Chiyoda-ku, Tokyo", "Tokyo won 3-1"],
+    ["Shinjuku-ku 10-22, Tokyo", "Shinjuku desk 10-22"],
+  ])("도시 · 구 이름과 시간 · 날짜만으로는 주소가 아니다: %s", (address, text) => {
+    expect(buildingsByAddress(text, [{ id: BLD, address: [address] }])).toEqual([]);
+  });
+  it.each([
+    ["30-11 Arakicho, Shinjuku-ku, Tokyo", "Address: 30-11 Araki-cho, Tokyo"],
+    ["Arakicho 30-11, Shinjuku-ku, Tokyo", "It is Arakicho 30-11."],
+    ["1 Chome-30-11 Samplemachi, Shinjuku City, Tokyo 160-0000", "We are at 1-chome 30-11 Sample-machi."],
+    ["〒160-0000 Tokyo, Shinjuku City, Samplecho, 1 Chome−30−11 見本ビル", "Address: 1-30-11 Samplecho, Shinjuku"],
+    ["東京都新宿区市谷30-11", "住所は新宿区市谷30番11号です"],
+    ["서울시 마포구 서교동 10-22", "주소는 마포구 서교동 10-22 입니다"],
+  ])("동네 이름과 번지가 같이 있으면 주소다: %s", (address, text) => {
+    expect(buildingsByAddress(text, [{ id: BLD, address: [address] }])).toEqual([BLD]);
+  });
+  it("번지가 같은 옆 동네 · 앞부분만 같은 번지는 다른 건물이다", () => {
+    const near = [{ id: BLD, address: ["15-8 Yotsuya, Shinjuku-ku"] }, { id: BLD_2, address: ["15-8 Arakicho, Shinjuku-ku"] }];
+    expect(buildingsByAddress("15-8 Yotsuya, Shinjuku-ku", near)).toEqual([BLD]);
+    const prefix = [{ id: BLD, address: ["1-9 Arakicho"] }, { id: BLD_2, address: ["1-9-26 Arakicho"] }];
+    expect(buildingsByAddress("1-9-26 Arakicho", prefix)).toEqual([BLD_2]);
+    expect(buildingsByAddress("1-9-27 Arakicho", [prefix[1]])).toEqual([]);
+  });
+  it("시간 단위로 시작하는 동네 이름도 읽는다", () => {
+    expect(buildingsByAddress("5-1-2 Minami-Aoyama", [{ id: BLD, address: ["5-1-2 Minami-Aoyama, Minato-ku"] }])).toEqual([BLD]);
+  });
+
+  it("건물이 하나뿐인 회사는 건물을 묻지 않는다", () => {
+    const unknown = { ...verdict, buildingId: null, needsBuilding: true };
+    expect(settlePlace(unknown, at("The heater is on the wall"), places.slice(0, 1))).toMatchObject({ buildingId: BLD, needsBuilding: false });
+    expect(settlePlace(unknown, at("The heater is on the wall"), places)).toEqual(unknown);
+  });
+
+  it("새 답에서 빠지거나 바뀐 문장만 알린다", () => {
+    const current = { en: "Late check-out is until 1:00 PM. Requests made by 7:00 PM the day before get the lower rate. Staff confirm the exact fee." };
+    expect(lostSentences(current, { en: "Late check-out is until 1 PM. Staff will confirm the exact fee." }, "ko", "en")).toEqual(["Requests made by 7:00 PM the day before get the lower rate."]);
+    expect(lostSentences(current, { en: `${current.en} Luggage can stay.` }, "ko", "en")).toEqual([]);
+    expect(lostSentences(current, { ko: "늦은 체크아웃은 오후 1시까지입니다." }, "ko", "ko")).toEqual([]);
+  });
+
+  it("표기만 다른 숫자 · 번호 목록 · a.m. 은 빠진 내용이 아니다", () => {
+    const current = { en: "1. The fee is 3,000 yen.\n2. Breakfast ends at 11 a.m. on weekdays." };
+    expect(lostSentences(current, { en: "The fee is 3000 yen. Breakfast ends at 11 AM on weekdays." }, "en", "en")).toEqual([]);
+  });
+  it.each([
+    ["Check-in starts at 3 PM, and early check-in depends on room availability.", "Check-out is by 11 AM, and late check-out depends on room availability."],
+    ["The large family room on the second floor has beds for 4 guests.", "The large family room on the third floor has beds for 2 guests."],
+    ["The front desk lounge is open until 10:00 PM on weekdays.", "The front desk lounge is open until 8:00 PM on weekends."],
+  ])("다른 경우의 이야기는 부딪히지 않는다: %s", (a, b) => {
+    const entry = (id: string, topicKey: string, en: string) => ({ id, topicKey, buildingId: null, approved: false, texts: { en } });
+    expect(findClashes([entry("a", "wifi", a), entry("b", "parking", b)], "en").size).toBe(0);
+  });
+  it("부딪히는 문장은 답마다 세 개까지 · 300개도 빠르게", () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({ ...sign(`s${i}`, `t${i}`, (i % 11) + 1) }));
+    const started = Date.now();
+    const found = findClashes(many, "ko");
+    expect(Math.max(...[...found.values()].map((list) => list.length))).toBe(3);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  const sign = (id: string, topicKey: string, hour: number, extra = {}) => ({
+    id, topicKey, buildingId: null as string | null, approved: false,
+    texts: { en: `Welcome. Please hang the cleaning sign on your door before ${hour}:00 AM for trash and towel service.`, ko: `환영합니다. 오전 ${hour}시 전에 청소 표지판을 문에 걸어 주세요.` }, ...extra,
+  });
+  it("다른 주제에 같은 이야기의 숫자가 다르면 양쪽에 알린다", () => {
+    const found = findClashes([sign("a", "wifi", 9), sign("b", "parking", 11)], "ko");
+    expect(found.get("a")).toEqual([{ topicKey: "parking", buildingId: null, approved: false, sentence: "오전 11시 전에 청소 표지판을 문에 걸어 주세요." }]);
+    expect(found.get("b")).toHaveLength(1);
+  });
+  it.each([
+    ["숫자가 같다", sign("b", "parking", 9)],
+    ["같은 주제", sign("b", "wifi", 11)],
+    ["다른 건물", sign("b", "parking", 11, { buildingId: BLD_2 })],
+    ["다른 이야기", { ...sign("b", "parking", 11), texts: { en: "Breakfast is served until 11:00 AM in the lounge on weekdays." } }],
+  ])("알리지 않는다: %s", (_name, other) => {
+    expect(findClashes([sign("a", "wifi", 9, { buildingId: BLD }), other], "ko").size).toBe(0);
+  });
+  it("승인된 답과 부딪히면 목록에 붙어 온다", async () => {
+    liveItem("x");
+    service.tables.knowledge_item_texts[0] = { ...service.tables.knowledge_item_texts[0], lang: "en", body: sign("a", "wifi", 9).texts.en };
+    const texts = sign("b", "wifi", 11).texts;
+    service.tables.knowledge_candidates.push(reply(1, texts.en, { topic_key: "wifi", body: { review_state: "ready", review: { v: 1, option: cid(1), texts } } }));
+    const res = await listKnowledgeCandidates();
+    expect(res.ok && res.candidates[0].review?.clashes).toMatchObject([{ topicKey: "checkin_time", approved: true }]);
+  });
+
+  it("비교에 실패해도 목록은 열린다", async () => {
+    const texts = sign("b", "wifi", 11).texts;
+    service.tables.knowledge_candidates.push(reply(1, texts.en, { topic_key: "wifi", body: { review_state: "ready", review: { v: 1, option: cid(1), texts } } }));
+    const from = service.client.from.bind(service.client);
+    const spy = vi.spyOn(service.client, "from").mockImplementation(((table: string) => {
+      if (table === "knowledge_items") throw new Error("down");
+      return from(table as never);
+    }) as never);
+    const res = await listKnowledgeCandidates();
+    spy.mockRestore();
+    expect(res.ok && res.candidates).toHaveLength(1);
+  });
+
+  it.each([
+    ["문 바깥쪽 도어knob에 있습니다", "ko", true],
+    ["駐車場のlockerを使えます", "ja", true],
+    ["YouTube와 Netflix, {entry_code_room}, https://example.com/guide", "ko", false],
+    ["Use the locker", "en", false],
+    ["비밀번호: welcome", "ko", false],
+    ["SSID: hotel-guest-5g, wifi는 무료입니다. www.example.io/guide", "ko", false],
+  ])("번역 안 된 낱말: %s", (text, lang, expected) => expect(hasForeignWords(text, lang)).toBe(expected));
+
+  const varies = (text: string) => {
+    const hours = (text.match(/\d+:\d+/g) ?? []).join(", ");
+    return { varies_ko: `객실에 따라 ${hours}까지`, varies_ja: `客室により${hours}まで`, varies_en: text };
+  };
+  const mergeWith = (options: unknown[], extra: Record<string, string>) =>
+    vi.fn(async (request: { schema: { properties: Record<string, unknown> } }) => ({
+      ok: true, model: "test", usage: {},
+      parsed: "replies" in request.schema.properties ? { replies: [1, 2].map((n) => ({ n, reusable: true, topic: "checkin_time", place: "all" })) } : { options, ...extra },
+    }) as never);
+  it.each([
+    ["값이 갈리면 저장", [option([1], "Until 12:00"), option([2], "Until 13:00")], "Until 12:00 or 13:00, depending on the room", true],
+    ["지어낸 숫자는 버림", [option([1], "Until 12:00"), option([2], "Until 13:00")], "Until 12:00 or 17:00, depending on the room", false],
+    ["갈리지 않으면 버림", [option([1, 2], "Until 12:00")], "Until 12:00 or 13:00", false],
+  ])("건물 · 객실마다 다른 답: %s", async (_name, options, text, kept) => {
+    service.tables.knowledge_candidates.push(reply(1, "Until 12:00"), reply(2, "Until 13:00"));
+    await run(mergeWith(options, varies(text)));
+    const view = toKbCandidate(rowOf(1) as never);
+    expect(Object.keys(view.review?.varies ?? {}).length).toBe(kept ? 3 : 0);
+    const views = [rowOf(1), rowOf(2)].map((row) => toKbCandidate(row as never));
+    const [unit] = Object.values(reviewBuckets(views, () => null)).flat() as Array<{ varies: Record<string, string> }>;
+    expect(unit.varies.en ?? null).toBe(kept ? text : null);
   });
 });

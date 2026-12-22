@@ -285,6 +285,7 @@ export function candidateForView(row: CandidateRow, secrets: KbSecretValues): Kb
           review: {
             ...candidate.review,
             texts: Object.fromEntries(Object.entries(candidate.review.texts).map(([lang, body]) => [lang, cleanText(body)])),
+            varies: Object.fromEntries(Object.entries(candidate.review.varies).map(([lang, body]) => [lang, cleanText(body)])),
           },
         }
       : {}),

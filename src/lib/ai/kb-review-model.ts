@@ -5,7 +5,7 @@
  * `draft_body.review` 에 적으면, 화면은 (주제, 건물) 하나를 검토 한 건으로 보여 준다. 표 · 상태 값은 그대로다.
  *  - `review_state` 없음 = 아직 정리 전 · `sorted` = 주제까지 · `ready` = 검토 가능 · `excluded` = AI 가 제외(줄은 dismissed · 결정한 사람 없음).
  */
-import type { KbCandidate, KbCandidateReview, KbReviewExcludedReason } from "@/lib/ai/kb-types";
+import type { KbCandidate, KbCandidateReview, KbReviewClash, KbReviewExcludedReason } from "@/lib/ai/kb-types";
 
 export const KB_REVIEW_VERSION = 1;
 /** 정리한 답을 만들어 두는 언어 — 직원 화면 언어. 회사 기본 언어가 다르면 더한다. */
@@ -27,14 +27,15 @@ export function readReview(draftBody: unknown): KbCandidateReview | null {
   const state = body?.review_state;
   if (!body || (state !== "sorted" && state !== "ready" && state !== "excluded")) return null;
   const review = record(body.review) ?? {};
-  const texts: Record<string, string> = {};
-  for (const [lang, text] of Object.entries(record(review.texts) ?? {})) if (typeof text === "string" && text.trim()) texts[lang] = text;
+  const textsOf = (value: unknown) =>
+    Object.fromEntries(Object.entries(record(value) ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1].trim())));
   const reason = review.reason;
   return {
     state,
     option: typeof review.option === "string" ? review.option : "",
     also: Array.isArray(review.also) ? review.also.filter((id): id is string => typeof id === "string") : [],
-    texts,
+    texts: textsOf(review.texts),
+    varies: textsOf(review.varies),
     needsBuilding: review.needs_building === true,
     check: review.check === true,
     excludedReason: reason === "one_off" || reason === "covered" || reason === "duplicate" ? (reason satisfies KbReviewExcludedReason) : null,
@@ -64,6 +65,9 @@ export type KbReviewOption = {
   stale: boolean;
   /** 원문과 다른 숫자가 있거나 가려진 값(`[…]`)이 남음 — 바로 승인하지 않고 확인하게 한다. */
   check: boolean;
+  /** 다른 언어 낱말이 섞인 글(번역이 덜 됨) — 바로 승인하지 않는다. */
+  mixed: boolean;
+  clashes: KbReviewClash[];
 };
 
 export type KbReviewUnit = {
@@ -72,6 +76,8 @@ export type KbReviewUnit = {
   buildingId: string | null;
   needsBuilding: boolean;
   options: KbReviewOption[];
+  /** 값이 건물 · 객실마다 다를 때 쓰는 답 — 없으면 빈 객체. */
+  varies: Record<string, string>;
   ids: string[];
   count: number;
   /** 지금 승인된 답(같은 칸) — 있으면 답변 불일치로 본다. */
@@ -110,6 +116,8 @@ function toUnit(key: string, rows: KbCandidate[], currentItemId: string | null):
       latestAt: latestOf(sorted[0]) || null,
       stale: false,
       check: sorted.some((row) => row.review?.check) || Object.values(texts).some((text) => MASK_RE.test(text)),
+      mixed: Object.entries(texts).some(([lang, text]) => hasForeignWords(text, lang)),
+      clashes: sorted[0].review?.clashes ?? [],
     };
   });
   const newest = options.reduce((max, option) => (option.latestAt && option.latestAt > max ? option.latestAt : max), "");
@@ -118,16 +126,18 @@ function toUnit(key: string, rows: KbCandidate[], currentItemId: string | null):
   }
   options.sort((a, b) => b.count - a.count || (b.latestAt ?? "").localeCompare(a.latestAt ?? ""));
   const head = rows[0];
+  const conflict = options.length > 1 || currentItemId !== null;
   return {
     key,
     topicKey: head.topicKey,
     buildingId: head.buildingId,
     needsBuilding: Boolean(head.review?.needsBuilding),
     options,
+    varies: conflict ? (options[0].rows[0].review?.varies ?? {}) : {},
     ids: options.flatMap((option) => option.ids),
     count: options.reduce((sum, option) => sum + option.count, 0),
     currentItemId,
-    conflict: options.length > 1 || currentItemId !== null,
+    conflict,
   };
 }
 
@@ -136,7 +146,7 @@ const countOf = (row: KbCandidate) => (row.importDraft?.kind === "past_reply" ? 
 
 /** 검토 한 건의 내용 지문 — 패널을 연 뒤 목록이 새로 와서 달라졌는지 본다(본 것과 다른 내용을 승인하지 않게). */
 export function reviewUnitSignature(unit: KbReviewUnit): string {
-  return JSON.stringify([unit.currentItemId, unit.options.map((option) => [option.key, [...option.ids].sort(), Object.entries(option.texts).sort()])]);
+  return JSON.stringify([unit.currentItemId, unit.options.map((option) => [option.key, [...option.ids].sort(), Object.entries(option.texts).sort()]), Object.entries(unit.varies).sort()]);
 }
 
 /** 승인 대기 후보 전체 → 화면 구역. 묶음 순서는 근거가 많은 것부터. */
@@ -235,7 +245,8 @@ const UNITS: ReadonlyArray<[Unit, RegExp]> = [
 const unitAfter = (rest: string): Unit | null => UNITS.find(([, re]) => re.test(rest))?.[0] ?? null;
 
 type Counted = { n: number; unit: Unit | null; perUnit: boolean };
-const plain = (text: string) => text.normalize("NFKC").toLowerCase();
+/** 비교용 글 — 전각 · 대문자 · 천 단위 쉼표(3,000)를 편다. */
+const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
 
 function numbersIn(text: string): Counted[] {
   const source = plain(text);
@@ -247,7 +258,7 @@ function numbersIn(text: string): Counted[] {
       n: Number(match[0]),
       unit: minute ? "minute" : unitAfter(rest),
       // 「1박당」 · 「1名につき」 — 제한이 아니라 요금 · 규칙의 단위.
-      perUnit: match[0] === "1" && /^\s*(?:[가-힣]{1,3}(?:당|마다)(?![가-힣])|[^\s\d、。,.]{1,3}(?:につき|あたり|当たり|ごと))/u.test(rest),
+      perUnit: match[0] === "1" && /^\s*(?:[가-힣]{1,3}(?:당|마다)(?![가-힣])|[^\s\d、。,.]{1,3}(?:につき|あたり|当たり|ごと)|\s*박\s?기준)/u.test(rest),
     };
   });
 }
@@ -283,6 +294,7 @@ function numberWordsIn(text: string): Array<{ n: number; unit: Unit }> {
     if (n !== undefined) add(n, unitAfter(source.slice((match.index ?? 0) + match[0].length).replace(/^-/, " ")));
   }
   for (const [, unit] of source.matchAll(/\ban? (hour|week|month)\b/g)) add(1, unit as Unit);
+  for (const [, unit] of source.matchAll(/\b(?:extra|additional|another) (night|day|hour|week|month)\b/g)) add(1, unit as Unit);
   for (const [, word] of source.matchAll(/\b([a-z]+)[- ](?:floor|storey)\b/g)) if (EN_ORDINALS.indexOf(word) > 0) add(EN_ORDINALS.indexOf(word), "floor");
   for (const match of source.matchAll(KO_WORD_RE)) add(KO_WORDS.find(([word]) => word === match[1])![1], unitAfter(source.slice((match.index ?? 0) + match[0].length)));
   for (const match of source.matchAll(KANJI_RE)) {
@@ -341,4 +353,183 @@ export function swapsNumbers(text: string, own: readonly string[]): boolean {
 export function textsDisagree(texts: Readonly<Record<string, string>>): boolean {
   const bodies = Object.values(texts);
   return bodies.some((body) => bodies.some((other) => other !== body && hasUnsupportedNumber(body, [other])));
+}
+
+// ── 글 비교 ───────────────────────────────────────────────────────────────────
+
+const FOREIGN_WORD_RE = /(?<![A-Za-z])[a-z]{4,}(?![A-Za-z])/;
+const NON_LATIN_LANGS = new Set(["ko", "ja", "zh", "th"]);
+/** 소문자로도 흔히 쓰는 이름 — 번역이 빠진 것이 아니다. */
+const BRAND_WORDS = /wifi|airbnb|youtube|netflix|google|instagram|facebook|whatsapp|kakaotalk|paypal|suica|pasmo|icoca|uber/g;
+
+/** 라틴 글자를 쓰지 않는 언어의 글에 소문자 영어 낱말이 남아 있나(「도어knob」). 상표 · 자리 표시 · 주소(URL) · 「SSID: 값」 은 아니다. */
+export function hasForeignWords(text: string, lang: string): boolean {
+  if (!NON_LATIN_LANGS.has(lang.slice(0, 2))) return false;
+  const tokens = text.split(/\s+/);
+  return tokens.some((token, i) => !/[@/{}_\d]|[a-z][.-][a-z]/i.test(token) && !/[:：]$/.test(tokens[i - 1] ?? "") && FOREIGN_WORD_RE.test(token.replace(BRAND_WORDS, "")));
+}
+
+const sentencesOf = (text: string) =>
+  text
+    .replace(/\b([ap])\.m\.?/gi, "$1m")
+    .split(/(?<=[。！？])|(?<=[.!?])(?<!(?:^|\n)\s*\d{1,2}\.)\s+|\n+/u)
+    .map((line) => line.replace(/^\s*(?:\d{1,2}[.)]|[-•*])\s+/, "").trim())
+    .filter(Boolean);
+
+const STOP_WORDS = new Set("your with that this from please will have when there them they after before until than more such would like can the and for you are not our".split(" "));
+
+/** 문장에서 뜻을 나르는 조각 — 라틴 낱말은 앞 다섯 글자, 한글 · 한자 · 가타카나는 두 글자씩. */
+function wordsIn(text: string): Set<string> {
+  // 「check-in」 과 「check-out」 은 다른 낱말이다.
+  const source = plain(text).replace(/\bcheck[- ]?(in|out)\b/g, "$1check");
+  const out = new Set((source.match(/[a-z]{3,}/g) ?? []).filter((word) => !STOP_WORDS.has(word)).map((word) => word.slice(0, 5)));
+  for (const run of source.match(/[\p{Script=Han}\p{Script=Katakana}ー]{2,}|[\p{Script=Hangul}]{2,}/gu) ?? []) {
+    for (let i = 0; i + 1 < run.length; i += 1) out.add(run.slice(i, i + 2));
+  }
+  return out;
+}
+
+const sharedWords = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].filter((word) => b.has(word)).length;
+
+/** 새 답으로 바꾸면 사라지거나 바뀌는 지금 답의 문장 — 숫자가 새 답에 없거나, 내용 낱말의 절반 이상이 없다. 같은 언어끼리만 비교한다. */
+export function lostSentences(current: Readonly<Record<string, string>>, next: Readonly<Record<string, string>>, locale: string, baseLang: string): string[] {
+  const lang = [locale, baseLang, ...Object.keys(current)].find((entry) => current[entry] && next[entry]);
+  if (!lang) return [];
+  const after = wordsIn(next[lang]);
+  return sentencesOf(current[lang]).filter((sentence) => {
+    const words = wordsIn(sentence);
+    return unsupportedNumbers(sentence, [next[lang]]).length > 0 || (words.size > 0 && sharedWords(words, after) / words.size < 0.5);
+  });
+}
+
+export type KbClashEntry = { id: string; topicKey: string; buildingId: string | null; approved: boolean; texts: Readonly<Record<string, string>> };
+type Fact = { sentence: string; words: Set<string>; kinds: Set<string>; floors: Set<number>; values: Map<Unit, Set<number>> };
+/** 서로 다른 경우를 가르는 말 — 한쪽에만 있거나 다르면 값이 달라도 모순이 아니다. */
+const KIND_RE = /\b(?:early|late|(?:in|out)check|weekdays?|weekends?|holidays?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|adults?|child(?:ren)?|summer|winter)\b/g;
+const MAX_CLASHES = 3;
+
+const kindsIn = (text: string) => new Set((plain(text).replace(/\bcheck[- ]?(in|out)\b/g, "$1check").match(KIND_RE) ?? []).map((word) => word.replace(/s$/, "")));
+const sameSet = <T,>(a: ReadonlySet<T>, b: ReadonlySet<T>) => a.size === b.size && [...a].every((entry) => b.has(entry));
+
+function factsIn(text: string): Fact[] {
+  return sentencesOf(text).flatMap((sentence): Fact[] => {
+    const values = new Map<Unit, Set<number>>();
+    const floors = new Set<number>();
+    for (const { n, unit } of [...numbersIn(sentence), ...numberWordsIn(sentence)]) {
+      if (unit === "floor") floors.add(n);
+      if (n === 0 || !unit || unit === "item" || unit === "minute" || unit === "floor") continue;
+      values.set(unit, (values.get(unit) ?? new Set()).add(unit === "clock" ? n % 12 : n));
+    }
+    return values.size > 0 ? [{ sentence, words: wordsIn(sentence), kinds: kindsIn(sentence), floors, values }] : [];
+  });
+}
+
+/** 같은 이야기인데 값이 다른가 — 내용 낱말이 많이 겹치고, 같은 단위의 숫자가 하나도 같지 않다. */
+function factsClash(a: Fact, b: Fact, lang: string): boolean {
+  if (!sameSet(a.kinds, b.kinds) || !sameSet(a.floors, b.floors)) return false;
+  let compared = false;
+  for (const [unit, values] of a.values) {
+    const other = b.values.get(unit);
+    if (!other) continue;
+    if ([...values].some((n) => other.has(n))) return false;
+    compared = true;
+  }
+  if (!compared) return false;
+  const shared = sharedWords(a.words, b.words);
+  // 두 글자 조각은 「체크아웃 당일」 만 같아도 많이 겹친다 — 라틴 낱말보다 엄격하게.
+  const [least, ratio] = NON_LATIN_LANGS.has(lang.slice(0, 2)) ? [8, 0.65] : [4, 0.45];
+  return shared >= least && shared / Math.min(a.words.size, b.words.size) >= ratio;
+}
+
+/**
+ * 주제가 달라 한 건으로 묶이지 않은 답끼리 값이 다른 것을 찾는다(「표지판은 11시까지」 가 비품에, 「13시까지」 가 이용 규칙에 있을 때).
+ * 같은 주제는 건물별 답이 회사 공통 답과 다른 것이 정상이라 보지 않는다. 돌려주는 값 = 검토 대기 답의 id → 부딪히는 문장들.
+ * 비교는 낱말이 띄어쓰기로 나뉘는 영어 글로 먼저 하고(정리한 답에는 늘 있다), 보여 줄 문장은 보는 사람 언어의 같은 순서 문장이다.
+ */
+export function findClashes(entries: readonly KbClashEntry[], locale: string): Map<string, KbReviewClash[]> {
+  const facts = entries.map((entry) => new Map(Object.entries(entry.texts).map(([lang, text]) => [lang, factsIn(text)])));
+  const out = new Map<string, KbReviewClash[]>();
+  const shown = (from: KbClashEntry, lang: string, sentence: string) => {
+    const [seen, own] = [sentencesOf(from.texts[lang]), sentencesOf(from.texts[locale] ?? "")];
+    return own.length === seen.length ? own[seen.indexOf(sentence)] : sentence;
+  };
+  const add = (to: KbClashEntry, from: KbClashEntry, lang: string, found: string) => {
+    if (to.approved || (out.get(to.id)?.length ?? 0) >= MAX_CLASHES) return;
+    const sentence = shown(from, lang, found);
+    out.set(to.id, [...(out.get(to.id) ?? []), { topicKey: from.topicKey, buildingId: from.buildingId, approved: from.approved, sentence }]);
+  };
+  entries.forEach((a, i) => {
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const b = entries[j];
+      if ((a.approved && b.approved) || a.topicKey === b.topicKey) continue;
+      if (a.buildingId && b.buildingId && a.buildingId !== b.buildingId) continue;
+      const lang = ["en", locale, ...facts[i].keys()].find((entry) => facts[i].has(entry) && facts[j].has(entry));
+      if (!lang) continue;
+      for (const x of facts[i].get(lang) ?? []) {
+        const y = (facts[j].get(lang) ?? []).find((fact) => factsClash(x, fact, lang));
+        if (!y) continue;
+        add(a, b, lang, y.sentence);
+        add(b, a, lang, x.sentence);
+        break;
+      }
+    }
+  });
+  return out;
+}
+
+const ADDRESS_CODE_RE = /(?<![\d:/-])\d{1,5}(?:-\d{1,5}){1,4}(?![\d:-])/gu;
+/** 답장에서 번지 앞뒤로 동네 이름을 찾는 거리. */
+const ADDRESS_NEAR = 40;
+
+const addressText = (text: string) =>
+  plain(text)
+    .replace(/(?<=\d|chome)[‐‑‒–—−ー](?=\d)/gu, "-")
+    .replace(/(\d)\s*(?:-?\s*chome\b|丁目|番地の?|番|号)[\s-]*(?=\d)/gu, "$1-");
+const lettersOf = (text: string) => text.replace(/[^\p{L}]/gu, "");
+
+/** 글에 나오는 번지(「15-8」 · 「1丁目9番26号」)와 그 앞뒤 글. 우편번호 · 전화번호(끝이 네 자리)와 시각(10:30-11:00)은 뺀다. */
+function addressCodes(text: string): Array<{ code: string; before: string; after: string }> {
+  const source = addressText(text);
+  return [...source.matchAll(ADDRESS_CODE_RE)]
+    .filter(([code]) => !/-\d{4}$/.test(code))
+    .map((match) => {
+      const at = match.index ?? 0;
+      const end = at + match[0].length;
+      return { code: match[0], before: source.slice(Math.max(0, at - ADDRESS_NEAR), at), after: source.slice(end, end + ADDRESS_NEAR) };
+    });
+}
+
+/** 등록 주소에서 번지에 바로 붙은 동네 이름(「荒木町」 · 「arakicho」 · 「서교동」). 도시 · 구 이름은 다른 답장에도 흔해 쓰지 않는다. */
+function placeName({ before, after }: { before: string; after: string }): string {
+  const local = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{2,})\s*$/u.exec(before)?.[1].replace(/^.*[都道府県市区郡](?=.{2})/u, "");
+  if (local) return local;
+  const hangul = /([\p{Script=Hangul}\d]+)\s*$/u.exec(before)?.[1];
+  if (hangul && lettersOf(hangul).length >= 2 && !/[시구도군]$/.test(hangul)) return lettersOf(hangul);
+  const latin = [/^\s*([\p{Script=Latin}'-]+)/u.exec(after), /([\p{Script=Latin}'-]+)[\s,]*$/u.exec(before), /^[\s,]*([\p{Script=Latin}'-]+)/u.exec(after)];
+  const word = latin.map((found) => found?.[1] ?? "").find((name) => lettersOf(name).length >= 3 && !/(?:-(?:ku|shi|gu|si|do|fu|ken|to)|^(?:city|ward|town|japan))$/.test(name));
+  return word ? lettersOf(word.replace(/-?(?:cho|machi|dong)$/, (end, at: number) => (at >= 3 ? "" : end))) : "";
+}
+
+/**
+ * 글에 주소가 적힌 건물들 — 회사에 등록된 건물 주소와만 비교한다. 번지만 같으면 시간(10-22) · 날짜(12-25)일 수 있어 동네 이름도 가까이 있어야 한다.
+ * 번지가 똑같은 건물이 있으면 앞부분만 같은(방 번호가 붙은 꼴) 건물은 뺀다.
+ */
+export function buildingsByAddress(text: string, buildings: ReadonlyArray<{ id: string; address: readonly string[] }>): string[] {
+  const found = addressCodes(text).map(({ code, before, after }) => ({ code, near: [lettersOf(before), lettersOf(after)] }));
+  if (found.length === 0) return [];
+  const known = buildings.map(({ id, address }) => ({
+    id,
+    spots: address.flatMap(addressCodes).flatMap((entry) => {
+      const place = placeName(entry);
+      return place ? [{ code: entry.code, place }] : [];
+    }),
+  }));
+  const hits = new Set<string>();
+  for (const { code, near } of found) {
+    const matching = (same: (own: string) => boolean) =>
+      known.filter(({ spots }) => spots.some((spot) => same(spot.code) && near.some((side) => side.includes(spot.place)))).map(({ id }) => id);
+    const exact = matching((own) => own === code);
+    for (const id of exact.length > 0 ? exact : matching((own) => code.startsWith(`${own}-`))) hits.add(id);
+  }
+  return buildings.filter(({ id }) => hits.has(id)).map(({ id }) => id);
 }

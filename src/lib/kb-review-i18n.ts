@@ -49,6 +49,11 @@ export type KbReviewDictionary = {
   scopePick: string;
   replaces: string;
   checkNote: string;
+  mixedNote: string;
+  varies: string;
+  lost: string;
+  clash: string;
+  clashTag: string;
   maskNote: string;
   evidence: string;
   translatedFrom: string;
@@ -121,6 +126,11 @@ export const kbReviewDictionary = {
     scopePick: "건물 선택",
     replaces: "승인하면 현재 답변을 대체합니다.",
     checkNote: "원문에 없는 숫자가 있습니다. 아래 근거 답장과 비교하세요.",
+    mixedNote: "번역되지 않은 단어가 섞여 있습니다. 직접 입력에서 고친 뒤 승인하세요.",
+    varies: "건물이나 객실마다 다른 경우",
+    lost: "승인하면 현재 답변에서 빠지거나 바뀌는 내용",
+    clash: "다른 주제에 숫자가 다른 답변이 있습니다",
+    clashTag: "다른 주제의 답변과 숫자가 다름",
     maskNote: "가려진 값 […]이 있습니다. 직접 입력에서 실제 내용으로 바꿔야 승인할 수 있습니다.",
     evidence: "근거 답장",
     translatedFrom: "{lang}에서 번역",
@@ -191,6 +201,11 @@ export const kbReviewDictionary = {
     scopePick: "建物を選択",
     replaces: "承認すると現在の回答と置き換わります。",
     checkNote: "原文にない数字があります。下の根拠の返信と比べてください。",
+    mixedNote: "翻訳されていない単語が混ざっています。直接入力で直してから承認してください。",
+    varies: "建物や客室によって異なる場合",
+    lost: "承認すると現在の回答からなくなる、または変わる内容",
+    clash: "ほかのテーマに数字の異なる回答があります",
+    clashTag: "ほかのテーマの回答と数字が異なる",
     maskNote: "伏せられた値 […] があります。直接入力で実際の内容に直すと承認できます。",
     evidence: "根拠の返信",
     translatedFrom: "{lang}から翻訳",
@@ -261,6 +276,11 @@ export const kbReviewDictionary = {
     scopePick: "Choose a building",
     replaces: "Approving this replaces the current answer.",
     checkNote: "This answer has a number that isn't in the originals. Compare it with the source replies below.",
+    mixedNote: "Some words aren't translated. Fix them under \"Write your own\" before approving.",
+    varies: "If it depends on the building or room",
+    lost: "Approving removes or changes this in the current answer",
+    clash: "An answer under another topic has a different number",
+    clashTag: "Number differs from another topic",
     maskNote: "This answer has a hidden value […]. Replace it under \"Write your own\" to approve.",
     evidence: "Source replies",
     translatedFrom: "translated from {lang}",

@@ -37,7 +37,9 @@ import {
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 import { getActiveRoomCatalog, getActiveRoomCatalogOrThrow } from "@/lib/rooms";
 import { readAllPages } from "@/lib/supabase/read-all-pages";
-import { tokyoDayStart, ymdShift } from "@/lib/tokyo-date";
+import { ymdShift } from "@/lib/tokyo-date";
+import { zonedDayStart } from "@/lib/zoned-date";
+import { readOrgLocale } from "@/lib/org-locale";
 import type { Database } from "@/types/database";
 import { getOrgBuildingNameSets } from "@/lib/buildings/catalog";
 
@@ -58,11 +60,13 @@ export type StoredJob = AutomationJobConfig & {
   /** 마지막으로 켠 시각 — 취소 · 당일예약 알림은 이 뒤에 생긴 일만 보낸다. */
   enabledAt: string | null;
   updatedAt: string | null;
+  /** 회사 시간대(`organizations.timezone`) — 발송 시각 · 「오늘」 · 재시도 창을 전부 이 달력으로 계산한다. 저장하는 값이 아니다. */
+  timeZone: string;
 };
 
 type JobRow = Database["public"]["Tables"]["automation_jobs"]["Row"];
 
-export function toStoredJob(row: JobRow): StoredJob {
+export function toStoredJob(row: JobRow, timeZone: string): StoredJob {
   const jobKey = row.job_key as AutomationJobKey;
   const base = defaultJobConfig(jobKey);
   return {
@@ -76,22 +80,28 @@ export function toStoredJob(row: JobRow): StoredJob {
     sendTime: toHhmm(row.send_time, base.sendTime),
     settings: parseSettings(row.settings),
     stored: true,
+    timeZone,
     updatedAt: row.updated_at,
     weekdays: parseWeekdays(row.weekdays),
   };
 }
 
 export async function loadJobs(supabase: Client, organizationId: string): Promise<Record<AutomationJobKey, StoredJob>> {
-  const result = await supabase.from("automation_jobs").select("*").eq("organization_id", organizationId);
+  // 회사 시간대는 한 번만 읽는다. 기본값은 없다 — 읽지 못하면 `readOrgLocale` 이 던진다(다른 회사 설정 읽기와 같은 규칙).
+  const [result, orgLocale] = await Promise.all([
+    supabase.from("automation_jobs").select("*").eq("organization_id", organizationId),
+    readOrgLocale(supabase, organizationId),
+  ]);
   if (result.error) throw new Error(result.error.message);
+  const timeZone = orgLocale.timezone;
   const out = Object.fromEntries(
     AUTOMATION_JOB_KEYS.map((key) => [
       key,
-      { ...defaultJobConfig(key), enabledAt: null, eventCursor: null, lastDoneOn: null, nextWakeAt: null, stored: false, updatedAt: null },
+      { ...defaultJobConfig(key), enabledAt: null, eventCursor: null, lastDoneOn: null, nextWakeAt: null, stored: false, timeZone, updatedAt: null },
     ]),
   ) as Record<AutomationJobKey, StoredJob>;
   for (const row of result.data ?? []) {
-    if (isAutomationJobKey(row.job_key)) out[row.job_key] = toStoredJob(row);
+    if (isAutomationJobKey(row.job_key)) out[row.job_key] = toStoredJob(row, timeZone);
   }
   return out;
 }
@@ -206,16 +216,17 @@ export function computeDailyReportStats(input: Parameters<typeof computeDailySta
  * 일일 리포트 재료 — 이번 달 예약(예약 시각 기준)과 어제 근처에 취소된 예약.
  *
  * 예약 시각 · 취소 시각은 원본(`raw_payload`)에만 있어 JSON 경로로 거른다. 경계는 하루씩 넉넉히 잡고 정확한 판정은
- * `computeDailyStats` 가 한다(도쿄 날짜).
+ * `computeDailyStats` 가 한다(회사 시간대 날짜). 경계도 회사 시간대의 그날 0시다.
  */
 export async function loadDailyReportReservations(
   supabase: Client,
   organizationId: string,
   reportDate: string,
+  timeZone: string,
 ): Promise<AutomationReservation[]> {
   const monthStart = `${reportDate.slice(0, 7)}-01`;
-  const bookedFrom = tokyoDayStart(ymdShift(monthStart, -1));
-  const cancelFrom = tokyoDayStart(ymdShift(reportDate, -2));
+  const bookedFrom = zonedDayStart(ymdShift(monthStart, -1), timeZone);
+  const cancelFrom = zonedDayStart(ymdShift(reportDate, -2), timeZone);
   const [booked, cancelled] = await Promise.all([
     readAllPages<Record<string, unknown>>((from, to) =>
       supabase

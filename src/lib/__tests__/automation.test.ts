@@ -19,7 +19,8 @@ import {
   type CleaningListModel,
 } from "@/lib/automation/messages";
 import { bookDateOf, cancelInstantOf, originalAmountOf, type AutomationReservation } from "@/lib/automation/reservation-fields";
-import { computeNextWake, isScheduledSendDue, nextScheduledSend, tokyoClock } from "@/lib/automation/schedule";
+import { computeNextWake, isScheduledSendDue, nextScheduledSend } from "@/lib/automation/schedule";
+import { zonedClock } from "@/lib/zoned-date";
 import { dictionaries } from "@/lib/i18n";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { TEST_BUILDING_ORDER as CALENDAR_BUILDING_ORDER } from "./fixtures/building-catalog";
@@ -30,12 +31,14 @@ import { TEST_BUILDING_ORDER as CALENDAR_BUILDING_ORDER } from "./fixtures/build
  */
 
 const at = (iso: string) => new Date(iso);
+// 이 파일의 기대값은 모두 도쿄 회사 기준 — 시간대를 받게 바꾼 뒤에도 결과가 그대로인지 고정한다.
+const TZ = "Asia/Tokyo";
 
 describe("자동화 시각 (도쿄)", () => {
-  const job = { ...defaultJobConfig("daily_report"), enabled: true, lastDoneOn: null };
+  const job = { ...defaultJobConfig("daily_report"), enabled: true, lastDoneOn: null, timeZone: TZ };
 
   it("도쿄 시계 — UTC 21:30 은 도쿄 다음 날 06:30", () => {
-    expect(tokyoClock(at("2026-10-05T21:30:00Z"))).toEqual({ date: "2026-10-06", minutes: 390, weekday: 2 });
+    expect(zonedClock(at("2026-10-05T21:30:00Z"), TZ)).toEqual({ date: "2026-10-06", minutes: 390, weekday: 2 });
   });
 
   it("발송 시각 전에는 보내지 않고, 06:30 ~ 09:00 사이에 보낸다", () => {
@@ -95,10 +98,10 @@ function reservation(partial: Partial<AutomationReservation> & { raw: Record<str
 
 describe("예약 원본 필드 (저쪽 normalize)", () => {
   it("예약일은 bookingTime 의 도쿄 날짜", () => {
-    expect(bookDateOf({ bookingTime: "2026-10-04T16:00:00Z" })).toBe("2026-10-05");
-    expect(bookDateOf({ bookTime: "2026-10-05" })).toBe("2026-10-05");
-    expect(bookDateOf({ invoiceItems: [{ invoiceDate: "2026-10-07" }, { invoiceDate: "2026-10-03" }] })).toBe("2026-10-03");
-    expect(bookDateOf({})).toBeNull();
+    expect(bookDateOf({ bookingTime: "2026-10-04T16:00:00Z" }, TZ)).toBe("2026-10-05");
+    expect(bookDateOf({ bookTime: "2026-10-05" }, TZ)).toBe("2026-10-05");
+    expect(bookDateOf({ invoiceItems: [{ invoiceDate: "2026-10-07" }, { invoiceDate: "2026-10-03" }] }, TZ)).toBe("2026-10-03");
+    expect(bookDateOf({}, TZ)).toBeNull();
   });
 
   it("취소 시각이 없으면 취소된 예약만 마지막 수정 시각을 쓴다", () => {
@@ -114,6 +117,7 @@ describe("일일 운영 리포트", () => {
       buildingOrder: CALENDAR_BUILDING_ORDER,
       canonicalProperty: getCanonicalPropertyName,
       channels: ["airbnb", "booking"],
+      timeZone: TZ,
       excludedProperties: [],
       reportDate,
       reservations: [
@@ -261,9 +265,9 @@ describe("청소 · 셋팅 명단", () => {
 describe("취소 · 당일예약 알림", () => {
   it("당일예약 = 확정 · 예약일 = 입실일 = 오늘 · 금액 > 0", () => {
     const today = "2026-10-06";
-    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 1000, status: "new" } }), today)).toBe(true);
-    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-05T01:00:00Z", price: 1000, status: "new" } }), today)).toBe(false);
-    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 0, status: "new" } }), today)).toBe(false);
+    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 1000, status: "new" } }), today, TZ)).toBe(true);
+    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-05T01:00:00Z", price: 1000, status: "new" } }), today, TZ)).toBe(false);
+    expect(isSameDayBooking(reservation({ checkIn: today, raw: { bookingTime: "2026-10-06T01:00:00Z", price: 0, status: "new" } }), today, TZ)).toBe(false);
   });
 
   // 2026-10-07 — 취소 · 당일예약 = Slack 카드(제목 · 2열 칸 · 회색 줄 · 링크 줄). 잠금화면 알림은 한 줄(notify).
@@ -275,6 +279,7 @@ describe("취소 · 당일예약 알림", () => {
       propertyLabel: "아라키초A",
       reservation: reservation({ status: "cancelled", raw: { bookId: "777", cancelTime: "2026-10-06T00:41:00Z", numAdult: 2, numChild: 1, price: 86400, referer: "Airbnb" } }),
       roomLabel: "AA302",
+      timeZone: TZ,
       today: "2026-10-06",
     });
     // 제목은 건물만, 객실은 아래 줄(2026-10-08).
@@ -382,6 +387,7 @@ describe("취소된 예약의 원래 금액", () => {
       buildingOrder: LEGACY_BUILDING_ORDER_HINT,
       canonicalProperty: getCanonicalPropertyName,
       channels: ["airbnb", "booking"],
+      timeZone: TZ,
       excludedProperties: [],
       reportDate: "2026-10-05",
       reservations: [cancelled, reservation({ status: "cancelled", raw: { cancelTime: "2026-10-05T05:00:00Z", price: 0, referer: "Airbnb", status: "cancelled" } })],

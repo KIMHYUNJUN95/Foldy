@@ -42,7 +42,7 @@ export type ResendSettings = {
   debounceMinutes: number;
   /** 하루 최대 재전송 횟수. */
   maxPerDay: number;
-  /** 이 시각(도쿄)까지만 다시 본다. */
+  /** 이 시각(회사 시간대)까지만 다시 본다. */
   until: string;
 };
 
@@ -65,7 +65,7 @@ export function defaultSettings(): AutomationSettings {
 export type AutomationJobConfig = {
   jobKey: AutomationJobKey;
   enabled: boolean;
-  /** "HH:MM" 도쿄. */
+  /** "HH:MM" — 회사 시간대 벽시계. */
   sendTime: string;
   retryUntil: string;
   /** ISO 요일 1=월 … 7=일. */

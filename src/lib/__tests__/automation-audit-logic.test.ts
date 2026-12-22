@@ -19,6 +19,7 @@ const job = (over: Partial<Parameters<typeof isScheduledSendDueNow>[0]> = {}) =>
   nextWakeAt: null,
   retryUntil: "10:00",
   sendTime: "08:00",
+  timeZone: "Asia/Tokyo",
   weekdays: [1, 2, 3, 4, 5, 6, 7],
   ...over,
 });

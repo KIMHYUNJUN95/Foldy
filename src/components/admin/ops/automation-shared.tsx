@@ -7,9 +7,10 @@ import { actionResult } from "@/lib/action-result";
 import type { AutomationJobView, AutomationPageData, AutomationRunView } from "@/lib/automation/console-data";
 import type { AutomationJobKey, AutomationLocale } from "@/lib/automation/jobs";
 import { previewStamp } from "@/lib/automation/preview-stamp";
-import { nextScheduledSend, tokyoClock } from "@/lib/automation/schedule";
+import { nextScheduledSend } from "@/lib/automation/schedule";
 import type { Dictionary } from "@/lib/i18n";
 import { ymdShift } from "@/lib/tokyo-date";
+import { zonedClock } from "@/lib/zoned-date";
 
 /**
  * 자동화 화면 공용 조각 — PC 관제실(`automation-console.tsx`)과 모바일(`mobile/ops/mobile-automation.tsx`)이 같이 쓴다.
@@ -43,34 +44,35 @@ export function Rich({ text }: { text: string }) {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-/** 도쿄 "HH:MM". */
-export function hhmmOf(iso: string | Date) {
-  const minutes = tokyoClock(typeof iso === "string" ? new Date(iso) : iso).minutes;
+/**
+ * 회사 시간대의 "HH:MM". 시간대는 **서버가 내려 준 회사 값**만 쓴다(`data.timezone` · `job.timeZone`) — 브라우저 시간대로 추측하지 않는다.
+ */
+export function hhmmOf(iso: string | Date, timeZone: string) {
+  const minutes = zonedClock(typeof iso === "string" ? new Date(iso) : iso, timeZone).minutes;
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
-export const tokyoDayOf = (iso: string | Date) => tokyoClock(typeof iso === "string" ? new Date(iso) : iso).date;
+/** 그 순간의 회사 시간대 날짜(YYYY-MM-DD). */
+export const zonedDayOf = (iso: string | Date, timeZone: string) => zonedClock(typeof iso === "string" ? new Date(iso) : iso, timeZone).date;
 /** "2026-10-09" → "10/9" */
 export const mdOf = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
 
-/** 날짜 단추 글자 — 10월 14일 (수) · 10月14日(水) · Wed, Oct 14 */
+/** 날짜 단추 글자 — 10월 14일 (수) · 10月14日(水) · Wed, Oct 14. 달력 날짜 그대로 적는다(시간대 계산 없음 — UTC 정오로 고정). */
 export function dayLabel(ymd: string, localeTag: string) {
-  return new Intl.DateTimeFormat(localeTag, { day: "numeric", month: "long", timeZone: "Asia/Tokyo", weekday: "short" }).format(
-    new Date(`${ymd}T12:00:00+09:00`),
-  );
+  return new Intl.DateTimeFormat(localeTag, { day: "numeric", month: "long", timeZone: "UTC", weekday: "short" }).format(new Date(`${ymd}T12:00:00Z`));
 }
 
 /** 오늘 06:30 · 어제 06:30 · 10/7 06:30 */
-export function relWhen(iso: string | Date, today: string, w: AutomationWhiteCopy) {
-  const day = tokyoDayOf(iso);
-  const time = hhmmOf(iso);
+export function relWhen(iso: string | Date, today: string, w: AutomationWhiteCopy, timeZone: string) {
+  const day = zonedDayOf(iso, timeZone);
+  const time = hhmmOf(iso, timeZone);
   if (day === today) return fill(w.todayAt, { time });
   if (day === ymdShift(today, -1)) return fill(w.yesterdayAt, { time });
   return fill(w.dateAt, { date: mdOf(day), time });
 }
 /** 앞으로의 시각 — 오늘이면 시각만, 내일 06:30, 10/17 06:30 */
-export function aheadWhen(at: Date, today: string, w: AutomationWhiteCopy) {
-  const day = tokyoDayOf(at);
-  const time = hhmmOf(at);
+export function aheadWhen(at: Date, today: string, w: AutomationWhiteCopy, timeZone: string) {
+  const day = zonedDayOf(at, timeZone);
+  const time = hhmmOf(at, timeZone);
   if (day === today) return time;
   if (day === ymdShift(today, 1)) return fill(w.tomorrowAt, { time });
   return fill(w.dateAt, { date: mdOf(day), time });
@@ -130,7 +132,7 @@ export function scheduleLineOf(item: AutomationJobView, copy: AutomationCopy, to
     return `${base} · ${fill(w.correctionUntil, { time: item.settings.resend.until })}`;
   }
   const next = now ? nextScheduledSend(item, now) : null;
-  return next ? `${base} · ${fill(w.nextAt, { at: relWhen(next, today, w) })}` : base;
+  return next ? `${base} · ${fill(w.nextAt, { at: relWhen(next, today, w, item.timeZone) })}` : base;
 }
 
 /** 목록 셋째 줄 — 마지막 결과. */
@@ -138,7 +140,7 @@ export function lastLineOf(item: AutomationJobView, copy: AutomationCopy, today:
   const w = copy.white;
   const last = item.runs[0];
   if (!last) return { status: null, text: copy.noRuns };
-  return { status: last.status, text: relWhen(last.createdAt, today, w) };
+  return { status: last.status, text: relWhen(last.createdAt, today, w, item.timeZone) };
 }
 
 export const messageCountOf = (job: AutomationJobView, channelKeys: readonly string[]) => effectiveMessageCount(job.destinations, channelKeys);
@@ -169,17 +171,17 @@ export const MAX_NEXT_POINTS = 3;
 
 export type TodayPoint = { jobKey: AutomationJobKey; time: string; ts: number; status: RunStatus };
 
-/** 오늘(도쿄) 실제 실행 기록 — 같은 자동화 · 같은 분은 한 점(받는 곳 · 언어마다 한 줄씩 쌓이므로). */
-export function todayRunPoints(jobs: AutomationJobView[], today: string) {
+/** 오늘(회사 시간대) 실제 실행 기록 — 같은 자동화 · 같은 분은 한 점(받는 곳 · 언어마다 한 줄씩 쌓이므로). */
+export function todayRunPoints(jobs: AutomationJobView[], today: string, timeZone: string) {
   const groups = new Map<string, { jobKey: AutomationJobKey; time: string; ts: number; statuses: RunStatus[] }>();
   let sent = 0;
   let failed = 0;
   for (const item of jobs) {
     for (const run of item.runs) {
-      if (tokyoDayOf(run.createdAt) !== today) continue;
+      if (zonedDayOf(run.createdAt, timeZone) !== today) continue;
       if (run.status === "sent") sent += 1;
       if (run.status === "failed") failed += 1;
-      const time = hhmmOf(run.createdAt);
+      const time = hhmmOf(run.createdAt, timeZone);
       const key = `${item.jobKey}|${time}`;
       const ts = new Date(run.createdAt).getTime();
       const group = groups.get(key) ?? { jobKey: item.jobKey, statuses: [], time, ts };
@@ -228,7 +230,7 @@ export function previewSendState(job: AutomationJobView, date: string) {
 export function previewFootText(job: AutomationJobView, date: string, copy: AutomationCopy, today: string) {
   const w = copy.white;
   const { sentRun, asCorrection } = previewSendState(job, date);
-  return sentRun ? `${fill(w.sentAt, { when: relWhen(sentRun.createdAt, today, w) })} · ${asCorrection ? w.sendsCorrection : w.sendsAgain}` : w.notSent;
+  return sentRun ? `${fill(w.sentAt, { when: relWhen(sentRun.createdAt, today, w, job.timeZone) })} · ${asCorrection ? w.sendsCorrection : w.sendsAgain}` : w.notSent;
 }
 
 /** 미리보기 메시지 읽기 — 조건(자동화 · 날짜 · 언어)이 바뀌면 다시. 결과가 지금 조건의 것이 아니면 「만드는 중」. */
@@ -334,5 +336,5 @@ export function runReasonText(reason: string | null, copy: AutomationCopy) {
 export const runTriggerText = (trigger: string, copy: AutomationCopy) =>
   (copy.history.triggers as Record<string, string>)[trigger] ?? trigger;
 
-/** 10/9 06:30 */
-export const runAtText = (iso: string) => `${mdOf(tokyoDayOf(iso))} ${hhmmOf(iso)}`;
+/** 10/9 06:30 — 회사 시간대. */
+export const runAtText = (iso: string, timeZone: string) => `${mdOf(zonedDayOf(iso, timeZone))} ${hhmmOf(iso, timeZone)}`;

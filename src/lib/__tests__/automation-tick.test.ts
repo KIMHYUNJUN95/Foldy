@@ -115,8 +115,8 @@ const NOW = new Date("2026-12-02T23:33:00Z");
 beforeEach(() => {
   state.jobs = [];
   state.orgs = [
-    { id: ORG, status: "active" },
-    { id: OTHER, status: "active" },
+    { id: ORG, status: "active", timezone: "Asia/Tokyo" },
+    { id: OTHER, status: "active", timezone: "Asia/Tokyo" },
   ];
   state.calls = [];
   state.locks = [];
@@ -246,5 +246,49 @@ describe("틱 — 마지막 재시도 창을 놓쳤으면 「보내지 못함」
     state.jobs = [jobRow({ last_done_on: "2026-12-03", next_wake_at: "2026-12-03T00:59:00Z" })];
     await runAutomationTick(fakeClient(), new Date("2026-12-03T01:02:00Z"));
     expect(state.enqueued).toEqual([]);
+  });
+});
+
+describe("틱 — 회사 시간대를 바꾼 뒤(ⓐ 2026-12-22)", () => {
+  const LA = "America/Los_Angeles";
+  const jobUpdates = () => state.calls.filter((call) => call.table === "automation_jobs" && call.method === "update").map((call) => call.payload);
+
+  it("시간대가 그대로면 저장된 다음 발송 시각을 건드리지 않는다", async () => {
+    // 도쿄 12/3 을 끝냄 → 다음은 12/4 08:00 = UTC 12/3 23:00.
+    state.jobs = [jobRow({ last_done_on: "2026-12-03", next_wake_at: "2026-12-03T23:00:00.000Z" })];
+    const summary = await runAutomationTick(fakeClient(), NOW);
+    expect(summary.results.find((item) => item.jobKey === "daily_report")?.result).toBe("skip");
+    expect(jobUpdates()).toEqual([]);
+  });
+
+  it("옛 시간대로 저장된 다음 발송 시각을 새 시간대로 고쳐 쓰고, 오늘 이미 보낸 날은 다시 보내지 않는다", async () => {
+    state.orgs = [{ id: ORG, status: "active", timezone: LA }];
+    state.jobs = [jobRow({ last_done_on: "2026-12-03", next_wake_at: "2026-12-03T23:00:00.000Z" })];
+    // LA 12/3 08:30 — 새 시간대로는 발송 창 안이지만 12/3 은 끝낸 날.
+    const summary = await runAutomationTick(fakeClient(), new Date("2026-12-03T16:30:00Z"));
+    expect(summary.results.find((item) => item.jobKey === "daily_report")?.result).toBe("skip");
+    expect(state.destinationsRead).toBe(0);
+    expect(state.enqueued).toEqual([]);
+    // 옛 도쿄 시각(UTC 23:00)을 버린다. 12/3 은 보낸 날이라 정시 발송은 LA 12/4 08:00 이고,
+    // 그 전에 「보낸 뒤 변동 확인」(기본 켜짐 · 10분 간격)이 먼저 깬다 — 보낸 날의 보통 흐름과 같다.
+    expect(jobUpdates()).toEqual([{ next_wake_at: "2026-12-03T16:40:00.000Z" }]);
+  });
+
+  it("아직 안 보낸 날 — 새 시간대의 발송 시각으로 당겨 쓰고, 그 시각 전에는 보내지 않는다", async () => {
+    state.orgs = [{ id: ORG, status: "active", timezone: LA }];
+    state.jobs = [jobRow({ last_done_on: "2026-12-01", next_wake_at: "2026-12-02T23:00:00.000Z" })];
+    // LA 12/2 02:00 — 새 발송 시각 12/2 08:00 PST = UTC 16:00.
+    await runAutomationTick(fakeClient(), new Date("2026-12-02T10:00:00Z"));
+    expect(state.destinationsRead).toBe(0);
+    expect(jobUpdates()).toEqual([{ next_wake_at: "2026-12-02T16:00:00.000Z" }]);
+  });
+
+  it("시간대를 읽지 못한 회사는 보내지 않는다(추측한 시각에 내보내지 않는다)", async () => {
+    state.orgs = [{ id: ORG, status: "active", timezone: null }];
+    state.jobs = [jobRow()];
+    const summary = await runAutomationTick(fakeClient(), NOW);
+    expect(summary.results.find((item) => item.jobKey === "daily_report")?.result).toBe("no_timezone");
+    expect(state.destinationsRead).toBe(0);
+    expect(jobUpdates()).toEqual([]);
   });
 });

@@ -291,7 +291,7 @@ function ListView({
 function TodayLine({ data, copy, localeTag, now }: { data: AutomationPageData; copy: AutomationCopy; localeTag: string; now: Date | null }) {
   const w = copy.white;
   const today = data.today;
-  const { points, sent, failed } = useMemo(() => todayRunPoints(data.jobs, today), [data.jobs, today]);
+  const { points, sent, failed } = useMemo(() => todayRunPoints(data.jobs, today, data.timezone), [data.jobs, today, data.timezone]);
   const hidden = Math.max(0, points.length - MAX_PAST_POINTS);
   const past = points.slice(hidden);
   const upcoming = upcomingSends(data.jobs, now);
@@ -328,14 +328,14 @@ function TodayLine({ data, copy, localeTag, now }: { data: AutomationPageData; c
           {now ? (
             <li className="mat-now" style={{ "--i": index++ } as CSSProperties}>
               <span className="mat-now__bar" />
-              <span className="mat-now__t">{fill(w.nowAt, { time: hhmmOf(now) })}</span>
+              <span className="mat-now__t">{fill(w.nowAt, { time: hhmmOf(now, data.timezone) })}</span>
               <span className="mat-now__rule" />
             </li>
           ) : null}
           {upcoming.map((item) => (
             <li className="mat-pt is-next" key={`next-${item.jobKey}`} style={{ "--i": index++ } as CSSProperties}>
               <span className="mat-pt__dot" />
-              <span className="mat-pt__time">{aheadWhen(item.at, today, w)}</span>
+              <span className="mat-pt__time">{aheadWhen(item.at, today, w, data.timezone)}</span>
               <span className="mat-pt__name">{copy.jobs[item.jobKey].name}</span>
             </li>
           ))}
@@ -746,7 +746,7 @@ function HistoryPane({
             <li className="mat-run" key={run.id} style={{ "--i": Math.min(index, 14) } as CSSProperties}>
               <span className="mat-run__t">
                 <span className="mat-run__at">
-                  <b>{runAtText(run.createdAt)}</b>
+                  <b>{runAtText(run.createdAt, job.timeZone)}</b>
                   {run.targetDate ? <span> · {fill(m.targetOf, { date: mdOf(run.targetDate) })}</span> : null}
                 </span>
                 <span className="mat-run__d">{detail.join(" · ")}</span>
@@ -754,7 +754,7 @@ function HistoryPane({
               <span className={`mat-run__st ${statusClass(run.status)}`}>{w.runStatus[run.status]}</span>
               {run.channelKey ? (
                 <button
-                  aria-label={fill(m.rawAria, { at: runAtText(run.createdAt) })}
+                  aria-label={fill(m.rawAria, { at: runAtText(run.createdAt, job.timeZone) })}
                   className="mat-link"
                   disabled={busy === run.id}
                   onClick={() => open(run.id)}

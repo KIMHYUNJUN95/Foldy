@@ -45,7 +45,6 @@ import {
   scheduleLineOf,
   statusClass,
   todayRunPoints,
-  tokyoDayOf,
   upcomingSends,
   useAutomationPreview,
   useHydrated,
@@ -493,8 +492,8 @@ function TodayLine({ data, copy, localeTag, now }: { data: AutomationPageData; c
   const w = copy.white;
   const today = data.today;
 
-  // 오늘(도쿄) 실제 실행 기록 — 같은 자동화 · 같은 분은 한 점(공용 `todayRunPoints`, 모바일과 같은 규칙).
-  const { points, sent, failed } = useMemo(() => todayRunPoints(data.jobs, today), [data.jobs, today]);
+  // 오늘(회사 시간대) 실제 실행 기록 — 같은 자동화 · 같은 분은 한 점(공용 `todayRunPoints`, 모바일과 같은 규칙).
+  const { points, sent, failed } = useMemo(() => todayRunPoints(data.jobs, today, data.timezone), [data.jobs, today, data.timezone]);
 
   const hidden = Math.max(0, points.length - MAX_PAST_POINTS);
   const past = points.slice(hidden);
@@ -543,7 +542,7 @@ function TodayLine({ data, copy, localeTag, now }: { data: AutomationPageData; c
           ))}
           {now ? (
             <div className="atw-now" style={{ "--i": index++ } as CSSProperties}>
-              <span className="atw-now__t">{fill(w.nowAt, { time: hhmmOf(now) })}</span>
+              <span className="atw-now__t">{fill(w.nowAt, { time: hhmmOf(now, data.timezone) })}</span>
               <span className="atw-now__bar" />
             </div>
           ) : null}
@@ -553,7 +552,7 @@ function TodayLine({ data, copy, localeTag, now }: { data: AutomationPageData; c
                 <span className="atw-pt__dot" />
                 <span className="atw-pt__seg" />
               </div>
-              <span className="atw-pt__time">{aheadWhen(item.at, today, w)}</span>
+              <span className="atw-pt__time">{aheadWhen(item.at, today, w, data.timezone)}</span>
               <span className="atw-pt__name">{copy.jobs[item.jobKey].name}</span>
             </div>
           ))}
@@ -993,7 +992,7 @@ function HistoryPane({
     });
   };
   const reasonText = (reason: string | null) => runReasonText(reason, copy);
-  const at = runAtText;
+  const at = (iso: string) => runAtText(iso, job.timeZone);
 
   if (job.runs.length === 0) {
     return (
@@ -1169,7 +1168,7 @@ function SettingsPane({
     const sendsNow =
       job.enabled &&
       draftGuard.ok &&
-      isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn }, new Date());
+      isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn, timeZone: job.timeZone }, new Date());
     if (sendsNow) {
       setConfirmSave(true);
       return;
@@ -1217,7 +1216,7 @@ function SettingsPane({
     }
     return fieldLabel(key);
   };
-  const logAt = (iso: string) => `${mdOf(tokyoDayOf(iso))} ${hhmmOf(iso)}`;
+  const logAt = (iso: string) => runAtText(iso, job.timeZone);
 
   const resendRow = (label: string, body: string) => (
     <>

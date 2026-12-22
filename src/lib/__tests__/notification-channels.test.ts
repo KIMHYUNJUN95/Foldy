@@ -260,7 +260,7 @@ describe("시스템 사건의 채널 글 — 고정 제목 한 줄만", () => {
       ...alerts.map((detail) => ["system.health_alert", detail] as const),
     ];
     for (const [eventKey, detail] of cases) {
-      const text = channelEventHook(eventKey)?.detail?.({ detail }, dictionary, { today: "2026-12-21" });
+      const text = channelEventHook(eventKey)?.detail?.({ detail }, dictionary, { today: "2026-12-21", timeZone: "Asia/Tokyo" });
       expect(text, `${eventKey}:${detail.kind}`).toBeTruthy();
       expect(text).not.toContain("\n");
       for (const banned of [SECRET_ERROR, "secret_table", STAFF, BOOKING]) expect(text).not.toContain(banned);
@@ -270,8 +270,8 @@ describe("시스템 사건의 채널 글 — 고정 제목 한 줄만", () => {
   it("모양이 깨진 payload 는 덧붙임 없이(제목만) 나간다", () => {
     const dictionary = getDictionary("ko");
     for (const detail of [null, "x", [], { kind: "error", jobKey: "zzz", error: "e" }, { kind: "send_failed", jobKey: "daily_report" }, { kind: "price_failed", key: "k" }]) {
-      expect(channelEventHook("system.automation_failed")?.detail?.({ detail }, dictionary, { today: "2026-12-21" }) ?? null).toBeNull();
-      expect(channelEventHook("system.health_alert")?.detail?.({ detail }, dictionary, { today: "2026-12-21" }) ?? null).toBeNull();
+      expect(channelEventHook("system.automation_failed")?.detail?.({ detail }, dictionary, { today: "2026-12-21", timeZone: "Asia/Tokyo" }) ?? null).toBeNull();
+      expect(channelEventHook("system.health_alert")?.detail?.({ detail }, dictionary, { today: "2026-12-21", timeZone: "Asia/Tokyo" }) ?? null).toBeNull();
     }
   });
 });

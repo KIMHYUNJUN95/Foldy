@@ -1,5 +1,4 @@
-import { tokyoClock } from "@/lib/automation/schedule";
-import { tokyoDateOf } from "@/lib/tokyo-date";
+import { tokyoDateOf, tokyoDayStart } from "@/lib/tokyo-date";
 
 /**
  * 근태 운영일(YYYY-MM-DD) 한 곳 — `attendance_sessions.operating_date` 를 쓰고 읽는 모든 곳이 이것만 부른다
@@ -19,5 +18,7 @@ export async function attendanceOperatingDate(_organizationId: string, now: Date
  * 근태를 회사 시간대로 옮길 때 이 함수도 같이 바꾼다.
  */
 export async function attendanceOperatingClock(organizationId: string, now: Date = new Date()): Promise<{ date: string; minutes: number }> {
-  return { date: await attendanceOperatingDate(organizationId, now), minutes: tokyoClock(now).minutes };
+  const date = await attendanceOperatingDate(organizationId, now);
+  // 그날 도쿄 0시부터 지난 분 — 도쿄에는 일광절약이 없어 벽시계 분과 같다.
+  return { date, minutes: Math.floor((now.getTime() - Date.parse(tokyoDayStart(date))) / 60_000) };
 }

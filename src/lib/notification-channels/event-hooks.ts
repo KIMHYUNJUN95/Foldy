@@ -14,8 +14,8 @@ type Service = SupabaseClient<Database>;
 type Payload = Record<string, unknown>;
 
 export type ChannelEventHook = {
-  /** 제목 아래 줄 — 고정 문구 · 코드 라벨만. `today` = 회사 시간대의 오늘(YYYY-MM-DD). */
-  detail?: (payload: Payload, dictionary: Dictionary, context: { today: string }) => string | null;
+  /** 제목 아래 줄 — 고정 문구 · 코드 라벨만. `today` = 회사 시간대의 오늘(YYYY-MM-DD) · `timeZone` = 회사 시간대(글 안의 시각을 이 벽시계로 적는다). */
+  detail?: (payload: Payload, dictionary: Dictionary, context: { today: string; timeZone: string }) => string | null;
   /** 보낼 때 출처가 아직 열려 있는지. false → 건너뜀. 읽기 오류는 던진다(다시 시도). */
   stillRelevant?: (service: Service, organizationId: string, payload: Payload, sourceId: string | null) => Promise<boolean>;
 };
@@ -103,17 +103,17 @@ export const CHANNEL_EVENT_HOOKS: Readonly<Record<string, ChannelEventHook>> = {
     },
   },
   "system.automation_failed": {
-    detail: (payload, dictionary, { today }) => {
+    detail: (payload, dictionary, { today, timeZone }) => {
       const failure = record(payload.detail);
       if (!failure || !isAutomationFailure(failure)) return null;
-      return systemDetail(() => buildFailureAlertText(dictionary.automationMessages, failure, today));
+      return systemDetail(() => buildFailureAlertText(dictionary.automationMessages, failure, today, timeZone));
     },
   },
   "system.health_alert": {
-    detail: (payload, dictionary, { today }) => {
+    detail: (payload, dictionary, { today, timeZone }) => {
       const alert = record(payload.detail);
       if (!alert || !isHealthAlert(alert)) return null;
-      return systemDetail(() => buildHealthAlertText(dictionary.automationMessages, alert, today));
+      return systemDetail(() => buildHealthAlertText(dictionary.automationMessages, alert, today, timeZone));
     },
   },
 };

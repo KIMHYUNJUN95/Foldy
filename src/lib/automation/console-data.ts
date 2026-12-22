@@ -14,7 +14,8 @@ import type { Locale } from "@/lib/i18n";
 import type { AppSession } from "@/lib/session";
 import { getOrgLocale } from "@/lib/org-locale";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { tokyoToday, ymdShift } from "@/lib/tokyo-date";
+import { ymdShift } from "@/lib/tokyo-date";
+import { zonedToday } from "@/lib/zoned-date";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 
 /**
@@ -51,8 +52,10 @@ export type AutomationJobView = {
   weekdays: number[];
   settings: AutomationSettings;
   nextWakeAt: string | null;
-  /** 오늘 정시 발송을 끝낸 도쿄 날짜 — 켜기 · 저장 전 「지금 바로 나감」 경고에 쓴다. */
+  /** 오늘 정시 발송을 끝낸 날짜(회사 시간대 달력) — 켜기 · 저장 전 「지금 바로 나감」 경고에 쓴다. */
   lastDoneOn: string | null;
+  /** 회사 시간대 — 화면이 「다음 실행」 · 「지금 바로 나감」을 서버와 같은 달력으로 계산한다(브라우저 시간대를 쓰지 않는다). */
+  timeZone: string;
   destinations: AutomationDestination[];
   /** 설정 줄 버전(`automation_jobs.updated_at`, 저장한 적 없으면 null) — 화면 초안이 「내 저장 전 / 뒤」 그림을 가른다. */
   version: string | null;
@@ -156,7 +159,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
     logsByJob.set(row.job_key, list);
   }
 
-  const today = tokyoToday();
+  const today = zonedToday(orgLocale.timezone, now);
   return {
     buildings: buildingNames.map((name) => ({ label: labeler(name, locale), name })),
     canManage: session.capabilities.includes("automation.manage"),
@@ -178,6 +181,7 @@ export async function getAutomationLiveData(session: AppSession, locale: Locale)
         runs: runsByJob.get(jobKey) ?? [],
         sendTime: job.sendTime,
         settings: job.settings,
+        timeZone: job.timeZone,
         version: job.updatedAt,
         weekdays: job.weekdays,
       };

@@ -161,6 +161,17 @@ describe("카드로 가는 경우", () => {
     expect(post.text).toContain(`${YEN}449,550`);
   });
 
+  // ⓐ 2026-12-22 — 실제로 보내는 길은 꼭 회사 시간대를 넘긴다. 「시간대가 없으면 취소 시각을 뺀다」는 미리보기 전용.
+  it("보내는 취소 카드에는 취소 시각이 있다 — 도쿄 회사는 도쿄 시각(지금과 같은 결과)", async () => {
+    const ORG_T = "cccccccc-0000-4000-8000-0000000000c3";
+    const RES_T = "c0000000-0000-4000-8000-00000000000c";
+    addOrg(ORG_T, "ko", "JPY", "Asia/Tokyo");
+    addReservation(ORG_T, RES_T);
+    enqueue(ORG_T, addChannel(ORG_T, true, "reservation.cancelled"), "reservation.cancelled", RES_T);
+    expect(await run()).toMatchObject({ sent: 1 });
+    expect(posts()[0].blocks).toContain("취소 12/15(화) 10:00");
+  });
+
   it.each(["reservation.same_day_cancel", "reservation.same_day_new"])("켬 + %s → 카드", async (eventKey) => {
     addReservation(ORG_A, RES_A, eventKey === "reservation.same_day_new" ? { status: "confirmed", rp_price: 30_000, rp_cancelTime: null } : {});
     enqueue(ORG_A, addChannel(ORG_A, true, eventKey), eventKey, RES_A);

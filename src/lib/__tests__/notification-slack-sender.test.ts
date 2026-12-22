@@ -848,7 +848,7 @@ describe("글 — ko · ja · en", () => {
       },
       locale,
       BASE,
-      { today: TODAY },
+      { today: TODAY, timeZone: "Asia/Tokyo" },
     );
     const reason = d.notificationSlack.reason.replace("{reason}", d.handoffs.reasons.strong_emotion);
     expect(message.text).toBe(`${handoffTitle(locale)} · ${reason}`);
@@ -863,7 +863,7 @@ describe("글 — ko · ja · en", () => {
       { type: "guest_message_activity", href: "/mobile/handoffs/h-1", payload: { eventKey: HANDOFF_EVENT, handoffId: "h-1", reasonCode: "zzz" } },
       "en",
       null,
-      { today: TODAY },
+      { today: TODAY, timeZone: "Asia/Tokyo" },
     );
     expect(message.text).toContain(d.handoffs.reasons.other);
     expect(message.blocks).toHaveLength(1);
@@ -885,7 +885,7 @@ describe("글 — ko · ja · en", () => {
       },
       locale,
       BASE,
-      { today: TODAY },
+      { today: TODAY, timeZone: "Asia/Tokyo" },
     );
     const title = (getDictionary(locale).notificationSettings.events as Record<string, string>)["reservation.cancelled"];
     expect(title).toBeTruthy();
@@ -897,7 +897,7 @@ describe("글 — ko · ja · en", () => {
   });
 
   it("모르는 사건 키는 일반 제목", () => {
-    const message = buildChannelNotificationMessage({ type: "integration_activity", href: "", payload: { eventKey: "zzz.unknown" } }, "ko", BASE, { today: TODAY });
+    const message = buildChannelNotificationMessage({ type: "integration_activity", href: "", payload: { eventKey: "zzz.unknown" } }, "ko", BASE, { today: TODAY, timeZone: "Asia/Tokyo" });
     expect(message.text).toBe(getDictionary("ko").notificationSlack.fallbackTitle);
   });
 });

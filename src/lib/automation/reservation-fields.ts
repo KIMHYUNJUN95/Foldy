@@ -6,7 +6,7 @@
  *
  * | 여기 | 저쪽 |
  * | --- | --- |
- * | `bookDateOf` | `determineDate` (:1229) — bookingTime → bookTime → entryTime → 가장 이른 invoiceDate, 도쿄 날짜 |
+ * | `bookDateOf` | `determineDate` (:1229) — bookingTime → bookTime → entryTime → 가장 이른 invoiceDate, 회사 시간대 날짜 |
  * | `cancelInstantOf` | `cancelTime \|\| (취소면 modifiedTime \|\| modified)` (:1451) |
  * | `exactReferer` | `referer` 원문 — 일일 리포트는 `"Airbnb"` / `"Booking.com"` 과 **정확히 같은** 것만 셌다 |
  * | 금액 | `legacyReservationAmount`(ops-sales-summary — 같은 `normalize` 규칙) |
@@ -14,7 +14,7 @@
 
 import { resolveReservationNumber } from "@/lib/reservation-display-id";
 import { getReservationGuests } from "@/lib/reservation-guests";
-import { tokyoDateOf } from "@/lib/tokyo-date";
+import { zonedDateOf } from "@/lib/zoned-date";
 
 export type RawPayload = Record<string, unknown>;
 
@@ -29,24 +29,24 @@ function text(raw: RawPayload, key: string): string | null {
   return null;
 }
 
-/** 날짜만 있으면 그대로, 시각이 있으면 도쿄 날짜로(저쪽 `toJapanDate`). */
-function toTokyoDate(value: string): string | null {
+/** 날짜만 있으면 그대로, 시각이 있으면 회사 시간대 날짜로(저쪽 `toJapanDate` — 저쪽은 일본 고정이었다). */
+function toZonedDate(value: string, timeZone: string): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  return tokyoDateOf(value);
+  return zonedDateOf(value, timeZone);
 }
 
-/** 예약 접수일(도쿄). 입실일은 쓰지 않는다 — 저쪽 주석 「뻥튀기 영구 방지」. */
-export function bookDateOf(raw: RawPayload): string | null {
+/** 예약 접수일(회사 시간대 달력). 입실일은 쓰지 않는다 — 저쪽 주석 「뻥튀기 영구 방지」. */
+export function bookDateOf(raw: RawPayload, timeZone: string): string | null {
   for (const key of ["bookingTime", "bookTime", "entryTime"]) {
     const value = text(raw, key);
-    if (value && value.length >= 10) return toTokyoDate(value);
+    if (value && value.length >= 10) return toZonedDate(value, timeZone);
   }
   if (Array.isArray(raw.invoiceItems)) {
     const dates = raw.invoiceItems
       .map((item) => (item && typeof item === "object" ? (item as RawPayload).invoiceDate : null))
       .filter((value): value is string => typeof value === "string" && value.length >= 10)
       .sort();
-    if (dates.length > 0) return toTokyoDate(dates[0]);
+    if (dates.length > 0) return toZonedDate(dates[0], timeZone);
   }
   return null;
 }

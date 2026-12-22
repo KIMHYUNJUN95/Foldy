@@ -143,6 +143,64 @@ export function zonedDayEndExclusive(dateKey: string, tz: string): string {
   return formatZonedInstant(dayStartMs(nextDateKey(dateKey), tz), tz);
 }
 
+export type ZonedClock = {
+  /** YYYY-MM-DD (그 시간대 달력) */
+  date: string;
+  /** 그날 벽시계의 분(0 ~ 1439) */
+  minutes: number;
+  /** ISO 1=월 … 7=일 */
+  weekday: number;
+};
+
+/** 그 순간의 그 시간대 벽시계 — 날짜 · 그날 분 · 요일. */
+export function zonedClock(now: Date | number, tz: string): ZonedClock {
+  const ms = typeof now === "number" ? now : now.getTime();
+  const parts = Object.fromEntries(partsFormatter(tz).formatToParts(ms).map((p) => [p.type, p.value]));
+  const day = new Date(utcMs(Number(parts.year), Number(parts.month), Number(parts.day))).getUTCDay();
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: (Number(parts.hour) % 24) * 60 + Number(parts.minute),
+    weekday: day === 0 ? 7 : day,
+  };
+}
+
+const HHMM = /^(\d{1,2}):(\d{2})(?::\d{2})?$/;
+
+/**
+ * 그 시간대 달력의 `dateKey` 날 벽시계 `HH:MM` 이 가리키는 순간.
+ *
+ *   * 일광절약 **시작일**에 그 시각이 없으면(예: 02:30) → 그 뒤 **처음 오는 실제 시각**(전환 순간, 예: 03:00).
+ *   * 일광절약 **끝나는 날**에 그 시각이 두 번 오면(예: 01:30) → **앞의 것**(먼저 오는 순간).
+ *
+ * 고정 오프셋을 쓰지 않는다 — 그날 시작과 다음 날 시작의 실제 오프셋으로 후보를 만들고, 벽시계가 맞는 것을 고른다.
+ */
+export function zonedInstant(dateKey: string, hhmm: string, tz: string): Date {
+  const [y, mo, d] = parseDateKey(dateKey);
+  const m = HHMM.exec(hhmm);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new Error(`invalid_time: ${hhmm}`);
+  const minutes = Number(m[1]) * 60 + Number(m[2]);
+  const wall = utcMs(y, mo, d) + minutes * 60_000;
+  // 하루 안의 오프셋은 많아야 둘(전환 전 · 후) — 그날 시작 직전(0시가 없는 날 대비) · 그날 시작 · 다음 날 시작에서 읽는다.
+  const start = dayStartMs(dateKey, tz);
+  const offsets = [offsetMsAt(start - 1, tz), offsetMsAt(start, tz), offsetMsAt(dayStartMs(nextDateKey(dateKey), tz), tz)];
+  const candidates = [...new Set(offsets.map((offset) => wall - offset))].sort((a, b) => a - b);
+  const hit = candidates.find((ms) => {
+    const clock = zonedClock(ms, tz);
+    return clock.date === dateKey && clock.minutes === minutes;
+  });
+  if (hit !== undefined) return new Date(hit);
+  // 없는 시각(시계가 앞으로 건너뛴 구간) — 오프셋이 바뀌는 첫 순간을 찾는다(그 뒤 처음 오는 실제 시각).
+  let lo = candidates[0];
+  let hi = candidates[candidates.length - 1];
+  const target = offsetMsAt(hi, tz);
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (offsetMsAt(mid, tz) === target) hi = mid;
+    else lo = mid;
+  }
+  return new Date(hi);
+}
+
 /** 돈 표기 — 통화별 소수 자릿수는 Intl 이 안다(엔 0 · 달러 2). locale 은 화면 언어("ko" · "ja" · "en"). */
 export function formatMoney(amount: number, currencyCode: string, locale: string): string {
   return new Intl.NumberFormat(locale, { style: "currency", currency: currencyCode }).format(amount);

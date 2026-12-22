@@ -132,7 +132,7 @@ export function buildChannelNotificationMessage(
   row: Pick<NotificationRow, "type" | "payload" | "href">,
   locale: Locale,
   baseUrl: string | null,
-  context: { today: string; buildingNames?: BuildingNames },
+  context: { today: string; timeZone: string; buildingNames?: BuildingNames },
 ): ChannelNotificationMessage {
   const dictionary = getDictionary(locale);
   const payload = asPayload(row.payload);
@@ -144,7 +144,7 @@ export function buildChannelNotificationMessage(
       title,
       [
         placeLine(payload, context.buildingNames ?? EMPTY_BUILDING_NAMES, locale, context.today),
-        channelEventHook(eventKey)?.detail?.(payload, dictionary, { today: context.today }) ?? null,
+        channelEventHook(eventKey)?.detail?.(payload, dictionary, { today: context.today, timeZone: context.timeZone }) ?? null,
       ],
       dictionary.notificationSlack.openInDashboard,
     ),
@@ -353,7 +353,7 @@ async function processQueueRow(service: Service, row: QueueRow, baseUrl: string 
       { type: entry.legacyType ?? "integration_activity", payload: row.payload, href: row.href ?? "" },
       locale,
       baseUrl,
-      { today: zonedToday(org.timezone), buildingNames },
+      { today: zonedToday(org.timezone), timeZone: org.timezone, buildingNames },
     );
   }
   const sent = await CHANNEL_SENDERS[channel.data.provider](row.organization_id, channel.data.provider_ref, message);

@@ -331,6 +331,7 @@ export async function saveAutomationJob(
         recheckUntil: merged.settings.resend.enabled ? merged.settings.resend.until : null,
         retryUntil: merged.retryUntil,
         sendTime: merged.sendTime,
+        timeZone: current.timeZone,
         weekdays: merged.weekdays,
       },
       now,

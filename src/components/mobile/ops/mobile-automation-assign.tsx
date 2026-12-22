@@ -41,9 +41,7 @@ function useHydrated(): boolean {
   return useSyncExternalStore(noopSubscribe, () => true, () => false);
 }
 function dayLabel(ymd: string, localeTag: string) {
-  return new Intl.DateTimeFormat(localeTag, { day: "numeric", month: "long", timeZone: "Asia/Tokyo", weekday: "short" }).format(
-    new Date(`${ymd}T12:00:00+09:00`),
-  );
+  return new Intl.DateTimeFormat(localeTag, { day: "numeric", month: "long", timeZone: "UTC", weekday: "short" }).format(new Date(`${ymd}T12:00:00Z`));
 }
 
 export function MobileAutomationAssign({

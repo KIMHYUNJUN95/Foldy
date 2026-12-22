@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { MultiPick, receiverNameOf } from "@/components/admin/ops/automation-shared";
+import { MultiPick, receiverNameOf, runAtText } from "@/components/admin/ops/automation-shared";
 import { useAutomationDraft } from "@/components/admin/ops/use-automation-live";
 import { MobileConfirm } from "@/components/mobile/mobile-confirm";
 import { useRouter } from "next/navigation";
@@ -19,7 +19,7 @@ import {
 } from "@/lib/automation/jobs";
 import { canEnableAutomation, orphanDestinations } from "@/lib/automation/enable-guard";
 import { nextSaveNotice, saveBarOf, type SaveNoticeEvent } from "@/lib/automation/live-view";
-import { isScheduledSendDue, tokyoClock } from "@/lib/automation/schedule";
+import { isScheduledSendDue } from "@/lib/automation/schedule";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import "./mobile-automation-form.css";
@@ -51,12 +51,6 @@ export function Rich({ text }: { text: string }) {
 
 export const errorTextOf = (copy: Copy, code: string) => (copy.errors as Record<string, string>)[code] ?? copy.errors.save_failed;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const hhmmOf = (iso: string) => {
-  const minutes = tokyoClock(new Date(iso)).minutes;
-  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-};
-const mdOf = (ymd: string) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
 
 /** 언어 이름은 그 언어로(번역하지 않는 고유 이름 — PC `LANG_LABEL` 과 같은 성격). */
 const LANG_SHORT: Record<AutomationLocale, string> = { en: "EN", ja: "日本語", ko: "한국어" };
@@ -336,7 +330,7 @@ export function MobileAutomationSettings({
     }
     // 켜져 있고 바꾼 시각 · 받는 곳으로 지금이 발송 시간대면, 저장 직후 틱이 바로 보낸다 — 한 번 묻는다(PC 와 같은 조건).
     const sendsNow =
-      job.enabled && draftGuard.ok && isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn }, new Date());
+      job.enabled && draftGuard.ok && isScheduledSendDue({ ...draft, enabled: true, lastDoneOn: job.lastDoneOn, timeZone: job.timeZone }, new Date());
     if (sendsNow) return setConfirming(true);
     doSave();
   };
@@ -365,7 +359,7 @@ export function MobileAutomationSettings({
     }
     return fieldLabel(key);
   };
-  const logAt = (iso: string) => `${mdOf(tokyoClock(new Date(iso)).date)} ${hhmmOf(iso)}`;
+  const logAt = (iso: string) => runAtText(iso, job.timeZone);
 
   const resendBlock = (label: string, body: string) => (
     <div className="maf-row maf-resend">

@@ -18,7 +18,8 @@
 import type { HealthAlert } from "@/lib/automation/health";
 import type { Dictionary } from "@/lib/i18n";
 import { legacyReservationAmount } from "@/lib/ops-sales-summary";
-import { tokyoDateOf, ymdShift } from "@/lib/tokyo-date";
+import { ymdShift } from "@/lib/tokyo-date";
+import { zonedClock, zonedDateOf } from "@/lib/zoned-date";
 import type { AutomationLocale, DailyReportChannel } from "@/lib/automation/jobs";
 import { RESERVATION_CHANNELS, reservationChannelOf } from "@/lib/notifications/settings-model";
 import {
@@ -91,7 +92,7 @@ function bump(map: MonthCounts, checkIn: string) {
 
 
 /**
- * 날짜 + 요일(도쿄 달력 날짜 그대로) — 「10/7(수)」 · 「10/7(水)」 · 「Wed 10/7」. 올해가 아니면 연도를 붙인다(2027/3/5(금)).
+ * 날짜 + 요일(달력 날짜 그대로 — 시간대 계산 없음) — 「10/7(수)」 · 「10/7(水)」 · 「Wed 10/7」. 올해가 아니면 연도를 붙인다(2027/3/5(금)).
  * 폰 Slack 에서 「2026-10-07」 보다 짧고, 요일이 있어 현장이 바로 안다(2026-10-07 가독성 개선).
  */
 export function dayLabel(copy: AlertCopy, date: string, today?: string | null): string {
@@ -165,7 +166,7 @@ function isConfirmed(reservation: AutomationReservation): boolean {
  * 어제(`reportDate`) 숫자. `reservations` 에는 이번 달 예약일 · 어제 취소 후보가 섞여 들어온다 — 여기서 거른다.
  *
  * - 신규: 채널 Airbnb · Booking.com(설정) · 확정 · 예약일 = 어제 · 금액 > 0 · 제외 건물 아님.
- * - 취소: 같은 채널 · 취소 상태 · 도쿄 기준 취소일 = 어제 · 입실일이 어제 ±6개월 안(저쪽 :258-262).
+ * - 취소: 같은 채널 · 취소 상태 · 회사 시간대 기준 취소일 = 어제 · 입실일이 어제 ±6개월 안(저쪽 :258-262).
  * - 당월 누적: 예약일 1일~어제 · 확정 · 금액 > 0.
  */
 export function computeDailyStats(input: {
@@ -177,8 +178,10 @@ export function computeDailyStats(input: {
   canonicalProperty: (propertyName: string) => string;
   excludedProperties: readonly string[];
   channels: readonly DailyReportChannel[];
+  /** 회사 시간대 — 예약 접수일 · 취소일을 이 달력으로 읽는다. */
+  timeZone: string;
 }): DailyStats {
-  const { reportDate } = input;
+  const { reportDate, timeZone } = input;
   const monthStart = `${reportDate.slice(0, 7)}-01`;
   const excluded = new Set(input.excludedProperties);
   const allowed = new Set(input.channels);
@@ -228,7 +231,7 @@ export function computeDailyStats(input: {
     const channel = channelOf(reservation.raw);
     if (!allowed.has(channel)) continue;
     const amount = legacyReservationAmount(reservation.raw);
-    const bookDate = bookDateOf(reservation.raw);
+    const bookDate = bookDateOf(reservation.raw, timeZone);
     const building = buildings.get(propertyName);
 
     if (isConfirmed(reservation) && amount > 0 && bookDate && bookDate >= monthStart && bookDate <= reportDate) {
@@ -251,7 +254,7 @@ export function computeDailyStats(input: {
 
     if (reservation.status === "cancelled") {
       const instant = cancelInstantOf(reservation.raw, true);
-      if (!instant || tokyoDateOf(instant) !== reportDate) continue;
+      if (!instant || instantDateOf(instant, timeZone) !== reportDate) continue;
       if (reservation.checkIn && (reservation.checkIn <= lowerArrival || reservation.checkIn >= upperArrival)) continue;
       stats.totalCancel += 1;
       stats.cancelByChannel[channel] += 1;
@@ -526,11 +529,11 @@ type AlertInput = {
   roomLabel: string;
   /** 예약 바로가기(`/go/reservation/<id>` — 권한을 보고 판매 캘린더로 보내거나 「권한 없음」). 없으면 링크를 뺀다. */
   openUrl: string | null;
-  /** 오늘(도쿄) — 「오늘」 표시 · 연도 생략 판단. 없으면 연도를 늘 생략. */
+  /** 오늘(회사 시간대) — 「오늘」 표시 · 연도 생략 판단. 없으면 연도를 늘 생략. */
   today?: string | null;
   /** 금액 표기 — 알림 채널은 회사 통화로 넘긴다. 없으면 예전 그대로 `formatYen`. */
   formatAmount?: (amount: number) => string;
-  /** 취소 시각을 적을 시간대 — 알림 채널은 회사 시간대를 넘긴다. 없으면 예전 그대로 도쿄. */
+  /** 취소 시각을 적을 시간대 — 보내는 길은 **꼭** 회사 시간대를 넘긴다. 없으면 취소 시각을 적지 않는다(시각이 없는 미리보기 보기 카드만 생략한다). */
   timeZone?: string;
 };
 
@@ -589,8 +592,8 @@ export function buildReservationAlertCard(input: AlertInput): AlertCard {
   if (reservationNumber) contextParts.push(fill(a.bookingId, { id: reservationNumber }));
   if (cancel) {
     const instant = cancelInstantOf(reservation.raw, true);
-    if (instant) {
-      const { date, time } = input.timeZone ? zonedDateTimeParts(instant, input.timeZone) : tokyoDateTimeParts(instant);
+    if (instant && input.timeZone) {
+      const { date, time } = zonedDateTimeParts(instant, input.timeZone);
       contextParts.push(fill(a.cancelledAt, { time: `${dayLabel(copy, date, today)} ${time}` }));
     }
   }
@@ -643,35 +646,30 @@ export function buildReservationAlertMessage(input: AlertInput): string {
   return alertCardText(buildReservationAlertCard(input));
 }
 
-function tokyoDateTimeParts(iso: string): { date: string; time: string } {
-  const label = tokyoDateTimeLabel(iso);
+function zonedDateTimeParts(iso: string, timeZone: string): { date: string; time: string } {
+  const label = zonedDateTimeLabel(iso, timeZone);
   return { date: label.slice(0, 10), time: label.slice(11, 16) };
 }
 
-function zonedDateTimeParts(iso: string, timeZone: string): { date: string; time: string } {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return tokyoDateTimeParts(iso);
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", { day: "2-digit", hour: "2-digit", hourCycle: "h23", minute: "2-digit", month: "2-digit", timeZone, year: "numeric" })
-      .formatToParts(at)
-      .map((part) => [part.type, part.value]),
-  );
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+/** 그 순간이 회사 시간대 달력으로 몇 일인지. 날짜만 있는 값은 그대로, 읽지 못하면 null. */
+function instantDateOf(value: string, timeZone: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return zonedDateOf(value, timeZone);
 }
 
-/** "YYYY-MM-DD HH:mm" (도쿄). */
-export function tokyoDateTimeLabel(iso: string): string {
+/** "YYYY-MM-DD HH:mm" — 회사 시간대 벽시계. 읽지 못하는 값은 받은 글 그대로. */
+export function zonedDateTimeLabel(iso: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  const shifted = new Date(date.getTime() + 9 * 60 * 60 * 1000);
-  return `${shifted.toISOString().slice(0, 10)} ${shifted.toISOString().slice(11, 16)}`;
+  const clock = zonedClock(date, timeZone);
+  return `${clock.date} ${String(Math.floor(clock.minutes / 60)).padStart(2, "0")}:${String(clock.minutes % 60).padStart(2, "0")}`;
 }
 
 /** 당일예약 알림 대상인가(저쪽 :1844-1849) — 신규 · 확정 · 예약일 = 입실일 = 오늘 · 금액 > 0 · 채널 무관. */
-export function isSameDayBooking(reservation: AutomationReservation, today: string): boolean {
+export function isSameDayBooking(reservation: AutomationReservation, today: string, timeZone: string): boolean {
   if (!isConfirmed(reservation)) return false;
   if (reservation.checkIn !== today) return false;
-  if (bookDateOf(reservation.raw) !== today) return false;
+  if (bookDateOf(reservation.raw, timeZone) !== today) return false;
   return legacyReservationAmount(reservation.raw) > 0;
 }
 
@@ -681,11 +679,11 @@ export function isSameDayBooking(reservation: AutomationReservation, today: stri
  * 시스템 경보 문장 — 제목 한 줄 + 사람이 바로 할 일. 기술 키(`job=…`)가 아니라 무엇이 문제고 어디를 볼지를 쓴다.
  * 문구 줄은 사전에서 「|」 로 나눈다(빈 줄은 뺀다 — 오류 메시지가 없을 때 등).
  */
-export function buildHealthAlertText(copy: MessageCopy, alert: HealthAlert, today: string | null): string {
+export function buildHealthAlertText(copy: MessageCopy, alert: HealthAlert, today: string | null, timeZone: string): string {
   const h = copy.health;
   const at = (iso: string | null) => {
     if (!iso) return "-";
-    const label = tokyoDateTimeLabel(iso);
+    const label = zonedDateTimeLabel(iso, timeZone);
     return `${dayLabel(copy, label.slice(0, 10), today)} ${label.slice(11, 16)}`;
   };
   const pick = (): { title: string; lines: string } => {
@@ -722,11 +720,11 @@ export type AutomationFailure =
 
 type AutomationJobKeyLike = "daily_report" | "cleaning_list";
 
-export function buildFailureAlertText(copy: MessageCopy, failure: AutomationFailure, today: string | null): string {
+export function buildFailureAlertText(copy: MessageCopy, failure: AutomationFailure, today: string | null, timeZone: string): string {
   const f = copy.failure;
   const at = (iso: string | null) => {
     if (!iso) return "-";
-    const label = tokyoDateTimeLabel(iso);
+    const label = zonedDateTimeLabel(iso, timeZone);
     return `${dayLabel(copy, label.slice(0, 10), today)} ${label.slice(11, 16)}`;
   };
   const job = (key: AutomationJobKeyLike) => f.jobNames[key] ?? key;

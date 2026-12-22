@@ -47,13 +47,15 @@ import {
   targetKey,
   type SentRunRow,
 } from "@/lib/automation/delivery-state";
-import { computeNextWake, hhmmToMinutes, isPastRetryDeadline, isScheduledSendDueNow, missedSendWindow, tokyoClock } from "@/lib/automation/schedule";
+import { computeNextWake, isPastRetryDeadline, isScheduledSendDueNow, missedSendWindow, staleNextWake } from "@/lib/automation/schedule";
 import { acquireBeds24Lock, releaseBeds24Lock } from "@/lib/beds24/sync-locks";
 import { isPlatformHomeOrganization } from "@/lib/platform-home";
 import { getDictionary } from "@/lib/i18n";
+import { isValidTimezone } from "@/lib/notifications/org-month";
 import { enqueueNotification } from "@/lib/notifications/enqueue";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { ymdShift } from "@/lib/tokyo-date";
+import { zonedInstant, zonedToday } from "@/lib/zoned-date";
 import type { Database, Json } from "@/types/database";
 
 /**
@@ -223,10 +225,10 @@ export async function notifyAutomationFailure(
   organizationId: string,
   failure: AutomationFailure,
   now = new Date(),
-  /** `day` = 하루 한 번(도쿄 날짜가 키) — 기본은 15분 창. */
-  window: "15min" | "day" = "15min",
+  /** 하루 한 번만 알릴 때 그 날짜(회사 시간대의 오늘)를 넘긴다 — 없으면 15분 창. */
+  oncePerDay: string | null = null,
 ): Promise<void> {
-  const bucket = window === "day" ? tokyoClock(now).date : String(Math.floor(now.getTime() / (15 * 60 * 1000)));
+  const bucket = oncePerDay ?? String(Math.floor(now.getTime() / (15 * 60 * 1000)));
   try {
     await enqueueNotification(supabase, {
       dedupeKey: `failure_alert:${hashOf(JSON.stringify(failure))}:${bucket}`,
@@ -308,7 +310,7 @@ async function buildDaily(
   previous: DailySnapshot | null,
 ): Promise<{ built: BuiltMessages; stats: DailyStats }> {
   const [reservations, label, buildingOrder] = await Promise.all([
-    loadDailyReportReservations(supabase, organizationId, reportDate),
+    loadDailyReportReservations(supabase, organizationId, reportDate, job.timeZone),
     loadPropertyLabeler(supabase, organizationId),
     loadAutomationBuildings(supabase, organizationId, { includeNonOperational: true }),
   ]);
@@ -320,6 +322,7 @@ async function buildDaily(
       excludedProperties: job.settings.excludedProperties,
       reportDate,
       reservations,
+      timeZone: job.timeZone,
     },
     isPlatformHomeOrganization(organizationId),
   );
@@ -376,9 +379,9 @@ async function buildCleaning(
   };
 }
 
-/** 정시 발송이 다루는 날 — 일일 리포트 = 어제, 청소 명단 = 오늘. */
-export function scheduledTargetDate(jobKey: AutomationJobKey, now: Date): string {
-  const today = tokyoClock(now).date;
+/** 정시 발송이 다루는 날 — 일일 리포트 = 어제, 청소 명단 = 오늘(회사 시간대 달력). */
+export function scheduledTargetDate(jobKey: AutomationJobKey, now: Date, timeZone: string): string {
+  const today = zonedToday(timeZone, now);
   return jobKey === "daily_report" ? ymdShift(today, -1) : today;
 }
 
@@ -490,11 +493,11 @@ async function updateJobState(
 
 async function runScheduledJob(supabase: Client, organizationId: string, job: StoredJob, now: Date): Promise<string> {
   const jobKey = job.jobKey;
-  const today = tokyoClock(now).date;
-  const targetDate = scheduledTargetDate(jobKey, now);
+  const today = zonedToday(job.timeZone, now);
+  const targetDate = scheduledTargetDate(jobKey, now, job.timeZone);
   const destinations = (await loadDestinations(supabase, organizationId))[jobKey];
-  // 발송 시각 직후(틱 지연 1분까지)는 정시, 그 뒤는 재시도.
-  const trigger: RunTrigger = tokyoClock(now).minutes <= hhmmToMinutes(job.sendTime) + 1 ? "scheduled" : "retry";
+  // 발송 시각 직후(틱 지연 1분까지)는 정시, 그 뒤는 재시도. 발송 시각은 회사 시간대의 그 순간(일광절약으로 없는 시각이면 그 뒤 처음 오는 시각).
+  const trigger: RunTrigger = now.getTime() < zonedInstant(today, job.sendTime, job.timeZone).getTime() + 2 * 60_000 ? "scheduled" : "retry";
   const recheckUntil = job.settings.resend.enabled ? job.settings.resend.until : null;
 
   if (destinations.length === 0) {
@@ -559,7 +562,7 @@ async function runScheduledJob(supabase: Client, organizationId: string, job: St
 /** 보낸 뒤 확인 — 일일 리포트는 숫자가 바뀌면 변동 재전송, 청소 명단은 예약이 바뀌면 정정본. */
 async function recheckJob(supabase: Client, organizationId: string, job: StoredJob, now: Date): Promise<string> {
   const jobKey = job.jobKey;
-  const targetDate = scheduledTargetDate(jobKey, now);
+  const targetDate = scheduledTargetDate(jobKey, now, job.timeZone);
   const resend = job.settings.resend;
   const next = () =>
     updateJobState(supabase, organizationId, jobKey, {
@@ -693,10 +696,12 @@ export async function runAutomationTick(supabase: Client, now = new Date()): Pro
     // 활성 회사만 — 멈춘(suspended) · 보관(archived) 회사의 켜 둔 자동화는 돌리지 않는다(2026-12-03 점검).
     const candidateOrgs = [...new Set((rows.data ?? []).map((row) => row.organization_id))];
     const active = candidateOrgs.length
-      ? await supabase.from("organizations").select("id").in("id", candidateOrgs).eq("status", "active")
+      ? await supabase.from("organizations").select("id, timezone").in("id", candidateOrgs).eq("status", "active")
       : { data: [], error: null };
     if (active.error) throw new Error(active.error.message);
     const activeOrgs = new Set((active.data ?? []).map((row) => row.id));
+    // 회사 시간대는 회사마다 한 번만 읽는다 — 발송 시각 · 「오늘」 · 재시도 창이 전부 이 달력이다. 기본 시간대는 없다.
+    const orgTimeZone = new Map((active.data ?? []).map((row) => [row.id, row.timezone]));
     const jobRows = (rows.data ?? []).filter((row) => activeOrgs.has(row.organization_id));
     const organizationIds = candidateOrgs.filter((id) => activeOrgs.has(id));
     if (organizationIds.length > 0 && (await acquireBeds24Lock(supabase, HEALTH_LOCK, "automation-tick", HEALTH_LOCK_TTL_MS)).acquired) {
@@ -709,20 +714,37 @@ export async function runAutomationTick(supabase: Client, now = new Date()): Pro
         results.push({ jobKey: row.job_key, organizationId, result: "channel_event" });
         continue;
       }
-      const job = toStoredJob(row);
+      const timeZone = orgTimeZone.get(organizationId);
+      if (!isValidTimezone(timeZone)) {
+        // 시간대를 읽지 못한 회사는 보내지 않는다(추측한 시각에 내보내지 않는다) — 다른 회사 설정 읽기와 같은 규칙.
+        console.error("[automation] organization timezone missing", { job: row.job_key });
+        results.push({ jobKey: row.job_key, organizationId, result: "no_timezone" });
+        continue;
+      }
+      let job = toStoredJob(row, timeZone);
       try {
         let result = "skip";
+        // 저장된 「다음에 깰 시각」을 지금 회사 시간대로 맞춘다 — 회사 시간대를 바꾼 뒤 첫 틱에서 고쳐진다(바꾸는 쪽에는 훅이 없다).
+        const stale = staleNextWake(
+          { ...job, recheckEveryMinutes: job.settings.resend.debounceMinutes, recheckUntil: job.settings.resend.enabled ? job.settings.resend.until : null },
+          now,
+        );
+        if (stale) {
+          const nextWakeAt = stale.nextWakeAt?.toISOString() ?? null;
+          await updateJobState(supabase, organizationId, job.jobKey, { next_wake_at: nextWakeAt });
+          job = { ...job, nextWakeAt };
+        }
         if (isScheduledSendDueNow(job, now)) {
           result = await runScheduledJob(supabase, organizationId, job, now);
         } else if (job.nextWakeAt && Date.parse(job.nextWakeAt) <= now.getTime()) {
           result =
-            job.lastDoneOn === tokyoClock(now).date
+            job.lastDoneOn === zonedToday(job.timeZone, now)
               ? await recheckJob(supabase, organizationId, job, now)
               : "rescheduled";
           if (result === "rescheduled") {
             // 마지막 재시도 분들을 틱이 바빠 놓쳤으면 조용히 내일로 넘기지 않고 하루 한 번 알린다(2026-12-03 점검 5).
             if (missedSendWindow(job, now)) {
-              await notifyAutomationFailure(supabase, organizationId, { date: tokyoClock(now).date, jobKey: job.jobKey, kind: "not_sent" }, now, "day");
+              await notifyAutomationFailure(supabase, organizationId, { date: zonedToday(job.timeZone, now), jobKey: job.jobKey, kind: "not_sent" }, now, zonedToday(job.timeZone, now));
             }
             await updateJobState(supabase, organizationId, job.jobKey, {
               next_wake_at:

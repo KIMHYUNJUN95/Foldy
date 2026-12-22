@@ -105,6 +105,7 @@ describe("일일 리포트 0건 줄도 그 회사 건물만", () => {
       buildingOrder: ["Asakusa House", "Shibuya Loft"],
       canonicalProperty: (name) => name,
       channels: ["airbnb", "booking"],
+      timeZone: "Asia/Tokyo",
       excludedProperties: [],
       reportDate: "2026-12-03",
       reservations: [],
@@ -144,6 +145,7 @@ describe("일일 리포트 — 카탈로그 밖 건물의 예약도 자기 줄(�
     channels: ["airbnb", "booking"] as const,
     excludedProperties: [] as string[],
     reportDate: "2026-12-02",
+    timeZone: "Asia/Tokyo",
     reservations: [
       reservation("가부키초", { bookingTime: "2026-12-02T03:00:00Z", price: 30000, referer: "Airbnb", status: "confirmed" }),
       reservation("사노", { bookingTime: "2026-12-02T04:00:00Z", price: 50000, referer: "Booking.com", status: "new" }),

@@ -477,6 +477,9 @@ export function findClashes(entries: readonly KbClashEntry[], locale: string): M
   return out;
 }
 
+/** 「최대 20명」 처럼 인원수(2명 이상)가 적힌 글인가 — 받을 수 있는 인원은 건물 · 객실마다 다르다. 「1인당」 은 요금 단위라 뺀다. */
+export const hasGroupSize = (text: string) => [...numbersIn(text), ...numberWordsIn(text)].some(({ n, unit }) => unit === "person" && n >= 2);
+
 const ADDRESS_CODE_RE = /(?<![\d:/-])\d{1,5}(?:-\d{1,5}){1,4}(?![\d:-])/gu;
 /** 답장에서 번지 앞뒤로 동네 이름을 찾는 거리. */
 const ADDRESS_NEAR = 40;
@@ -510,26 +513,33 @@ function placeName({ before, after }: { before: string; after: string }): string
   return word ? lettersOf(word.replace(/-?(?:cho|machi|dong)$/, (end, at: number) => (at >= 3 ? "" : end))) : "";
 }
 
+/** 등록 주소에서 번지 뒤에 붙은 건물 이름. 「ホテル」 · 「日本」 · 「大阪市」 처럼 어디에나 나오는 말은 단서가 아니다. */
+const COMMON_NAME_RE = /ビル(?:ディング)?|ホテル|マンション|アパート|ハウス|本館|別館|新館|호텔|빌딩|맨션|아파트|하우스|본관|별관|日本|일본|한국/gu;
+function buildingName(after: string): string {
+  const name = /^号?\s*([\p{Script=Han}\p{Script=Katakana}ー]{3,}|[\p{Script=Hangul}]{3,})/u.exec(after)?.[1] ?? "";
+  return name.replace(COMMON_NAME_RE, "").length >= 2 && !/[都道府県市区郡시구도군]$/u.test(name) ? name : "";
+}
+
 /**
  * 글에 주소가 적힌 건물들 — 회사에 등록된 건물 주소와만 비교한다. 번지만 같으면 시간(10-22) · 날짜(12-25)일 수 있어 동네 이름도 가까이 있어야 한다.
+ * 결과는 적힌 주소마다 하나씩, 그 주소의 건물들(같은 번지에 여러 동이면 여럿).
  * 번지가 똑같은 건물이 있으면 앞부분만 같은(방 번호가 붙은 꼴) 건물은 뺀다.
  */
-export function buildingsByAddress(text: string, buildings: ReadonlyArray<{ id: string; address: readonly string[] }>): string[] {
+export function addressMatches(text: string, buildings: ReadonlyArray<{ id: string; address: readonly string[] }>): string[][] {
   const found = addressCodes(text).map(({ code, before, after }) => ({ code, near: [lettersOf(before), lettersOf(after)] }));
   if (found.length === 0) return [];
   const known = buildings.map(({ id, address }) => ({
     id,
     spots: address.flatMap(addressCodes).flatMap((entry) => {
-      const place = placeName(entry);
-      return place ? [{ code: entry.code, place }] : [];
+      // 번지 뒤에 붙은 건물 이름(「杉森ビル」)도 단서다 — 등록은 영어, 답장은 일본어인 회사가 있다.
+      return [placeName(entry), buildingName(entry.after)].flatMap((place) => (place ? [{ code: entry.code, place }] : []));
     }),
   }));
-  const hits = new Set<string>();
-  for (const { code, near } of found) {
+  return found.flatMap(({ code, near }) => {
     const matching = (same: (own: string) => boolean) =>
       known.filter(({ spots }) => spots.some((spot) => same(spot.code) && near.some((side) => side.includes(spot.place)))).map(({ id }) => id);
     const exact = matching((own) => own === code);
-    for (const id of exact.length > 0 ? exact : matching((own) => code.startsWith(`${own}-`))) hits.add(id);
-  }
-  return buildings.filter(({ id }) => hits.has(id)).map(({ id }) => id);
+    const ids = exact.length > 0 ? exact : matching((own) => code.startsWith(`${own}-`));
+    return ids.length > 0 ? [ids] : [];
+  });
 }

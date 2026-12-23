@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 import {
   KB_REVIEW_MAX_ROWS,
-  buildingsByAddress,
+  addressMatches,
   countReviewRows,
   findClashes,
   hasForeignWords,
@@ -547,11 +547,15 @@ describe("v3 — 주소 · 빠진 내용 · 다른 주제의 숫자", () => {
     { id: BLD, code: "b1", name: "A", address: ["1-9-26 Sample-cho, Tokyo", "東京都見本町1丁目9番26号"] },
     { id: BLD_2, code: "b2", name: "B", address: ["15-8 Example-machi, Tokyo"] },
   ];
+  const buildingsByAddress = (...args: Parameters<typeof addressMatches>) => [...new Set(addressMatches(...args).flat())].sort();
   const at = (answer: string, buildingHint: string | null = null) => ({ answer, buildingHint });
   const verdict = { reusable: true, topicKey: "wifi", buildingId: BLD as string | null, needsBuilding: false };
 
   it("답장에 적힌 주소가 모델이 고른 건물보다 먼저다", () => {
-    expect(settlePlace(verdict, at("Our address is 15-8 Example-machi"), places)).toMatchObject({ buildingId: BLD_2, needsBuilding: false });
+    const unknown = { ...verdict, buildingId: null, needsBuilding: true };
+    expect(settlePlace(unknown, at("Our address is 15-8 Example-machi"), places)).toMatchObject({ buildingId: BLD_2, needsBuilding: false });
+    expect(settlePlace(verdict, at("Our address is 15-8 Example-machi"), places)).toMatchObject({ buildingId: null, needsBuilding: true });
+    expect(settlePlace(verdict, at("住所は見本町一丁目です。15-8 Example-machi ではありません。"), places)).toMatchObject({ buildingId: null, needsBuilding: true });
     expect(settlePlace(verdict, at("見本町1丁目9番26号です"), places)).toEqual(verdict);
     expect(settlePlace({ ...verdict, buildingId: "c" }, at("A: 1-9-26 Sample-cho / B: 15-8 Example-machi"), places)).toMatchObject({ buildingId: null, needsBuilding: true });
     expect(settlePlace(verdict, at("It takes 15-8 minutes"), places)).toEqual(verdict);
@@ -562,6 +566,29 @@ describe("v3 — 주소 · 빠진 내용 · 다른 주제의 숫자", () => {
     const all = { ...verdict, buildingId: null };
     expect(settlePlace(all, at("Keys are at the office: 15-8 Example-machi"), places)).toEqual(all);
     expect(settlePlace(verdict, at("The office is 15-8 Example-machi", BLD), places)).toMatchObject({ buildingId: null, needsBuilding: true });
+  });
+  it("같은 번지에 여러 동이면 모델이 고른 동을 그대로 둔다", () => {
+    const twins = [{ ...places[0], address: ["30-11 Samplecho"] }, { ...places[1], address: ["30-11 Samplecho"] }];
+    expect(settlePlace(verdict, at("The address is 30-11 Samplecho.", BLD), twins)).toEqual(verdict);
+    expect(settlePlace({ ...verdict, buildingId: null, needsBuilding: true }, at("The address is 30-11 Samplecho."), twins)).toMatchObject({ buildingId: null, needsBuilding: true });
+  });
+  it("건물 주소가 둘 이상 적힌 답은 모델이 고른 건물도 믿지 않는다", () => {
+    const both = at("Address: 15-8 Example-machi. Please note this is not 1-9-26 Sample-cho.");
+    expect(settlePlace(verdict, both, places)).toMatchObject({ buildingId: null, needsBuilding: true });
+    expect(settlePlace({ ...verdict, buildingId: null }, both, places)).toMatchObject({ buildingId: null, needsBuilding: false });
+  });
+  it.each([
+    ["Up to 20 guests can stay.", true],
+    ["最大20名様までご宿泊いただけます。", true],
+    ["최대 네 명까지 묵으실 수 있습니다.", true],
+    ["The fee is charged for 1 person per night.", false],
+    ["Please change the number of guests on the booking site.", false],
+    ["예약은 6개월 전에 열립니다.", false],
+  ])("인원수가 적힌 답은 회사 공통으로 두지 않는다: %s", (text, limited) => {
+    const all = { ...verdict, buildingId: null };
+    expect(settlePlace(all, at(text), places)).toMatchObject({ buildingId: null, needsBuilding: limited });
+    expect(settlePlace(all, at(text, BLD_2), places)).toMatchObject({ buildingId: null, needsBuilding: limited });
+    expect(settlePlace(all, at(text), [places[0]])).toEqual(all);
   });
   it.each([
     ["Check-out can be extended 10:15-8:00", []],
@@ -588,6 +615,11 @@ describe("v3 — 주소 · 빠진 내용 · 다른 주제의 숫자", () => {
     ["10-22 Sample Building, Osaka", "The building is open 10-22"],
     ["3-1 Marunouchi, Chiyoda-ku, Tokyo", "Tokyo won 3-1"],
     ["Shinjuku-ku 10-22, Tokyo", "Shinjuku desk 10-22"],
+    ["東京都新宿区見本町10-22 ホテル", "ホテルのフロントは10-22です"],
+    ["東京都新宿区見本町10-22 ビル", "このビルは10-22の間開いています"],
+    ["서울시 마포구 10-22 호텔", "호텔 프런트는 10-22 운영합니다"],
+    ["Tokyo, Taito City, Asakusa, 12−25 日本", "日本では12-25は祝日ではありません"],
+    ["Osaka, Chuo-ku 2-10 大阪", "大阪のお部屋は2-10名様用です"],
   ])("도시 · 구 이름과 시간 · 날짜만으로는 주소가 아니다: %s", (address, text) => {
     expect(buildingsByAddress(text, [{ id: BLD, address: [address] }])).toEqual([]);
   });
@@ -596,6 +628,8 @@ describe("v3 — 주소 · 빠진 내용 · 다른 주제의 숫자", () => {
     ["Arakicho 30-11, Shinjuku-ku, Tokyo", "It is Arakicho 30-11."],
     ["1 Chome-30-11 Samplemachi, Shinjuku City, Tokyo 160-0000", "We are at 1-chome 30-11 Sample-machi."],
     ["〒160-0000 Tokyo, Shinjuku City, Samplecho, 1 Chome−30−11 見本ビル", "Address: 1-30-11 Samplecho, Shinjuku"],
+    ["Tokyo, Shinjuku City, Samplecho, 30−11 見本ビル", "東京都新宿区見本町30-11 見本ビル"],
+    ["서울시 마포구 30-11 견본빌딩", "주소: 30-11 견본빌딩"],
     ["東京都新宿区市谷30-11", "住所は新宿区市谷30番11号です"],
     ["서울시 마포구 서교동 10-22", "주소는 마포구 서교동 10-22 입니다"],
   ])("동네 이름과 번지가 같이 있으면 주소다: %s", (address, text) => {

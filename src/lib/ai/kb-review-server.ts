@@ -20,8 +20,9 @@ import {
   KB_REVIEW_LANGS,
   KB_REVIEW_MAX_ROWS,
   KB_REVIEW_VERSION,
-  buildingsByAddress,
+  addressMatches,
   hasForeignWords,
+  hasGroupSize,
   hasMaskedValue,
   hasUnsupportedNumber,
   readReview,
@@ -51,7 +52,7 @@ export type KbReviewDeps = {
   callModel?: ModelCall;
 };
 
-const SORT_VERSION = "kb_review_sort_v3";
+const SORT_VERSION = "kb_review_sort_v4";
 const MERGE_VERSION = "kb_review_merge_v3";
 const SORT_BATCH = 25;
 /** 한 번에 모으는 새 답장 수 — 넘치면 근거가 많은 것부터, 나머지는 다음 호출이 잇는다. 실패한 묶음은 절반씩 줄여 다시 한다. */
@@ -117,7 +118,8 @@ For every reply number return:
   Company policies count as reusable even when they answer one guest's request, for example that prices are not discounted, or how to change the number of guests on a booking.
 - topic: the one topic key the general part of the answer is mainly about. Use "none" when no topic clearly fits or the reply is about several unrelated things. Never invent a key. Replies about the same subject get the same topic.
 - place: "all" only for a rule, time or procedure of the company that does not depend on the building; a building code if the answer is specific to one building and that building is known from the text (compare an address in the reply with the addresses in <buildings>, not only the name) or from the building the guest stayed in; "unknown" if it is specific to one building but the building is not known.
-  Addresses, routes, entrances, equipment, appliances, furniture, bedding, lockers and other facilities are specific to a building: never answer "all" for them, unless the reply itself says that every building has them.`;
+  Addresses, routes, entrances, equipment, appliances, furniture, bedding, lockers and other facilities are specific to a building: never answer "all" for them, unless the reply itself says that every building has them. The same goes for how many guests can stay and for extra-guest fees and bedding.
+  When a reply gives one address and warns about another ("this is not …"), the place is the address it gives, not the one it warns about.`;
 
 const SORT_SCHEMA = {
   type: "object",
@@ -661,17 +663,21 @@ async function organizeLocked(
 }
 
 /**
- * 건물 판정 다듬기 — 답장에 등록된 다른 건물 주소가 적혀 있으면 모델이 고른 건물을 믿지 않는다. 손님이 묵은 건물이면 사람에게 묻고, 아니면 주소의 건물로.
- * 모델이 회사 공통으로 본 답은 그대로(「짐은 사무실 ○○로」 처럼 모든 건물에 같은 안내일 수 있다). 건물이 하나뿐인 회사는 물을 것이 없다.
+ * 건물 판정 다듬기 — 틀린 건물로 정하느니 사람에게 묻는다.
+ * - 답장에 적힌 등록 주소가 모두 모델이 고른 건물의 것이면 그대로.
+ * - 고른 건물과 다른 주소가 있으면 묻는다 — 「○○가 아닙니다」 처럼 경고한 주소일 수 있다. 모델이 건물을 못 골랐고 주소가 하나뿐일 때만 그 건물로.
+ * - 모델이 회사 공통으로 본 답은 그대로(「짐은 사무실 ○○로」 처럼 모든 건물에 같은 안내일 수 있다). 다만 인원수가 적힌 답은 묻는다.
+ * - 건물이 하나뿐인 회사는 물을 것이 없다.
  */
-export function settlePlace(verdict: SortVerdict, row: Pick<Row, "answer" | "buildingHint">, buildings: readonly Building[]): SortVerdict {
-  const named = verdict.buildingId || verdict.needsBuilding ? buildingsByAddress(row.answer, buildings) : [];
-  if (named.length > 0 && !(verdict.buildingId && named.includes(verdict.buildingId))) {
-    const sure = named.length === 1 && !(verdict.buildingId && verdict.buildingId === row.buildingHint);
-    return { ...verdict, buildingId: sure ? named[0] : null, needsBuilding: !sure };
-  }
-  if (verdict.needsBuilding && buildings.length <= 1) return { ...verdict, buildingId: buildings[0]?.id ?? null, needsBuilding: false };
-  return verdict;
+export function settlePlace(verdict: SortVerdict, row: Pick<Row, "answer">, buildings: readonly Building[]): SortVerdict {
+  if (buildings.length <= 1) return verdict.needsBuilding ? { ...verdict, buildingId: buildings[0]?.id ?? null, needsBuilding: false } : verdict;
+  const chosen = verdict.buildingId;
+  if (!chosen && !verdict.needsBuilding) return hasGroupSize(row.answer) ? { ...verdict, needsBuilding: true } : verdict;
+  const named = addressMatches(row.answer, buildings);
+  if (named.every((ids) => chosen !== null && ids.includes(chosen))) return verdict;
+  const ids = [...new Set(named.flat())];
+  const sure = ids.length === 1 && !chosen;
+  return { ...verdict, buildingId: sure ? ids[0] : null, needsBuilding: !sure };
 }
 
 type Kept = { row: Row; option: string; also: string[]; texts: Record<string, string>; check: boolean };

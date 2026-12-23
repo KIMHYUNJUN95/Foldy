@@ -21,6 +21,15 @@ async function orgActor(): Promise<{ organizationId: string; userId: string } | 
 export async function logLoginSucceeded(method: "password" | "callback"): Promise<void> {
   const actor = await orgActor();
   if (!actor) return;
+  await logLoginSucceededFor(actor, method);
+}
+
+type AccountActor = { organizationId: string; userId: string };
+
+/**
+ * 회사 · 사람을 이미 아는 곳(앱 Bearer API — 쿠키 세션이 없다)에서 쓰는 로그인 한 줄. 웹과 같은 줄을 남긴다.
+ */
+export async function logLoginSucceededFor(actor: AccountActor, method: "password" | "callback"): Promise<void> {
   await logActivityAfterResponse({
     organizationId: actor.organizationId,
     actorUserId: actor.userId,
@@ -32,13 +41,22 @@ export async function logLoginSucceeded(method: "password" | "callback"): Promis
   });
 }
 
-/** 로그아웃 · 비밀번호 변경 — 세션이 닫히기 전에 부른다. 새 비밀번호는 넣지 않는다(바뀌었다는 것만). */
+/** 로그아웃 · 비밀번호 변경 — 웹은 세션이 닫히기 전에 부른다(쿠키로 사람을 읽으므로). 새 비밀번호는 넣지 않는다(바뀌었다는 것만). */
 export async function logAccountEvent(
   action: "account.logout" | "account.password_change",
   metadata?: { via_mail_link: boolean },
 ): Promise<void> {
   const actor = await orgActor();
   if (!actor) return;
+  await logAccountEventFor(actor, action, metadata);
+}
+
+/** 회사 · 사람을 이미 아는 곳(앱 Bearer API)에서 쓰는 계정 기록 — 웹과 같은 줄. */
+export async function logAccountEventFor(
+  actor: AccountActor,
+  action: "account.logout" | "account.password_change",
+  metadata?: { via_mail_link: boolean },
+): Promise<void> {
   await logActivity({
     organizationId: actor.organizationId,
     actorUserId: actor.userId,

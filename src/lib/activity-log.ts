@@ -7,6 +7,7 @@ import { after } from "next/server";
 
 import type { ActivityFeature, ActivitySystemSource } from "@/config/activity-log-features";
 import type { ActivityChange, ActivityResult } from "@/lib/activity-log-model";
+import { APP_CLIENT_HEADER, formatAppClientHeader, parseAppClientHeader } from "@/lib/app-api/contract/headers";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database, Json } from "@/types/database";
 
@@ -105,11 +106,26 @@ export function buildActivityInsert(
   };
 }
 
+/**
+ * 기기 칸에 남길 글 — 앱이 보낸 `X-Foldy-Client`(`ios/1.2.3` 모양만, 그 밖은 버림)를 User-Agent 앞에 붙인다.
+ * 칸을 늘리지 않고 한 칸에 같이 남긴다(planning/23a §5). 순수 — 테스트 대상.
+ */
+export function describeRequestDevice(userAgent: string | null, clientHeader: string | null): string | null {
+  const client = parseAppClientHeader(clientHeader);
+  if (!client) return userAgent;
+  const label = `[Foldy ${formatAppClientHeader(client)}]`;
+  const ua = userAgent?.trim();
+  return ua ? `${label} ${ua}` : label;
+}
+
 async function readRequestMeta(): Promise<{ ip: string | null; userAgent: string | null }> {
   try {
     const h = await headers();
     const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
-    return { ip: forwarded || h.get("x-real-ip")?.trim() || null, userAgent: h.get("user-agent") };
+    return {
+      ip: forwarded || h.get("x-real-ip")?.trim() || null,
+      userAgent: describeRequestDevice(h.get("user-agent"), h.get(APP_CLIENT_HEADER)),
+    };
   } catch {
     return { ip: null, userAgent: null };
   }

@@ -120,6 +120,14 @@ export const getOnboardingState = cache(async (): Promise<OnboardingState> => {
     };
   }
 
+  return onboardingStateForUser(user);
+});
+
+/**
+ * Auth 서버가 방금 준 사용자(`getUser()` · 로그인 응답)로 온보딩 상태를 정한다 — 쿠키를 읽지 않는다.
+ * 웹 `getOnboardingState()` 와 앱 로그인 API 가 같이 쓴다(planning/23a §4-1).
+ */
+export async function onboardingStateForUser(user: User): Promise<Exclude<OnboardingState, { status: "unauthenticated" }>> {
   const disabledUntil = (user as User & { banned_until?: string | null })
     .banned_until;
   if (disabledUntil) {
@@ -188,7 +196,7 @@ export const getOnboardingState = cache(async (): Promise<OnboardingState> => {
     case "needs_membership":
       return { status: "needs_membership", profile: profileSnapshot, user };
   }
-});
+}
 
 /** 성공하면 true. 가입 · 초대 흐름은 결과를 보지 않고, 회사 전환(`switchOrganization`)은 실패를 돌려준다. */
 export async function setLastUsedOrganization(

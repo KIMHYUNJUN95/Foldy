@@ -6,23 +6,14 @@ import { defaultBottomNavTabIds } from "@/config/navigation";
 import type { AppMode } from "@/config/routes";
 import type { Role } from "@/config/roles";
 import { legacyRoleForTier } from "@/lib/legacy-role-names";
-import { defaultModeForMembership } from "@/lib/onboarding-landing";
-import { asOrgTier, computeCapabilities } from "@/lib/capabilities-server";
+import { assembleAppSession } from "@/lib/app-api/session-core";
+import { computeCapabilities } from "@/lib/capabilities-server";
 import type { Locale } from "@/lib/i18n";
-import {
-  landingOfMembership,
-  listSwitchableOrganizations,
-  resolveActiveMembership,
-  type SwitchableOrganization,
-} from "@/lib/active-organization";
+import type { SwitchableOrganization } from "@/lib/active-organization";
 import { getOrganizationFeatures } from "@/lib/features";
 import { getIdentityRows } from "@/lib/identity-rows";
 import type { ProfileGender } from "@/lib/onboarding";
-import {
-  identityIncomplete,
-  normalizeIdentityNames,
-  type IdentityNames,
-} from "@/lib/identity-names";
+import { normalizeIdentityNames, type IdentityNames } from "@/lib/identity-names";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import {
@@ -111,21 +102,6 @@ export type AppSession = {
 
 /** 순수 판정은 `@/lib/session-context`(next/* 없음) — 예전 import 자리를 위해 여기서 다시 내보낸다. */
 export { hasOrganizationContext } from "@/lib/session-context";
-
-type ActiveMembership = {
-  organization_id: string;
-  /** 권한 단계(0-J J3) — 권한 판정은 이 칸만 본다. */
-  tier: string | null;
-  /** 소속 팀 종류(0-J J6c) — 기본 도착 화면. */
-  teams: { kind: string } | null;
-  /** 임베드로 함께 읽는다 — 별도 왕복을 없애려는 것이다. */
-  organizations: { id: string; name: string; status: string } | null;
-};
-
-type CurrentOrganization = {
-  id: string;
-  name: string;
-};
 
 export const mockSession: AppSession = {
   organization: {
@@ -260,74 +236,8 @@ export const getCurrentAppSession = cache(
         return buildSupportSession(decision.supportMode, { id: user.id, email: user.email ?? "" }, profile);
       }
     }
-    // 어느 회사인가 — 온보딩 도착과 같은 함수 하나로 정한다(PMS 0-B, `src/lib/active-organization.ts`).
-    const resolved = resolveActiveMembership(identity);
-    const membership = (resolved?.kind === "membership" ? resolved.membership : null) as ActiveMembership | null;
-
-    // 활성 회사 멤버십이 없으면 세션이 없다 — 운영자도 같다(0-G G1: 가짜 회사 "platform" 없음, 온보딩이 `/ops` 로 보낸다).
-    const embedded = membership?.organizations ?? null;
-    if (!membership || !embedded) {
-      return null;
-    }
-
-    // 멤버십에 임베드해 함께 읽어 둔 조직. 별도 왕복이 없다. 회사 status 등 다른 칸은 싣지 않는다.
-    const organization: CurrentOrganization = { id: embedded.id, name: embedded.name };
-
-    const orgTier = asOrgTier(membership.tier);
-
-    // 유효 권한 — 멤버십 단계(tier)의 키 묶음(0-J J3, 개인 부여 · 막기 없음). 클라이언트가 스스로 계산하지 않도록 서버가
-    // 한 번 계산해 실어 보낸다(`docs/engineering/14-permission-architecture.md` §5).
-    //
-    // 운영자는 이 회사 활성 멤버라(위에서 멤버십 확인) 모든 키를 갖는다 — DB `has_capability` 와 같은 규칙(0-G G2, `capabilityAllowed`).
-    // 모르는 tier 값은 단계 없음 = 권한 없음(잘못 열어 주는 것보다 낫다).
-    const capabilities = computeCapabilities(orgTier, platformOperator);
-
-    // 컬럼이 없는 프로젝트(마이그레이션 전)에서는 기본값으로 둔다.
-    const bottomNavTabs =
-      Array.isArray(profile.bottom_nav_tabs) && profile.bottom_nav_tabs.length > 0
-        ? profile.bottom_nav_tabs
-        : [...defaultBottomNavTabIds];
-    const canGenerateReport = Boolean(profile.can_generate_report);
-    // 회사별 기능 스위치(D11) — 회사가 정해진 뒤에만 읽는다(읽기 한 번, 요청당 캐시). 실패 규칙은 `src/lib/features.ts`.
-    const enabledFeatures = await getOrganizationFeatures(organization.id);
-
-    return {
-      organization,
-      user: {
-        id: user.id,
-        name: profile.name,
-        email: user.email ?? "",
-        birthDate: profile.birth_date,
-        gender: profile.gender,
-        phoneNumber: profile.phone_number,
-        preferredLanguage: profile.preferred_language,
-        role: legacyRoleForTier(orgTier),
-        platformOperator,
-        orgTier,
-        // 기본 도착 화면(팀 종류 → 단계, 0-J J6c) — 대시보드에 들어갈 수 *있는지*는 권한 키 `admin_web.access` 가 따로 정한다.
-        preferredMode: defaultModeForMembership(landingOfMembership(membership)),
-        bottomNavTabs,
-        canGenerateReport,
-        identity: normalizeIdentityNames({
-          nationality: profile.nationality ?? "",
-          nameKo: profile.name_ko ?? "",
-          nameJa: profile.name_ja ?? "",
-          nameEn: profile.name_en ?? "",
-          nameKatakana: profile.name_katakana ?? "",
-        }),
-        identityIncomplete: identityIncomplete({
-          nationality: profile.nationality ?? null,
-          name_ko: profile.name_ko ?? null,
-          name_ja: profile.name_ja ?? null,
-          name_en: profile.name_en ?? null,
-          name_katakana: profile.name_katakana ?? null,
-        }),
-      },
-      capabilities,
-      switchableOrganizations: listSwitchableOrganizations(identity),
-      enabledFeatures,
-      supportMode: null,
-    };
+    // 여기부터는 쿠키 · 헤더와 무관하다 — 회사 · 단계 · 권한 키는 앱 Bearer API 와 같이 쓰는 한 함수가 정한다(planning/23a §3).
+    return await assembleAppSession(user, identity);
   } catch (error) {
     if (isMissingEnvError(error) || isAuthError(error)) {
       return null;

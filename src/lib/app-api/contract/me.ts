@@ -1,0 +1,49 @@
+// `GET /api/app/v1/me` 응답. 이름표(메뉴 글자)는 앱 사전이 갖고, 서버는 id 와 주소만 준다. 서버 모듈 없음.
+import type { AppApiError } from "./errors";
+
+export type AppMenuItem = {
+  /** 메뉴 id — 앱 사전 · 아이콘의 키. */
+  id: string;
+  /** 눌렀을 때 열 웹 주소(`/mobile/...`). 네이티브로 옮긴 화면은 앱이 이 주소를 보고 바꿔 연다. */
+  href: string;
+  /** 아이콘 키가 id 와 다를 때만. */
+  glyph?: string;
+  /** 합친 메뉴(탭 둘 이상)일 때 이 사람에게 보이는 탭. */
+  tabs?: { id: string; href: string }[];
+};
+
+export type AppMeSuccess = {
+  ok: true;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    language: "ko" | "ja" | "en";
+    /** 이 회사에서의 단계. */
+    tier: "admin" | "manager" | "staff" | null;
+    platformOperator: boolean;
+  };
+  organization: { id: string; name: string };
+  /** 바꿀 수 있는 회사(2곳 이상일 때만 채워짐). */
+  switchableOrganizations: { id: string; name: string; tier: "admin" | "manager" | "staff" | null }[];
+  /** 서버가 계산한 권한 키 — 앱은 스스로 계산하지 않는다. */
+  capabilities: string[];
+  /** 이 회사에서 켜진 기능. */
+  enabledFeatures: string[];
+  /** 하단 탭(최대 4개) — 이 사람이 볼 수 있는 것만. */
+  bottomTabs: AppMenuItem[];
+  menu: {
+    /** 메뉴 서랍 본문. */
+    main: AppMenuItem[];
+    /** 운영 관리자 묶음(없으면 빈 목록). */
+    ops: AppMenuItem[];
+    /** 서랍 맨 아래 고정 줄(로그 등). */
+    pinned: AppMenuItem[];
+    /** 하단 탭 편집 후보. */
+    tabCandidates: AppMenuItem[];
+  };
+  /** 이보다 낮은 앱은 업데이트를 안내한다. */
+  minimumClientVersion: { ios: string; android: string };
+};
+
+export type AppMeResponse = AppMeSuccess | AppApiError;

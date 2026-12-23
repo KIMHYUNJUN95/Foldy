@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { landingOfMembership, ORG_SWITCH_ENABLED } from "@/lib/active-organization";
-import { getIdentityRows } from "@/lib/identity-rows";
-import { defaultRouteForMembership, getOnboardingState } from "@/lib/onboarding";
-import { commitActiveOrganization } from "@/lib/organization-switch-server";
+import { ORG_SWITCH_ENABLED } from "@/lib/active-organization";
+import {
+  parseOrganizationIdInput,
+  switchActiveOrganization,
+  type SwitchOrganizationResult,
+} from "@/lib/app-api/organization-switch-core";
+import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession } from "@/lib/session";
 
 /**
@@ -16,34 +19,19 @@ import { getCurrentAppSession } from "@/lib/session";
  * 설계: docs/engineering/17-appendix/17a-0ABE.md 「0-B」
  */
 
-export type SwitchOrganizationResult =
-  | { ok: true; landing: "/admin" | "/mobile" }
-  | { ok: false; error: "forbidden" | "invalid" | "failed" };
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type { SwitchOrganizationResult };
 
 export async function switchOrganization(input: { organizationId: string }): Promise<SwitchOrganizationResult> {
-  const organizationId = typeof input?.organizationId === "string" ? input.organizationId.trim() : "";
-  if (!UUID_RE.test(organizationId)) return { ok: false, error: "invalid" };
+  const organizationId = parseOrganizationIdInput(input?.organizationId);
+  if (!organizationId) return { ok: false, error: "invalid" };
   if (!ORG_SWITCH_ENABLED) return { ok: false, error: "forbidden" };
 
   // 온보딩 판정은 Auth 서버의 최신 사용자 정보로 계정 정지(`banned_until`)까지 본다.
   const [state, session] = await Promise.all([getOnboardingState(), getCurrentAppSession()]);
   if (!session || state.status !== "ready") return { ok: false, error: "forbidden" };
 
-  const identity = await getIdentityRows(session.user.id);
-  const target = identity.memberships.find(
-    (row) =>
-      row.organization_id === organizationId && row.status === "active" && row.organizations?.status === "active",
-  );
-  if (!target) return { ok: false, error: "forbidden" };
-
-  if (!(await commitActiveOrganization(session.user.id, organizationId, { audit: true }))) {
-    return { ok: false, error: "failed" };
-  }
-
-  revalidatePath("/", "layout");
-
-  // 온보딩 도착과 같은 판정 — 그 회사 멤버십의 팀 종류 → 단계(0-J J6c · 0-G G1: 운영자라도 플랫폼 역할이 이기지 않는다).
-  return { ok: true, landing: defaultRouteForMembership(landingOfMembership(target)) };
+  // 소속 확인 · 저장 · 감사 기록은 앱 API 와 같이 쓰는 본체가 한다.
+  const result = await switchActiveOrganization({ userId: session.user.id, organizationId });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
 }

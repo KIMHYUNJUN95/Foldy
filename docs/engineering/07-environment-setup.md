@@ -1855,3 +1855,9 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
 - **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202701040101', 'ai_msg_e1_beds24_import') on conflict do nothing;`
 - **순서:** **마이그레이션 먼저 → 그다음 앱 푸시.** 코드가 먼저면 새 칸(`attempt` 등)이 없어 가져오기 상태 · 실행 액션이 실패한다(틱은 판정 함수가 없어 가져오기를 건너뜀). 마이그레이션만 먼저면 옛 라우트가 「idle」로 답해 배포 전까지 1분마다 빈 틱 요청만 간다. 첫 매일 실행은 배포 뒤 AI 가 켜진 회사의 회사 시간 06:00 이 지난 첫 틱(이미 지났으면 바로)이며 Beds24 크레딧을 쓴다(일시 실패면 같은 날 30분 뒤 최대 2번 더).
 - **되돌리기(앞으로만, 새 마이그레이션):** 새 표 3개 drop · 새 칸 drop · check 를 원래 목록으로 · 판정 함수 drop · `beds24_tick_if_needed` 를 `202612030402` 본문으로.
+
+### 직원 앱 Bearer API — R2-1 (2026-12-23, **새 환경 변수 없음 · 마이그레이션 없음 · 커밋 전**)
+
+- `/api/app/v1/**` 와 `/auth/app-session` 은 지금 있는 값만 쓴다: `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY`(토큰 확인 · 로그인) · `SUPABASE_SERVICE_ROLE_KEY`(소속 · 잠금 표 읽기, 서버 전용) · 보안 문자 키(웹 로그인과 같은 것).
+- Supabase 쪽 설정도 그대로다. Google 로그인 주소는 R2-1 에 없다 — R2-2 에서 IP 한도(DB 변경)와 함께 넣고, 그때 대시보드의 Google 제공자에 앱용 클라이언트 id 를 더한다.
+- 로컬 확인: `curl -i -H "Cookie: x=1" http://localhost:3000/api/app/v1/me` → 401 `{"ok":false,"errorKey":"unauthorized"}`. 설계 · 약속은 `docs/planning/23a-rn-r2-design.md`, 권한 길은 `05-rls-permissions.md` 「앱 Bearer API」.

@@ -229,6 +229,35 @@ export async function findLockedEmails(emails: string[]): Promise<Set<string>> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * 이 계정이 지금 잠겨 있나 — 사용자 id **또는** 이메일로 걸린, 아직 풀리지 않은 잠금이 하나라도 있으면 `locked`.
+ * 앱 Bearer API 의 쓰기 확인용(planning/23a §4-3): 이미 받은 토큰은 잠긴 뒤에도 Auth 서버를 통과하므로 표를 직접 본다.
+ * 이 파일의 다른 함수와 달리 **닫힌 쪽** — 읽지 못하면 `unknown` 을 돌려주고, 부르는 쪽이 요청을 거절한다.
+ */
+export async function readAccountLock(input: { userId: string; email: string | null }): Promise<"locked" | "clear" | "unknown"> {
+  try {
+    if (!UUID_RE.test(input.userId)) return "unknown";
+    const email = input.email?.trim() ?? "";
+    const filter = email
+      ? `user_id.eq.${input.userId},email_hash.eq.${attemptHash("email", email)}`
+      : `user_id.eq.${input.userId}`;
+    const { data, error } = await getSupabaseServiceClient()
+      .from("auth_account_locks")
+      .select("id")
+      .or(filter)
+      .is("unlocked_at", null)
+      .limit(1);
+    if (error) {
+      logError("lock read", error.message);
+      return "unknown";
+    }
+    return (data ?? []).length > 0 ? "locked" : "clear";
+  } catch (error) {
+    logError("lock read", error);
+    return "unknown";
+  }
+}
+
 /** 잠금 풀기. true = 잠겨 있던 것을 풀었다. 실패 세기는 풀린 시각부터 다시 센다(DB 함수가 unlocked_at 을 본다). */
 export async function unlockAccount(input: {
   email: string;

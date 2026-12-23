@@ -3376,3 +3376,50 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 읽기 오류(표 없음 포함): 읽기 도구는 기본값, **쓰기 도구는 닫힘** — `organization_features`(못 읽으면 켬)와 반대다.
 - 쓰는 화면 · 서버 액션은 아직 없다(Y6-0). 만들 때 `guest_messages.manage` 를 서버에서 확인하고 지원 보기는 막는다.
 - 실제 DB 시험(PGlite): `src/lib/__tests__/yura-actions/yura-bundle-settings-sql.test.ts` — 두 역할의 읽기 · 쓰기 · TRUNCATE 거부, 정지된 구성원 0줄, 회사 바꾸기 거부, 모르는 값 거부.
+
+## 2026-12-23 앱 Bearer API (R2-1 서버 바탕, DB · 정책 변경 없음 · 커밋 전)
+
+직원 앱(React Native)이 부르는 `/api/app/v1/**` 의 인증 길. **새 권한 규칙은 없다** — 회사 · 단계 · 권한 키는 웹과 같은 코드가 정한다. 설계: `docs/planning/23a-rn-r2-design.md` §3 · §4.
+
+**누구인지**
+- `Authorization: Bearer <접근 토큰>` 만 본다(`src/lib/app-api/auth.ts`). 쿠키로 사용자를 정하지 않는다 — 쿠키만 보낸 요청은 401.
+- 요청이 준 회사 id · `x-foldy-org` 는 쓰지 않는다. 회사는 서버가 고른다(`resolveActiveMembership`, 웹과 같은 함수).
+- 지원 보기(운영자 읽기 전용)는 쿠키 쪽에만 있다. Bearer 세션은 늘 `supportMode: null` 이고 토큰 사용자의 회사다.
+
+**세션 조립은 한 곳** — `src/lib/app-api/session-core.ts` 의 `assembleAppSession()`.
+- 웹 `getCurrentAppSession()`(쿠키 · 지원 보기 · 요청 캐시)과 앱 `buildAppSessionForUser({userId, email})` 가 같은 함수를 부른다.
+- 온보딩 판정도 같다: `onboardingStateForUser(user)` 를 웹 `getOnboardingState()` 와 앱 로그인이 같이 쓴다.
+- 시험 `app-api-session-parity.test.ts` 가 어드민 · 매니저 · 스태프 · 운영자 · 두 회사 소속에서 두 결과가 같은지 비교하고, 경우마다 **고정한 기대값**(고른 회사 · 단계 · 권한 키 · 도착 화면)과도 맞춘다.
+
+**확인 단계 두 가지**
+
+| 단계 | 하는 일 | 쓰는 곳 |
+| --- | --- | --- |
+| 읽기(`read`) | `getClaims(jwt)` 로 서명 · 만료 확인 → 공용 세션 조립 | `GET /me` 등 읽기 |
+| 엄격(`strict`) | 위 + Auth 서버 `getUser(jwt)` + 잠금 표 `auth_account_locks`(사용자 id **와** 이메일) | 쓰기 · 회사 바꾸기 · 출입 코드 보기 · 웹 화면 세션 넘기기 |
+
+- 소속 정지 · 탈퇴 · 단계 변경은 두 단계 모두 다음 요청부터 반영된다(요청마다 DB 에서 읽음).
+- 계정 정지와 잠금은 토큰만 봐서는 모른다. 엄격 단계가 본다: `getUser` 의 403 `user_banned` 또는 돌려받은 사용자의 정지 기한(`banned_until`)이 아직 남음 → `disabled`, 잠금 표에 풀리지 않은 줄 → `locked`.
+- **만료와 장애를 나눈다**: 만료된 토큰 · 만료 시각이 없는 토큰은 401 `unauthorized`(앱이 갱신한다). 인증 서버에 닿지 못했거나 모르는 오류는 503 `unavailable`.
+- **닫힌 쪽**: `getUser` 나 잠금 표 확인을 못 하면 통과가 아니라 503 `unavailable`(`readAccountLock` 이 `unknown` 을 돌려줌). 권한 표를 못 읽어도 503.
+- 익명 키 · 서비스 키 · 익명 로그인 토큰은 사람이 아니므로 401.
+
+**Supabase 클라이언트** — `src/lib/app-api/supabase.ts`. 쿠키를 읽거나 쓰지 않고 세션을 저장하지 않는다. 사용자 권한 클라이언트(`createAppUserClient`)는 앱 토큰 + 서버가 정한 회사(`x-foldy-org`)로 RLS 를 지난다.
+
+**응답 약속** — 오류는 `{ok:false, errorKey}`(문장 없음), 모든 응답 `Cache-Control: no-store`. 401 로그인 · 403 권한/상태 · 409 · 429 한도 · 503 점검/확인 실패. 표는 `src/lib/app-api/contract/errors.ts`.
+
+**로그인** (`POST /auth/login`) — Google(`POST /auth/google`)은 R2-1 에 없다. IP 한도(새 한도 종류 = DB 변경)와 함께 R2-2 에서 넣는다.
+- 비밀번호 로그인은 웹과 같은 본체 `runPasswordLogin`(보안 문자 · 잠금 · IP 한도 · 잠금 안내 메일 · 시도 한 번)을 쓴다. 세션만 두 개(앱용 · 앱 안 웹 화면용) 연다. 둘 다 평소 로그인이라 Access Token 훅(`202612020005`)이 그대로 걸린다.
+- 토큰은 `ready` · `needs_profile` · `needs_membership` 에만 준다. 정지 · 탈퇴 · 계정 정지 · 운영자 전용은 방금 연 두 세션을 닫고 상태만 돌려준다.
+- 세션을 연 뒤 잠금 표(사용자 id · 이메일)를 다시 본다(훅은 확인에 실패하면 통과시키므로). 잠겼으면 연 세션을 모두 닫고 `locked`, 확인하지 못하면 닫고 503. 두 번째 로그인이 실패해도 모두 닫고 토큰을 주지 않는다.
+- 없는 계정 · 틀린 비밀번호 · 비밀번호 확인 전에 거절된 정지 계정은 모두 같은 답(`invalid`)이다.
+- 인증 서버 장애 · 모르는 오류는 `invalid` 가 아니라 503 `unavailable`. 로그인 호출이 예외로 끝나면 그 시도는 실패 횟수에 세지 않는다(웹 로그인도 같은 본체).
+
+**로그아웃** — 그 토큰의 세션만 닫는다(`scope: local`). 같이 보낸 웹 화면용 토큰은 같은 사람 것일 때만 닫는다. 이미 끝났거나 이미 닫힌 세션이면 성공으로 답한다(두 번 불러도 200). 앱 토큰이 끝났어도 웹 화면용 토큰이 진짜이면 그 세션은 닫는다. 로그아웃 기록(`account.logout`)은 이번 요청이 앱 세션을 실제로 닫았을 때만 남긴다.
+
+**웹 화면 세션 넘기기** (`GET /auth/app-session`)
+- 전용 헤더 `X-Foldy-Web-Session: v1 <access_token> <refresh_token>` 이 있어야 한다. 없으면 403(다른 사이트의 링크 · 폼은 이 헤더를 붙일 수 없다).
+- 헤더를 읽자마자 이전 로그인 쿠키와 지원 보기 쿠키를 지운다 — 뒤에서 403 · 503 으로 끝나도 앞사람이 로그인된 채 남지 않는다. 사람이 바뀌면 웹 로그아웃처럼 이 기기의 푸시 구독 · 기기 기억도 지운다(같은 사람이면 그대로). 그 뒤 엄격 확인을 지나야 새 쿠키를 심는다. 응답은 스크립트 없는 빈 화면 200(넘기기 아님) · `no-store`.
+- 헤더와 토큰은 기록하지 않는다.
+
+**미들웨어는 그대로** — 건드리지 않았다. 그래서 두 가지가 위 약속과 모양이 다르다: 서비스 점검 중 503 몸통은 `{error: ...}`, 지원 보기 쿠키가 섞인 쓰기의 403 도 미들웨어 모양이다. 앱은 상태 코드로 판단한다.

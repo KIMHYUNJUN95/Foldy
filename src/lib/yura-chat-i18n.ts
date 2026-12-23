@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -54,6 +54,14 @@ export const YURA_CHAT_TOOL_NAMES = [
   "cleaning_suggestion_preview",
   "staff_work_schedule",
   "linen_returns",
+  "guest_conversations",
+  "find_guest_conversations",
+  "guest_conversation",
+  "saved_replies",
+  "auto_message_rules",
+  "auto_message_upcoming",
+  "handoff_list",
+  "handoff_detail",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -199,6 +207,14 @@ export const yuraChatDictionary = {
       cleaning_suggestion_preview: "배정 제안을 미리 계산하는 중",
       staff_work_schedule: "직원의 근무 일정을 보는 중",
       linen_returns: "리넨 반납 기록을 보는 중",
+      guest_conversations: "고객 메시지 목록을 보는 중",
+      find_guest_conversations: "고객 메시지에서 찾는 중",
+      guest_conversation: "고객 메시지 대화를 읽는 중",
+      saved_replies: "정해 둔 문구를 보는 중",
+      auto_message_rules: "자동 안내 규칙을 보는 중",
+      auto_message_upcoming: "보낼 예정인 자동 안내를 보는 중",
+      handoff_list: "AI 응대 이관 목록을 보는 중",
+      handoff_detail: "AI 응대 이관 건을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -217,6 +233,9 @@ export const yuraChatDictionary = {
       work_schedule: "근무 일정",
       linen: "리넨 반납",
       cleaning_records: "청소 기록",
+      guest_messages: "고객 메시지",
+      auto_messages: "자동 안내",
+      saved_replies: "정해 둔 문구",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -336,6 +355,14 @@ export const yuraChatDictionary = {
       cleaning_suggestion_preview: "割り当て提案を試算中",
       staff_work_schedule: "スタッフの勤務予定を確認中",
       linen_returns: "リネン返却の記録を確認中",
+      guest_conversations: "ゲストメッセージの一覧を確認中",
+      find_guest_conversations: "ゲストメッセージを検索中",
+      guest_conversation: "ゲストとの会話を確認中",
+      saved_replies: "定型文を確認中",
+      auto_message_rules: "自動案内のルールを確認中",
+      auto_message_upcoming: "送信予定の自動案内を確認中",
+      handoff_list: "AI対応引き継ぎの一覧を確認中",
+      handoff_detail: "AI対応引き継ぎを確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -354,6 +381,9 @@ export const yuraChatDictionary = {
       work_schedule: "勤務予定",
       linen: "リネン返却",
       cleaning_records: "清掃記録",
+      guest_messages: "ゲストメッセージ",
+      auto_messages: "自動案内",
+      saved_replies: "定型文",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -473,6 +503,14 @@ export const yuraChatDictionary = {
       cleaning_suggestion_preview: "Previewing the assignment proposal",
       staff_work_schedule: "Checking a staff work schedule",
       linen_returns: "Checking linen returns",
+      guest_conversations: "Checking guest messages",
+      find_guest_conversations: "Searching guest messages",
+      guest_conversation: "Reading the conversation",
+      saved_replies: "Checking saved replies",
+      auto_message_rules: "Checking auto message rules",
+      auto_message_upcoming: "Checking upcoming auto messages",
+      handoff_list: "Checking AI escalations",
+      handoff_detail: "Checking the AI escalation",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -491,6 +529,9 @@ export const yuraChatDictionary = {
       work_schedule: "Work schedule",
       linen: "Linen returns",
       cleaning_records: "Cleaning records",
+      guest_messages: "Guest messages",
+      auto_messages: "Auto messages",
+      saved_replies: "Saved replies",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

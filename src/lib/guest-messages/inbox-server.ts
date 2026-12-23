@@ -594,6 +594,15 @@ async function withoutStoredValueHits(db: Client, organizationId: string, rows: 
   });
 }
 
+async function withMaskedBodies(rows: readonly SearchRpcRow[], maskBodies: (bodies: readonly string[]) => Promise<readonly string[]>) {
+  const bodies = rows.flatMap((row) => (row.body ? [row.body] : []));
+  if (bodies.length === 0) return rows;
+  const masked = await maskBodies(bodies);
+  if (masked.length !== bodies.length) throw new Error("conversation search failed: mask length mismatch");
+  let next = 0;
+  return rows.map((row) => (row.body ? { ...row, body: masked[next++] } : row));
+}
+
 export async function searchInbox(
   db: Client,
   organizationId: string,
@@ -602,6 +611,9 @@ export async function searchInbox(
   filter: Pick<InboxFilter, "building" | "channel">,
   now: Date = new Date(),
   visibility: CodeVisibility = { canSeeCodes: true, canManageAuto: true },
+  // 유라처럼 화면보다 더 가려야 하는 곳만 준다(51c Y5-4a) — **조각으로 자르기 전에** 글 전체를 가린다. 자른 뒤에 가리면 값이 조각 끝에서
+  // 잘려 등록값과 맞지 않아 새어 나간다. 순서 · 개수를 지켜 돌려준다. 화면은 주지 않는다(지금 그대로).
+  maskBodies?: (bodies: readonly string[]) => Promise<readonly string[]>,
 ): Promise<InboxSearchResult> {
   // 코드를 못 보는 사람 — 조직의 모든 건물 코드를 모아 우리 쪽 말에서 가린 뒤에 맞춘다(코드 숫자로 찾아 코드를 알아내지 못하게).
   // 건물 정보는 여기서 한 번만 읽어 검색 조건과 목록 한 줄 가리기에 같이 쓴다(2026-11-20 — 예전엔 두 번 읽었다).
@@ -631,7 +643,8 @@ export async function searchInbox(
   });
   if (error) throw new Error(`conversation search failed: ${error.code ?? "unknown"}`);
   const candidates = (data ?? []) as SearchRpcRow[];
-  const matchable = visibility.canSeeCodes ? candidates : await withoutStoredValueHits(db, organizationId, candidates, query);
+  const stored = visibility.canSeeCodes ? candidates : await withoutStoredValueHits(db, organizationId, candidates, query);
+  const matchable = maskBodies ? await withMaskedBodies(stored, maskBodies) : stored;
   const picked = pickSearchMatches(matchable, query, { canSeeCodes: visibility.canSeeCodes, codes });
   if (!visibility.canSeeCodes) {
     const withSnippet = picked.filter((item) => item.match.snippet);

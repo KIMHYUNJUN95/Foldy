@@ -47,6 +47,10 @@ import { AVAILABILITY_NIGHTS_MAX, MOVE_TARGETS_MAX, RECENT_OUTSIDE_STAY_DAYS } f
 import { salesVacancyFromRows } from "../tools/sales-vacancy";
 import type { YuraCleaningRoom } from "../tools/types";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
+import { guestMessageLoaders } from "./guest-messages-loaders";
+import { screenLocalTime } from "./screen-time";
+
+export { screenLocalTime };
 
 /**
  * 객실 정비 화면(PC)의 하루를 방마다 — `cleaning_rooms` 도구의 본체.
@@ -117,18 +121,6 @@ function pickMetrics(m: YuraSalesMetrics): YuraSalesMetrics {
     revpar: m.revpar,
     roomCount: m.roomCount,
   };
-}
-
-/**
- * 시각 → 화면이 보여 주는 시간대의 현지 시각 + 시차(날짜T시:분±시차).
- * 화면(최근 예약 · 변경 이력)의 시간 도우미로만 만든다 — 시간대 값을 여기에 따로 적지 않는다(도우미가 바뀌면 같이 바뀐다).
- */
-export function screenLocalTime(at: string | number): string {
-  const ms = typeof at === "number" ? at : Date.parse(at);
-  const { date, time } = tokyoParts(ms);
-  const offsetMinutes = Math.round((Date.parse(`${date}T${time}:00Z`) - tokyoMs(date, time)) / 60_000);
-  const two = (value: number) => String(Math.floor(value)).padStart(2, "0");
-  return `${date}T${time}${offsetMinutes < 0 ? "-" : "+"}${two(Math.abs(offsetMinutes) / 60)}:${two(Math.abs(offsetMinutes) % 60)}`;
 }
 
 /** 리넨 등록 시각 — 대시보드 리넨 표(`tokyoStamp`)와 같은 꼴 「날짜 시:분」. */
@@ -669,4 +661,7 @@ export const yuraToolLoaders: YuraToolLoaders = {
     const filters = await resolveCountriesFilters(session, params);
     return getOpsCountriesData(session, filters);
   },
+
+  // 손님 메시지 · 넘긴 일(Y5-4a) — `guest-messages-loaders.ts`.
+  ...guestMessageLoaders,
 };

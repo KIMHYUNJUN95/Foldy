@@ -22,6 +22,15 @@ function loaders(over: Partial<YuraToolLoaders> = {}) {
   };
   const base: YuraToolLoaders = {
     assignDay: unused,
+    autoMessageRules: unused,
+    autoMessageUpcoming: unused,
+    conversationOfReservation: unused,
+    findGuestConversations: unused,
+    guestConversation: unused,
+    guestConversations: unused,
+    handoffDetail: unused,
+    handoffList: unused,
+    savedReplies: unused,
     assignOpenCounts: unused,
     assignSuggestPreview: unused,
     changeHistory: unused,

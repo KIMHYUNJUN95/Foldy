@@ -6,6 +6,7 @@ import type { YuraPlannedAction } from "./types";
  * - 도구를 만들면 그 줄을 여기서 지우고, 묶음의 도구 `action` 에 같은 열쇠를 적는다(한 함수는 한 곳에만 — 등록 테스트가 본다).
  * - `bundle` 은 들어갈 묶음의 임시 이름, `stage` 는 만드는 단계(읽기 = Y5-1 ~ Y5-9 · 낮음 · 중간 쓰기 = Y6 · 높음 쓰기 = Y7).
  * - `outside` 가 손님 · Beds24 · 돈이면 `risk` 는 반드시 `high` 다.
+ * - `guest_messages` 묶음에 남은 `Y5-4` 읽기 줄(AI 근거 · 답장 후보 · 작성칸 넣기 · 할 일 연결)은 **Y5-4b** 몫이다 — 손님 메시지 · 넘긴 일 읽기(Y5-4a)는 도구가 됐다.
  * - 새 서버 액션을 더했으면: 유라가 할 일이면 여기에, 아니면 `excluded-actions.ts` 에 이유와 함께 적는다.
  */
 export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> = {
@@ -16,8 +17,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   // src/actions/ai-handoffs.ts
   "src/actions/ai-handoffs.ts#claimHandoff": { bundle: "handoffs", risk: "low", stage: "Y6" },
   "src/actions/ai-handoffs.ts#closeHandoff": { bundle: "handoffs", risk: "low", stage: "Y6" },
-  "src/actions/ai-handoffs.ts#getHandoff": { bundle: "handoffs", risk: "read", stage: "Y5-4" },
-  "src/actions/ai-handoffs.ts#listHandoffs": { bundle: "handoffs", risk: "read", stage: "Y5-4" },
   "src/actions/ai-handoffs.ts#sendAndCloseHandoff": { bundle: "handoffs", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-handoffs.ts#takeOverHandoff": { bundle: "handoffs", risk: "medium", stage: "Y6" },
   "src/actions/ai-handoffs.ts#undoCloseHandoff": { bundle: "handoffs", risk: "low", stage: "Y6" },
@@ -105,7 +104,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   // src/actions/guest-message-tasks.ts
   "src/actions/guest-message-tasks.ts#createTaskFromGuestMessage": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
   "src/actions/guest-message-tasks.ts#getGuestMessageLinkForTarget": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/actions/guest-message-tasks.ts#getTaskFormContext": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
 
   // src/actions/guest-messages-assist.ts
   "src/actions/guest-messages-assist.ts#draftGuestReply": { bundle: "guest_messages", risk: "low", stage: "Y6" },
@@ -114,7 +112,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/guest-messages-assist.ts#markAssistWrong": { bundle: "guest_messages", risk: "low", stage: "Y6" },
 
   // src/actions/guest-messages-backfill.ts
-  "src/actions/guest-messages-backfill.ts#getGuestMessageBackfillStatus": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-messages-backfill.ts#startGuestMessageBackfill": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
 
   // src/actions/guest-messages-compose.ts
@@ -125,11 +122,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/guest-messages.ts
   "src/actions/guest-messages.ts#addGuestInternalNote": { bundle: "guest_messages", risk: "low", stage: "Y6" },
-  "src/actions/guest-messages.ts#getGuestConversation": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/actions/guest-messages.ts#listGuestConversations": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/actions/guest-messages.ts#listMoreGuestConversations": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-messages.ts#retryGuestOutbox": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
-  "src/actions/guest-messages.ts#searchGuestConversations": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-messages.ts#sendGuestReply": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/guest-messages.ts#setGuestConversationDone": { bundle: "guest_messages", risk: "low", stage: "Y6" },
   "src/actions/guest-messages.ts#snoozeGuestConversation": { bundle: "guest_messages", risk: "low", stage: "Y6" },
@@ -272,7 +265,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/push-subscriptions.ts#listPushDevices": { bundle: "notifications", risk: "read", stage: "Y5-6" },
 
   // src/actions/reservation-messages.ts
-  "src/actions/reservation-messages.ts#loadReservationMessages": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/reservation-messages.ts#sendReservationMessage": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
 
   // src/actions/room-access-codes.ts
@@ -414,9 +406,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/messages/actions.ts#setResolvedSavedReplyAction": { bundle: "guest_messages", risk: "low", stage: "Y6" },
 
   // src/app/admin/messages/auto-actions.ts
-  "src/app/admin/messages/auto-actions.ts#listAutoRuleSummariesAction": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/app/admin/messages/auto-actions.ts#listUpcomingAutoRunsAction": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/app/admin/messages/auto-actions.ts#previewAutoRuleAction": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/app/admin/messages/auto-actions.ts#saveAutoRuleAction": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
   "src/app/admin/messages/auto-actions.ts#setAutoRunPausedAction": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
   "src/app/admin/messages/auto-actions.ts#toggleAutoRuleAction": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },

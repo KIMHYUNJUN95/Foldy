@@ -308,6 +308,36 @@ describe("searchInbox — 조직 범위", () => {
     await searchInbox(seen.db as never, "org-1", "parking", { building: null, channel: "all" }, NOW);
     expect(seen.calls.rpc.some((c) => c.name === "mask_access_codes")).toBe(false);
   });
+  it("더 가리는 함수를 주면(유라) 조각으로 자르기 전에 글 전체를 가린다 — 어떤 낱말로 찾아도 값이 조각 끝에 걸려 남지 않는다", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const secret = "mountainview";
+    const body = `Hello and welcome to the house! We hope you had a very smooth trip today. Please join the network and type ${secret} so please enjoy. Thank you and enjoy the stay with your family`;
+    const conversations = [{ id, organization_id: "org-1", provider: "beds24", channel: "airbnb", guest_name: "Tanaka", status: "open", last_message_at: "2026-11-17T00:00:00Z" }];
+    const visibility = { canManageAuto: false, canSeeCodes: false };
+    const seen: string[] = [];
+    let snippets = 0;
+    for (let start = 0; start + 3 <= body.length; start += 1) {
+      const query = body.slice(start, start + 3);
+      if (query.trim().length < 3) continue;
+      const { db } = fakeDb([rpcRow(id, { body, body_direction: "host", body_message_id: "m1" })], { conversations });
+      const result = await searchInbox(db as never, "org-1", query, { building: null, channel: "all" }, NOW, visibility, async (bodies) => {
+        seen.push(...bodies);
+        return bodies.map((text) => text.replaceAll(secret, "[…]"));
+      });
+      const text = result.results[0]?.match.snippet?.text ?? "";
+      if (text) snippets += 1;
+      for (let size = 4; size <= secret.length; size += 1) {
+        expect(text, query).not.toContain(secret.slice(0, size));
+        expect(text, query).not.toContain(secret.slice(-size));
+      }
+    }
+    expect(snippets).toBeGreaterThan(100);
+    expect(new Set(seen)).toEqual(new Set([body]));
+  });
+  it("가린 글의 수가 다르면 던진다 — 원문을 내보내지 않는다", async () => {
+    const { db } = fakeDb([rpcRow("11111111-1111-4111-8111-111111111111", { body: "secret parking", body_direction: "host", body_message_id: "m1" })]);
+    await expect(searchInbox(db as never, "org-1", "parking", { building: null, channel: "all" }, NOW, { canManageAuto: false, canSeeCodes: false }, async () => [])).rejects.toThrow("mask length mismatch");
+  });
   it("코드를 못 보면 저장소 값 앞부분을 늘려 가며 찾아도(「12」「123」…) 결과 유무가 바뀌지 않는다 — 이름 맞음은 남는다", async () => {
     const CONV_ID = "11111111-1111-4111-8111-111111111111";
     const NAMED_ID = "22222222-2222-4222-8222-222222222222";

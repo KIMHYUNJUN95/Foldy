@@ -63,13 +63,23 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/guest-message-candidates.ts
   "src/actions/guest-message-candidates.ts#markGuestInfoCandidatesSaved": { note: "화면 흐름용", reason: "screen_only" },
 
+  // src/actions/guest-message-tasks.ts
+  "src/actions/guest-message-tasks.ts#getTaskFormContext": { note: "할 일 만들기 양식 채우기용 — 화면에서만", reason: "screen_only" },
+
   // src/actions/guest-messages-access-codes.ts
   "src/actions/guest-messages-access-codes.ts#getConversationAccessCodes": { note: "출입 번호", reason: "secret" },
 
+  // src/actions/guest-messages-backfill.ts
+  "src/actions/guest-messages-backfill.ts#getGuestMessageBackfillStatus": { note: "지난 메시지 가져오기 진행 표시용 — 화면에서만", reason: "screen_only" },
+
   // src/actions/guest-messages.ts
+  "src/actions/guest-messages.ts#getGuestConversation": { note: "유라는 같은 본체를 코드 보기를 끄고 직접 읽음 — 이 액션은 어드민에게 가리지 않은 글을 줌(51c Y5-4a)", reason: "replaced" },
   "src/actions/guest-messages.ts#getGuestConversationRows": { note: "화면 다시 그리기용", reason: "screen_only" },
+  "src/actions/guest-messages.ts#listGuestConversations": { note: "유라는 같은 본체를 코드 보기를 끄고 직접 읽음 — 이 액션은 어드민에게 가리지 않은 글을 줌(51c Y5-4a)", reason: "replaced" },
+  "src/actions/guest-messages.ts#listMoreGuestConversations": { note: "끝난 대화 더 보기 — 유라는 처음 묶음만 읽고 더 있음을 알림(51c Y5-4a)", reason: "replaced" },
   "src/actions/guest-messages.ts#prepareGuestReplyPhotoUpload": { note: "사진 · 파일이 입력 — 화면에서만", reason: "file_in" },
   "src/actions/guest-messages.ts#previewReplyTranslation": { note: "유라가 직접 번역하므로 필요 없음(번역 비용만 듦)", reason: "screen_only" },
+  "src/actions/guest-messages.ts#searchGuestConversations": { note: "유라는 같은 본체를 코드 보기를 끄고 직접 읽음 — 이 액션은 어드민에게 가리지 않은 글을 줌(51c Y5-4a)", reason: "replaced" },
   "src/actions/guest-messages.ts#translateGuestMessage": { note: "유라가 직접 번역하므로 필요 없음(번역 비용만 듦)", reason: "screen_only" },
 
   // src/actions/knowledge-base.ts
@@ -126,6 +136,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/push-subscriptions.ts#removePushSubscription": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
   "src/actions/push-subscriptions.ts#savePushSubscription": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
   "src/actions/push-subscriptions.ts#updatePushDevice": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
+
+  // src/actions/reservation-messages.ts
+  "src/actions/reservation-messages.ts#loadReservationMessages": { note: "예약 → 대화 찾기에만 쓰고(guest_conversation 의 reservationId) 글은 코드 보기를 끈 본체로 다시 읽음(51c Y5-4a)", reason: "replaced" },
 
   // src/actions/request-delete.ts
   "src/actions/request-delete.ts#deleteLostItem": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 기록 + 사진까지 바로 지워짐", reason: "screen_only" },
@@ -237,6 +250,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/app/admin/messages/auto-actions.ts
   "src/app/admin/messages/auto-actions.ts#deleteAutoRuleAction": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 이후 손님에게 자동으로 나가는 것이 바뀜", reason: "screen_only" },
   "src/app/admin/messages/auto-actions.ts#getAutoRunsByIdsAction": { note: "화면 다시 그리기용", reason: "screen_only" },
+  "src/app/admin/messages/auto-actions.ts#previewAutoRuleAction": { note: "저장 전 미리보기(양식 입력이 인자) — 화면에서만", reason: "screen_only" },
 
   // src/app/admin/ops/countries/actions.ts
   "src/app/admin/ops/countries/actions.ts#exportOpsCountriesReport": { note: "유라는 읽기 함수 `getOpsCountriesData` 를 쓴다", reason: "file_out" },

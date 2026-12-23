@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { isNativeApp } from "@/lib/native-app";
+import { STAFF_APP_HTML_ATTR, isStaffAppClient } from "@/lib/staff-app";
 
 /**
  * 서비스 워커를 등록해 (프로덕션에서만) 설치된 PWA 가 Android 에서 설치 가능하게 하고
@@ -15,8 +16,14 @@ import { isNativeApp } from "@/lib/native-app";
  * 낡은 첫 화면(캐시된 옛 HTML)과 별도의 두 번째 오프라인 페이지만 만든다.
  * 앱의 오프라인은 `server.errorPath` (`capacitor-www/index.html`, ko/ja/en)가 네이티브로 처리한다.
  * 이전 빌드가 등록한 SW 는 다음 실행 때 등록 해제되고 캐시도 지워진다.
+ *
+ * **새 직원 앱(React Native 웹 화면, UA `FoldyStaff/x.y.z`)도 같은 길(2026-12-23).** 등록하지 않고, 이미 있으면 해제 + 캐시 삭제.
+ * SW 가 내준 옛 HTML 에는 `<html data-staff-app>` 이 없어 웹 탭 바가 앱 탭 바와 겹쳤다 — 그래서 표시가 아니라 기기 UA 로 판정하고,
+ * 지금 문서가 그런 옛 HTML 이면 지운 뒤 한 번만 다시 읽는다.
  */
-async function removeServiceWorkerForApp() {
+const STAFF_RELOAD_KEY = "foldy.staffApp.swReloaded";
+
+async function removeServiceWorkerForApp(): Promise<boolean> {
   try {
     const registrations = await navigator.serviceWorker.getRegistrations();
     await Promise.all(registrations.map((registration) => registration.unregister()));
@@ -24,9 +31,25 @@ async function removeServiceWorkerForApp() {
       const keys = await caches.keys();
       await Promise.all(keys.map((key) => caches.delete(key)));
     }
+    return true;
   } catch {
     /* 최선 시도 — 남은 SW 가 있어도 앱은 동작한다 */
+    return false;
   }
+}
+
+/** 새 직원 앱 — SW 를 지우고, 지금 문서가 SW 가 내준 옛 HTML(앱 표시 없음)이면 한 번만 다시 읽는다. */
+async function removeServiceWorkerForStaffApp() {
+  const stale = !document.documentElement.hasAttribute(STAFF_APP_HTML_ATTR);
+  const removed = await removeServiceWorkerForApp();
+  if (!stale || !removed) return;
+  try {
+    if (window.sessionStorage.getItem(STAFF_RELOAD_KEY)) return;
+    window.sessionStorage.setItem(STAFF_RELOAD_KEY, "1");
+  } catch {
+    return; // 표시를 못 남기면 다시 읽지 않는다(되풀이 방지)
+  }
+  window.location.reload();
 }
 
 export function ServiceWorkerRegister() {
@@ -55,6 +78,10 @@ export function ServiceWorkerRegister() {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     if (isNativeApp()) {
       void removeServiceWorkerForApp();
+      return;
+    }
+    if (isStaffAppClient()) {
+      void removeServiceWorkerForStaffApp();
       return;
     }
 

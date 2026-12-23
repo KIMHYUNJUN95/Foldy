@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { FALLBACK_PRIMARY, FALLBACK_SECONDARY, FallbackScreen } from "@/components/fallback-screen";
+import { StaffAppTabBarReset } from "@/components/native/staff-app-bridge";
 import { FALLBACK_COPY, resolveFallbackLocale } from "@/lib/fallback-copy";
 
 function subscribeOnline(update: () => void) {
@@ -67,6 +68,8 @@ export default function MobileError({
       <Link className={FALLBACK_SECONDARY} href="/mobile">
         {copy.home}
       </Link>
+      {/* 직원 앱 안 — 앞 화면이 꺼 둔 앱 탭 바를 다시 켠다(그리는 것 없음, 앱 밖에서는 아무 일도 없다). */}
+      <StaffAppTabBarReset />
     </FallbackScreen>
   );
 }

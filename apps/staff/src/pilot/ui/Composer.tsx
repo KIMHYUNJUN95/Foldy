@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from '
 import type { Dictionary } from '../i18n/dictionary';
 import { colors, composer, layout, MAX_FONT_SCALE, type ComposerMetrics } from '../theme';
 
-import { AppText } from './AppText';
+import { AppText } from '../../ui/AppText';
 
 /** KeyboardGestureArea 의 textInputNativeID 와 같아야 끌어서 닫기가 이 입력칸에 연결된다. */
 export const COMPOSER_INPUT_NATIVE_ID = 'pilot-composer-input';

@@ -605,6 +605,17 @@ html[data-pane] .tabbar {
 html[data-native-app] [data-splash] {
   display: none !important;
 }
+/* 새 직원 앱(React Native) 안 웹 화면 — 하단 탭 · 메뉴는 앱이 그린다(서버가 UA `FoldyStaff/x.y.z` 로 `html[data-staff-app]`).
+   셸은 탭 바 · 레일 · 서랍을 아예 그리지 않고(넓은 폭은 본문만 — 레일 · 사이드바는 앱이 웹 화면 밖에 그린다), 여기서는 「탭 바 높이」에 기대는 자리 계산(토스트 도크 · 붙는 버튼 줄 · 대화 입력줄)만
+   0 으로 맞춘다. 웹 화면은 앱 탭 위에 놓이므로 아래 안전 영역은 앱이 맡는다 — docs/product/16-mobile-navigation.md. */
+html[data-staff-app] {
+  --tabbar-h: 0px;
+}
+/* 앱이 레일 · 사이드바를 그리는 동안(`data-staff-app-nav="rail"` — 앱이 단다) 웹 폭이 폰 배치로 떨어져도 메뉴 · 알림 · 내 정보는
+   앱 레일 하나만 — 웹 머리줄에는 화면 제목만 남는다. */
+html[data-staff-app][data-staff-app-nav="rail"] [data-staff-app-menu] {
+  display: none;
+}
 html[data-pane] [data-shell-frame] { max-width: none !important; }
 html[data-pane] [data-shell-scroll] { padding: 18px 24px 32px !important; }
 html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline: auto; }

@@ -8,15 +8,26 @@
  *
  * **앱을 켤 때마다** 뜬다(2026-10-23 사용자 「등록 안 한 사람은 다시 켤 때마다」 — 예전엔 하루 한 번). 「나중에」는 켜 둔 동안만
  * 숨긴다(sessionStorage — 앱을 닫았다 켜면 비워진다). 안내 둘은 따로 기억한다.
+ *
+ * **새 직원 앱(React Native 웹 화면) 안(2026-12-23):** 탭마다 웹 화면이 따로라 sessionStorage 가 나뉘어 탭을 옮길 때마다 다시 떴다.
+ * 거기서만 함께 쓰는 localStorage 에 사람 + 회사를 붙인 키로 적는다(`staffPromptDismissSlot`) — 다른 탭에서는 안 뜨고, 사람 · 회사가
+ * 바뀌면 다시 뜬다. 앱은 로그아웃 · 회사 바꾸기 때 웹 저장소를 지운다. 브라우저 · PWA · 지금 앱은 전과 같다.
  */
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useStaffApp } from "@/components/native/staff-app-bridge";
+import { useSession } from "@/components/providers/session-provider";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
+import { staffPromptDismissSlot } from "@/lib/staff-app";
 
 const KEY = "foldy.identityPrompt.dismissed";
 const DOC_KEY = "foldy.idCardPrompt.dismissed";
+
+function storageOf(kind: "local" | "session"): Storage {
+  return kind === "local" ? window.localStorage : window.sessionStorage;
+}
 
 export function IdentityFillPrompt({
   incomplete,
@@ -31,21 +42,44 @@ export function IdentityFillPrompt({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const mode: "identity" | "document" | null = incomplete ? "identity" : documentPrompt ? "document" : null;
-  const storageKey = mode === "document" ? DOC_KEY : KEY;
+  const staffApp = useStaffApp();
+  const { session } = useSession();
+  const slot = staffPromptDismissSlot(mode === "document" ? DOC_KEY : KEY, staffApp, {
+    organizationId: session?.organization?.id,
+    userId: session?.user.id,
+  });
+  const storageKey = slot.key;
+  const storageKind = slot.storage;
 
   useEffect(() => {
     if (!mode) return;
-    let dismissed: string | null = null;
-    try {
-      dismissed = window.sessionStorage.getItem(storageKey);
-    } catch {
-      dismissed = null;
-    }
-    if (dismissed) return;
+    const dismissed = () => {
+      try {
+        return Boolean(storageOf(storageKind).getItem(storageKey));
+      } catch {
+        return false;
+      }
+    };
+    if (dismissed()) return;
     // 스플래시 · 화면 전환이 끝난 뒤에 뜨게 조금 늦춘다.
-    const id = window.setTimeout(() => setOpen(true), 1200);
-    return () => window.clearTimeout(id);
-  }, [mode, storageKey]);
+    const id = window.setTimeout(() => {
+      if (!dismissed()) setOpen(true);
+    }, 1200);
+    if (storageKind !== "local") return () => window.clearTimeout(id);
+    // 새 직원 앱 — 다른 탭(다른 웹 화면)에서 「나중에」를 눌렀으면 이미 떠 있는 것도 내린다.
+    const sync = () => {
+      if (dismissed()) setOpen(false);
+    };
+    window.addEventListener("storage", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("storage", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [mode, storageKey, storageKind]);
 
   if (!mode || !open || pathname?.startsWith("/account")) return null;
 
@@ -56,7 +90,7 @@ export function IdentityFillPrompt({
 
   function later() {
     try {
-      window.sessionStorage.setItem(storageKey, "1");
+      storageOf(storageKind).setItem(storageKey, "1");
     } catch {
       // 저장소를 못 쓰면 화면을 다시 불러올 때 또 뜬다 — 그래도 괜찮다.
     }

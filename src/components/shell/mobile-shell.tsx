@@ -7,6 +7,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { ReactNode, UIEvent } from "react";
 import { Bell, Eye, MessageCircle, Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
+import { useStaffApp, useStaffBadgesSignal, useStaffChromeSignal } from "@/components/native/staff-app-bridge";
+import { postStaffWebMessage } from "@/lib/staff-app";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { mobileDrawerItems, MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
 import { FALLBACK_GLYPH, NAV_GLYPHS } from "@/components/shell/nav-glyphs";
@@ -150,17 +152,26 @@ const LAUNCHER_META: Record<string, { hue: number; icon: ReactNode }> = {
 
 const FALLBACK_ICON = FALLBACK_GLYPH;
 
+/** 메뉴 서랍(과 직원 앱 배지 신호)이 쓰는 배지 — 합친 메뉴 값에, 서랍에서만 쓰는 고객 메시지 · 컴플레인 숫자를 원래 값으로. */
+function withDrawerBadges(badges: Partial<Record<string, number>>, raw: Partial<Record<string, number>>) {
+  return { ...badges, messages: raw.messages, complaints: raw.complaints };
+}
 
 /**
  * 셸 자체 오류 알림(하단 탭 저장 실패, 2026-10-26) — 탭바 위 짧은 알약. 움직임(사라짐 · 밀어서 치우기)은 모바일 토스트 공용
  * `useToastMotion`.
  */
-function ShellErrorToast({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+
+function ShellErrorToast({ text, onDismiss, staffApp }: { text: string; onDismiss: () => void; staffApp: boolean }) {
   // 바깥 띠는 화면 폭 전체라 터치를 통과시키고(pointer-events-none), 움직임 · 밀어서 치우기는 알약에만 건다.
   const ref = useToastMotion<HTMLSpanElement>(onDismiss);
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom,0px))] z-[90] flex justify-center px-6 fold:bottom-6"
+      className={cn(
+        "pointer-events-none fixed inset-x-0 z-[90] flex justify-center px-6",
+        // 직원 앱 안에는 웹 탭 바가 없다 — 화면 바닥 가까이.
+        staffApp ? "bottom-[calc(24px+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(96px+env(safe-area-inset-bottom,0px))] fold:bottom-6",
+      )}
       role="alert"
     >
       <span
@@ -285,6 +296,9 @@ export function MobileShell({
   const [isRefreshPending, startRefreshTransition] = useTransition();
   const router = useRouter();
   const pathname = usePathname();
+  // 새 직원 앱(React Native) 안 — 하단 탭 · 레일 · 사이드바 · 메뉴 서랍은 앱이 그린다. 서버가 UA 로 정해 내려 주므로 첫 그림부터 같다.
+  // 화면 모양에만 쓴다(권한 · 로그인과 무관). docs/product/16-mobile-navigation.md 「직원 앱(React Native) 안 웹 화면」.
+  const staffApp = useStaffApp();
   // 하이드레이션 중이면 true — 서버와 같은 「움직임 없음」으로 첫 그림을 맞춘다(`consumeScreenEntrance` 머리말).
   const hydrating = useSyncExternalStore(noopSubscribe, hydratingOnClient, hydratingOnServer);
   const [entrance] = useState(() => consumeScreenEntrance(pathname, placeholder, hydrating));
@@ -347,6 +361,14 @@ export function MobileShell({
   const title = (session && navigationPageTitle(pathname, session.user.preferredLanguage)) ?? suppliedTitle;
   // 합친 메뉴(0-H)는 품은 화면 중 이 사람에게 보이는 것의 숫자만 더해 한 줄에 보인다.
   const badges = useMemo(() => mergeSectionBadges(rawBadges, session), [rawBadges, session]);
+  // 이 화면이 하단 탭 화면인지 앱에 알린다(로딩 자리 셸도 같은 판정으로 — 앱 탭이 늦게 바뀌지 않게).
+  useStaffChromeSignal(staffApp, hideBottomNav, pathname);
+  // 앱이 그리는 메뉴 · 탭 · 레일의 배지 — 서랍과 같은 값. 로딩 자리 셸 · 세션 없는 동안 · 서버 숫자를 못 받은 셸은 보내지 않는다(빈 값으로 배지를 지우지 않게).
+  useStaffBadgesSignal(
+    staffApp && !placeholder && Boolean(session) && serverBadges !== undefined,
+    `${session?.user.id ?? ""}:${session?.organization?.id ?? ""}`,
+    withDrawerBadges(badges, rawBadges),
+  );
 
   // 큰 제목 관찰 — 화면이 바뀌거나(경로 · 탭 다시 누름) 내용이 늦게 들어와도(스트리밍) 찾을 때까지 몇 번 다시 본다.
   useEffect(() => {
@@ -419,11 +441,16 @@ export function MobileShell({
   }, [sidebarOpen]);
 
   const openSidebar = useCallback(() => {
+    // 직원 앱 안에는 웹 서랍이 없다 — 앱의 네이티브 메뉴를 열라는 신호만 보낸다.
+    if (staffApp) {
+      postStaffWebMessage({ v: 1, type: "open-menu" });
+      return;
+    }
     menuTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     clearSidebarChromeTimer();
     setSidebarChromeLocked(true);
     setSidebarOpen(true);
-  }, [clearSidebarChromeTimer]);
+  }, [clearSidebarChromeTimer, staffApp]);
 
   const closeSidebar = useCallback(() => {
     clearSidebarChromeTimer();
@@ -856,7 +883,7 @@ export function MobileShell({
   const bottomItems = presentMobileNavItems(resolveBottomNavItems(navTabIds), session);
   const menuItems = mobileDrawerItems(session);
   const drawerActive = /^\/mobile\/complaints(?:\/|$)/.test(pathname) ? "complaints" : activeItem;
-  const drawerBadges = { ...badges, messages: rawBadges.messages, complaints: rawBadges.complaints };
+  const drawerBadges = withDrawerBadges(badges, rawBadges);
   // 로그(2026-12-07) — 메뉴 서랍 맨 아래(계정 설정 · 문의 · 버그 신고 위) · 태블릿 사이드바 운영 묶음 뒤. 권한 없으면 빈 목록.
   const pinnedNavItems = presentMobileNavItems([mobileNavActivityLog], session);
   const splitAt = Math.ceil(bottomItems.length / 2);
@@ -925,7 +952,7 @@ export function MobileShell({
     >
 
       {/* 하단 탭 저장 실패 알림 — 셸(당겨서 새로고침으로 transform 이 걸리는 판) 밖에 두어 화면 기준으로 고정한다. */}
-      {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} text={dictionary.common.bottomNavSaveFailed} /> : null}
+      {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} staffApp={staffApp} text={dictionary.common.bottomNavSaveFailed} /> : null}
 
       {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」.
           유라가 안 보이는 스태프도 회사 AI 가 켜져 있으면 메뉴 줄로 여는 채팅은 여기서 붙는다. */}
@@ -1006,6 +1033,7 @@ export function MobileShell({
           wide ? "max-w-none" : "max-w-[430px]",
         )}
       >
+        {staffApp ? null : (
         <aside
           aria-label={dictionary.common.menu}
           // 열려 있을 때만 — 앱(Android) 뒤로가기 버튼이 먼저 메뉴를 닫게 한다(NativeShellBridge, 2026-10-06).
@@ -1048,9 +1076,12 @@ export function MobileShell({
             userSub={[session.organization.name, dictionary.roles[displayRoleOf(session)]].filter(Boolean).join(" · ")}
           />
         </aside>
+        )}
 
-        <div className="reveal-shade" aria-hidden="true" onClick={closeSidebar} />
+        {staffApp ? null : <div className="reveal-shade" aria-hidden="true" onClick={closeSidebar} />}
         <div className="reveal-page flex h-full w-full flex-col fold:flex-row" inert={sidebarOpen || tabSheet !== null}>
+          {/* 직원 앱 안에서는 왼쪽 레일 · 사이드바도 앱이 웹 화면 밖에 그린다 — 넓은 폭의 웹은 본문만 그린다. */}
+          {staffApp ? null : (
           <MobileSideNav
             session={session}
             activeItem={drawerActive}
@@ -1081,6 +1112,7 @@ export function MobileShell({
             userName={session.user.name}
             userRole={dictionary.roles[displayRoleOf(session)]}
           />
+          )}
 
           <div
             className="relative flex h-full w-full flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] fold:min-w-0 fold:flex-1"
@@ -1110,7 +1142,7 @@ export function MobileShell({
               data-shell-top=""
               className={cn(
                 "absolute inset-x-0 top-[env(safe-area-inset-top)] z-30 h-16 overflow-hidden border-0 motion-reduce:transition-none!",
-                // 넓은 화면은 레일 · 사이드바가 메뉴 · 알림 · 내 정보를 맡는다.
+                // 넓은 화면은 레일 · 사이드바가 메뉴 · 알림 · 내 정보를 맡는다(직원 앱 안에서는 앱이 그리는 레일 · 사이드바).
                 "fold:hidden",
                 !topChromeVisible && "pointer-events-none",
               )}
@@ -1144,9 +1176,13 @@ export function MobileShell({
                     <button
                       aria-label={dictionary.common.menu}
                       className="flex size-11 items-center justify-center rounded-[12px] text-foreground transition-colors hover:bg-black/[0.04]"
-                      data-reveal-handle=""
+                      // 끌어서 서랍 열기의 손잡이 — 직원 앱 안에는 서랍이 없어 손잡이도 없다(누르면 앱 메뉴 신호만).
+                      data-reveal-handle={staffApp ? undefined : ""}
+                      // 앱이 레일 · 사이드바를 그리는 폭인데 웹 폭이 폰 배치로 떨어지면(웹 폭 = 기기 폭 − 앱 레일) 메뉴가 두 개가 된다 —
+                      // 앱이 `html[data-staff-app-nav="rail"]` 을 달면 이 단추와 알림 · 내 정보를 숨긴다(globals.css). 화면 제목은 남는다.
+                      data-staff-app-menu={staffApp ? "" : undefined}
                       data-swipe-back="off"
-                      aria-expanded={sidebarOpen}
+                      aria-expanded={staffApp ? undefined : sidebarOpen}
                       onClick={openSidebar}
                       type="button"
                     >
@@ -1156,8 +1192,8 @@ export function MobileShell({
                     </button>
                   </div>
 
-                  {/* 알림 벨 — 상단 바 바로가기, 프로필 왼쪽 */}
-                  <div className="relative z-10 flex items-center gap-1.5">
+                  {/* 알림 벨 — 상단 바 바로가기, 프로필 왼쪽. 앱이 레일을 그리는 동안은 햄버거와 함께 숨는다(앱 레일이 맡음). */}
+                  <div className="relative z-10 flex items-center gap-1.5" data-staff-app-menu={staffApp ? "" : undefined}>
                     <Link
                       aria-label={dictionary.navigation.utility.notifications}
                       className="relative flex size-[38px] items-center justify-center text-[#3a3746] transition-colors hover:text-foreground"
@@ -1197,7 +1233,7 @@ export function MobileShell({
               {session ? <AppBadgeSync /> : null}
               <div
                 data-shell-scroll=""
-                data-tabbar={hideBottomNav || !topChromeVisible ? "hidden" : "shown"}
+                data-tabbar={staffApp || hideBottomNav || !topChromeVisible ? "hidden" : "shown"}
                 className={cn(
                   "h-full overflow-y-auto overscroll-y-contain bg-background px-5 pt-[84px] text-foreground fold:px-7 fold:pt-6",
                   // 가로 이동은 브라우저가 쓰지 않는다 — 화면 스와이프 뒤로가기의 touchmove 를 언제나 막을 수 있게(안쪽 가로 스크롤 영역은 그대로).
@@ -1207,7 +1243,8 @@ export function MobileShell({
                   // 생겨 폭 390px 중 15px 을 먹고 기기처럼 보이지도 않는다.
                   // 같은 파일의 측면 메뉴 스크롤러가 이미 이렇게 하고 있다 — 그쪽에 맞춘다.
                   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                  hideBottomNav ? "pb-8" : "pb-[124px] fold:pb-10",
+                  // 직원 앱 안에는 웹 탭 바가 없다 — 탭 바만큼 비우던 아래 여백을 두지 않는다(아래 안전 영역은 앱 탭이 맡는다).
+                  hideBottomNav ? "pb-8" : staffApp ? "pb-8 fold:pb-10" : "pb-[124px] fold:pb-10",
                 )}
                 onScroll={handleContentScroll}
                 // 넓은 모드(가로 · 폴드) — 본문도 노치 · 카메라 옆 안전 영역만큼 안쪽으로(세로에서는 0 이라 그대로).
@@ -1246,7 +1283,7 @@ export function MobileShell({
               </div>
             </div>
 
-            {hideBottomNav ? null : (
+            {staffApp || hideBottomNav ? null : (
               <nav
                 aria-label={dictionary.common.tabBarLabel}
                 className={cn(

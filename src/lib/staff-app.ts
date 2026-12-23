@@ -1,0 +1,216 @@
+/**
+ * 직원 앱(React Native) 안 웹 화면 — 웹이 앱에 신호를 보내는 한 곳. **순수하다**(React 없음).
+ *
+ * 도메인 계약: docs/product/16-mobile-navigation.md 「직원 앱(React Native) 안 웹 화면」 · 신호 모양은
+ * `src/lib/app-api/contract/web-bridge.ts`.
+ *
+ * 앱 표시(UA `FoldyStaff/x.y.z`)는 화면 모양에만 쓴다 — 권한 · 로그인 판정에 쓰지 않는다. 지금 Capacitor 앱(`StayOpsApp`)과는
+ * 다른 앱이라 `src/lib/native-app.ts` 의 판정과 섞지 않는다.
+ */
+import { isStaffAppUserAgent, type StaffWebMessage } from "@/lib/app-api/contract/web-bridge";
+
+export { isStaffAppUserAgent };
+
+/** 서버가 첫 그림 전에 `<html>` 에 다는 표시 — CSS(`globals.css`)와 화면이 같은 값을 본다. */
+export const STAFF_APP_HTML_ATTR = "data-staff-app";
+
+/**
+ * 앱이 `<html>` 에 다는 표시 — 앱이 왼쪽 레일 · 사이드바를 그리는 동안 `data-staff-app-nav="rail"`, 아니면 없음.
+ * 웹 폭은 기기 폭에서 앱 레일을 뺀 값이라 웹의 `fold:` 기준이 앱과 어긋날 수 있다(기기 640 → 웹 562 = 폰 배치). 그때 웹 머리줄의
+ * 햄버거 · 알림 · 내 정보가 앱 레일과 겹치지 않게 CSS(`globals.css`)가 이 표시로 숨긴다. 표시가 없으면 그대로 보인다(햄버거는 눌러도 앱 메뉴).
+ */
+export const STAFF_APP_NAV_ATTR = "data-staff-app-nav";
+
+type BridgeWindow = {
+  ReactNativeWebView?: { postMessage?: (data: string) => void };
+  self?: unknown;
+  top?: unknown;
+  document?: { documentElement?: { hasAttribute?: (name: string) => boolean } };
+};
+
+/** 맨 위 창인가 — 2분할 오른쪽 칸 · 미리보기(iframe) 안에서는 신호를 보내지 않는다(칸의 상세 화면이 목록 화면의 탭을 끄지 않게). */
+function isTopFrame(win: BridgeWindow): boolean {
+  try {
+    if (win.self !== win.top) return false;
+  } catch {
+    return false;
+  }
+  return !win.document?.documentElement?.hasAttribute?.("data-pane");
+}
+
+/** 신호를 받을 앱이 있고 맨 위 창인가 — 관찰을 붙이기 전에 본다(브라우저에서 UA 만 꾸민 경우 아무것도 돌지 않게). */
+export function canPostStaffWebMessage(win?: BridgeWindow): boolean {
+  const target = win ?? (typeof window === "undefined" ? undefined : (window as unknown as BridgeWindow));
+  return Boolean(target && typeof target.ReactNativeWebView?.postMessage === "function" && isTopFrame(target));
+}
+
+/**
+ * 앱에 신호 하나를 보낸다. 받을 앱(`window.ReactNativeWebView`)이 없으면 — 브라우저 · PWA · 지금 Capacitor 앱 — 조용히 건너뛴다.
+ * 보냈으면 true.
+ */
+export function postStaffWebMessage(message: StaffWebMessage, win?: BridgeWindow): boolean {
+  const target = win ?? (typeof window === "undefined" ? undefined : (window as unknown as BridgeWindow));
+  const bridge = target?.ReactNativeWebView;
+  if (!target || !bridge || typeof bridge.postMessage !== "function") return false;
+  if (!isTopFrame(target)) return false;
+  try {
+    bridge.postMessage(JSON.stringify(message));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 지금 화면이 하단 탭을 보여 주는 화면인가 — 셸의 `hideBottomNav` 와 같은 판정을 그대로 뒤집는다. */
+export function staffChromeMessage(hideBottomNav: boolean): StaffWebMessage {
+  return { v: 1, type: "chrome", tabBar: !hideBottomNav };
+}
+
+const BADGE_ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+const MAX_BADGE_ITEMS = 60;
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * 셸이 가진 배지(서랍과 같은 값)를 앱에 보낼 모양으로 — 건수만. 0 이상 정수가 아닌 값 · 이상한 키는 뺀다.
+ * `notifications` 는 따로 싣고, 키를 정렬해 같은 값이면 같은 글이 되게 한다(바뀔 때만 보내려고).
+ */
+export function staffBadgesMessage(badges: Partial<Record<string, unknown>>): StaffWebMessage {
+  const items: Record<string, number> = {};
+  const ids = Object.keys(badges)
+    .filter((id) => id !== "notifications" && id !== "__proto__" && BADGE_ID_RE.test(id) && isCount(badges[id]))
+    .sort()
+    .slice(0, MAX_BADGE_ITEMS);
+  for (const id of ids) items[id] = badges[id] as number;
+  return { v: 1, type: "badges", notifications: isCount(badges.notifications) ? badges.notifications : 0, items };
+}
+
+/** 마지막으로 앱에 보낸 배지(누구 것 + 값) — 화면을 옮겨 셸이 새로 붙어도 같은 값은 다시 보내지 않는다(문서를 새로 읽으면 비워진다). */
+let lastBadgesKey: string | null = null;
+
+/**
+ * 배지를 앱에 보낸다 — 처음 한 번, 값이 바뀔 때, 사람 · 회사가 바뀔 때만. `identity`(사용자 + 회사)는 「같은 값인가」를 가리는 데만
+ * 쓰고 신호에는 싣지 않는다. 보냈으면 true.
+ */
+export function sendStaffBadges(identity: string, badges: Partial<Record<string, unknown>>, win?: BridgeWindow): boolean {
+  const message = staffBadgesMessage(badges);
+  const key = `${identity}\n${JSON.stringify(message)}`;
+  if (key === lastBadgesKey) return false;
+  if (!postStaffWebMessage(message, win)) return false;
+  lastBadgesKey = key;
+  return true;
+}
+
+/** 2분할 오른쪽 칸(같은 출처 iframe) 안 문서가 「내 안에 시트 · 창이 열려 있다」를 맨 위 창에 넘기는 표시 — 칸의 `<iframe>` 요소에 단다. */
+export const STAFF_APP_PANE_MODAL_ATTR = "data-staff-pane-modal";
+
+/** 웹 시트 · 확인 창 · 전체 화면 창의 표식 — 스와이프 뒤로가기(`swipe-back/controller.ts`)와 같은 표식이다. */
+export const STAFF_APP_OVERLAY_SELECTOR =
+  '[aria-modal="true"], [role="dialog"], [role="alertdialog"], [data-native-back-overlay], dialog[open], iframe[data-staff-pane-modal="open"]';
+
+/** 닫힌 채 DOM 에 남은 것 · 지금 화면 것이 아닌 것 — 이 안에 있으면 열린 것으로 세지 않는다. */
+const CLOSED_ANCESTOR_SELECTOR = '[data-swipe-back-underlay], [inert], [hidden], [aria-hidden="true"]';
+
+type OverlayElement = {
+  closest: (selector: string) => unknown;
+  getBoundingClientRect: () => { bottom: number; height: number; left: number; right: number; top: number; width: number };
+};
+type OverlayStyle = { display?: string; opacity?: string; visibility?: string };
+export type StaffOverlayView = {
+  elements: Iterable<OverlayElement>;
+  height: number;
+  styleOf: (element: OverlayElement) => OverlayStyle;
+  width: number;
+};
+
+/**
+ * 열린 시트 · 창이 하나라도 있는가 — 판정은 여기 한 곳. 표식이 있어도 닫힌 것(숨김 · inert · 투명 · 화면 밖으로 밀어 둔 패널)은 세지 않는다.
+ */
+export function hasOpenStaffOverlay(view: StaffOverlayView): boolean {
+  for (const element of view.elements) {
+    if (element.closest(CLOSED_ANCESTOR_SELECTOR)) continue;
+    const style = view.styleOf(element);
+    if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity ?? "1") === 0) continue;
+    const r = element.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.width && r.top < view.height) return true;
+  }
+  return false;
+}
+
+type PaneWindow = BridgeWindow & {
+  frameElement?: { removeAttribute: (name: string) => void; setAttribute: (name: string, value: string) => void } | null;
+  parent?: unknown;
+};
+
+/**
+ * 이 문서가 `modal` 판정에서 맡는 자리 — `top` 은 앱에 직접 보내고, `pane` 은 2분할 칸 안 문서라 열림 여부만 바깥 창에 넘긴다
+ * (`reportStaffPaneModal`). 받을 앱이 없거나(브라우저 · PWA · 지금 Capacitor 앱) 다른 출처 틀 안이면 null — 관찰을 붙이지 않는다.
+ */
+export function staffModalRole(win?: PaneWindow): "top" | "pane" | null {
+  const target = win ?? (typeof window === "undefined" ? undefined : (window as unknown as PaneWindow));
+  if (!target) return null;
+  if (canPostStaffWebMessage(target)) return "top";
+  try {
+    if (target.self === target.top || !target.frameElement) return null;
+    // 한 겹 칸만 — 바로 바깥이 앱과 이어진 맨 위 창일 때.
+    const parent = target.parent as BridgeWindow | undefined;
+    return parent && parent === target.top && canPostStaffWebMessage(parent) ? "pane" : null;
+  } catch {
+    return null; // 다른 출처
+  }
+}
+
+/** 칸 안 문서 → 바깥 창: 내 `<iframe>` 요소에 표시를 달거나 뗀다. 바깥 창의 관찰이 이 표시를 다른 시트와 똑같이 센다. */
+export function reportStaffPaneModal(open: boolean, win?: PaneWindow): boolean {
+  const target = win ?? (typeof window === "undefined" ? undefined : (window as unknown as PaneWindow));
+  try {
+    const frame = target?.frameElement;
+    if (!frame) return false;
+    if (open) frame.setAttribute(STAFF_APP_PANE_MODAL_ATTR, "open");
+    else frame.removeAttribute(STAFF_APP_PANE_MODAL_ATTR);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 지금 문서가 새 직원 앱 안인가(클라이언트 · React 밖에서도) — 기기 UA 로 본다. 서비스 워커가 내준 옛 HTML 에는 `<html data-staff-app>`
+ * 이 없을 수 있어 표시가 아니라 UA 다. 화면 동작에만 쓴다(권한 · 로그인 판정 금지).
+ */
+export function isStaffAppClient(nav?: { userAgent?: string }): boolean {
+  const target = nav ?? (typeof navigator === "undefined" ? undefined : navigator);
+  return isStaffAppUserAgent(target?.userAgent ?? "");
+}
+
+/**
+ * 「나중에」 같은 안내 닫음을 어디에 적을지. 브라우저 · PWA · 지금 앱은 전과 같이 켜 둔 동안만(sessionStorage, 원래 키).
+ * 새 직원 앱은 탭마다 웹 화면이 따로라 sessionStorage 가 나뉜다 → 함께 쓰는 localStorage 에, 사람 + 회사를 붙인 키로 적는다
+ * (사람 · 회사가 바뀌면 다시 뜬다. 앱은 로그아웃 · 회사 바꾸기 때 웹 저장소를 지운다).
+ */
+export function staffPromptDismissSlot(
+  baseKey: string,
+  staffApp: boolean,
+  identity: { organizationId?: string | null; userId?: string | null },
+): { key: string; storage: "local" | "session" } {
+  if (!staffApp || !identity.userId) return { key: baseKey, storage: "session" };
+  return { key: `${baseKey}:${identity.userId}:${identity.organizationId ?? ""}`, storage: "local" };
+}
+
+let lastModalOpen: boolean | null = null;
+
+/** 「웹 시트 · 창이 열려 있다 / 다 닫혔다」를 앱에 보낸다 — 바뀔 때만. `force` 는 문서를 새로 읽었을 때처럼 앱이 가진 값을 믿을 수 없을 때. */
+export function sendStaffModal(open: boolean, options?: { force?: boolean; win?: BridgeWindow }): boolean {
+  if (!options?.force && open === lastModalOpen) return false;
+  if (!postStaffWebMessage({ v: 1, type: "modal", open }, options?.win)) return false;
+  lastModalOpen = open;
+  return true;
+}
+
+/** 시험 전용 — 모듈이 기억하는 「마지막으로 보낸 값」을 비운다. */
+export function resetStaffSignalMemoryForTest() {
+  lastBadgesKey = null;
+  lastModalOpen = null;
+}

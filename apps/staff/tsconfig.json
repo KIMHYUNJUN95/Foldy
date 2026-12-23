@@ -4,5 +4,16 @@
     "strict": true,
     "allowImportingTsExtensions": true
   },
-  "exclude": ["node_modules", "src/pilot/__tests__", "eslint.config.js", "ios", "android", "dist", ".expo"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "src/**/__tests__",
+    "eslint.config.js",
+    "ios",
+    "android",
+    "dist"
+  ]
 }

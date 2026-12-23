@@ -3,6 +3,10 @@
  * .gm-mthread / .gm-composer--phone 규칙)과 같은 값을 쓴다.
  * 순수 파일(react-native import 없음) — node --test 에서 그대로 읽는다.
  */
+import { MAX_FONT_SCALE } from '../ui/tokens';
+
+export { MAX_FONT_SCALE };
+
 export const colors = {
   background: '#ffffff',
   ink: '#16141f',
@@ -21,7 +25,6 @@ export const colors = {
   measureGreen: '#00c800',
 } as const;
 
-export const MAX_FONT_SCALE = 1.35;
 
 export const layout = {
   foldMinWidth: 600,

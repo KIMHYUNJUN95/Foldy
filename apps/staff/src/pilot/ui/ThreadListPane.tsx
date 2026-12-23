@@ -5,7 +5,7 @@ import type { FakeThreadSummary } from '../data/fakeThread';
 import { fill, type Dictionary } from '../i18n/dictionary';
 import { colors, layout } from '../theme';
 
-import { AppText } from './AppText';
+import { AppText } from '../../ui/AppText';
 
 type Props = {
   t: Dictionary;

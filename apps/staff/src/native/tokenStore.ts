@@ -1,0 +1,27 @@
+// 토큰 보관 자리 — expo-secure-store 에만(iOS 키체인 · Android 키스토어). 다른 저장소 · 로그 · 오류 글에 남기지 않는다.
+// 무엇을 언제 쓰고 지울지는 core/vault.ts 가 정한다. 여기서는 오류를 삼키지 않는다 — 「못 읽음」과 「없음」은 다르다.
+import * as SecureStore from 'expo-secure-store';
+
+import type { VaultStorage } from '../core/vault';
+import { webData } from './webData';
+
+const SESSION_KEY = 'foldy.session';
+const LOCALE_KEY = 'foldy.locale';
+
+const OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
+
+export const sessionStorage: VaultStorage = {
+  get: () => SecureStore.getItemAsync(SESSION_KEY, OPTIONS),
+  set: (value) => SecureStore.setItemAsync(SESSION_KEY, value, OPTIONS),
+  remove: () => SecureStore.deleteItemAsync(SESSION_KEY, OPTIONS),
+  isFirstRun: () => webData.isFirstRun(),
+  setFirstRunDone: (done) => webData.setFirstRunDone(done),
+};
+
+/** 고른 언어 — 로그인과 상관없이 남는다. 못 읽으면 기기 언어를 쓴다. */
+export const localeStore = {
+  load: () => SecureStore.getItemAsync(LOCALE_KEY, OPTIONS).catch(() => null),
+  save: (value: string) => SecureStore.setItemAsync(LOCALE_KEY, value, OPTIONS).catch(() => undefined),
+};

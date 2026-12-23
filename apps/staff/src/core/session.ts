@@ -1,0 +1,359 @@
+// 세션 흐름 — 켜기 · 로그인 · 넘기기 · `/me` · 회사 바꾸기 · 로그아웃을 한 곳에서 정한다. 순수 로직(React · 네이티브 없음).
+// 지키는 것: ① 앞 사람의 웹 쿠키 · 저장소를 지운 뒤에만 새 사람이 들어간다 ② 늦게 온 결과는 epoch 가 다르면 버린다
+// ③ 누구 · 어느 회사인지 확신할 수 없으면 웹 화면을 열지 않는다 ④ 저장소 오류는 「로그인 안 함」이 아니다.
+import type { Api, ApiResult } from './api';
+import type { ConfigIssue } from './config';
+import { encodeAppWebSessionHeader, type AppMeSuccess } from './contract';
+import { handoffStep, type HandoffEvent, type HandoffStage } from './handoff';
+import { loginOutcome, meOutcome, type BlockReason, type LoginOutcome } from './login';
+import type { RefreshOutcome } from './refresh';
+import type { Vault } from './vault';
+
+export type Phase =
+  | { kind: 'booting' }
+  | { kind: 'config-error'; issues: ConfigIssue[] }
+  /** 이 기기에 저장된 로그인을 읽지 못했다 — 다시 시도하거나, 지우고 다시 로그인. */
+  | { kind: 'storage-error' }
+  | { kind: 'signed-out'; ended: boolean }
+  | { kind: 'loading' }
+  /** 프로필 · 회사 참여가 남았다 — 앱 안 웹 화면에서 이어 한다. */
+  | { kind: 'onboarding' }
+  | { kind: 'ready'; me: AppMeSuccess }
+  | { kind: 'blocked'; reason: BlockReason }
+  | { kind: 'maintenance' }
+  | { kind: 'unreachable' };
+
+export type SessionState = {
+  phase: Phase;
+  /** 사람 · 회사가 바뀔 때마다 오른다 — 웹 화면을 새로 만든다. */
+  epoch: number;
+  webStage: HandoffStage;
+  handoffAttempt: number;
+  switching: boolean;
+};
+
+export const INITIAL_SESSION: SessionState = {
+  phase: { kind: 'booting' },
+  epoch: 0,
+  webStage: 'checking',
+  handoffAttempt: 0,
+  switching: false,
+};
+
+export type HandoffTicket = { kind: 'ok'; header: string } | { kind: 'rejected' } | { kind: 'unreachable' };
+
+export type SwitchResult = 'ok' | 'failed' | 'unavailable';
+
+export type SessionLimits = {
+  /** 지우기 한 번. 넘기면 지우지 못한 것으로 본다. */
+  wipeMs: number;
+  /** 로그아웃 때 서버 쪽(웹 세션 + 앱 세션) 전부. 기기 지우기는 이 뒤에 꼭 한다. */
+  closeMs: number;
+  /** 그 안에서 웹 로그아웃이 쓸 수 있는 몫 — 앱 세션을 닫을 시간이 남게. */
+  webCloseMs: number;
+};
+
+export type SessionDeps = {
+  origin: string;
+  vault: Vault;
+  api: Api;
+  /** 웹 화면용 토큰이 곧 끝나면 갱신한다. */
+  ensureWebFresh: () => Promise<RefreshOutcome>;
+  wipe: {
+    /** 웹 쿠키 · 저장소 · 캐시 · 서비스 워커를 모두 지운다. */
+    everything: () => Promise<void>;
+    /** 로그인 쿠키만 남기고 저장소 · 캐시를 지운다. */
+    storage: () => Promise<void>;
+  };
+  now: () => number;
+  /** 시험에서만 줄인다. */
+  limits?: SessionLimits;
+  onLanguage: (language: unknown) => void;
+  onChange: (state: SessionState) => void;
+};
+
+const ME_REFRESH_GAP_MS = 60_000;
+const LIMITS: SessionLimits = { wipeMs: 8_000, closeMs: 6_000, webCloseMs: 3_000 };
+
+/** `ms` 안에 끝나면 true. 실패하거나 넘기면 false — 넘긴 일은 기다리지 않을 뿐 멈추지는 못한다. */
+function within(work: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    work.then(
+      () => done(true),
+      () => done(false),
+    );
+  });
+}
+
+/** 실시간 구독 끊기 자리 — 네이티브 화면이 생기는 R2-3 에서 채운다. 회사 바꾸기 · 로그아웃이 가장 먼저 부른다. */
+function unsubscribeRealtime(): void {}
+
+export function createSessionController(deps: SessionDeps) {
+  const limits = deps.limits ?? LIMITS;
+  let state = INITIAL_SESSION;
+  let lastMeAt = 0;
+  let controllers = new Set<AbortController>();
+  /** 끝내는 중 — 앱이 시작한 로그아웃과 웹 화면이 알린 로그아웃이 겹쳐도 한 번만 닫는다. */
+  let ending: Promise<void> | null = null;
+  /** 지우기는 겹치지 않게 한 줄로. */
+  let wiping: Promise<unknown> = Promise.resolve();
+
+  function set(patch: Partial<SessionState>) {
+    state = { ...state, ...patch };
+    deps.onChange(state);
+  }
+  const show = (phase: Phase) => set({ phase });
+
+  /** 그 사이 사람 · 회사가 바뀌었거나 끝내는 중이면 false — 늦은 결과로 화면을 되살리지 않는다. */
+  const alive = (epoch: number) => epoch === state.epoch && !ending;
+
+  /**
+   * 지우기 한 번. 답이 없으면 실패로 보고 줄을 놓아준다 — 다음 시도는 새로 지운다. 넘긴 지우기가 뒤늦게 이어져
+   * 다음 사람의 쿠키를 건드리지 않는 것은 네이티브 모듈이 지킨다(새 지우기가 시작되면 앞의 것은 거기서 멈춘다).
+   */
+  function wipe(kind: 'everything' | 'storage'): Promise<boolean> {
+    const next = wiping.then(() => within(Promise.resolve().then(deps.wipe[kind]), limits.wipeMs));
+    wiping = next;
+    return next;
+  }
+
+  function abortAll() {
+    for (const controller of controllers) controller.abort();
+    controllers = new Set();
+  }
+
+  async function readMe(): Promise<ApiResult<unknown>> {
+    const controller = new AbortController();
+    controllers.add(controller);
+    try {
+      return await deps.api({ method: 'GET', path: 'me', signal: controller.signal });
+    } finally {
+      controllers.delete(controller);
+    }
+  }
+
+  /** 기기에서 지운다 — 요청 끊기 → 토큰 → 화면 내리기 → 웹 쿠키 · 저장소. 서버 연결과 상관없이 끝난다. */
+  async function clearDevice(ended: boolean): Promise<void> {
+    unsubscribeRealtime();
+    abortAll();
+    const cleared = deps.vault.clear();
+    // 웹 화면이 살아 있으면 지운 쿠키를 다시 쓸 수 있다 — 먼저 화면을 내린다.
+    set({ epoch: state.epoch + 1, webStage: 'checking', switching: false, phase: { kind: 'signed-out', ended } });
+    await cleared;
+    // 실패해도 다음 로그인이 들어가기 전에 다시 지운다(그때도 못 지우면 들어가지 않는다).
+    await wipe('everything');
+  }
+
+  /** 설계 §4-4: ① 웹 세션 ② 앱 세션. 웹에 아직 넘기지 않았으면 그 토큰도 앱 세션과 같이 닫는다. */
+  async function closeOnServer(signal: AbortSignal, webSignOut?: () => Promise<void>): Promise<void> {
+    const web = deps.vault.record()?.web;
+    if (webSignOut && state.webStage === 'entered') await within(Promise.resolve().then(webSignOut), limits.webCloseMs);
+    else show({ kind: 'loading' });
+    const webAccessToken = web?.state === 'pending' ? web.tokens.accessToken : null;
+    for (let left = 2; left > 0 && deps.vault.record() && !signal.aborted; left -= 1) {
+      const result = await deps.api({ method: 'POST', path: 'auth/logout', body: { webAccessToken }, signal });
+      if (result.kind !== 'error' || result.errorKey !== 'unavailable') return;
+    }
+  }
+
+  function end(ended: boolean, webSignOut?: () => Promise<void>): Promise<void> {
+    ending ??= (async () => {
+      const controller = new AbortController();
+      try {
+        // 서버에서 닫지 못해도(오프라인 · 시간 넘김) 기기 것은 지운다.
+        await within(closeOnServer(controller.signal, webSignOut), limits.closeMs);
+      } finally {
+        controller.abort();
+        await clearDevice(ended);
+      }
+    })().finally(() => {
+      ending = null;
+    });
+    return ending;
+  }
+
+  /**
+   * 회사가 바뀌었다 — 옛 회사의 화면을 내리고 웹 저장소 · 캐시를 비운다(로그인 쿠키는 남긴다).
+   * 비우지 못하면 새 회사 화면에 옛 회사 자료가 보일 수 있다 — 열지 않고 모두 지운 뒤 다시 로그인. 이어 가도 되면 true.
+   */
+  async function leaveOrganization(): Promise<boolean> {
+    unsubscribeRealtime();
+    abortAll();
+    const epoch = state.epoch + 1;
+    set({ epoch, phase: { kind: 'loading' } });
+    const wiped = await wipe('storage');
+    if (!alive(epoch)) return false;
+    if (!wiped) await end(true);
+    return wiped;
+  }
+
+  async function applyMe(result: ApiResult<unknown>, silent: boolean): Promise<void> {
+    if (result.kind === 'aborted') return;
+    const outcome = meOutcome(result);
+    switch (outcome.kind) {
+      case 'ready': {
+        const record = deps.vault.record();
+        const { me } = outcome;
+        if (!record || record.userId !== me.user.id) return end(true);
+        if (record.orgId && record.orgId !== me.organization.id) {
+          if (!(await leaveOrganization())) return;
+        }
+        const { epoch } = state;
+        lastMeAt = deps.now();
+        await deps.vault.setOrganization(me.organization.id);
+        await deps.vault.flush();
+        if (!alive(epoch)) return;
+        deps.onLanguage(me.user.language);
+        return show({ kind: 'ready', me });
+      }
+      case 'onboarding':
+        return show({ kind: 'onboarding' });
+      case 'blocked':
+        return show({ kind: 'blocked', reason: outcome.reason });
+      case 'signed-out':
+        return end(true);
+      case 'maintenance':
+      case 'unreachable':
+        if (!silent) show({ kind: outcome.kind });
+    }
+  }
+
+  async function loadMe(silent: boolean): Promise<void> {
+    const epoch = state.epoch;
+    const result = await readMe();
+    if (!alive(epoch)) return;
+    await applyMe(result, silent);
+  }
+
+  async function boot(): Promise<void> {
+    show({ kind: 'booting' });
+    const opened = await deps.vault.open();
+    if (opened.kind === 'error') return show({ kind: 'storage-error' });
+    if (opened.kind === 'invalid') return clearDevice(true);
+    if (opened.kind === 'none') {
+      if (opened.firstRun) await wipe('everything');
+      return show({ kind: 'signed-out', ended: false });
+    }
+    set({ webStage: deps.vault.record()?.web.state === 'entered' ? 'entered' : 'checking', phase: { kind: 'loading' } });
+    await loadMe(false);
+  }
+
+  return {
+    state: () => state,
+    boot,
+
+    async signIn(email: string, password: string, captchaToken: string | null): Promise<LoginOutcome> {
+      await ending;
+      const outcome = loginOutcome(
+        await deps.api({ method: 'POST', path: 'auth/login', body: { email, password, captchaToken }, anonymous: true }),
+      );
+      if (outcome.kind !== 'signed-in') return outcome;
+      const { login } = outcome;
+      // 앞 사람의 쿠키 · 저장소가 남아 있을 수 있으면 들어가지 않는다.
+      if (!(await wipe('everything')) || !(await deps.vault.begin(login))) {
+        void deps.api({
+          method: 'POST',
+          path: 'auth/logout',
+          token: login.app.accessToken,
+          body: { webAccessToken: login.web.accessToken },
+        });
+        return { kind: 'message', message: { key: 'storage' } };
+      }
+      set({
+        epoch: state.epoch + 1,
+        webStage: 'checking',
+        phase: { kind: login.status === 'ready' ? 'loading' : 'onboarding' },
+      });
+      if (login.status === 'ready') await loadMe(false);
+      return outcome;
+    },
+
+    /** `webSignOut` — 열려 있는 웹 화면에서 로그아웃 주소를 부르는 일(셸이 넘긴다). 없거나 실패해도 기기 것은 지운다. */
+    logout: (webSignOut?: () => Promise<void>) => end(false, webSignOut),
+
+    async switchOrganization(organizationId: string): Promise<SwitchResult> {
+      if (state.switching || ending) return 'failed';
+      set({ switching: true });
+      unsubscribeRealtime();
+      abortAll();
+      const epoch = state.epoch;
+      const moved = async (): Promise<SwitchResult> => {
+        if (!(await leaveOrganization())) return 'failed';
+        // 저장소는 이미 비웠다 — `/me` 가 같은 회사를 말하면 다시 비우지 않는다.
+        await deps.vault.setOrganization(organizationId);
+        await loadMe(false);
+        return 'ok';
+      };
+      try {
+        const result = await deps.api({ method: 'POST', path: 'organization', body: { organizationId } });
+        if (!alive(epoch)) return 'failed';
+        if (result.kind === 'ok') return await moved();
+        if (result.kind === 'error') {
+          if (result.errorKey === 'unauthorized') {
+            await end(true);
+            return 'failed';
+          }
+          if (result.errorKey === 'forbidden' || result.errorKey === 'not_found') return 'unavailable';
+        }
+        // 응답을 잃었다 — 바뀌었는지 모른다. `/me` 가 말하는 실제 회사로 맞춘다.
+        const me = await readMe();
+        if (!alive(epoch)) return 'failed';
+        const actual = meOutcome(me);
+        await applyMe(me, false);
+        return actual.kind === 'ready' && actual.me.organization.id === organizationId ? 'ok' : 'failed';
+      } finally {
+        if (state.switching) set({ switching: false });
+      }
+    },
+
+    async reload(): Promise<void> {
+      if (state.phase.kind === 'storage-error') return boot();
+      show({ kind: 'loading' });
+      await loadMe(false);
+    },
+
+    /** 메뉴 · 탭 · 최소 판 · 정지 여부를 다시 읽는다. 연결이 안 되면 지금 화면을 그대로 둔다. */
+    refreshQuietly: () => loadMe(true),
+
+    /** 앱으로 돌아왔다. */
+    async resumed(): Promise<void> {
+      if (state.phase.kind !== 'ready' || state.switching || deps.now() - lastMeAt < ME_REFRESH_GAP_MS) return;
+      lastMeAt = deps.now();
+      await loadMe(true);
+    },
+
+    async prepareHandoff(): Promise<HandoffTicket> {
+      const fresh = await deps.ensureWebFresh();
+      if (fresh === 'rejected') return { kind: 'rejected' };
+      if (fresh === 'network') return { kind: 'unreachable' };
+      const web = deps.vault.record()?.web;
+      return web?.state === 'pending' ? { kind: 'ok', header: encodeAppWebSessionHeader(web.tokens) } : { kind: 'rejected' };
+    },
+
+    webEvent(event: HandoffEvent): void {
+      if (ending || !deps.vault.record()) return;
+      const before = state.webStage;
+      const next = handoffStep(before, event, deps.origin);
+      if (next.stage !== before) set({ webStage: next.stage });
+      if (next.effect === 'entered') void deps.vault.markEntered();
+      else if (next.effect === 'logout') void end(false);
+      else if (next.stage === 'rejected' && before !== 'rejected') void end(true);
+    },
+
+    retryHandoff(): void {
+      set({ webStage: 'checking', handoffAttempt: state.handoffAttempt + 1 });
+    },
+
+    /** 끝내는 중이면 끝날 때까지. */
+    settled: async () => {
+      await ending;
+    },
+  };
+}
+
+export type SessionController = ReturnType<typeof createSessionController>;

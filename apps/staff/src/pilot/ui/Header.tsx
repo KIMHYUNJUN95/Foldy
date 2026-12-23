@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { LOCALES, LOCALE_SHORT, type Dictionary, type Locale } from '../i18n/dictionary';
 import { colors, layout } from '../theme';
 
-import { AppText } from './AppText';
+import { AppText } from '../../ui/AppText';
 
 type Props = {
   t: Dictionary;

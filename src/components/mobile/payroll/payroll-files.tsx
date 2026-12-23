@@ -14,6 +14,7 @@ import { downloadAdminWorkbook } from "@/components/admin/shared/admin-format";
 import type { AdminReportExportResult, AdminWorkbookExportResult } from "@/lib/admin-export-result";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
+import { isStaffAppClient } from "@/lib/staff-app";
 import type { PrepRow } from "@/lib/payroll-prep";
 import type { PayrollPrepCopy } from "@/lib/payroll-prep-i18n";
 import { fillCopy } from "@/lib/payroll-settings-i18n";
@@ -22,6 +23,8 @@ import type { PayrollToastState } from "./payroll-toast";
 /**
  * 모바일 급여 준비 — 출력 파일(P4). 급여 파일 · 세무사용, 각각 Excel + PDF(PC 와 같은 서버 액션). docs/product/39 §6.
  * Excel 은 바로 내려받고, PDF 는 새 탭에 인쇄 화면을 연다(팝업 차단을 피하려고 누른 순간 탭부터 연다).
+ * **새 직원 앱(React Native 웹 화면) 안:** 앱이 내려받기 · 빈 새 창을 막고 자기 안내 창을 띄운다(apps/staff/README.md). 그래서 여기서는
+ * 「저장됨」 · 「열었어요」 · 「팝업이 막혔어요」를 띄우지 않는다 — 거짓 성공도, 겹친 안내도 없다. PDF 는 서버 호출도 하지 않는다.
  * 「명세서만 뽑기」 — 사람을 골라 그 사람들 명세서만(§6-3). 폰은 아래 시트, 태블릿은 가운데 카드(BottomSheet 기본).
  */
 type Toast = (next: Omit<PayrollToastState, "id">) => void;
@@ -284,6 +287,8 @@ export function XlsButton({
             return;
           }
           downloadAdminWorkbook(res.base64, res.filename);
+          // 새 직원 앱은 내려받기를 가로채 자기 안내를 띄운다 — 저장되지 않았으니 「저장됨」을 말하지 않는다.
+          if (isStaffAppClient()) return;
           haptic("light");
           showToast({ kind: "done", text: fillCopy(copy.fileSaved, { name: res.filename }) });
         })
@@ -319,6 +324,8 @@ export function PdfButton({
       aria-busy={pending}
       onClick={() => {
         const win = window.open("", "_blank");
+        // 새 직원 앱은 빈 새 창을 막고 자기 안내를 띄운다 — 「팝업이 막혔어요」를 겹쳐 띄우지 않고, 쓸 곳 없는 서버 호출도 하지 않는다.
+        if (!win && isStaffAppClient()) return;
         start(async () => {
           const res = await run().catch(() => ({ ok: false as const, reason: "error" as const }));
           if (!res.ok) {

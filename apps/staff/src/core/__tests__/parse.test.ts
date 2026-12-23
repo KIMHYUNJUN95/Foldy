@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { meOutcome, loginOutcome } from '../login.ts';
+import { parseLogin, parseMe } from '../parse.ts';
+import { jwt, meOf, tokens } from './helpers.ts';
+
+const login = (over: Record<string, unknown> = {}) => ({
+  ok: true, status: 'ready', app: tokens('a', 'app'), web: tokens('a', 'web'), webPath: '/mobile', ...over,
+});
+
+test('/me — 모르는 새 필드는 무시하고, 빠진 목록은 빈 목록으로', () => {
+  assert.equal(parseMe({ ...meOf('a', 'org'), futureField: { x: 1 } })?.organization.id, 'org');
+  const bare = parseMe({ ok: true, user: { id: 'a' }, organization: { id: 'o', name: 'O' } });
+  assert.deepEqual(bare?.switchableOrganizations, []);
+  assert.deepEqual(bare?.menu, { main: [], ops: [], pinned: [], tabCandidates: [] });
+  assert.equal(bare?.user.name, '');
+  const odd = parseMe({ ...meOf('a', 'o'), switchableOrganizations: [null, { id: 1 }, { id: 'x', name: 'X', tier: 'boss' }] });
+  assert.deepEqual(odd?.switchableOrganizations, [{ id: 'x', name: 'X', tier: null }]);
+});
+
+test('/me — 누구 · 어느 회사인지 모르면 죽지 않고 다시 시도 화면', () => {
+  for (const bad of [null, [], 'x', {}, { ok: true }, { ok: true, user: {}, organization: {} }, { ok: true, user: { id: 'a' }, organization: null }]) {
+    assert.equal(parseMe(bad), null);
+    assert.deepEqual(meOutcome({ kind: 'ok', data: bad }), { kind: 'unreachable' });
+  }
+});
+
+test('로그인 응답 — 앱 · 웹 토큰이 같은 사람 것이어야 한다', () => {
+  assert.equal(parseLogin(login())?.userId, 'a');
+  assert.equal(parseLogin(login({ web: tokens('b') })), null);
+  assert.equal(parseLogin(login({ status: 'surprise' })), null);
+  assert.equal(parseLogin(login({ app: { accessToken: 'not-a-jwt', refreshToken: 'r' } })), null);
+  assert.equal(parseLogin(login({ app: { accessToken: jwt('a'), refreshToken: '' } })), null);
+  assert.equal(parseLogin(login({ app: { accessToken: jwt('a'), refreshToken: 'r', expiresAt: 'soon' } }))?.app.expiresAt, null);
+  assert.deepEqual(loginOutcome({ kind: 'ok', data: { ok: true } }), { kind: 'message', message: { key: 'generic' } });
+});

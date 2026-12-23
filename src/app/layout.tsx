@@ -6,6 +6,7 @@ import {
   Noto_Sans_KR,
 } from "next/font/google";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 import Script from "next/script";
 import { SessionProvider, type OrgClock } from "@/components/providers/session-provider";
 import { KeyboardInsetSync } from "@/components/pwa/keyboard-inset-sync";
@@ -13,6 +14,7 @@ import { ClientErrorReporter } from "@/components/native/client-error-reporter";
 import { NativeAuthBridge } from "@/components/native/native-auth-bridge";
 import { NativeShellBridge } from "@/components/native/native-shell-bridge";
 import { NativeUpdateGate } from "@/components/native/native-update-gate";
+import { StaffAppProvider } from "@/components/native/staff-app-bridge";
 import { servicePauseWatcherCopy } from "@/components/service-pause/copy";
 import { ServicePauseWatcher } from "@/components/service-pause/service-pause-watcher";
 import { SupportViewBand } from "@/components/support-access/support-view-band";
@@ -28,6 +30,7 @@ import { getOrgLocale } from "@/lib/org-locale";
 import { getCurrentAppSession, type AppSession } from "@/lib/session";
 import { getServicePauseState } from "@/lib/service-pause/state";
 import { SPLIT_PANE_BOOT_SCRIPT } from "@/lib/split-pane";
+import { isStaffAppUserAgent } from "@/lib/staff-app";
 import { STALE_CHUNK_RECOVERY_SCRIPT } from "@/lib/stale-chunk-recovery";
 import { isUsableTimeZone, timeZoneDisplayName } from "@/lib/world-clock";
 import "./globals.css";
@@ -166,6 +169,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const session = await getCurrentAppSession();
+  // 새 직원 앱(React Native) 안 웹 화면인가 — 화면 모양에만 쓴다(탭 바 · 메뉴를 앱이 그린다). 권한 · 로그인 판정에 쓰지 않는다.
+  const staffApp = isStaffAppUserAgent((await headers()).get("user-agent"));
   const [documentLocale, orgClock] = await Promise.all([resolveDocumentLocale(session), readOrgClock(session)]);
   const dictionary = getDictionary(documentLocale);
   const appShellCopy = dictionary.appShell;
@@ -180,6 +185,8 @@ export default async function RootLayout({
     <html
       // 서비스 점검 운영자 띠 자리 — 첫 그림부터 잡아 화면이 밀리지 않게(service-pause.css).
       data-sp-band={supportMode || servicePauseInitial?.active ? "" : undefined}
+      // 직원 앱 표시 — 첫 그림부터 달아 웹 탭 바 자리 계산(`--tabbar-h`)이 처음부터 맞게(globals.css).
+      data-staff-app={staffApp ? "" : undefined}
       lang={documentLocale}
       className={`${geistSans.variable} ${geistMono.variable} ${notoSansKr.variable} ${notoSansJp.variable} ${notoSerif.variable} h-full antialiased`}
       suppressHydrationWarning
@@ -228,7 +235,9 @@ export default async function RootLayout({
         <NativeUpdateGate copy={appShellCopy} />
         <ClientErrorReporter />
         <HistoryTrackerBoot />
-        <SessionProvider initialSession={session} orgClock={orgClock}>{children}</SessionProvider>
+        <StaffAppProvider value={staffApp}>
+          <SessionProvider initialSession={session} orgClock={orgClock}>{children}</SessionProvider>
+        </StaffAppProvider>
         {supportMode && session ? (
           <SupportViewBand company={session.organization.name} copy={dictionary.supportAccess} expiresAt={supportMode.expiresAt} untilText={supportUntil} />
         ) : null}

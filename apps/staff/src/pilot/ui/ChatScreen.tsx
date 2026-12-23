@@ -24,7 +24,7 @@ import { useSelfDrive } from '../selfDrive/useSelfDrive';
 import { isAtLatest, jumpTimingAfterSend, latestOffset } from '../scroll/atEnd';
 import { colors, composerMetrics, layoutModeOf } from '../theme';
 
-import { AppText } from './AppText';
+import { AppText } from '../../ui/AppText';
 import { ChatScrollBridgeContext, type ChatScrollBridge } from './ChatScrollView';
 import { Composer, COMPOSER_INPUT_NATIVE_ID } from './Composer';
 import { Header } from './Header';

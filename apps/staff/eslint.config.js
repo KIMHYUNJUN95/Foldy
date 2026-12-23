@@ -5,11 +5,11 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/**', '.expo/**', 'ios/**', 'android/**', 'node_modules/**'],
+    ignores: ['scripts/**', 'dist/**', '.expo/**', 'ios/**', 'android/**', 'node_modules/**'],
   },
   {
     // 테스트는 node 의 타입 지우기로 바로 돌리므로 .ts 확장자를 붙여 가져온다.
-    files: ['src/pilot/__tests__/**/*.ts'],
+    files: ['src/**/__tests__/**/*.ts'],
     rules: { 'import/extensions': 'off' },
   },
 ]);

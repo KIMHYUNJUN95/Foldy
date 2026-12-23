@@ -1,4 +1,78 @@
-# Foldy 직원 앱 시험판 (React Native · Expo)
+# Foldy 직원 앱 (React Native · Expo)
+
+R2-2 「앱 틀」까지 들어 있다: 로그인 → 앱 메뉴 · 탭 → 화면은 웹 화면을 앱 안에 띄움. 설계 기준은 `docs/planning/23a-rn-r2-design.md`.
+화면을 하나씩 네이티브로 바꿀 때 고칠 곳은 `src/shell/nativeScreens.ts` 한 곳이다(지금은 비어 있어 모든 메뉴가 웹 화면으로 열린다).
+
+## 설정 (빌드 때 넣는 값)
+
+| 이름 | 내용 |
+| --- | --- |
+| `EXPO_PUBLIC_FOLDY_SERVER_URL` | Foldy 서버 주소. 출시 빌드는 `https://` 만 받는다(`http://` 는 개발 빌드에서만) |
+| `EXPO_PUBLIC_SUPABASE_URL` · `EXPO_PUBLIC_SUPABASE_KEY` | 토큰 갱신에 쓰는 Supabase 주소와 공개 키(서비스 키는 절대 넣지 않는다) |
+| `EXPO_PUBLIC_FOLDY_STORE_URL` | (선택) 「업데이트 필요」 화면의 스토어 버튼 주소. 없으면 버튼을 그리지 않는다 |
+
+값이 빠지거나 틀리면 앱은 설정 오류 화면만 보여 준다(어느 값이 틀렸는지는 개발 빌드에서만 보인다). 스토어 주소는 `https://` 만 받는다. 회사 이름 · 주소는 코드에 없다.
+
+로컬 서버로 볼 때는 `127.0.0.1` 이 아니라 **`localhost`** 를 쓴다(예: `http://localhost:3107`). `127.0.0.1` 이면 Next 개발 서버가 보는 주소와 달라 웹 로그아웃이
+403 으로 막힌다. Android 가상 기기는 `adb reverse tcp:<포트> tcp:<포트>` 를 서버 · Supabase · Metro 포트마다 해 둔다.
+
+## 구성
+
+| 위치 | 내용 |
+| --- | --- |
+| `src/app/` | Expo Router 화면: `index`(갈 곳 정하기) · `login` · `main`(앱 틀) · `dev/chat`(대화 시험판 — 개발 빌드에만 들어가고 정식 번들에는 코드가 없다) |
+| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `layout` |
+| `src/session/SessionProvider.tsx` | `core/session` 을 네이티브 저장소 · API · 화면에 이어 붙이기만 한다. 흐름은 여기에 쓰지 않는다 |
+| `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 |
+| `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
+| `src/login/` | 비밀번호 로그인 화면 · 캡차 웹 화면 |
+| `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 웹이 `modal { open }` 을 보내면 탭 바 · 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮고 못 누르게 한다(`Dim.tsx`, 탭 바 높이는 그대로 · 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
+| `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
+| `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
+| `src/pilot/` | R1 대화 화면 시험판(가짜 데이터) — 아래 「대화 화면 시험판」 |
+
+- 메뉴 · 탭 · 회사 이름 · 권한은 서버 `/api/app/v1/me` 가 준 것만 그린다. 앱은 권한을 계산하지 않는다. 모르는 메뉴 id 는 기본 아이콘으로 그린다.
+- 메뉴 이름과 로그인 문구는 웹 사전(`src/lib/i18n.ts`)에서 뽑는다. 웹 사전을 고치면 `npm run gen:copy` 로 다시 만든다 — 어긋나면 `npm test` 가 실패한다.
+- 토큰은 로그 · 오류 글에 넣지 않는다. 웹 토큰은 웹 화면에 쿠키가 심기면 바로 지운다.
+- 로그인 · 로그아웃 · 앱을 새로 깐 뒤 첫 실행에는 웹 쿠키 · 저장소 · 캐시 · 서비스 워커를 모두 지운다. 지우지 못하거나 8초 안에 끝나지 않으면 다음 사람을 들이지 않는다(다시 로그인하면 새로 지운다). 회사 바꾸기는 쿠키만 남기고, 지우지 못하면 새 회사 화면을 열지 않고 모두 지운 뒤 다시 로그인으로 간다
+  (Android 는 쿠키를 속성째 들고 있다가 모두 지운 뒤 되돌린다 — `WebStorage.deleteAllData()` 는 서비스 워커와 그 캐시를 남긴다).
+- 로그아웃은 서버 쪽 닫기(웹 3초 포함)를 6초로 묶고, 그 뒤 기기 것을 꼭 지운다.
+- 안내 창은 `Alert` 대신 `src/ui/NoticeDialog.tsx`(알림) · `src/shell/ConfirmDialog.tsx`(확인)를 쓴다. 글자는 `src/ui/AppText.tsx`(기기 글자 크기 1.35배까지).
+- 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 기기 브라우저로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
+- 아래 탭 가운데 단추는 메뉴 모양이고 메뉴를 연다(탭 편집은 저장 API 가 생긴 뒤).
+
+## 아직 안 되는 것 (R2-5 전에 할 일)
+
+- **파일 저장(엑셀 등 blob 내려받기)과 빈 창에 그리는 PDF(급여).** 지금은 가로채서 「앱에서는 아직 열 수 없어요」 안내를 띄운다. 웹이 파일을 앱에 넘기는 신호와 앱의 저장 · 공유가 필요하다.
+- **옛 Android WebView 의 서비스 워커.** `DELETE_BROWSING_DATA` 를 지원하지 않는 WebView 에서는 쿠키 · localStorage · IndexedDB · HTTP 캐시만 지워지고 서비스 워커와 그 캐시는
+  남는다(지우는 공개 API 가 없다). 웹이 새 앱에서 서비스 워커를 등록하지 않는 것에 기댄다.
+- **신호를 보낸 틀 구분.** react-native-webview 14.0.1 은 맨 위 문서인지 알려 주지 않는다. 다른 출처의 틀은 막지만, 같은 출처 iframe 은 웹(`src/lib/staff-app.ts` `isTopFrame`)이 보내지 않는 것에 기댄다.
+
+## 실행
+
+```bash
+cd apps/staff
+EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABASE_KEY=... npx expo start --dev-client
+```
+
+`app.json`(권한 문구 · 플러그인), 네이티브 패키지, `modules/` 를 바꾼 뒤에는 `npx expo prebuild` 와 앱 다시 빌드가 필요하다.
+**`modules/foldy-web-data` 가 들어가기 전에 만든 개발용 앱은 켜자마자 `Cannot find native module 'FoldyWebData'` 로 멈춘다 — 개발용 앱을 다시 빌드한다**(`npm run ios` · `npm run android`).
+개발 빌드에서 대화 시험판은 `foldy-staff-pilot://dev/chat` 으로 연다(출시 빌드에서는 첫 화면으로 돌아간다).
+
+## 검사
+
+```bash
+npm run lint
+npm run typecheck
+npm test             # 순수 로직 + 웹 사전 · 웹 저장 키와 어긋남 검사
+npm run check:bundle # 정식 번들(iOS · Android)에 대화 시험판이 없는지. 위 설정 값이 없어도 된다
+npx expo export --platform ios --output-dir <임시 폴더>
+npx expo export --platform android --output-dir <임시 폴더>
+```
+
+---
+
+# 대화 화면 시험판 (R1)
 
 ## 무엇을 확인하나
 
@@ -16,7 +90,6 @@
 
 | 파일 | 내용 |
 | --- | --- |
-| `App.tsx` | `SafeAreaProvider` + `KeyboardProvider` + 화면 |
 | `src/pilot/ui/ChatScreen.tsx` | 화면 조립: `KeyboardGestureArea` 안에 목록 · 「최신 메시지로」 · 입력 바(`KeyboardStickyView`) |
 | `src/pilot/scroll/` | 순수 계산: 「맨 끝」 판정(`스크롤 + inset`) · 보낸 뒤 이동 시점 |
 | `src/pilot/ui/MessageList.tsx` | 뒤집힌 `FlashList` — 왜 뒤집었는지 주석에 적음 |

@@ -5,7 +5,7 @@ import type { DayRow, MessageRow } from '../data/rows';
 import { fill, type Dictionary, type Locale } from '../i18n/dictionary';
 import { colors, layout } from '../theme';
 
-import { AppText } from './AppText';
+import { AppText } from '../../ui/AppText';
 import { formatDay, formatTime } from './format';
 
 type MessageProps = {

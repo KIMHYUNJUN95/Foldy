@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { FALLBACK_PRIMARY, FallbackScreen } from "@/components/fallback-screen";
+import { StaffAppTabBarReset } from "@/components/native/staff-app-bridge";
 import { FALLBACK_COPY } from "@/lib/fallback-copy";
 import { resolveRequestLocale } from "@/lib/request-locale";
 import { getCurrentAppSession } from "@/lib/session";
@@ -22,6 +23,8 @@ export default async function MobileNotFound() {
 
   return (
     <FallbackScreen body={copy.notFoundBody} locale={locale} title={copy.notFoundTitle}>
+      {/* 직원 앱 안 — 앞 화면이 꺼 둔 앱 탭 바를 다시 켠다(그리는 것 없음, 앱 밖에서는 아무 일도 없다). */}
+      <StaffAppTabBarReset />
       <Link className={FALLBACK_PRIMARY} href="/mobile">
         {copy.goHome}
       </Link>

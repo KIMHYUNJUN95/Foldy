@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.foldywebdata'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.foldywebdata"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  // react-native-webview 14.0.1 이 쓰는 판과 같다.
+  implementation "androidx.webkit:webkit:1.14.0"
+}

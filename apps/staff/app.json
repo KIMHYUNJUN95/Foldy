@@ -16,13 +16,31 @@
           "ja",
           "en"
         ],
-        "CFBundleAllowMixedLocalizations": true
+        "CFBundleAllowMixedLocalizations": true,
+        "NSCameraUsageDescription": "Foldy uses the camera to scan the attendance QR code, to take photos you attach to work records such as maintenance and lost & found reports, and to photograph your residence card (front and back) or the front of your My Number card for your staff records.",
+        "NSLocationWhenInUseUsageDescription": "Foldy checks your location only at the moment you clock in or out, to confirm you are at the work site. Location is never tracked in the background.",
+        "NSPhotoLibraryUsageDescription": "Foldy lets you choose photos from your library to attach to work records, or a photo of your residence card or My Number card (front) for your staff records."
       }
     },
     "android": {
       "predictiveBackGestureEnabled": false,
-      "package": "app.foldy.staff.pilot"
+      "package": "app.foldy.staff.pilot",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ]
     },
-    "scheme": "foldy-staff-pilot"
+    "scheme": "foldy-staff-pilot",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-localization"
+    ],
+    "locales": {
+      "ko": "./locales/ko.json",
+      "ja": "./locales/ja.json",
+      "en": "./locales/en.json"
+    }
   }
 }

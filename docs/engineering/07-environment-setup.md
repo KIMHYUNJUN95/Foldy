@@ -83,6 +83,9 @@ Auth 시도 제한 (2026-11-26, `202611260005`):
 - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` · `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile. 같은 계정이 1시간 안 3번 틀리면 로그인 화면에 보안 문자가 뜨고, 우리 서버가 확인한다.
   로컬(NODE_ENV ≠ production)에서 비워 두면 Cloudflare 「항상 통과」 시험 키를 쓴다. **운영 · 미리보기(Vercel)에는 둘 다 넣는다** — 비밀 키가 없으면 보안 문자 단계에서 로그인이 막힌다.
   Cloudflare 대시보드 위젯에 허용 도메인(운영 주소 · 미리보기 주소 · 로컬은 시험 키라 필요 없음)을 넣는다.
+  직원 앱(React Native)의 보안 문자 화면 `/auth/app-captcha` 도 같은 두 키를 쓴다(새 환경 변수 없음, 2026-12-23 R2-2). 앱은 이 화면을 우리 주소로 열기 때문에 허용 도메인도 그대로다. 운영에서 사이트 키가 없으면 화면이 멈추지 않고 안내 문구와 `captcha-error` 신호를 낸다.
+  앱 안 웹 화면 모양을 로컬에서 보려면 브라우저 UA 끝에 ` FoldyStaff/1.0.0` 을 붙여 `/mobile` 을 연다(탭 바 · 메뉴 서랍 · 레일이 사라진다). 앱이 레일을 그릴 때의 모양은 콘솔에서 `document.documentElement.setAttribute("data-staff-app-nav","rail")`. 신호까지 보려면 `window.ReactNativeWebView = { postMessage: console.log }` 를 먼저 넣는다.
+  새 앱에서는 서비스 워커를 등록하지 않고 있던 것은 해제 + 캐시 삭제한다(웹 푸시도 시도하지 않음, 2026-12-23). 서비스 워커 등록은 `NODE_ENV=production` 에서만 돌아 개발 서버로는 볼 수 없다 — 확인은 운영 빌드나 실제 앱에서 한다(기기에 옛 서비스 워커가 남아 있으면 첫 화면이 한 번 다시 읽힌다, `sessionStorage` `foldy.staffApp.swReloaded`). 이름 정보 · 카드 등록 안내의 「나중에」는 새 앱에서만 `localStorage` 의 `foldy.identityPrompt.dismissed:<사람>:<회사>` · `foldy.idCardPrompt.dismissed:<사람>:<회사>` 에 적힌다(브라우저는 전과 같이 `sessionStorage`).
 - 잠금 안내 메일 · 「비밀번호를 잊었어요」 메일 모두 Supabase 「Reset password」 템플릿을 그대로 쓴다(서비스 클라이언트 · implicit 흐름). 링크가
   `/auth/callback?flow=recovery…` 로 돌아오므로 Supabase Auth → URL Configuration 의 Redirect URLs 에 운영 주소 `/auth/callback` 이 있어야 한다(기존 재설정과 같음).
 - **`SUPABASE_SERVICE_ROLE_KEY` 를 바꾸면(교체 · 유출 대응) 모든 로그인 잠금 · 시도 세기가 초기화된다.** 시도 기록 해시 키가 그 값에서 파생되므로

@@ -1,0 +1,264 @@
+// 앱 안 웹 화면 하나. 우리 서버 주소만 안에서 열고, 바깥 주소는 시스템 브라우저로 보낸다.
+// 신호는 보낸 곳이 우리 서버일 때만, `parseStaffWebMessage` 로만 읽는다. 토큰은 여기를 지나가지 않는다(넘기기는 HandoffView).
+import * as Linking from 'expo-linking';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+
+import { parseStaffWebMessage, type StaffWebMessage } from '../core/contract';
+import type { HandoffEvent } from '../core/handoff';
+import { navMarkerScript } from '../core/layout';
+import { pageGuardScript, parsePageGuardMessage } from '../core/pageGuard';
+import { paneAfterCrash } from '../core/pane';
+import { promptResetScript } from '../core/promptReset';
+import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
+import { userAgentTag } from '../core/version';
+import type { Copy } from '../i18n/copy';
+import { AppText } from '../ui/AppText';
+import { Button } from '../ui/Button';
+import { NoticeDialog } from '../ui/NoticeDialog';
+import { ui } from '../ui/tokens';
+import { AppWebView, type AppWebViewRef } from './AppWebView';
+import { useKeyboardOverlap } from './useKeyboardOverlap';
+
+export type WebPaneHandle = {
+  canGoBack: () => boolean;
+  /** 한 화면 뒤로. */
+  goBack: () => void;
+  /** 열린 웹 시트를 닫는다 — 지금 앱의 뒤로 단추처럼 Esc 를 보낸다(native-shell-bridge.tsx). */
+  closeSheet: () => void;
+  /** 이 주소로 간다. 이미 그 화면이면 맨 위로 올린다. */
+  open: (href: string) => void;
+  /** 웹 세션을 닫는다(쿠키 지우기) — 웹의 로그아웃 주소를 화면 안에서 부른다. */
+  signOut: () => void;
+};
+
+type Props = {
+  origin: string;
+  version: string;
+  href: string;
+  visible: boolean;
+  /** 앱이 레일 · 사이드바를 그리는 중 — 웹이 머리줄의 메뉴 단추들을 숨긴다. */
+  rail?: boolean;
+  t: Copy;
+  onEvent: (event: HandoffEvent) => void;
+  onPath?: (path: string) => void;
+  onMessage?: (message: StaffWebMessage) => void;
+};
+
+const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method='POST';f.action='/auth/sign-out';document.body.appendChild(f);f.submit();}catch(e){}})();true;`;
+
+const ESCAPE = `(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));}catch(e){}})();true;`;
+
+const GUARD = pageGuardScript();
+
+/** 이 값은 앱 프로세스가 새로 시작될 때 한 번 정해진다. */
+const PROMPT_RESET = promptResetScript(String(Date.now()));
+
+function openScript(href: string): string {
+  const target = JSON.stringify(href);
+  return `(function(){try{var t=${target};if(location.pathname+location.search!==t){location.assign(t);}else{window.scrollTo({top:0,behavior:'smooth'});}}catch(e){}})();true;`;
+}
+
+export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
+  { origin, version, href, visible, rail = false, t, onEvent, onPath, onMessage },
+  ref,
+) {
+  const web = useRef<AppWebViewRef>(null);
+  const root = useRef<React.ComponentRef<typeof View>>(null);
+  const keyboard = useKeyboardOverlap(root, visible);
+  const canGoBack = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // 마지막으로 연 우리 화면 — 프로세스가 죽어 새로 읽을 때 그 자리로 돌아간다.
+  const lastUrl = useRef<string | null>(null);
+  const lastCrashAt = useRef<number | null>(null);
+  const [stale, setStale] = useState(false);
+  const [uri, setUri] = useState(() => appUrl(origin, href) ?? `${origin}/mobile`);
+  /** 앱에서 아직 못 여는 창 · 파일 안내. */
+  const [notice, setNotice] = useState(false);
+
+  // 회전 · 화면 나누기로 바뀌면 열려 있는 문서에도 바로 달고 뗀다. 새 문서는 아래 injectedJavaScriptBeforeContentLoaded 가 맡는다.
+  const marker = navMarkerScript(rail);
+  useEffect(() => {
+    web.current?.injectJavaScript(marker);
+  }, [marker]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      canGoBack: () => canGoBack.current,
+      goBack: () => web.current?.goBack(),
+      closeSheet: () => web.current?.injectJavaScript(ESCAPE),
+      open: (next) => {
+        if (appUrl(origin, next)) web.current?.injectJavaScript(openScript(next));
+      },
+      signOut: () => web.current?.injectJavaScript(SIGN_OUT),
+    }),
+    [origin],
+  );
+
+  // 문서를 새로 읽거나 불러오지 못하면 웹 시트도 사라진다 — 앱 틀이 어두운 채 갇히지 않게 닫힘으로 되돌린다.
+  const modalClosed = useCallback(() => onMessage?.({ v: 1, type: 'modal', open: false }), [onMessage]);
+
+  const notInApp = () => setNotice(true);
+
+  const openOutside = (url: string) => void Linking.openURL(url).catch(() => undefined);
+
+  /** 웹 화면을 새로 만든다(마지막 자리에서). */
+  const restart = useCallback(() => {
+    canGoBack.current = false;
+    modalClosed();
+    if (lastUrl.current) setUri(lastUrl.current);
+    setFailed(false);
+    setStale(false);
+    setAttempt((n) => n + 1);
+  }, [modalClosed]);
+
+  // 숨은 동안 프로세스가 죽었던 화면은 다시 볼 때 새로 읽는다.
+  useEffect(() => {
+    if (visible && stale) restart();
+  }, [restart, stale, visible]);
+
+  const crashed = () => {
+    const now = Date.now();
+    const next = paneAfterCrash({ visible, lastCrashAt: lastCrashAt.current, now });
+    lastCrashAt.current = now;
+    if (next === 'reload') restart();
+    else {
+      modalClosed();
+      if (next === 'failed') setFailed(true);
+      else setStale(true);
+    }
+  };
+
+  const seen = useCallback(
+    (url: string) => {
+      const nav = classifyNavigation(url, origin);
+      if (nav.kind === 'app') {
+        lastUrl.current = url;
+        onPath?.(nav.path);
+      }
+      // 웹 안에서 주소만 바꿔 PC 화면으로 간 경우 — 이 자리의 첫 화면으로 되돌린다.
+      if (nav.kind === 'desktop') web.current?.injectJavaScript(`location.replace(${JSON.stringify(href)});true;`);
+      // 로그아웃 주소 자체는 지나가는 길이다 — 그 뒤의 로그인 주소에서 판단한다.
+      if (nav.kind === 'login' && nav.signOut) return;
+      if (nav.kind === 'app' || nav.kind === 'login') onEvent({ type: 'loaded', url });
+    },
+    [href, onEvent, onPath, origin],
+  );
+
+  return (
+    <View
+      ref={root}
+      collapsable={false}
+      style={[styles.root, !visible && styles.hidden, keyboard > 0 && { paddingBottom: keyboard }]}
+      pointerEvents={visible ? 'auto' : 'none'}>
+      {failed ? (
+        <View style={styles.failed}>
+          <AppText accessibilityRole="header" style={styles.failedTitle}>
+            {t.networkTitle}
+          </AppText>
+          <AppText style={styles.failedBody}>{t.networkBody}</AppText>
+          <Button
+            label={t.retry}
+            onPress={restart}
+          />
+        </View>
+      ) : stale ? null : (
+        <AppWebView
+          key={attempt}
+          ref={web}
+          source={{ uri }}
+          applicationNameForUserAgent={userAgentTag(version)}
+          style={styles.web}
+          allowsBackForwardNavigationGestures
+          hideKeyboardAccessoryView
+          allowsInlineMediaPlayback
+          automaticallyAdjustContentInsets={false}
+          contentInsetAdjustmentBehavior="never"
+          // iOS 전용 — Android 는 이 이름을 숫자로만 받아 글자를 주면 앱이 죽는다.
+          decelerationRate={Platform.OS === 'ios' ? 'normal' : undefined}
+          domStorageEnabled
+          mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
+          mediaPlaybackRequiresUserAction
+          geolocationEnabled
+          injectedJavaScriptBeforeContentLoaded={GUARD + PROMPT_RESET + marker}
+          injectedJavaScript={GUARD + marker}
+          javaScriptEnabled
+          // 새 창은 지금 화면을 덮지 않게 따로 받는다(아래 onOpenWindow). 빈 창은 GUARD 가 먼저 막는다.
+          setSupportMultipleWindows
+          onOpenWindow={(event) => {
+            const url = event.nativeEvent.targetUrl;
+            const nav = classifyNavigation(url, origin);
+            if (nav.kind === 'app') web.current?.injectJavaScript(`location.assign(${JSON.stringify(url)});true;`);
+            else if (nav.kind === 'external' || nav.kind === 'desktop') openOutside(url);
+            else if (nav.kind === 'file' || nav.kind === 'internal') notInApp();
+          }}
+          onFileDownload={notInApp}
+          sharedCookiesEnabled
+          webviewDebuggingEnabled={__DEV__}
+          onShouldStartLoadWithRequest={(request) => {
+            if (request.isTopFrame === false) return true;
+            const nav = classifyNavigation(request.url, origin);
+            switch (nav.kind) {
+              case 'app':
+              case 'internal':
+                return true;
+              case 'login':
+                // 로그아웃 주소는 열려야 쿠키가 지워진다. 로그인 화면은 앱이 그린다 — 열지 않고 앱에 알린다.
+                if (nav.signOut) return true;
+                onEvent({ type: 'loaded', url: request.url });
+                return false;
+              case 'external':
+                openOutside(nav.url);
+                return false;
+              case 'desktop':
+                openOutside(request.url);
+                return false;
+              case 'file':
+                notInApp();
+                return false;
+              default:
+                return false;
+            }
+          }}
+          onNavigationStateChange={(state) => {
+            canGoBack.current = state.canGoBack;
+            if (!state.loading) seen(state.url);
+          }}
+          onLoadEnd={(event) => {
+            if ('code' in event.nativeEvent) return;
+            seen(event.nativeEvent.url);
+          }}
+          onHttpError={(event) =>
+            onEvent({ type: 'http-error', url: event.nativeEvent.url, status: event.nativeEvent.statusCode })
+          }
+          onError={(event) => {
+            modalClosed();
+            setFailed(true);
+            onEvent({ type: 'load-error', url: event.nativeEvent.url });
+          }}
+          onContentProcessDidTerminate={crashed}
+          onRenderProcessGone={crashed}
+          onMessage={(event) => {
+            if (!isOwnOrigin(event.nativeEvent.url, origin)) return;
+            const guard = parsePageGuardMessage(event.nativeEvent.data);
+            if (guard) return guard === 'document' ? modalClosed() : notInApp();
+            const message = parseStaffWebMessage(event.nativeEvent.data);
+            if (message && message.type !== 'captcha' && message.type !== 'captcha-error') onMessage?.(message);
+          }}
+        />
+      )}
+      <NoticeDialog open={notice} title={t.notInAppTitle} body={t.notInAppBody} closeLabel={t.ok} onClose={() => setNotice(false)} />
+    </View>
+  );
+});
+
+const styles = StyleSheet.create({
+  root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: ui.background },
+  hidden: { display: 'none' },
+  web: { flex: 1, backgroundColor: ui.background },
+  failed: { flex: 1, justifyContent: 'center', padding: 24, gap: 12, maxWidth: 448, width: '100%', alignSelf: 'center' },
+  failedTitle: { fontSize: 20, lineHeight: 28, fontWeight: '700', color: ui.ink },
+  failedBody: { fontSize: 15, lineHeight: 23, color: ui.muted, marginBottom: 8 },
+});

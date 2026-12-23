@@ -42,12 +42,15 @@ export function loadableYuraBundles(
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** 화면 주소가 그 화면이거나 그 아래인가 — 경로 경계로 본다(`/admin/cleaning` 이 `/admin/cleaning-assign` 에 맞지 않게). */
+const onScreen = (path: string | undefined, screen: string) => path !== undefined && (path === screen || path.startsWith(`${screen}/`) || path.startsWith(`${screen}?`));
+
 function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageContext | null): number {
   let score = 0;
   // 한국어 · 일본어는 띄어쓰기에 기대지 않는다(조사 · 붙여 쓰기). 영어는 낱말의 앞에서만 맞춘다("rate" 가 "separate" 에 맞지 않게).
   for (const word of [...bundle.keywords.ko, ...bundle.keywords.ja]) if (question.includes(normalize(word))) score += 1;
   for (const word of bundle.keywords.en) if (new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalize(word))}`).test(question)) score += 1;
-  if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? Boolean(context.path?.startsWith(screen)) : context.kind === screen))) score += SCREEN_SCORE;
+  if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += SCREEN_SCORE;
   return score;
 }
 

@@ -1,3 +1,4 @@
+import { YURA_CLEANING_ASSIGN_BUNDLE, YURA_CLEANING_BUNDLE, YURA_LINEN_BUNDLE } from "./cleaning-bundle";
 import { YURA_CORE_BUNDLE } from "./core-bundle";
 import { YURA_SALES_CALENDAR_BUNDLE } from "./sales-calendar-bundle";
 import { YURA_SALES_REPORTS_BUNDLE } from "./sales-reports-bundle";
@@ -12,7 +13,14 @@ import type { YuraBundle, YuraTool, YuraToolContext, YuraToolDefinition, YuraToo
  */
 export const YURA_CORE_BUNDLE_KEY = "core";
 
-export const YURA_BUNDLES: readonly YuraBundle[] = [YURA_CORE_BUNDLE, YURA_SALES_CALENDAR_BUNDLE, YURA_SALES_REPORTS_BUNDLE];
+export const YURA_BUNDLES: readonly YuraBundle[] = [
+  YURA_CORE_BUNDLE,
+  YURA_SALES_CALENDAR_BUNDLE,
+  YURA_SALES_REPORTS_BUNDLE,
+  YURA_CLEANING_BUNDLE,
+  YURA_CLEANING_ASSIGN_BUNDLE,
+  YURA_LINEN_BUNDLE,
+];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */
 export function yuraToolDefinitions(tools: readonly YuraTool[]): YuraToolDefinition[] {

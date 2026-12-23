@@ -22,6 +22,9 @@ vi.mock("@/lib/admin-cleaning", () => ({ getAdminCleaningToday: mocks.cleaning }
 vi.mock("@/lib/ai-handoffs/server", () => ({ loadHandoffQueue: mocks.handoffs }));
 vi.mock("@/lib/org-locale", () => ({ readOrgLocale: mocks.locale }));
 vi.mock("@/lib/supabase/service", () => ({ getSupabaseServiceClient: () => ({ service: true }) }));
+// 청소 하루는 방 목록의 던지는 판을 같이 읽는다(읽기 실패 → failed).
+vi.mock("@/lib/rooms", () => ({ getActiveRoomCatalogOrThrow: async () => [] }));
+vi.mock("@/lib/supabase/server", () => ({ getSupabaseServerClient: async () => ({ server: true }) }));
 
 import type { AppSession } from "@/lib/session";
 import { yuraToolLoaders } from "@/lib/ai-yura/chat/chat-tool-loaders";
@@ -185,6 +188,9 @@ describe("yuraToolLoaders", () => {
     mocks.cleaning.mockResolvedValue({ loadError: false, tasks: [{ buildingRaw: "P1", guest: "Kim", staffName: "Lee", status: "done" }] });
     expect(await yuraToolLoaders.cleaningDay(session, "2026-12-22")).toEqual({ date: "2026-12-22", tasks: [{ building: "P1", status: "done" }] });
     expect(mocks.cleaning).toHaveBeenCalledWith(session, "2026-12-22");
+    // 2인 방에서 한 사람만 끝냈으면 화면 숫자(`roomStatusOf`)처럼 「진행 중」으로 센다(Y5-3).
+    mocks.cleaning.mockResolvedValue({ loadError: false, tasks: [{ buildingRaw: "P1", partial: { done: 1, need: 2 }, status: "done" }, { buildingRaw: "P1", partial: null, status: "done" }] });
+    expect((await yuraToolLoaders.cleaningDay(session, "2026-12-22"))?.tasks.map((task) => task.status)).toEqual(["progress", "done"]);
     mocks.cleaning.mockResolvedValue({ loadError: true, tasks: [] });
     expect(await yuraToolLoaders.cleaningDay(session, "2026-12-22")).toBeNull();
   });

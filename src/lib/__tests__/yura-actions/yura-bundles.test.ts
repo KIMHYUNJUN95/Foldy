@@ -129,17 +129,19 @@ describe("실을 수 있는 묶음 — 거르기", () => {
   it("지원 보기 세션에는 묶음이 하나도 없다", () => {
     expect(loadable(session({ supportMode: { organizationId: ORG } }))).toEqual([]);
   });
-  it("지금 등록부: 판매 권한이 있는 사람에게만 판매 묶음이 있다 — 매출 묶음은 매출 권한이 있어야 한다", () => {
+  it("지금 등록부: 판매 권한이 있는 사람에게만 판매 묶음이 있다 — 매출 묶음은 매출 권한이 있어야 한다. 리넨 묶음(Y5-3)은 회사 사람이면 누구에게나 있다", () => {
     const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
       keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
-    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports"]);
-    expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar"]);
-    expect(now(["admin_web.access"])).toEqual([]);
-    expect(now([])).toEqual([]);
-    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports"]);
+    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen"]);
+    expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar", "linen"]);
+    expect(now(["admin_web.access"])).toEqual(["linen"]);
+    expect(now([])).toEqual(["linen"]);
+    expect(now([], { linen: "off" })).toEqual([]);
+    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen"]);
     // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
-    expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual([]);
-    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [] }), surface: "admin" }))).toEqual([]);
+    expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual(["linen"]);
+    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen"].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));
+    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map([["linen", "off"]]), ok: true }), session: session({ capabilities: [] }), surface: "admin" }))).toEqual([]);
   });
 });
 

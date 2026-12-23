@@ -205,6 +205,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
 
   // src/app/admin/cleaning/actions.ts
   "src/app/admin/cleaning/actions.ts#exportCleaningHistoryReport": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
+  "src/app/admin/cleaning/actions.ts#fetchAdminCleaningHistory": { note: "유라는 `cleaning_records` 가 같은 본체(getAdminCleaningHistory)를 직접 읽는다 — 이 액션의 가드는 권한이 없으면 화면을 옮겨 버려(redirect) 도구에서 부를 수 없다", reason: "replaced" },
   "src/app/admin/cleaning/actions.ts#exportCleaningHistoryWorkbook": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
 
   // src/app/admin/complaints/actions.ts

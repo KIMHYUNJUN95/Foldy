@@ -200,6 +200,115 @@ export type YuraToolLoaders = {
   revenueCompare(session: AppSession, args: { a?: YuraRevenuePeriod; b?: YuraRevenuePeriod }): Promise<{ data: OpsRevenueCompareData; currencyCode: string }>;
   /** 국가별 예약 현황 — 주소 값과 같은 모양(`mode` · `ym` · `from` · `to` · `basis` · `building` · `channel`). null = 권한 없음(본체 판정). */
   countries(session: AppSession, params: Record<string, string>): Promise<OpsCountriesData | null>;
+  /** 객실 정비 화면(PC)의 하루 — 방마다 상태 · 담당. null = 한 곳이라도 못 읽었다. 손님 이름 · 인원 · 메모는 넘기지 않는다. */
+  /** `operatingToday` = 청소 화면이 「오늘」로 쓰는 운영일(회사 시간대의 오늘과 다를 수 있다). */
+  cleaningRooms(session: AppSession, date: string): Promise<{ date: string; operatingToday: string; rooms: YuraCleaningRoom[] } | null>;
+  /** 청소 기록 — PC 는 기록 표가, 모바일은 기록 화면이 읽는 본체. 메모 · 신고 연결은 넘기지 않는다. 실패는 던진다. */
+  cleaningRecords(session: AppSession, args: { surface: YuraSurface; from: string; to: string }): Promise<YuraCleaningRecord[]>;
+  /** 모바일 「근무 일정」이 읽는 본체 — **세션의 본인 것만**(사람을 받지 않는다). */
+  myShift(session: AppSession, month: string): Promise<YuraMyShift>;
+  /** 객실 정비 배정(PC) 하루 보기. 전화번호 · 메모 · 취소 사유 · 배정 설정 · 손님 이름은 넘기지 않는다. */
+  assignDay(session: AppSession, date: string): Promise<YuraAssignDay>;
+  /** 날짜별 미배정 방 수(화면의 오늘부터 그달 끝까지). */
+  /** `notCounted` = 달 전체가 운영일보다 앞이라 본체를 부르지 않았다(본체는 오늘부터만 센다). */
+  assignOpenCounts(month: string): Promise<{ ok: true; today: string; counts: Record<string, number> } | YuraMonthNotCounted | Refusal<"forbidden" | "failed">>;
+  /** 월 배정 제안 미리 보기 — 계산만 하고 아무것도 넣지 않는다. */
+  assignSuggestPreview(month: string): Promise<({ ok: true } & YuraSuggestPreview) | YuraMonthNotCounted | Refusal<"forbidden" | "failed">>;
+  /** 현장 인원의 이름(이름 → 사람 풀이용). 전화번호는 넘기지 않는다. */
+  fieldStaff(session: AppSession): Promise<Array<{ staffId: string; name: string }>>;
+  personShift(args: { staffId: string; month: string }): Promise<({ ok: true } & YuraPersonShift) | Refusal<"forbidden" | "not_found" | "failed">>;
+  /** 리넨 반납 — 기간을 안 주면 화면 기본(이번 달). PC 는 회사 전체, 모바일 장부는 건물 하나. null = 읽기 실패. 메모 · 사진은 넘기지 않는다. */
+  linenReturns(session: AppSession, args: { surface: YuraSurface; from?: string; to?: string; property?: string }): Promise<YuraLinenSnapshot | null>;
+};
+
+export type YuraCleaningRoom = {
+  property: string;
+  room: string;
+  type: string;
+  status: string;
+  /** 화면 담당 칸의 사람 전부 — `recorded` = 그 방의 청소 기록(시작 · 완료)이 있는 사람, `assignedOnly` = 배정만 된 사람. */
+  people: Array<{ name: string; role: "recorded" | "assignedOnly" }>;
+  /** 담당 칸에 있지만 이름표에서 못 찾은 사람 수(화면도 이름을 못 그린다). */
+  peopleUnnamed: number;
+  start: string | null;
+  end: string | null;
+  proxy: boolean;
+  closed: boolean;
+  partial: { done: number; need: number } | null;
+  hasArrivalToday: boolean;
+};
+
+/** `staffId` 는 같은 이름의 다른 사람을 가르는 데만 쓴다 — 모델에 내보내지 않는다. */
+export type YuraCleaningRecord = {
+  date: string;
+  property: string | null;
+  room: string;
+  type: string;
+  staffId: string;
+  staffName: string;
+  start: string | null;
+  minutes: number | null;
+  status: string;
+  proxy: boolean;
+  closed: boolean;
+};
+
+export type YuraMonthNotCounted = { ok: true; notCounted: true; today: string };
+export type YuraShiftRoom = { property: string; room: string; mates: string[] };
+export type YuraMyShiftDetail = { date: string; state: string; startMinutes: number; cancelRequested: boolean; cancelled: boolean; rooms: YuraShiftRoom[] };
+export type YuraMyShift = {
+  today: string;
+  summary: { applied: number; assigned: number };
+  days: Array<{ date: string; state: string; rooms: number; cancelRequested: boolean }>;
+  /** 본체 그대로 — 물은 달의 날 + 오늘부터 7일이 섞여 있다(도구가 달로 가른다). */
+  details: YuraMyShiftDetail[];
+  /** 오늘부터 7일 중 신청 · 배정이 있는 날(화면의 「다가오는 일정」). */
+  upcoming: YuraMyShiftDetail[];
+};
+
+export type YuraAssignDay = {
+  date: string;
+  counts: { rooms: number; open: number; applied: number; assigned: number; waiting: number; notApplied: number };
+  rooms: Array<{ property: string; room: string; status: string; people: string[]; cancelled: boolean; hasTurnover: boolean; carryDays: number; deferredUntil: string | null; resolvedHold: boolean }>;
+  people: Array<{ name: string; applied: boolean; cancelled: boolean; cancelRequested: boolean; notApplied: boolean; startMinutes: number; rooms: number; load: number }>;
+};
+
+export type YuraSuggestPreview = {
+  today: string;
+  openTotal: number;
+  leftTotal: number;
+  shortDays: string[];
+  /** `staffName` 이 null = 월 보기 목록에 없는 사람. */
+  proposals: Array<{ date: string; staffId: string; staffName: string | null }>;
+};
+
+export type YuraPersonShift = {
+  name: string;
+  startMinutes: number;
+  summary: { applied: number; assigned: number; rooms: number; worked: number };
+  days: Array<{ date: string; state: string; rooms: number; cancelRequested: boolean; noRecord: boolean }>;
+  details: Array<{
+    date: string;
+    state: string;
+    startMinutes: number;
+    cancelRequested: boolean;
+    byAdmin: boolean;
+    openRooms: number;
+    noRecord: boolean;
+    rooms: Array<YuraShiftRoom & { record: { start: string; end: string | null; minutes: number | null; endUnknown: boolean } | null }>;
+  }>;
+};
+
+export type YuraLinenRecord = { registeredAt: string; property: string; registrantName: string; lines: Array<{ name: string; quantity: number }>; totalQuantity: number };
+export type YuraLinenSnapshot = {
+  from: string;
+  to: string;
+  /** 이 회사의 건물 이름. */
+  properties: string[];
+  /** 고른 건물(회사 자료의 이름). `property` 를 줬는데 못 찾으면 null. */
+  property: string | null;
+  /** null = 건물을 골라야 읽을 수 있는 화면(모바일 장부)인데 건물이 없거나 못 찾았다. */
+  records: YuraLinenRecord[] | null;
 };
 
 /** 모델에게 보내는 도구 한 개(이 세 칸만 나간다). */

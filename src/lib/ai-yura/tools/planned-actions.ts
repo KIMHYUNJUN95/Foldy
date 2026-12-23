@@ -367,9 +367,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/cleaning-assign/actions.ts#applyDaySuggestions": { bundle: "cleaning_assign", outside: "staff_notify", risk: "high", stage: "Y7" },
   "src/app/admin/cleaning-assign/actions.ts#applyMonthSuggestions": { bundle: "cleaning_assign", outside: "staff_notify", risk: "high", stage: "Y7" },
   "src/app/admin/cleaning-assign/actions.ts#holdRoom": { bundle: "cleaning_assign", risk: "medium", stage: "Y6" },
-  "src/app/admin/cleaning-assign/actions.ts#loadOpenCountsForMonth": { bundle: "cleaning_assign", risk: "read", stage: "Y5-3" },
-  "src/app/admin/cleaning-assign/actions.ts#loadPersonShiftForPanel": { bundle: "cleaning_assign", risk: "read", stage: "Y5-3" },
-  "src/app/admin/cleaning-assign/actions.ts#previewMonthSuggestions": { bundle: "cleaning_assign", risk: "read", stage: "Y5-3" },
   "src/app/admin/cleaning-assign/actions.ts#reassignRooms": { bundle: "cleaning_assign", risk: "medium", stage: "Y6" },
   "src/app/admin/cleaning-assign/actions.ts#releaseHold": { bundle: "cleaning_assign", risk: "medium", stage: "Y6" },
   "src/app/admin/cleaning-assign/actions.ts#saveFixedStaff": { bundle: "cleaning_assign", risk: "low", stage: "Y6" },
@@ -384,7 +381,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/cleaning-assign/work-condition-actions.ts#saveWorkCondition": { bundle: "cleaning_assign", risk: "medium", stage: "Y6" },
 
   // src/app/admin/cleaning/actions.ts
-  "src/app/admin/cleaning/actions.ts#fetchAdminCleaningHistory": { bundle: "cleaning", risk: "read", stage: "Y5-3" },
   "src/app/admin/cleaning/actions.ts#forceCompleteCleaningSession": { bundle: "cleaning", risk: "medium", stage: "Y6" },
   "src/app/admin/cleaning/actions.ts#undoForceCompleteCleaningSession": { bundle: "cleaning", risk: "low", stage: "Y6" },
 

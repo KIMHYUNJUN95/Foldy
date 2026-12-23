@@ -145,7 +145,7 @@ describe("실제 등록부(Y5-2) — 판매 묶음 2개", () => {
     expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
     expect(h.requests[0].system).not.toContain("sales_reports");
     expect(h.requests[0].system).toContain("- sales_calendar: ");
-    const off = harness([text("네.")], { over: REAL, rows: { sales_calendar: "off", sales_reports: "off" }, session: { capabilities: SALES } });
+    const off = harness([text("네.")], { over: REAL, rows: { linen: "off", sales_calendar: "off", sales_reports: "off" }, session: { capabilities: SALES } });
     await off.run(ASK);
     expect(off.names(0)).toEqual(CORE_NAMES);
     expect(off.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
@@ -155,10 +155,16 @@ describe("실제 등록부(Y5-2) — 판매 묶음 2개", () => {
     await h.run(ASK);
     expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
     expect(h.requests[0].system).not.toContain("sales_reports");
+    // 권한이 하나도 없는 사람에게 남는 것은 회사 사람이면 누구나 보는 리넨 묶음(Y5-3)뿐이다 — 그것도 끄면 핵심 도구만.
     const none = harness([text("네.")], { over: REAL, session: { capabilities: [] } });
     await none.run(ASK);
-    expect(none.names(0)).toEqual(CORE_NAMES);
-    expect(none.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
+    expect(none.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
+    expect(none.requests[0].system).not.toContain("sales_");
+    expect(none.requests[0].system).toContain("- linen: ");
+    const bare = harness([text("네.")], { over: REAL, rows: { linen: "off" }, session: { capabilities: [] } });
+    await bare.run(ASK);
+    expect(bare.names(0)).toEqual(CORE_NAMES);
+    expect(bare.requests[0].system).toBe(YURA_SYSTEM_PROMPT);
   });
 });
 

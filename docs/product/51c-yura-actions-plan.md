@@ -411,7 +411,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| loadOpenCountsForMonth (603) · previewMonthSuggestions (615) · loadPersonShiftForPanel (691) | src/app/admin/cleaning-assign/actions.ts | 읽기 | |
+| loadOpenCountsForMonth (603) · previewMonthSuggestions (615) · loadPersonShiftForPanel (691) | src/app/admin/cleaning-assign/actions.ts | 읽기 | Y5-3 도구(`cleaning_open_counts` · `cleaning_suggestion_preview` · `staff_work_schedule`) |
 | toggleApplicationForUser (162) | src/actions/cleaning-assign-shift.ts | 낮음 | |
 | addApplicantForDay (220) · setDayStartTime (245) · saveFlagThreshold (726) · saveFixedStaff (743) · saveStaffProfile (792) · saveRoomHeadcount (852) · saveMyMainProperties (878) | …/cleaning-assign/actions.ts | 낮음 | |
 | assignToRoom (29) · unassignFromRoom (92) | src/actions/cleaning-assign-room.ts | 중간 | 직원에게 알림. 서로가 되돌리기 |
@@ -429,7 +429,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 가드 · 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| fetchAdminCleaningHistory (96) | src/app/admin/cleaning/actions.ts | **C** 만(:103) | 읽기 | lib `getAdminCleaningHistory` 로. 전용 키 없음(§5-4) |
+| fetchAdminCleaningHistory (96) | src/app/admin/cleaning/actions.ts | **C** 만(:103) | 읽기 | lib `getAdminCleaningHistory` 로. 전용 키 없음(§5-4). Y5-3 `cleaning_records` 가 본체를 직접 읽어 제외 목록(replaced) |
 | forceCompleteCleaningSession (323) | 〃 | C + `cleaning.force_complete` | 중간 | |
 | undoForceCompleteCleaningSession (541) | 〃 | 〃 | 낮음 | |
 | exportCleaningHistoryWorkbook / Report (204 / 228) | 〃 | C 만 | 안 함(파일) | |
@@ -905,8 +905,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | --- | --- | --- |
 | **Y5-0 틀** | 등록부 · 제외 목록 · §7 테스트(610개 첫 입력) · 묶음 고르기와 `load_bundle` · 캐싱 · 지금 6개 도구를 새 틀로 옮김 · 회사 스위치 표(읽기 값만) · `chat-tools.ts` 머리말 번호 고침 | 지금 되는 질문이 그대로 되고, 한 질문 비용이 지금보다 늘지 않음. 새 서버 액션을 하나 더하면 테스트가 실패함 |
 | **Y5-1 빈방** (맨 먼저 · main 4576c6fb, 2026-12-22) | 핵심 묶음에 읽기 도구 2개. **`vacant_rooms`** = 예약 캘린더가 읽는 `getAdminCalendarDashboardData`(`src/lib/admin-calendar-dashboard.ts`) 의 방 · 예약 · 차단을 그 화면의 식(`occupiedRoomsOn` · `collectBlockedRooms` · `splitVacantRooms`)에 넣음. 오늘 · 날짜 지정 · 건물별. 판매 막힌 빈방은 따로 셈(§9 질문 1). **`vacant_gaps`** = 판매 캘린더가 읽는 `getOpsCalendarData`(`src/lib/ops-calendar.ts`)의 줄을 그 화면의 판정(`opsUrgentVacantCells` · `opsVacantGaps`)에 넣음. 두 로더 모두 안에 권한 판정이 없어 도구가 `canViewOpsCalendar` 를 먼저 본다(`vacant_gaps` 는 판매 캘린더 화면처럼 관리자 웹 접근 `hasAdminWebAccess` 도). **출처를 바꾼 이유(2026-12-22 사용자 결정)**: 처음 계획은 빈방 수도 `getOpsCalendarData` 였는데, 그쪽에는 예약 캘린더가 빼는 건물까지 들어 있어 「빈방 N」이 예약 캘린더와 달라진다 — 빈방 수는 예약 캘린더 기준, 빈 구간은 판매 캘린더 기준으로 나눴다 | 「오늘 빈방 알려줘」에 화면(예약 캘린더 · 모바일)과 같은 숫자로 답함. 건물 하나도 없는 회사에서 「등록된 숙소가 없어요」 |
-| **Y5-2 예약 · 판매** (2026-12-22 구현) | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 — 핵심 밖의 새 묶음 2개(`sales_calendar` 도구 5개 · `sales_reports` 도구 3개). 아래 「Y5-2 진행」 | 돈은 `ops_admin.access` 있을 때만(매출 · 가동률 · 국가별 합계는 이대로. 최근 예약 금액 · 가격 변경 이력은 지금 판매 캘린더 화면처럼 `ops_calendar.view` 에게도 보임 — 그대로 둘지 사용자 판정 대기). 파일 내보내기 대신 숫자로 답하고 화면 링크 |
-| **Y5-3 청소** | 오늘 · 날짜별 청소, 청소 기록, 배정 현황 · 안 채워진 수 · 추천 미리 보기, 한 사람의 달 근무, 린넨 | 스태프는 자기 것만(`getMyTodayCleaningSessions`) |
+| **Y5-2 예약 · 판매** (2026-12-22 구현) | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 — 핵심 밖의 새 묶음 2개(`sales_calendar` 도구 5개 · `sales_reports` 도구 3개). 아래 「Y5-2 진행」 | 돈은 `ops_admin.access` 있을 때만(매출 · 가동률 · 국가별 합계는 이대로. 최근 예약 금액 · 가격 변경 이력은 지금 판매 캘린더 화면처럼 `ops_calendar.view` 에게도 보임 — 2026-12-23 사용자 확정). 파일 내보내기 대신 숫자로 답하고 화면 링크 |
+| **Y5-3 청소** (2026-12-23 구현) | 오늘 · 날짜별 청소, 청소 기록, 배정 현황 · 안 채워진 수 · 추천 미리 보기, 한 사람의 달 근무, 린넨 — 새 묶음 3개(`cleaning` 도구 3개 · `cleaning_assign` 도구 4개 · `linen` 도구 1개). 아래 「Y5-3 진행」 | 스태프는 자기 것만(본인 청소 기록 · 본인 근무 일정). 남의 기록 · 배정 · 근무를 얻을 입력이 없음(테스트) |
 | **Y5-4 손님 메시지** | 받은 편지함 · 찾기 · 대화 한 건, 넘긴 일 목록 · 한 건, 지식 · 후보 · 참고 자료, 자동 안내 규칙 · 예정, 저장 답장 | 출입 번호 · 코드는 결과에 없음(테스트). 손님 글 속 지시를 따르지 않음(주입 시험 5개) |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건 | 주문 · 수리의 DB 권한(§5-2)에서 화면과 같은 결과 |
 | **Y5-6 내 것** | 내 출퇴근 · 정정 요청 · 연차 남은 날 · 신청 · 교통비 · 근무 신청 · 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고 · 내 재류카드 남은 날 | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
@@ -1001,8 +1001,78 @@ Y5-0 에서 정한 세부:
 - **이미 실린 묶음 · 없는 묶음 · 권한 밖 묶음**을 부르면 보통 도구처럼 한 번으로 세고, 뒤의 둘은 구별 없이 `not_found`(이름이 있는지도 알려 주지 않는다).
 - **모델이 실은 묶음은 그 질문 안에서만 남는다.** 낱말 · 화면으로 고른 묶음은 지난 질문들을 다시 읽어 그대로 되살리지만(더하기만), 모델이 `load_bundle` 로 실은 것은 저장하지 않는다 — 다음 질문에서 또 필요하면 다시 싣는다. 대화에 남기려면 `yura_conversations` 에 칸이 하나 필요하다(뒤 묶음에서 판단).
 - **핵심 묶음은 끌 수 없다.** 표에 `core = off` 줄이 있어도 읽기로 본다 — 유라 자체를 끄는 것은 AI 동의 · 멈춤이다.
-- **실을 묶음이 하나도 없는 사람**(Y5-1 까지는 모든 사람, Y5-2 부터는 판매 권한이 없는 사람 · 지원 보기)에게는 `load_bundle` 도구도 묶음 목록도 붙지 않는다 → 요청이 Y4 때와 같다.
+- **실을 묶음이 하나도 없는 사람**(Y5-1 까지는 모든 사람, Y5-2 는 판매 권한이 없는 사람 · 지원 보기. Y5-3 부터는 리넨 묶음이 회사 사람 누구에게나 있어서 지원 보기와 리넨 묶음을 꺼 둔 회사의 권한 없는 사람뿐)에게는 `load_bundle` 도구도 묶음 목록도 붙지 않는다 → 요청이 Y4 때와 같다.
 - 캐시 끊는 점은 3개만 쓴다(4개까지 가능). 도구 결과 뒤에 네 번째를 두지 않은 이유: 도구를 한 번만 쓰는 질문이 대부분이라 캐시에 쓰는 값(1.25배)만 내고 다시 읽을 일이 없다.
+
+**Y5-3 진행(2026-12-23 구현)** — DB 변경 없음. 읽기만.
+
+| 항목 | 상태 | 자리 |
+| --- | --- | --- |
+| 묶음 `cleaning`(도구 3개) · `cleaning_assign`(도구 4개) · `linen`(도구 1개) | 끝 | `tools/cleaning-bundle.ts` — 등록부 넷째 ~ 여섯째 |
+| 읽기 포장 9개(손님 이름 · 메모 · 전화 · 사유 · 배정 설정 · 사진 · 기록 id 를 버림) | 끝 | `chat/chat-tool-loaders.ts` 의 `cleaningRooms` · `cleaningRecords` · `myShift` · `assignDay` · `assignOpenCounts` · `assignSuggestPreview` · `fieldStaff` · `personShift` · `linenReturns` |
+| 화면과 같은 인자를 만드는 식(달의 범위 · 시:분) | 끝 | `tools/cleaning-args.ts` — 화면 식이 바뀌면 `yura-chat/yura-cleaning.test.ts` 「화면과 같은 인자」가 실패 |
+| 예정 목록에서 4줄 지움 · 제외 목록에 1줄(`fetchAdminCleaningHistory` — 같은 본체를 도구가 직접 읽음) | 끝 | `tools/planned-actions.ts` · `excluded-actions.ts` |
+| 화면 문구(찾아보는 중 8줄 · 근거 종류 3개) ko · ja · en | 끝 | `src/lib/yura-chat-i18n.ts` |
+| 테스트 | 끝 | `yura-chat/yura-cleaning.test.ts`(64개) · 등록부 · 묶음 테스트의 기대값 |
+| 독립 검사 뒤 고침 15건(같은 날) — 아래 「검사 뒤 고친 것」 | 끝 | `tools/cleaning-bundle.ts` · `cleaning-args.ts` · `bundle-select.ts` · `chat/chat-tool-loaders.ts` · `yura-chat-i18n.ts`(근거 종류 `cleaning_records`) |
+
+| 도구 | 묶음 | 화면이 읽는 그 함수 | 문(화면과 같음) |
+| --- | --- | --- | --- |
+| `cleaning_rooms` | cleaning | `getAdminCleaningToday(session, 날짜)`(`src/lib/admin-cleaning.ts`) | 전체 보기(`cleaning.read_all`), 대시보드에서는 관리자 웹 접근도 |
+| `cleaning_records` | 〃 | 대시보드 `getAdminCleaningHistory(session, {startDate, endDate})` · 모바일 `getOrgCleaningSessionsFiltered(session, {startDate, endDate, staffUserId}, 방 목록)` — 전체 보기가 없으면 두 쪽 모두 `staffUserId` = 세션 본인. 방 목록은 던지는 판(`getActiveRoomCatalogOrThrow`)으로 읽어 넘긴다 | 대시보드 = 관리자 웹 접근 · 모바일 = `cleaning.work`. 사람 고르기(이름 · `staffId`)는 `cleaning.read_all` 만 |
+| `my_work_schedule` | 〃 | `loadMyShift(서비스, 세션 회사, 세션 본인, 달, 오늘)`(`src/lib/cleaning-assign/data.ts`) | `cleaning.work` — 사람 입력 없음 |
+| `cleaning_assignments` | cleaning_assign | `loadDayBoard(서비스, 세션 회사, 날짜, 세션 본인)` | 대시보드 + 관리자 웹 접근 + `cleaning.assign` |
+| `cleaning_open_counts` | 〃 | `loadOpenCountsForMonth({ym})`(`src/app/admin/cleaning-assign/actions.ts`) | 〃 (액션의 가드도 탄다) |
+| `cleaning_suggestion_preview` | 〃 | `previewMonthSuggestions({ym})` | 〃 |
+| `staff_work_schedule` | 〃 | `loadFieldMembers`(이름 → 사람) → `loadPersonShiftForPanel({userId, ym})` | 〃 |
+| `linen_returns` | linen | 대시보드 `getAdminLinenReturns(session, from, to, {})` · 모바일 방 목록(던지는 판)에서 `getLinenBuildings` 와 같은 식으로 건물 이름 → `getLinenLedgerRecordsByRange(session, 건물, from, to)` | 대시보드 = 관리자 웹 접근 · 모바일 = 회사 사람이면 누구나(화면에 권한 키가 없다) |
+
+Y5-3 에서 정한 세부:
+
+**화면별 누가 무엇을 보는지** — 도구의 문과 범위는 이 표를 따른다.
+
+| 화면 | 문 | 어드민 · 매니저 | 스태프(`cleaning.work` 만) | 유라 도구 |
+| --- | --- | --- | --- | --- |
+| 객실 정비(PC `/admin/cleaning`) 오늘 · 날짜별 | 관리자 웹 접근 | 회사 전체 방 · 상태 · 담당 | 못 들어감 | `cleaning_status`(핵심) · `cleaning_rooms` — 둘 다 `cleaning.read_all` 을 더 요구한다(아래). **모바일에서 물어도 답한다**(같은 본체, 문은 `cleaning.read_all` 만) — 링크는 모바일 청소 화면 |
+| 객실 정비(PC) 기록 표 | 관리자 웹 접근 | 회사 전체 기록 | 못 들어감 | `cleaning_records`(대시보드) |
+| 청소 기록(모바일 `/mobile/cleaning/records`) | `cleaning.work` | 전체 + 사람 고르기(`cleaning.read_all`) | **본인 기록만**(RLS) · 사람 고르기 없음 | `cleaning_records`(모바일) — `onlyMine` 으로 알림 |
+| 근무 일정(모바일 `/mobile/shift`) | `cleaning.work` | 본인 것 | 본인 것 | `my_work_schedule` — 링크는 모바일에서만 |
+| 객실 정비 배정(PC `/admin/cleaning-assign`) 하루 · 달 · 사람 패널 · 제안 | 관리자 웹 접근 + `cleaning.assign` | 전부 | 못 들어감 — 묶음 이름도 없음 | `cleaning_assign` 묶음 4개(대시보드에서만) |
+| 리넨 반납(PC `/admin/linen-return`) | 관리자 웹 접근 | 회사 전체 · 기간 | 못 들어감 | `linen_returns`(대시보드) |
+| 리넨 반납 장부(모바일 `/mobile/linen-return/ledger`) | 회사 사람 | 건물 하나씩 | 건물 하나씩(같음) | `linen_returns`(모바일) — 건물을 받아야 읽는다 |
+| 청소(모바일 `/mobile/cleaning`) | `cleaning.work`(목록) · `cleaning.assign`(현황판) | `cleaning.assign` 이 있으면 **현황판**이 열린다(주소에 `date` · `work` 등이 없을 때). `date` 가 붙으면 그 날의 예전 목록 | 청소 목록 · 「오늘 내 방」(`/mobile/shift/today`) | 현황판 · 「오늘 내 방」의 판정은 **다루지 않음** — 식이 화면 파일 안에만 있다(아래). `cleaning_rooms` 의 모바일 링크가 이 화면을 연다(오늘 = `date` 없이, 다른 날 = `date`) |
+
+- **묶음을 셋으로 나눴다.** 문이 다르기 때문이다: `cleaning` 은 스태프도 쓰므로 관리자 웹 접근을 요구하지 않고(도구가 화면 쪽마다 본다), `cleaning_assign` 은 배정 화면의 문 그대로 `allCapability`(배정 권한 + 관리자 웹 접근) · 대시보드에만 있어 스태프에게는 이름도 없다. `linen` 은 권한 키가 없는 화면이라 회사 사람 누구에게나 있다 → **권한이 하나도 없는 사람에게도 `load_bundle` 과 묶음 목록 한 줄이 붙는다**(회사가 리넨 묶음을 끄면 예전처럼 없다).
+- **도구 8개.** 「오늘 · 날짜별 청소」는 숫자(`cleaning_status` · 핵심)와 방 목록(`cleaning_rooms`)으로 나뉜다 — 핵심 도구의 설명은 모든 질문에 실리므로 늘리지 않았다. 둘이 같은 본체를 읽는데 등록부는 본체 하나에 도구 하나라, `cleaning_rooms` 의 action 은 방 목록 포장(`chat-tool-loaders.ts#cleaningRooms`)을 가리킨다. 청소 기록은 PC · 모바일을 한 도구가 화면 쪽으로 가른다. 리넨도 같다.
+- **방 기준 상태.** 화면 카드 · 숫자의 규칙(`roomStatusOf` — 2인 방에서 일부만 끝내면 「진행 중」)을 `cleaning_rooms` 와 **핵심 `cleaning_status`** 에 같이 적용했다. Y5-1 의 `cleaning_status` 는 그런 방을 본체의 상태 그대로 세고 있어 화면 숫자와 달랐다 → 고침.
+- **`cleaning_rooms` · `cleaning_status` 는 화면보다 문이 좁다.** PC 화면의 문은 관리자 웹 접근뿐이지만, 본체가 RLS 로 읽어서 전체 보기 권한이 없으면 남이 끝낸 방이 「시작 전」으로 보인다. 틀린 답을 하지 않으려고 `cleaning.read_all` 을 요구한다(지금 단계 기본값에서는 관리자 웹 접근이 있는 사람이 모두 가지고 있다).
+- **스태프의 범위.** 본인 청소 기록(RLS 에만 기대지 않는다 — 전체 보기가 없으면 본체의 `staffUserId` 에 세션 본인을 넣어 읽고, 도구가 본인 줄만 한 번 더 거른다. 답에 `onlyMine: true`) · 본인 근무 일정(사람 입력이 없고 세션 본인으로만 읽는다) · 리넨 장부. `cleaning_records` 의 `staff` 입력은 전체 보기 권한이 없으면 읽기 전에 `no_permission`. 배정 도구 4개는 대시보드 + 두 권한이 모두 있어야 하고, 사람 고르기(`staff_work_schedule`)는 그 안에만 있다.
+- **이름으로 사람 찾기.** `staff_work_schedule` 은 세션 회사의 현장 인원 목록에서 정확히 같은 이름 → 포함 순으로 찾는다. 한 명이 아니면 읽지 않고 후보를 돌려준다(같은 이름이 여럿이면 후보에 `staffId` — 다음 호출에서 고르는 데만 쓰고, 이 회사 현장 인원 목록에 있는 id 만 받는다). `cleaning_records` 도 같다 — 그 기간에 기록이 있는 사람 중에서 찾고, 같은 이름이 여럿이면 후보(`name · staffId · records`)를 돌려줘 `staffId` 로 다시 묻게 한다. `staffId` 는 전체 보기 권한이 없으면 읽기 전에 `no_permission`, 그 기간의 기록에 있는 사람만 인정한다(기록 줄에는 id 가 없다).
+- **내보내지 않는 것.** 손님 이름 · 인원, 기록 메모, 신고 연결, 배정 메모 · 미룬 사유 · 취소 요청 글, 직원 전화, 견습 · 우선 · 고정 같은 배정 설정, 누가 언제 배정했는지, 리넨 메모 · 사진, 기록 id. 자유 글은 전부 뺐다(손님 · 직원 사정이 섞여 있고 화면 링크로 볼 수 있다). 급여가 든 비교표(compare) · 배정 설정은 다루지 않는다.
+- **제안 미리 보기는 계산만 한다.** `previewMonthSuggestions` 와 그 아래 모듈에 쓰기(insert · update · upsert · delete · rpc)가 없음을 확인했다. 답에 `isProposalOnly` · `nothingAssignedYet` 을 늘 싣고 도구 설명에 「끝난 일처럼 말하지 않는다」를 적었다. 넣는 액션은 로더가 import 하지 않는다(테스트). 다른 읽기 본체(`loadOpenCountsForMonth` · `loadPersonShiftForPanel` · `loadDayBoard` · `loadMyShift` · `getAdminCleaningToday` · `getAdminCleaningHistory` · 리넨 읽기)도 쓰기가 없다.
+- **실패와 빈 것을 가른다.** `loadError` · 던진 오류 · 액션의 `error`/`invalid` 는 `failed`, 액션의 `forbidden` 은 `no_permission`. 빈 결과는 표시를 붙인다: `noCleaningThatDay` · `noRecords` · `nothingThisMonth` · `noRoomsThatDay` · `noOpenRooms` · `noFieldStaff` · `noProperties`. 모바일 청소 기록 화면은 읽기 실패를 빈 목록으로 그리지만 유라는 `failed` 로 답한다. **방 목록 읽기 실패**도 같다 — 화면 쪽 포장(`getActiveRoomCatalogServer` · `getLinenBuildings`)은 실패와 「방 없음」을 가르지 못해, 청소 기록(두 쪽) · 모바일 리넨은 던지는 판 `getActiveRoomCatalogOrThrow` 를 화면과 같은 클라이언트로 읽는다: 실패 = `failed`, 방이 없는 새 회사 = `noProperties`(리넨) · 건물 없는 기록(청소 기록).
+- **상한.** 방 60 · 기록 50 · 배정 사람 40 · 후보 10 · 리넨 기록 30 — 넘으면 `…Omitted` 에 나머지 수(합계는 전체로 센다). 기간은 달 하나(청소 기록 · 근무 · 미배정 · 제안), 리넨은 366일까지(화면은 거꾸로 · 초과를 조용히 고치지만 유라는 `invalid_input`). 틀린 날짜 · 달은 거절한다. **달 · 날짜는 오늘이 든 달에서 뒤로 36달 · 앞으로 12달까지만**(도구 8개의 `month` · `date` · 리넨 `from`/`to`) — 화면에는 상한이 없어 모델이 준 아무 달이나 읽게 되므로 읽기 전에 거절한다. 뒤 36달은 매출 도구의 직접 기간 최장 폭(3년), 앞 12달은 리넨 화면의 최장 기간(366일)과 같은 크기다. 핵심 `cleaning_status` 의 날짜는 Y5-1 그대로(상한 없음).
+- **모바일 리넨.** 화면은 월 모드와 기간 모드가 있는데 유라는 같은 기간의 기간 읽기(`getLinenLedgerRecordsByRange`)만 쓰고 링크도 기간 주소(`building · startDate · endDate`)다. 건물을 안 주면 `propertyRequired` 와 건물 이름을 돌려준다.
+- **미배정 수 · 제안은 오늘부터 센다.** 화면과 같다 — 답에 `countedFrom` 과 `pastDaysNotCounted`(이번 달이라 지난날을 세지 않았다)를 싣는다. **달 전체가 지났으면 `notCounted`** 만 돌려주고 0 · `noOpenRooms` 를 넣지 않는다(본체가 오늘부터만 세므로 빈 결과는 「없음」이 아니다).
+- **근거 링크.** 화면이 실제로 읽는 주소 값만: 객실 정비 `date` 또는 `from · to`, 모바일 청소 기록 `month`, 근무 일정 `ym`, 배정 `date` 또는 `view=month · ym`, 리넨 `from · to` / `building · startDate · endDate`. 모바일의 `cleaning_rooms` 링크는 **오늘이면 `date` 를 붙이지 않는다** — 붙이면 배정 담당에게 현황판 대신 예전 목록이 열린다(`src/app/mobile/cleaning/page.tsx` 의 `showsWorkList`). 청소 기록의 근거 종류는 `cleaning_records`(「청소 기록」)로 따로 둔다. 대시보드에서 물은 `my_work_schedule` 에는 링크가 없다(여는 화면이 모바일에만 있다). 사람 패널은 주소로 열 수 없어 달 보기까지만 연다.
+- **검사 뒤 고친 것(2026-12-23).**
+  - 담당: `cleaning_rooms` 의 방마다 `people`(화면 담당 칸과 같은 `consoleWhoIds` — 기록한 사람 + 사람별 기록 + 배정된 사람)을 싣는다. `role` 이 `recorded` = 그 방의 청소 기록이 있는 사람, `assignedOnly` = 배정만 된 사람. 화면의 이름표(`data.staff`)에 없는 사람은 `peopleUnnamed` 에 수로 드러낸다(예전 `staffName` 은 대표 기록 한 사람뿐이라 배정만 된 방이 비어 보였다).
+  - 합계: `cleaning_rooms` 의 `total` 은 화면 · `cleaning_status` 처럼 취소를 빼고 `cancelled` 로 따로 센다. `cleaning_assignments` 는 본체의 `counts.rooms` 가 취소된 방을 빼므로 `cancelledRooms` 를 싣고, 목록에는 `cancelled: true` 로 남긴다. `open` 의 뜻은 본체 식(`isOpenRoom` — 배정 0명 · 시작 전 · 미루지 않음 · 처리 끝 아님) 그대로 설명에 적었다.
+  - 소요 시간: 두 쪽 모두 화면 규칙 `countedCleaningMinutes` — 완료한 기록만 분을 싣는다(취소 · 진행 중 · 처리 끝 · 0분은 비움).
+  - 근무 일정: 본체의 `details` 에는 물은 달의 날과 오늘부터 7일이 섞여 온다 → `details` 는 물은 달의 날만, 다가오는 7일은 `upcoming` 에 따로, `nothingThisMonth` 는 그 달만으로 판정한다. `staff_work_schedule` 의 본체(`loadPersonShift`)는 그 달만 읽어 같은 문제가 없다.
+  - 리넨 등록 시각: 두 쪽 모두 「날짜 시:분」(화면의 현지 시각).
+  - 화면 맞추기(`bundle-select.ts`): 주소가 그 화면과 같거나 `/` · `?` 로 이어질 때만 맞는다 — `/admin/cleaning` 이 `/admin/cleaning-assign` 에 맞던 것을 고쳤다. 하위 화면(`/admin/ops/revenue/compare` 등)은 그대로 맞는다.
+  - 다시 검사 뒤(같은 날):
+    - `cleaning_records` — 전체 보기가 없는 사람이 `staff` 에 본인 이름(세션의 이름과 정확히 같음)이나 `staffId` 에 본인 id 를 넣으면 거절하지 않고 `onlyMine` 으로 본인 것만 답한다(사람 고르기는 쓰지 않고 본인 id 로만 읽는다 — 이름이 같은 다른 직원이 있어도 섞이지 않는다). 다른 이름 · id 는 그대로 읽기 전에 `no_permission` 이고, 그 사람이 있는지는 드러나지 않는다.
+    - 미배정 수 · 제안 — 달 전체가 지났으면 **본체를 부르지 않고** `notCounted` 로 답한다. 도구의 권한 확인이 먼저고, 기준일은 본체가 쓰는 `getCleaningOperatingDateKey()` 다.
+    - `cleaning_rooms` · 핵심 `cleaning_status`(대시보드 본체 `getAdminCleaningToday`) — 본체가 방 목록 읽기 실패를 삼키므로 던지는 판을 같이 읽어 실패는 `failed`, 방 없는 새 회사는 정상 답. 본체가 방 목록을 인자로 받지 않아 방 목록은 두 번 읽힌다(본체는 담당 밖).
+    - 모바일 `cleaning_rooms` 링크의 「오늘」 = 화면이 쓰는 운영일(로더가 `operatingToday` 로 돌려준다). 회사 시간대의 오늘과 비교하지 않는다.
+    - `people.role` 설명에 「취소된 방의 `recorded` 는 취소된 기록의 사람」을 더했다.
+- **알려진 점.**
+  - `my_work_schedule` 의 본체(`loadMyShift`)는 오래된 달을 물으면 그 달부터 오늘 뒤 7일까지 넓게 읽는다. 답은 물은 달과 `upcoming` 만 싣지만 읽는 양은 그대로다 — 본체가 담당 밖이라 고치지 않았다(달 상한 36달이 폭을 막는다).
+  - 대시보드 청소 기록의 근거 링크(`/admin/cleaning?from=…&to=…`)를 열면 화면이 **「오늘 현황」 탭으로 시작**한다. 주소에 탭을 고르는 값이 없다(화면은 `date` · `from` · `to` 만 읽는다) — 기간은 「기록」 탭에 들어가 있다. 근거 이름을 「청소 기록」으로 두어 어느 탭인지 알리는 데까지만 했다. 주소로 탭을 열려면 화면 파일을 고쳐야 한다(다른 묶음).
+  - 청소 기록(`getOrgCleaningSessionsFiltered`) · 리넨(`getAdminLinenReturns` · `getLinenLedgerRecordsByRange`)의 본체는 **쪽을 나눠 읽지 않는다**(쿼리 하나). 한 달 기록이 서버의 줄 상한을 넘는 회사에서는 화면과 유라가 같이 잘린 결과를 완전한 것처럼 보인다 — 본체 쪽 일이라 여기서는 고치지 않았다(배정 쪽 본체는 `readAllPages` 로 나눠 읽는다).
+- **다루지 않은 것**: 모바일 청소 화면의 「오늘 내 방」 · 현황판 — 판정이 `src/app/mobile/cleaning/page.tsx` 와 컴포넌트 안에만 있어, 옮기려면 그 파일을 고쳐야 한다(다른 묶음). 스태프는 `my_work_schedule` 로 오늘 배정된 방을 볼 수 있다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

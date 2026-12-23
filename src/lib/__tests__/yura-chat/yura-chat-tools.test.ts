@@ -21,7 +21,16 @@ function loaders(over: Partial<YuraToolLoaders> = {}) {
     throw new Error("unused loader");
   };
   const base: YuraToolLoaders = {
+    assignDay: unused,
+    assignOpenCounts: unused,
+    assignSuggestPreview: unused,
     changeHistory: unused,
+    cleaningRecords: unused,
+    cleaningRooms: unused,
+    fieldStaff: unused,
+    linenReturns: unused,
+    myShift: unused,
+    personShift: unused,
     countries: unused,
     moveTargets: unused,
     opsRooms: unused,

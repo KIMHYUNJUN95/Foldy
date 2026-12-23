@@ -8,14 +8,21 @@
 import "server-only";
 
 import { loadOpsReservationPlacement, searchOpsReservations } from "@/actions/ops-calendar-search";
+import { loadOpenCountsForMonth, loadPersonShiftForPanel, previewMonthSuggestions } from "@/app/admin/cleaning-assign/actions";
 import { loadOpsChangeHistory, loadReservationDetail, loadReservationMoveTargets, loadRoomAvailability } from "@/actions/ops-calendar";
 import { loadRoomOtaLinks } from "@/actions/ops-ota-links";
 import { shiftMonthKey } from "@/components/admin/shared/admin-month-key";
 import { getAdminCalendarDashboardData, toJstDateString } from "@/lib/admin-calendar-dashboard";
-import { getAdminCleaningToday } from "@/lib/admin-cleaning";
+import { getAdminCleaningHistory, getAdminCleaningToday } from "@/lib/admin-cleaning";
+import { defaultRangeTokyo, getAdminLinenReturns } from "@/lib/admin-linen-returns";
 import { loadHandoffQueue } from "@/lib/ai-handoffs/server";
-import { getCleaningOperatingDateKey } from "@/lib/cleaning";
+import { getCleaningOperatingDateKey, getOrgCleaningSessionsFiltered } from "@/lib/cleaning";
+import { loadDayBoard, loadFieldMembers, loadMyShift } from "@/lib/cleaning-assign/data";
+import { consoleWhoIds } from "@/lib/cleaning-assign/room-rules";
+import { countedCleaningMinutes, historyRowDuration } from "@/lib/cleaning-record-duration";
+import { isClosedRecord } from "@/lib/cleaning-record-rules";
 import { getHomeCheckInOutCounts } from "@/lib/home";
+import { getLinenLedgerRecordsByRange } from "@/lib/linen-returns";
 import { isPendingBarKind } from "@/components/admin/ops/ops-bar-kind";
 import { getOpsCalendarData, getOpsRecentBookings, getOpsRoomLines, opsCalendarWindow, type OpsRecentBooking } from "@/lib/ops-calendar";
 import { getOpsCountriesData, resolveCountriesFilters } from "@/lib/ops-countries-server";
@@ -27,11 +34,76 @@ import { combineSalesSummary, defaultSalesExcluded } from "@/lib/ops-sales-summa
 import { getOpsSalesSummary } from "@/lib/ops-sales-summary-server";
 import { URGENT_VACANT_DAYS } from "@/lib/ops-urgent-vacant";
 import { readOrgLocale } from "@/lib/org-locale";
+import { resolveRequestCatalogLocation } from "@/lib/request-location";
+import { getDisplayRoomLabel } from "@/lib/room-label-normalization";
+import { getActiveRoomCatalogOrThrow } from "@/lib/rooms";
+import type { AppSession } from "@/lib/session";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { monthBounds } from "../tools/cleaning-args";
+import { matchProperty } from "../tools/core-bundle";
 import { moveTargetsCall } from "../tools/sales-calendar-args";
 import { AVAILABILITY_NIGHTS_MAX, MOVE_TARGETS_MAX, RECENT_OUTSIDE_STAY_DAYS } from "../tools/sales-calendar-bundle";
 import { salesVacancyFromRows } from "../tools/sales-vacancy";
+import type { YuraCleaningRoom } from "../tools/types";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
+
+/**
+ * 객실 정비 화면(PC)의 하루를 방마다 — `cleaning_rooms` 도구의 본체.
+ * 읽는 함수는 핵심 `cleaning_status` 와 같은 `getAdminCleaningToday` 다(등록부는 본체 하나에 도구 하나라 이름을 따로 둔다).
+ */
+export async function cleaningRooms(session: AppSession, date: string): Promise<{ date: string; operatingToday: string; rooms: YuraCleaningRoom[] } | null> {
+  const data = await cleaningTodayOrThrow(session, date);
+  if (data.loadError) return null;
+  // 화면의 담당 이름표(`staffLabelOf` — 이 목록에 없는 사람은 화면도 이름을 못 그린다).
+  const nameOf = new Map(data.staff.map((person) => [person.id, person.name]));
+  return {
+    date,
+    // 화면이 「오늘」로 쓰는 날 — 모바일 청소 화면의 링크가 이것과 비교한다.
+    operatingToday: getCleaningOperatingDateKey(),
+    // 손님 이름 · 인원 · 메모 · 신고 연결은 넘기지 않는다.
+    rooms: data.tasks.map((task) => {
+      // 담당 칸의 사람 = 화면과 같은 식(기록한 사람 + 사람별 기록 + 배정된 사람). 기록이 있는 사람과 배정만 된 사람을 가른다.
+      const who = consoleWhoIds(task);
+      const recorded = new Set([task.staffId, ...task.workers.map((work) => work.staffId)]);
+      return {
+        closed: task.closed,
+        end: task.end,
+        hasArrivalToday: task.hasArrivalToday,
+        partial: task.partial,
+        people: who.flatMap((id) => (nameOf.has(id) ? [{ name: nameOf.get(id)!, role: recorded.has(id) ? ("recorded" as const) : ("assignedOnly" as const) }] : [])),
+        peopleUnnamed: who.filter((id) => !nameOf.has(id)).length,
+        property: task.buildingRaw,
+        proxy: task.proxy,
+        room: task.room,
+        start: task.start,
+        // 화면 카드와 같은 방 기준 상태(`roomStatusOf`).
+        status: task.partial ? "progress" : task.status,
+        type: task.type,
+      };
+    }),
+  };
+}
+
+/**
+ * 이 회사의 방 목록 — 화면의 `getActiveRoomCatalogServer` 와 같은 클라이언트 · 같은 판정이되 **읽기 오류는 던진다**(→ `failed`).
+ * 방이 없는 새 회사는 빈 배열. 화면 쪽 포장은 둘 다 「없음」으로 돌려줘서 실패를 가를 수 없다.
+ */
+async function roomCatalogOrThrow(session: AppSession) {
+  return getActiveRoomCatalogOrThrow(session.organization.id, await getSupabaseServerClient());
+}
+
+/**
+ * 객실 정비 화면의 하루. 본체는 방 목록 읽기 실패를 삼켜(`loadError` 도 안 켠다) 건물 풀이가 조용히 틀어진다 —
+ * 던지는 판을 같이 읽어 실패를 가른다(던짐 → `failed`). 본체가 방 목록을 받지 않아 방 목록은 두 번 읽힌다.
+ */
+async function cleaningTodayOrThrow(session: AppSession, date: string) {
+  const [data] = await Promise.all([getAdminCleaningToday(session, date), roomCatalogOrThrow(session)]);
+  return data;
+}
+
+/** 전체 보기가 없는 사람은 본인 기록만 — RLS 에만 기대지 않고 읽을 때부터 본인 id 로 좁힌다. */
+const ownRecordsOnly = (session: AppSession) => ((session.capabilities as readonly string[]).includes("cleaning.read_all") ? undefined : session.user.id);
 
 function pickMetrics(m: YuraSalesMetrics): YuraSalesMetrics {
   return {
@@ -57,6 +129,12 @@ export function screenLocalTime(at: string | number): string {
   const offsetMinutes = Math.round((Date.parse(`${date}T${time}:00Z`) - tokyoMs(date, time)) / 60_000);
   const two = (value: number) => String(Math.floor(value)).padStart(2, "0");
   return `${date}T${time}${offsetMinutes < 0 ? "-" : "+"}${two(Math.abs(offsetMinutes) / 60)}:${two(Math.abs(offsetMinutes) % 60)}`;
+}
+
+/** 리넨 등록 시각 — 대시보드 리넨 표(`tokyoStamp`)와 같은 꼴 「날짜 시:분」. */
+function linenStamp(at: string): string {
+  const { date, time } = tokyoParts(Date.parse(at));
+  return `${date} ${time}`;
 }
 
 /** 손님 이름까지만(예약 찾기와 같은 수준) — 연락처 · 메모 · 줄 키는 넘기지 않는다. */
@@ -157,10 +235,224 @@ export const yuraToolLoaders: YuraToolLoaders = {
   },
 
   async cleaningDay(session, date) {
-    const data = await getAdminCleaningToday(session, date);
+    const data = await cleaningTodayOrThrow(session, date);
     // 한 곳이라도 못 읽었으면 건수를 만들지 않는다(화면도 「-」로 보인다).
     if (data.loadError) return null;
-    return { date, tasks: data.tasks.map((task) => ({ building: task.buildingRaw, status: task.status })) };
+    // 방 기준 상태 — 화면의 카드 · 숫자(`roomStatusOf`)처럼 일부만 끝낸 2인 방은 「진행 중」으로 센다.
+    return { date, tasks: data.tasks.map((task) => ({ building: task.buildingRaw, status: task.partial ? "progress" : task.status })) };
+  },
+
+  cleaningRooms,
+
+  async cleaningRecords(session, { from, surface, to }) {
+    if (surface === "admin") {
+      // PC 기록 표가 읽는 본체(`fetchAdminCleaningHistory` 의 본체) — 기간만. 방 목록은 본체가 실패를 삼키므로 여기서 읽어 넘긴다.
+      const staffUserId = ownRecordsOnly(session);
+      const items = await getAdminCleaningHistory(session, { endDate: to, startDate: from, ...(staffUserId ? { staffUserId } : {}) }, await roomCatalogOrThrow(session));
+      return items.map((item) => ({
+        closed: item.closed,
+        date: item.date,
+        // 화면 표의 소요 시간 규칙 — 완료한 기록만(취소 · 진행 중 · 처리 끝 · 0분은 비운다).
+        minutes: countedCleaningMinutes(historyRowDuration(item)),
+        property: item.buildingRaw,
+        proxy: item.proxy,
+        room: item.room,
+        staffId: item.staffId,
+        staffName: item.staffName,
+        start: item.start || null,
+        status: item.status,
+        type: item.type,
+      }));
+    }
+    // 모바일 청소 기록 화면과 같은 읽기 · 같은 방 풀이. 화면은 실패를 빈 목록으로 숨기지만 여기서는 던진다(→ failed).
+    const rooms = await roomCatalogOrThrow(session);
+    // 방이 없는 회사는 화면처럼 방 목록 없이 읽는다.
+    const roomCatalog = rooms.length > 0 ? rooms : undefined;
+    const sessions = await getOrgCleaningSessionsFiltered(session, { endDate: to, staffUserId: ownRecordsOnly(session), startDate: from }, roomCatalog);
+    return sessions.map((row) => {
+      const place = resolveRequestCatalogLocation(row.room_label, roomCatalog ?? [], {});
+      const closed = isClosedRecord(row);
+      return {
+        closed,
+        date: row.cleaning_date,
+        // 화면과 같은 소요 시간 규칙 — 완료한 기록만(취소 · 진행 중 · 처리 끝 · 시각 모름은 비운다).
+        minutes: countedCleaningMinutes({ closed, finished: row.status === "completed", seconds: row.duration_seconds }),
+        property: place.buildingName,
+        proxy: Boolean(row.completed_by_admin),
+        room: place.buildingName && place.roomLabel !== place.buildingName ? getDisplayRoomLabel(place.buildingName, place.roomLabel) : place.roomLabel,
+        staffId: row.staff_user_id,
+        staffName: row.staff_name,
+        start: row.started_at ? tokyoParts(Date.parse(row.started_at)).time : null,
+        status: row.status === "in_progress" ? "progress" : row.status === "completed" ? "done" : "cancelled",
+        type: row.task_label,
+      };
+    });
+  },
+
+  async myShift(session, month) {
+    const today = getCleaningOperatingDateKey();
+    // 모바일 「근무 일정」과 같은 인자 — 사람은 늘 세션의 본인이다.
+    const shift = await loadMyShift(getSupabaseServiceClient(), session.organization.id, session.user.id, month, today);
+    // 취소 사유 · 메모는 넘기지 않는다.
+    const slim = (details: typeof shift.details) =>
+      details.map((detail) => ({
+        cancelRequested: detail.cancelRequested,
+        cancelled: detail.cancelled,
+        date: detail.date,
+        rooms: detail.rooms.map((room) => ({ mates: room.mates, property: room.propertyName, room: room.roomLabel })),
+        startMinutes: detail.startMinutes,
+        state: detail.state,
+      }));
+    return {
+      days: shift.days.map((day) => ({ cancelRequested: day.cancelRequested, date: day.date, rooms: day.rooms, state: day.state })),
+      details: slim(shift.details),
+      summary: shift.summary,
+      today,
+      upcoming: slim(shift.upcoming),
+    };
+  },
+
+  async assignDay(session, date) {
+    const board = await loadDayBoard(getSupabaseServiceClient(), session.organization.id, date, session.user.id);
+    return {
+      counts: board.counts,
+      date: board.date,
+      // 전화번호 · 메모 · 취소 사유 · 견습/우선/고정 설정은 넘기지 않는다.
+      people: board.people.map((person) => ({
+        applied: person.applied,
+        cancelRequested: person.cancelRequested,
+        cancelled: person.cancelled,
+        load: person.load,
+        name: person.name,
+        notApplied: person.notApplied,
+        rooms: person.rooms.length,
+        startMinutes: person.startMinutes,
+      })),
+      // 손님 이름 · 수기 메모 · 미룬 사유 · 제안은 넘기지 않는다.
+      rooms: board.rooms.map((room) => ({
+        cancelled: room.cancelled,
+        carryDays: room.carryDays,
+        deferredUntil: room.deferredUntil,
+        hasTurnover: room.hasTurnover,
+        people: room.people.map((person) => person.name),
+        property: room.propertyName,
+        resolvedHold: room.resolvedHold,
+        room: room.roomLabel,
+        status: room.status,
+      })),
+    };
+  },
+
+  async assignOpenCounts(month) {
+    // 달 전체가 지났으면 본체를 부르지 않는다 — 본체와 같은 운영일 함수로 가른다.
+    if (monthBounds(month).to < getCleaningOperatingDateKey()) return { notCounted: true, ok: true, today: getCleaningOperatingDateKey() };
+    const result = await loadOpenCountsForMonth({ ym: month });
+    if (!result.ok) return { error: result.reason === "forbidden" ? "forbidden" : "failed", ok: false };
+    return { counts: result.counts, ok: true, today: getCleaningOperatingDateKey() };
+  },
+
+  async assignSuggestPreview(month) {
+    // 달 전체가 지났으면 달을 통째로 읽는 계산을 돌리지 않는다.
+    if (monthBounds(month).to < getCleaningOperatingDateKey()) return { notCounted: true, ok: true, today: getCleaningOperatingDateKey() };
+    // 계산만 한다 — 제안대로 넣는 것은 다른 액션이고 여기서는 부르지 않는다.
+    const result = await previewMonthSuggestions({ ym: month });
+    if (!result.ok) return { error: result.reason === "forbidden" ? "forbidden" : "failed", ok: false };
+    const nameOf = new Map(result.board.people.map((person) => [person.userId, person.name]));
+    return {
+      leftTotal: result.leftTotal,
+      ok: true,
+      openTotal: result.openTotal,
+      proposals: result.proposals.map((proposal) => ({ date: proposal.workDate, staffId: proposal.userId, staffName: nameOf.get(proposal.userId) ?? null })),
+      shortDays: result.shortDays,
+      today: getCleaningOperatingDateKey(),
+    };
+  },
+
+  async fieldStaff(session) {
+    const members = await loadFieldMembers(getSupabaseServiceClient(), session.organization.id);
+    return members.map((member) => ({ name: member.name, staffId: member.userId }));
+  },
+
+  async personShift({ month, staffId }) {
+    const result = await loadPersonShiftForPanel({ userId: staffId, ym: month });
+    if (!result.ok) return { error: result.reason === "forbidden" ? "forbidden" : "failed", ok: false };
+    const shift = result.data;
+    return {
+      days: shift.days.map((day) => ({ cancelRequested: day.cancelRequested, date: day.date, noRecord: day.noRecord, rooms: day.rooms, state: day.state })),
+      // 전화번호 · 취소 사유 · 견습/우선 설정 · 누가 언제 넣었는지는 넘기지 않는다.
+      details: shift.details.map((detail) => ({
+        byAdmin: detail.byAdmin,
+        cancelRequested: detail.cancelRequested,
+        date: detail.date,
+        noRecord: detail.noRecord,
+        openRooms: detail.openRooms,
+        rooms: detail.rooms.map((room) => ({
+          mates: room.mates,
+          property: room.propertyName,
+          record: room.session
+            ? {
+                end: room.session.completedAt ? screenLocalTime(room.session.completedAt) : null,
+                endUnknown: room.session.endUnknown,
+                minutes: room.session.minutes,
+                start: screenLocalTime(room.session.startedAt),
+              }
+            : null,
+          room: room.roomLabel,
+        })),
+        startMinutes: detail.startMinutes,
+        state: detail.state,
+      })),
+      name: shift.person.name,
+      ok: true,
+      startMinutes: shift.person.startMinutes,
+      summary: shift.summary,
+    };
+  },
+
+  async linenReturns(session, { from, property, surface, to }) {
+    // 기간을 안 주면 화면 기본(이번 달 1일 ~ 말일).
+    const range = from && to ? { from, to } : defaultRangeTokyo();
+    if (surface === "admin") {
+      const data = await getAdminLinenReturns(session, range.from, range.to, {});
+      if (data.loadError) return null;
+      const properties = [...new Set([...data.buildings.map((building) => building.name), ...data.records.map((record) => record.buildingName)])];
+      const picked = property ? matchProperty(property, properties) : null;
+      return {
+        ...range,
+        properties,
+        property: picked,
+        // 메모 · 사진 · 기록 id 는 넘기지 않는다.
+        records: data.records
+          .filter((record) => !property || record.buildingName === picked)
+          .map((record) => ({
+            lines: record.lines.map((line) => ({ name: line.name, quantity: line.quantity })),
+            property: record.buildingName,
+            registeredAt: record.registeredAt,
+            registrantName: record.registrantName,
+            totalQuantity: record.totalQuantity,
+          })),
+      };
+    }
+    // 모바일 장부는 건물 하나씩 — 화면처럼 회사 건물 목록에 있는 건물만 읽는다.
+    // 건물 목록은 화면의 `getLinenBuildings` 와 같은 식이되, 방 목록 읽기 실패를 「건물 없음」으로 숨기지 않는다(던짐 → failed).
+    const catalog = await roomCatalogOrThrow(session);
+    const properties = Array.from(new Set(catalog.map((item) => item.propertyName))).sort((a, b) => a.localeCompare(b, "ko"));
+    const picked = property ? matchProperty(property, properties) : null;
+    if (!picked) return { ...range, properties, property: null, records: null };
+    const records = await getLinenLedgerRecordsByRange(session, picked, range.from, range.to);
+    return {
+      ...range,
+      properties,
+      property: picked,
+      records: records.map((record) => ({
+        lines: record.lines.map((line) => ({ name: line.name, quantity: line.quantity })),
+        property: record.buildingName,
+        // 대시보드 표와 같은 꼴(「날짜 시:분」, 화면의 현지 시각).
+        registeredAt: linenStamp(record.registeredAt),
+        registrantName: record.registrantName,
+        totalQuantity: record.totalQuantity,
+      })),
+    };
   },
 
   async handoffCounts(session) {

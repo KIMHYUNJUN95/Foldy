@@ -35,6 +35,8 @@ import {
   type KbHit,
 } from "@/lib/ai/kb-search";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
+import { equipmentBlocksAuto } from "@/lib/ai/equipment-model";
+import { loadEquipmentFacts, type EquipmentFacts } from "@/lib/ai/equipment-server";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { compareWithClaude, findDifferingReferences, type ComparePair, type ReferenceComparer } from "@/lib/ai/reference-compare";
@@ -283,7 +285,33 @@ async function differingReferences(
   }
 }
 
-export type GatheredEvidence = { hits: KbHit[]; referenceHits: ReferenceHit[] };
+/** `equipment` — 이 대화의 건물 · 객실 설비 체크표. 없으면(옛 호출) 설비 검사를 하지 않는다. 못 읽었으면 `failed`(전부 미확인 · 자동 막기). */
+export type GatheredEvidence = { hits: KbHit[]; referenceHits: ReferenceHit[]; equipment?: EquipmentFacts };
+
+/** 판정에 넣는 표시 — 모델의 「사람이 확인할 것」과 같은 길(`model_checks`)로 자동을 막는다. */
+export const EQUIPMENT_UNCONFIRMED_CHECK = "equipment_unconfirmed";
+
+/**
+ * 설비 규칙 4(51a §10-18) — 자동 보내기의 근거는 사람이 정한 설비 값뿐이다.
+ * 모델이 돌려준 설비 키(손님이 물었거나 답의 근거로 쓴 설비) 가운데 미확인 · 자료에서만 읽은 값 · 모르는 키가 있으면
+ * 「사람이 확인할 것」을 하나 더한다. 글자 맞추기는 키가 없는 옛 호출에서만, 손님 글에만 쓴다(답 글의 낱말로 막지 않는다).
+ * 설비를 못 읽었으면(`failed`) 무엇을 물었든 막는다 — 설비를 안 쓰는 회사의 정상 상태(`hasAnyData` false)와 다르다.
+ */
+export function withEquipmentCheck(model: DecisionInput["model"], guestText: string, equipment: EquipmentFacts | undefined): DecisionInput["model"] {
+  if (!model || !equipment) return model;
+  const block = equipment.failed || equipmentBlocksAuto({ guestText, facts: equipment.facts, hasAnyData: equipment.hasAnyData, keys: model.equipmentKeys });
+  return block ? { ...model, checks: [...model.checks, EQUIPMENT_UNCONFIRMED_CHECK] } : model;
+}
+
+/** 설비 읽기가 실패해도 판정은 계속한다 — 전부 미확인으로 보고 자동만 막는다. */
+async function equipmentOrBlocked(service: Service, organizationId: string, target: { buildingId: string | null; roomId: string | null }): Promise<EquipmentFacts> {
+  try {
+    return await loadEquipmentFacts(service, organizationId, target);
+  } catch (error) {
+    console.error("[ai-decide] equipment read failed — treating all as unconfirmed", { message: error instanceof Error ? error.message : "unknown" });
+    return { facts: [], hasAnyData: true, failed: true };
+  }
+}
 type JudgeInput = { organizationId: string; guestText: string; topicKey: string | null; now: Date };
 
 /** 근거 모으기 — 대화 초안 판정과 시험 채팅이 같은 길을 쓴다. `referenceHits` 를 주면 자료를 다시 검색하지 않는다. */
@@ -302,10 +330,15 @@ export async function gatherDecisionEvidence(
         lang: input.lang,
         topicKeys: [input.topicKey],
         now: input.now,
+        // 층으로 읽기 — 회사 · 건물 · 방 답을 같이(좁은 답 먼저).
+        layered: true,
       })
     : [];
-  const referenceHits = input.referenceHits ?? (await referenceHitsFor(service, context, input));
-  return { hits, referenceHits };
+  const [referenceHits, equipment] = await Promise.all([
+    input.referenceHits ?? referenceHitsFor(service, context, input),
+    equipmentOrBlocked(service, input.organizationId, { buildingId: context.buildingId, roomId: context.roomId }),
+  ]);
+  return { hits, referenceHits, equipment };
 }
 
 /** 판정에 넣을 값 — 정책 고르기 · 근거 꼴을 한 곳에서. */
@@ -343,7 +376,7 @@ export async function judgeDecision(
   gathered: GatheredEvidence,
 ): Promise<{ decision: AiDecision; evidence: KbEvidenceSnapshot[]; references: ReferenceEvidenceSnapshot[] }> {
   const { hits, referenceHits } = gathered;
-  const decisionInput = decisionInputOf(context, input, gathered);
+  const decisionInput = decisionInputOf(context, { ...input, model: withEquipmentCheck(input.model, input.guestText, gathered.equipment) }, gathered);
   const firstPass = decideAiAction(decisionInput);
   const differing = await differingReferences(service, {
     organizationId: input.organizationId,

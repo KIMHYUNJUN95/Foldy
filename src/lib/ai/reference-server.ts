@@ -1,5 +1,6 @@
 import "server-only";
 
+import { defaultEquipmentDeps, fillEquipmentFromReference } from "@/lib/ai/equipment-server";
 import { createHash, createHmac, hkdfSync } from "node:crypto";
 
 /**
@@ -75,7 +76,22 @@ export type ReferenceDeps = {
     reserve: (organizationId: string, estimate: ModelUsage) => Promise<string | null>;
     settle: (organizationId: string, reservationId: string | null, usage: ModelUsage, ok: boolean) => Promise<void>;
   };
+  /**
+   * 자료를 읽은 뒤 설비 체크표를 채운다(51a §10-18). 글이 그대로면 안에서 건너뛴다. `auto` = 매일 다시 읽기(AI 가 꺼졌으면 안 돈다).
+   * 없으면(테스트) 아무것도 하지 않는다.
+   */
+  fillEquipment?: (organizationId: string, sourceId: string, options: { auto: boolean; deadline?: number }) => Promise<unknown>;
 };
+
+/** 설비 채우기는 덤이다 — 실패해도 자료 읽기 결과를 바꾸지 않는다. */
+async function fillEquipmentAfterRead(deps: ReferenceDeps, organizationId: string, sourceId: string, outcome: IngestOutcome, options: { auto: boolean; deadline?: number }): Promise<void> {
+  if (!outcome.ok || !deps.fillEquipment) return;
+  try {
+    await deps.fillEquipment(organizationId, sourceId, options);
+  } catch (error) {
+    console.error("[ai-reference] equipment fill failed", error instanceof Error ? error.name : "unknown");
+  }
+}
 
 /** 한도 확인 — 읽지 못하면 막는다(한도를 모르는 채 돈 드는 호출을 하지 않는다). */
 async function capAllows(service: Service, organizationId: string, now: Date): Promise<boolean> {
@@ -152,6 +168,7 @@ export function defaultReferenceDeps(service: Service): ReferenceDeps {
       reserve: (organizationId, estimate) => reserveReaderUsage(service, organizationId, estimate),
       settle: (organizationId, reservationId, usage, ok) => settleReaderUsage(service, organizationId, reservationId, usage, ok),
     },
+    fillEquipment: (organizationId, sourceId, options) => fillEquipmentFromReference(defaultEquipmentDeps(service), organizationId, sourceId, options),
   };
 }
 
@@ -825,6 +842,7 @@ export async function runManualReference(deps: ReferenceDeps, input: { organizat
     : input.kind === "file"
       ? await ingestFile(deps, input.organizationId, input.sourceId)
       : await refreshLink(deps, input.organizationId, input.sourceId);
+  await fillEquipmentAfterRead(deps, input.organizationId, input.sourceId, outcome, { auto: false });
   if (job.ok) {
     const source = await loadSource(deps.service, input.organizationId, input.sourceId).catch(() => null);
     await finishJob(deps.service, input.organizationId, job.jobId, [{ sourceId: input.sourceId, kind: input.kind, outcome, hash: source?.content_hash ?? null }], {
@@ -1190,6 +1208,10 @@ export async function runDueReferenceRefreshes(
         }
         await touchJob(deps.service, organizationId, job.jobId);
         const outcome = await refreshLink(deps, organizationId, source.id, deadline);
+        // 글이 그대로여도 부른다 — 지난 채우기가 실패 · 한도로 못 끝났을 수 있다. 이미 끝낸 글 · 설비 · 객실이면 채우기 쪽이 모델 없이 건너뛴다.
+        if (outcome.ok && Date.now() + LINK_RESERVE_MS <= deadline) {
+          await fillEquipmentAfterRead(deps, organizationId, source.id, outcome, { auto: true, deadline });
+        }
         const after = await loadSource(deps.service, organizationId, source.id).catch(() => null);
         items.push({ sourceId: source.id, kind: "link", outcome, hash: after?.content_hash ?? null });
       }

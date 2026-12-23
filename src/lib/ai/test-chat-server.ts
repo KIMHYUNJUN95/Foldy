@@ -14,7 +14,8 @@ import { decideAiAction, type AutoPolicyRow, type DecisionInput } from "@/lib/ai
 import { decisionInputOf, gatherDecisionEvidence, judgeDecision, type DecisionContext, type GatheredEvidence } from "@/lib/ai/decide-server";
 import { cleanSecrets } from "@/lib/ai/kb-import-server";
 import { isUuid } from "@/lib/ai/kb-model";
-import { countKnowledgeItems, loadNeverAutoTopics } from "@/lib/ai/kb-search";
+import { equipmentPromptBlock } from "@/lib/ai/equipment-server";
+import { countKnowledgeItems, loadNeverAutoTopics, type KbHit } from "@/lib/ai/kb-search";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { joinMasked, MASK, maskedPrompt, maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { canSendOverseas, loadDraftProfile } from "@/lib/ai/org-settings-server";
@@ -258,7 +259,8 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
     if (first.decision.action === "handoff") return await finish(first, null);
 
     // 5) 답 쓰기 — 판정이 고른 근거만, 비밀값을 가리고.
-    const hitById = new Map(gathered.hits.map((hit) => [hit.itemId, hit.body]));
+    // 층으로 읽은 답 — 범위를 앞에 적는다(같은 주제에서 더 좁은 범위가 이긴다).
+    const hitById = new Map(gathered.hits.map((hit) => [hit.itemId, hit.body ? `${TEST_SCOPE_MARK[hit.scope]}${hit.body}` : hit.body]));
     const refById = new Map(gathered.referenceHits.map((hit) => [hit.chunkId, hit.body]));
     const facts = await cleanAll(
       [...first.decision.evidenceIds.map((id) => hitById.get(id)), ...first.decision.referenceIds.map((id) => refById.get(id))]
@@ -266,9 +268,13 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
         .slice(0, TEST_CHAT.evidenceMax)
         .map((body) => body.slice(0, TEST_CHAT.evidenceMaxChars)),
     );
-    if (isGuestAiFake()) return await finish(await judge({ confident: true, checks: [], body: facts[0] ?? "" }), showMasked(facts[0] ?? ""));
+    if (isGuestAiFake()) {
+      const fakeBody = (facts[0] ?? "").replace(TEST_SCOPE_MARK_RE, "");
+      return await finish(await judge({ confident: true, checks: [], body: fakeBody }), showMasked(fakeBody));
+    }
 
-    const prompt = await buildTestPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList });
+    const equipment = gathered.equipment ? equipmentPromptBlock(gathered.equipment, secretList) : null;
+    const prompt = await buildTestPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList, equipment });
     if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
     const draft = await (deps.draft ?? callDraftModel)(prompt.system, prompt.user, lang);
     usage = addUsage(usage, draft);
@@ -280,7 +286,12 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
     if (output.kind !== "draft" || !output.text.trim()) return await finish(await judge({ confident: false, checks: [], body: "" }), null);
     const [cleanBody] = await cleanAll([output.text]);
     // 6) 모델 답까지 넣어 실제와 같은 마지막 판정.
-    const last = await judge({ confident: !output.needsHuman, checks: output.checks.map((check) => (typeof check === "string" ? check : check.text)), body: cleanBody });
+    const last = await judge({
+      confident: !output.needsHuman,
+      checks: output.checks.map((check) => (typeof check === "string" ? check : check.text)),
+      body: cleanBody,
+      equipmentKeys: output.equipmentKeys ?? null,
+    });
     return await finish(last, showMasked(cleanBody));
   } catch (error) {
     console.error("[ai-test-chat]", error instanceof Error ? error.name : "unknown");
@@ -295,14 +306,22 @@ function fakeTopic(text: string, keys: readonly string[]): string | null {
   return found && keys.includes(found.topicKey) ? found.topicKey : null;
 }
 
+const TEST_SCOPE_MARK: Record<KbHit["scope"], string> = { org: "", building: "[this building] ", room: "[this room] " };
+const TEST_SCOPE_MARK_RE = /^\[this (?:building|room)\] /;
+const TEST_LAYER_RULE =
+  "These notes are layers of one topic: read the unmarked company-wide note together with the ones marked for this building or this room. Where they disagree on a point, the narrower one wins (this room, then this building).";
+
 async function buildTestPrompt(
   service: Service,
   organizationId: string,
-  input: { lang: Lang; facts: string[]; guest: MaskedText; secrets: string[] },
+  input: { lang: Lang; facts: string[]; guest: MaskedText; secrets: string[]; equipment?: MaskedText | null },
 ): Promise<{ system: MaskedText; user: MaskedText }> {
   const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(service, organizationId), loadDraftProfile(service, organizationId)]);
   const org = (value: string) => maskForModel(value, { source: "org", secrets: input.secrets });
-  const notes = joinMasked(input.facts.map((fact) => org(`- ${fact}`)), "\n");
+  const lines = joinMasked(input.facts.map((fact) => org(`- ${fact}`)), "\n");
+  const layered = input.facts.some((fact) => TEST_SCOPE_MARK_RE.test(fact));
+  const facts = layered ? maskedPrompt`${org(TEST_LAYER_RULE)}\n${lines}` : lines;
+  const notes = input.equipment ? maskedPrompt`${facts}\n\n${input.equipment}` : facts;
   return {
     system: org(buildDraftSystemPrompt(phrase, profile)),
     user: maskedPrompt`${org(`Write the reply in ${LANG_NAMES[input.lang]}.`)}\n\n## Reservation\n${org("Confirmed booking. No dates are known.")}\n\n## Building notes\n${notes}\n\n## Message to answer\n${input.guest}`,

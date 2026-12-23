@@ -77,6 +77,8 @@ import type {
   KbUndoBlocked,
   KbUndoDismissResult,
 } from "@/lib/ai/kb-types";
+import { KB_APPROVE_MAX_ROOMS } from "@/lib/ai/kb-types";
+import { loadRoomUnitGroups } from "@/lib/ai/equipment-server";
 import { findClashes, type KbClashEntry } from "@/lib/ai/kb-review-model";
 import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
@@ -638,21 +640,106 @@ export async function deleteKnowledgeItem(id: string): Promise<KbDeleteResult> {
 
 // ── 후보 ───────────────────────────────────────────────────────────────────────
 
+const APPROVE_ROOMS_RESULT: Record<string, KbFailure> = {
+  not_found: notFound,
+  already_decided: { ok: false, error: "already_decided" },
+  invalid,
+};
+
+/** 넘긴 방들을 같은 실제 객실의 판매 유닛까지 펼친다 — 넘긴 순서 그대로, 펼친 유닛은 그 방 바로 뒤. 이 회사 방이 아니면 null. */
+function expandRoomUnits(roomIds: readonly string[], groups: Map<string, { key: string; roomIds: string[] }>) {
+  const expanded: string[] = [];
+  const seen = new Set<string>();
+  const physical = new Set<string>();
+  for (const id of roomIds) {
+    const group = groups.get(id);
+    if (!group) return null;
+    physical.add(group.key);
+    for (const unit of [id, ...group.roomIds]) {
+      if (seen.has(unit)) continue;
+      seen.add(unit);
+      expanded.push(unit);
+    }
+  }
+  return { roomIds: expanded, roomCount: physical.size };
+}
+
+/**
+ * 여러 객실 승인(§10-18 결정 9) — DB 함수 `ai_kb_approve_rooms` 한 번(한 트랜잭션): 후보 잠금 · 겹침 검사 · 객실마다 항목 + 글 ·
+ * 후보 승인이 전부 되거나 하나도 안 된다. 서버는 표를 직접 고치지 않는다 — 여기서는 글 가리기와 객실 펼치기만.
+ */
+async function approveForRooms(
+  service: Service,
+  auth: { organizationId: string; userId: string },
+  candidateIds: string[],
+  roomIds: string[],
+  input: NormalizedItemInput,
+  source: ItemRow["source"],
+): Promise<KbApproveResult> {
+  const { organizationId } = auth;
+  if (!(await topicExists(service, organizationId, input.topicKey))) return invalid;
+  if (input.validFrom && input.validUntil && input.validUntil < input.validFrom) return invalid;
+  const target = expandRoomUnits(roomIds, await loadRoomUnitGroups(service, organizationId));
+  if (!target) return invalid;
+  const cleaned = await cleanTexts(service, organizationId, input.texts);
+  if (cleaned.secretLikeLangs.length > 0) return { ok: false, error: "secret_like", langs: cleaned.secretLikeLangs };
+
+  const { data, error } = await service.rpc("ai_kb_approve_rooms", {
+    p_organization_id: organizationId,
+    p_actor: auth.userId,
+    p_candidate_ids: candidateIds,
+    p_room_ids: target.roomIds,
+    p_topic_key: input.topicKey,
+    p_audience: input.audience,
+    p_source: source,
+    p_source_ref: `candidate:${candidateIds.join(",")}`.slice(0, 500),
+    p_valid_from: input.validFrom,
+    p_valid_until: input.validUntil,
+    p_texts: cleaned.texts.map((text) => ({ lang: text.lang, body: text.body })),
+  });
+  if (error) throw new Error(`approve rooms: ${error.code ?? "unknown"}`);
+  const row = (data ?? [])[0];
+  if (!row) throw new Error("approve rooms: empty");
+  if (row.status === "conflict" && row.conflict_item_id) return { ok: false, error: "conflict", conflictItemId: row.conflict_item_id };
+  if (row.status !== "ok") {
+    const failure = APPROVE_ROOMS_RESULT[row.status];
+    if (!failure) throw new Error(`approve rooms: status ${row.status}`);
+    return failure;
+  }
+  const items: KbItemDetail[] = [];
+  for (const itemId of row.item_ids ?? []) {
+    const detail = await detailOrFail(service, organizationId, itemId);
+    if (!detail.ok) return detail;
+    items.push(detail.item);
+  }
+  if (items.length === 0) throw new Error("approve rooms: no items");
+  return { ok: true, item: items[0], items, roomCount: target.roomCount, approvedCandidateIds: candidateIds, maskedSecrets: cleaned.replaced, endedItemId: null };
+}
+
 /**
  * 후보 승인 — 하나든 여럿이든(「합쳐 승인」, 결정 5) 항목 하나로. `item` 은 화면에서 다듬은 최종 글 · 범위.
  * 먼저 후보들을 「승인」으로 잡고(조건부), 다 못 잡으면 되돌리고 `already_decided`. 항목 저장이 실패해도 되돌린다.
  */
-export async function approveKnowledgeCandidates(input: { candidateIds: string[]; item: unknown }): Promise<KbApproveResult> {
+export async function approveKnowledgeCandidates(input: { candidateIds: string[]; item: unknown; roomIds?: string[] }): Promise<KbApproveResult> {
   const auth = await gate("write");
   if (!auth.ok) return auth;
   const ids = normalizeIdList(input?.candidateIds);
-  const normalized = normalizeItemInput(input?.item);
+  // 여러 객실 승인(51a §10-18 결정 9) — 객실마다 같은 글로 항목 하나씩. 빈 배열 · 없음 = 예전 그대로 항목 하나.
+  const manyRooms = input?.roomIds !== undefined && !(Array.isArray(input.roomIds) && input.roomIds.length === 0);
+  const roomIds = manyRooms ? normalizeIdList(input?.roomIds, KB_APPROVE_MAX_ROOMS) : null;
+  if (manyRooms && !roomIds) return invalid;
+  const rawItem: unknown =
+    roomIds && input?.item && typeof input.item === "object" ? { ...(input.item as Record<string, unknown>), roomId: roomIds[0], buildingId: null } : input?.item;
+  const normalized = normalizeItemInput(rawItem);
   if (!ids || !normalized) return invalid;
+  if (roomIds && (normalized.scope !== "room" || normalized.replacesItemId)) return invalid;
   try {
     const service = getSupabaseServiceClient();
     const rows = await loadCandidateRows(service, auth.organizationId, { ids });
     if (rows.length !== ids.length) return notFound;
     if (rows.some((row) => row.status !== "pending")) return { ok: false, error: "already_decided" };
+
+    if (roomIds) return await approveForRooms(service, auth, ids, roomIds, normalized, ITEM_SOURCE_OF_CANDIDATE[rows[0].source] ?? "manual");
 
     const now = new Date().toISOString();
     const claimed = await service
@@ -678,33 +765,55 @@ export async function approveKnowledgeCandidates(input: { candidateIds: string[]
       return { ok: false, error: "already_decided" };
     }
 
-    let created: CreateOutcome;
+    const targets: NormalizedItemInput[] = [normalized];
+    const origin = { source: ITEM_SOURCE_OF_CANDIDATE[rows[0].source] ?? "manual", sourceRef: `candidate:${ids.join(",")}`.slice(0, 500) };
+    const made: Array<Extract<CreateOutcome, { ok: true }>> = [];
+    const rollback = async () => {
+      if (made.length > 0) {
+        const removed = await service
+          .from("knowledge_items")
+          .delete()
+          .eq("organization_id", auth.organizationId)
+          .in("id", made.map((item) => item.itemId));
+        if (removed.error) logFailure("approve rollback", new Error(removed.error.code ?? "unknown"));
+      }
+      await release();
+    };
     try {
       const ctx = await loadKbOrgContext(service, auth.organizationId);
-      created = await createItem(
-        service,
-        auth,
-        normalized,
-        { source: ITEM_SOURCE_OF_CANDIDATE[rows[0].source] ?? "manual", sourceRef: `candidate:${ids.join(",")}`.slice(0, 500) },
-        ctx.today,
-      );
+      for (const target of targets) {
+        const created = await createItem(service, auth, target, origin, ctx.today);
+        if (!created.ok) {
+          await rollback();
+          return created;
+        }
+        made.push(created);
+      }
     } catch (error) {
-      await release();
+      await rollback();
       throw error;
     }
-    if (!created.ok) {
-      await release();
-      return created;
-    }
+    const first = made[0];
     const linked = await service
       .from("knowledge_candidates")
-      .update({ item_id: created.itemId })
+      .update({ item_id: first.itemId })
       .eq("organization_id", auth.organizationId)
       .in("id", ids);
     if (linked.error) logFailure("candidate link", new Error(linked.error.code ?? "unknown"));
-    const detail = await detailOrFail(service, auth.organizationId, created.itemId);
-    if (!detail.ok) return detail;
-    return { ok: true, item: detail.item, approvedCandidateIds: ids, maskedSecrets: created.maskedSecrets, endedItemId: created.endedItemId };
+    const items: KbItemDetail[] = [];
+    for (const item of made) {
+      const detail = await detailOrFail(service, auth.organizationId, item.itemId);
+      if (!detail.ok) return detail;
+      items.push(detail.item);
+    }
+    return {
+      ok: true,
+      item: items[0],
+      items,
+      approvedCandidateIds: ids,
+      maskedSecrets: made.some((item) => item.maskedSecrets),
+      endedItemId: first.endedItemId,
+    };
   } catch (error) {
     logFailure("approve candidates", error);
     return failed;
@@ -757,13 +866,48 @@ const UNDO_APPROVE_RESULT: Record<string, KbFailure> = {
  * 남길 기록이 없음) 후보는 승인 대기로, 바꾸기 승인이었으면 옛 항목 끝날을 되살린다. 승인한 사람만 · 10분 안 · 그 사이 안 고치고
  * AI 가 안 썼고 되살릴 기간에 같은 칸 다른 답이 없을 때만 — 판정 · 잠금은 함수 안. 하나라도 못 하면 아무것도 안 바뀐다.
  */
-export async function undoApproveKnowledgeCandidates(input: { itemId: string; candidateIds: string[] }): Promise<KbUndoApproveResult> {
+export async function undoApproveKnowledgeCandidates(input: { itemId: string; candidateIds: string[]; itemIds?: string[] }): Promise<KbUndoApproveResult> {
   const auth = await gate("write");
   if (!auth.ok) return auth;
   const ids = normalizeIdList(input?.candidateIds);
   if (!input || !isUuid(input.itemId) || !ids) return invalid;
+  const given = input.itemIds !== undefined && !(Array.isArray(input.itemIds) && input.itemIds.length === 0);
+  const itemIds = given ? normalizeIdList(input.itemIds, 300) : null;
+  if (given && (!itemIds || !itemIds.includes(input.itemId))) return invalid;
   try {
     const service = getSupabaseServiceClient();
+    // 후보 승인으로 만든 객실 답이면 묶음 전체를 한 트랜잭션으로(`ai_kb_undo_approve_many`) — 화면이 id 를 안 주거나 일부만 줘도
+    // 함수가 출처(source_ref)로 같은 승인의 항목을 전부 찾아 지운다. 반쪽이 남지 않는다.
+    const anchorRead = await service
+      .from("knowledge_items")
+      .select("id, scope, source_ref, replaced_item_id")
+      .eq("organization_id", auth.organizationId)
+      .eq("id", input.itemId)
+      .maybeSingle();
+    if (anchorRead.error) throw new Error(`undo approve anchor: ${anchorRead.error.code ?? "unknown"}`);
+    const anchor = anchorRead.data;
+    if (anchor && anchor.scope === "room" && !anchor.replaced_item_id && (anchor.source_ref ?? "").startsWith("candidate:")) {
+      const { data, error } = await service.rpc("ai_kb_undo_approve_many", {
+        p_organization_id: auth.organizationId,
+        p_actor: auth.userId,
+        p_item_ids: itemIds ?? [input.itemId],
+        p_candidate_ids: ids,
+        p_window_seconds: UNDO_WINDOW_MS / 1000,
+      });
+      if (error?.code === CONSENT_REQUIRED) return undoBlocked("consent");
+      if (error) throw new Error(`undo approve many: ${error.code ?? "unknown"}`);
+      const row = (data ?? [])[0];
+      if (!row?.status) throw new Error("undo approve many: empty");
+      if (row.status === "ok") {
+        const groups = await loadRoomUnitGroups(service, auth.organizationId);
+        const roomCount = new Set((row.room_ids ?? []).map((roomId) => groups.get(roomId)?.key ?? `room:${roomId}`)).size;
+        return { ok: true, itemId: input.itemId, itemIds: row.item_ids ?? [input.itemId], roomCount, restoredCandidateIds: ids, restoredItemId: null };
+      }
+      const failure = UNDO_APPROVE_RESULT[row.status];
+      if (!failure) throw new Error(`undo approve many: status ${row.status}`);
+      return failure;
+    }
+    if (itemIds && itemIds.length > 1) return invalid;
     const { data, error } = await service.rpc("ai_kb_undo_approve", {
       p_organization_id: auth.organizationId,
       p_actor: auth.userId,
@@ -775,7 +919,9 @@ export async function undoApproveKnowledgeCandidates(input: { itemId: string; ca
     if (error) throw new Error(`undo approve: ${error.code ?? "unknown"}`);
     const row = (data ?? [])[0];
     if (!row) throw new Error("undo approve: empty");
-    if (row.status === "ok") return { ok: true, itemId: input.itemId, restoredCandidateIds: ids, restoredItemId: row.restored_item_id ?? null };
+    if (row.status === "ok") {
+      return { ok: true, itemId: input.itemId, itemIds: [input.itemId], restoredCandidateIds: ids, restoredItemId: row.restored_item_id ?? null };
+    }
     const failure = UNDO_APPROVE_RESULT[row.status];
     if (!failure) throw new Error(`undo approve: status ${row.status}`);
     return failure;

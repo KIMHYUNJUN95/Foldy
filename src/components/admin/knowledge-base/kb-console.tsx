@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   approveKnowledgeCandidates,
   createDefaultKnowledgeTopics,
@@ -14,12 +14,14 @@ import {
 import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
-import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
+import type { KbBuilding, KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
 import { reviewBuckets, reviewCount } from "@/lib/ai/kb-review-model";
 import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
+import { kbEquipmentDictionary } from "@/lib/kb-equipment-i18n";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { KbEquipmentView } from "./kb-equipment";
 import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from "./kb-import";
 import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
@@ -58,10 +60,13 @@ type PanelTarget = KbPanelTarget | { kind: "review"; key: string; edit: boolean 
 /** 「정리하기」 — 남은 답장이 없을 때까지 이어 부르는 상한(한 번에 최대 45초). */
 const ORGANIZE_ROUNDS = 12;
 
-type KbView = "table" | "queue" | "import" | "reference";
+type KbView = "table" | "equipment" | "queue" | "import" | "reference";
 
 /** 줄 접힘 시간 — globals.css `.row-collapse` 와 같은 길이. */
 const KB_ROW_LEAVE_MS = 260;
+
+const EMPTY_LANGS: readonly string[] = [];
+const EMPTY_BUILDINGS: readonly KbBuilding[] = [];
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
@@ -104,7 +109,9 @@ export function KbConsole({
   const [organizing, setOrganizing] = useState(false);
   const [showOriginals, setShowOriginals] = useState(false);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
-  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? "table"));
+  // 「설비」 보기는 `?view=equipment` 로 바로 열 수 있다(다른 보기와 같은 주소 규칙 — 권한은 설비 액션이 다시 본다).
+  const wantsEquipment = useSearchParams().get("view") === "equipment";
+  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? (wantsEquipment ? "equipment" : "table")));
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
@@ -122,6 +129,7 @@ export function KbConsole({
   const [deciding, setDeciding] = useState(false);
   const { toast, showToast, showActionToast, dismiss, setPaused } = useAdminToast();
   const router = useRouter();
+  const eqCopy = kbEquipmentDictionary[locale];
 
   const canWrite = Boolean(grid?.canWrite) && !supportMode;
   const readOnlyNote = supportMode || grid?.supportView ? copy.supportView : grid && !grid.canWrite ? copy.readOnly : null;
@@ -239,11 +247,11 @@ export function KbConsole({
   const undoThrew = () => afterUndo({ ok: false, error: "failed" });
 
   /** 승인 — 바로 보내고, 서버가 받아 준 뒤 줄을 접고 「되돌리기」 토스트. 실패하면 그 패널에 오류(고친 글 그대로). */
-  const approve = async (ids: string[], item: KbItemInput) => {
+  const approve = async (ids: string[], item: KbItemInput, roomIds?: string[]) => {
     if (deciding) return;
     setRetry(null);
     setDeciding(true);
-    const res = await approveKnowledgeCandidates({ candidateIds: ids, item }).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    const res = await approveKnowledgeCandidates(roomIds?.length ? { candidateIds: ids, item, roomIds } : { candidateIds: ids, item }).catch((): KbFailure => ({ ok: false, error: "failed" }));
     setDeciding(false);
     if (!res.ok) {
       if (kbNeedsRefresh(res.error)) void refreshQuietly();
@@ -261,9 +269,16 @@ export function KbConsole({
     settle(ids);
     const itemId = res.item.id;
     const approvedIds = res.approvedCandidateIds;
+    // 여러 객실로 승인하면 객실마다 답이 하나씩 생긴다 — 되돌릴 때 전부 같이 지운다.
+    const itemIds = res.items && res.items.length > 1 ? res.items.map((entry) => entry.id) : undefined;
+    // 토스트의 객실 수는 서버가 알려 준 실제 객실 수(답 줄 수와 다를 수 있다) — 없으면 고른 줄 수.
+    const roomCount = "roomCount" in res && typeof res.roomCount === "number" ? res.roomCount : (itemIds?.length ?? 0);
     showActionToast(
-      res.maskedSecrets ? copy.toastMasked : copy.toastApproved,
-      { label: copy.toastUndo, onAction: () => void undoApproveKnowledgeCandidates({ itemId, candidateIds: approvedIds }).then(afterUndo).catch(undoThrew) },
+      res.maskedSecrets ? copy.toastMasked : itemIds ? eqCopy.pick.approvedRooms.replace("{n}", String(roomCount)) : copy.toastApproved,
+      {
+        label: copy.toastUndo,
+        onAction: () => void undoApproveKnowledgeCandidates({ itemId, candidateIds: approvedIds, ...(itemIds ? { itemIds } : {}) }).then(afterUndo).catch(undoThrew),
+      },
       KB_UNDO_MS,
     );
   };
@@ -391,7 +406,7 @@ export function KbConsole({
   const switchView = (next: KbView) => {
     setJobPanel(null);
     // 참고 자료 보기는 자기 패널을 쓴다 — 답 · 후보 패널이 위에 남지 않게.
-    if (next === "reference") setPanelState(null);
+    if (next === "reference" || next === "equipment") setPanelState(null);
     setView(next);
   };
   // 직접 실행 지켜보기는 콘솔이 들고 있다 — 다른 보기로 가도 끝나면 토스트 · 다시 받기.
@@ -419,6 +434,11 @@ export function KbConsole({
     [grid, topicNames, copy.unknownTopic],
   );
 
+  const eqToasts = {
+    show: (message: string, tone?: "ok" | "error") => (tone === "error" ? showToast(message, false, ADMIN_TOAST_ERROR_MS) : showToast(message)),
+    action: (message: string, label: string, onAction: () => void, ms: number) => showActionToast(message, { label, onAction }, ms),
+  };
+
   const onSaved = (message: string) => {
     haptic("success");
     showToast(message);
@@ -433,6 +453,9 @@ export function KbConsole({
         <button type="button" className="kb-view" aria-pressed={view === "table"} onClick={() => switchView("table")}>
           {copy.viewTable}
         </button>
+        <button type="button" className="kb-view" aria-pressed={view === "equipment"} onClick={() => switchView("equipment")}>
+          {eqCopy.view}
+        </button>
         <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => switchView("queue")}>
           {review.view}
           {pendingCount > 0 ? <span className="kb-view__n">{pendingCount}</span> : null}
@@ -445,7 +468,16 @@ export function KbConsole({
         </button>
       </div>
 
-      {view === "reference" ? (
+      {view === "equipment" ? (
+        <KbEquipmentView
+          locale={locale}
+          baseLang={grid?.baseLang ?? locale}
+          languages={grid?.languages ?? EMPTY_LANGS}
+          kbBuildings={grid?.buildings ?? EMPTY_BUILDINGS}
+          loadingLabel={copy.loading}
+          toasts={eqToasts}
+        />
+      ) : view === "reference" ? (
         <KbReferenceView
           copy={copy}
           locale={locale}
@@ -528,7 +560,7 @@ export function KbConsole({
             activeKey={panel?.kind === "review" ? panel.key : null}
             deciding={deciding}
             onOpen={(key, edit = false) => setPanel({ kind: "review", key, edit })}
-            onApprove={(ids, item) => void approve(ids, item)}
+            onApprove={(ids, item, roomIds) => void approve(ids, item, roomIds)}
           />
           {pendingCount === 0 ? (
             <div className="kb-status">
@@ -573,7 +605,7 @@ export function KbConsole({
           deciding={deciding}
           timeZone={timeZone}
           onClose={() => setPanel(null)}
-          onApprove={(ids, item) => void approve(ids, item)}
+          onApprove={(ids, item, roomIds) => void approve(ids, item, roomIds)}
           onDismiss={(ids) => void dismissMany(ids, copy.toastDismissed)}
           onKeepCurrent={(ids) => void dismissMany(ids, review.keptCurrent)}
         />

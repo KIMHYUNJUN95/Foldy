@@ -85,6 +85,10 @@ export const ORG_OWNED_TABLES = [
   "customer_complaints", // public
   "device_push_tokens", // public
   "employment_type_history", // public
+  "equipment_fill_runs", // public
+  "equipment_findings", // public
+  "equipment_kinds_custom", // public
+  "equipment_values", // public
   "external_reviews", // public
   "guest_conversations", // public
   "guest_message_backfill_state", // public

@@ -249,6 +249,15 @@ describe("링크", () => {
     expect(await addReferenceLink({ url: "nope" })).toEqual({ ok: false, error: "invalid_url" });
   });
 
+  it("예약 채널 주소는 줄을 만들지 않고 거절 · 비슷한 이름은 받음", async () => {
+    const before = service.tables.knowledge_sources.length;
+    for (const url of ["https://www.airbnb.com/rooms/123", "https://airbnb.co.kr/h/x", "https://abnb.me/abc", "https://www.booking.com/hotel/jp/x.html"]) {
+      expect(await addReferenceLink({ url })).toEqual({ ok: false, error: "invalid_url" });
+    }
+    expect(service.tables.knowledge_sources.length).toBe(before);
+    expect((await addReferenceLink({ url: "https://myairbnb-guide.com/house" })).ok).toBe(true);
+  });
+
   it("넣으면 줄을 만들고 첫 읽기를 뒤에서", async () => {
     const result = await addReferenceLink({ url: "https://example.com/rules#top", scope: "building", buildingId: BLD });
     expect(result.ok).toBe(true);

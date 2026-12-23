@@ -233,6 +233,42 @@ describe("답장 정리", () => {
     expect(reviewBuckets([toKbCandidate(rowOf(2) as never)], () => "e1").conflicts).toHaveLength(1);
   });
 
+  it("건물 답을 모을 때 회사 공통 답은 <company> 로만 보여 준다 — 지금 답(<current>)으로 넘기지 않아 문장을 베끼지 않는다", async () => {
+    liveItem("체크인은 15:00부터입니다.");
+    service.tables.knowledge_candidates.push(reply(1, "Building A check-in is from 16:00"));
+    const call = model(() => ({ place: "b1" }), (lines, user) => {
+      expect(user).toContain("<company>\n체크인은 15:00부터입니다.\n</company>");
+      expect(user).not.toContain("<current>");
+      // 회사 답을 가리키며 current 라고 해도 믿지 않는다(같은 자리의 승인된 답이 없다).
+      return [option([1], "From 16:00", true)];
+    });
+    await run(call);
+    expect(rowOf(1)).toMatchObject({ status: "pending", building_id: BLD, draft_body: { review_state: "ready", review: { texts: { en: "From 16:00" }, check: false } } });
+  });
+
+  it("회사 공통 답에 이미 있는 말이라 빠진 건물 답장은 「승인된 답변과 같음」 — 「특정 고객에게만」으로 적지 않는다", async () => {
+    liveItem("체크인은 15:00부터입니다.");
+    service.tables.knowledge_candidates.push(reply(1, "Building A check-in is from 15:00"), reply(2, "Building A check-in desk is on 2F"));
+    const call = model(() => ({ place: "b1" }), (lines) => [option([lines.findIndex((line) => line.includes("2F")) + 1], "The desk is on 2F")]);
+    await run(call);
+    expect(rowOf(1)).toMatchObject({ status: "dismissed", draft_body: { review: { reason: "covered" } } });
+    expect(rowOf(2).status).toBe("pending");
+  });
+
+  it("건물에 승인된 답이 있으면 그것이 지금 답이고, 회사 공통 답도 같이 보여 준다", async () => {
+    liveItem("체크인은 15:00부터입니다.");
+    service.tables.knowledge_items.push({ ...service.tables.knowledge_items[0], id: "e1000000-0000-4000-8000-000000000002", scope: "building", building_id: BLD });
+    service.tables.knowledge_item_texts.push({ id: "t2", organization_id: ORG, item_id: "e1000000-0000-4000-8000-000000000002", lang: "ko", body: "이 건물은 16:00부터입니다.", machine_translated: false });
+    service.tables.knowledge_candidates.push(reply(1, "Building A check-in is from 17:00"));
+    const call = model(() => ({ place: "b1" }), (lines, user) => {
+      expect(user).toContain("<current>\n이 건물은 16:00부터입니다.\n</current>");
+      expect(user).toContain("<company>\n체크인은 15:00부터입니다.\n</company>");
+      return [option([1], "From 17:00")];
+    });
+    await run(call);
+    expect(rowOf(1).status).toBe("pending");
+  });
+
   it("건물별 답은 건물마다 따로, 건물을 모르면 「건물 확인 필요」", async () => {
     service.tables.knowledge_candidates.push(reply(1, "Building A trash room"), reply(2, "Building B trash room"), reply(3, "Somewhere trash room"));
     const call = model((line) => ({ topic: "parking", place: line.includes("Building A") ? "b1" : line.includes("Building B") ? "b2" : "unknown" }), (lines) => [option(lines.map((_, i) => i + 1), "Trash room")]);

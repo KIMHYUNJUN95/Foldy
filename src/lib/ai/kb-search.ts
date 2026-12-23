@@ -40,6 +40,11 @@ export type KbSearchInput = {
   topicKeys?: readonly string[] | null;
   now?: Date;
   limit?: number;
+  /**
+   * 층으로 읽기(51a §10-18) — 주제마다 회사 · 건물 · 방 답을 같이 돌려준다(좁은 답 먼저).
+   * 빼면 예전처럼 주제마다 가장 좁은 답 하나.
+   */
+  layered?: boolean;
 };
 
 export async function searchKnowledge(service: Service, input: KbSearchInput): Promise<KbHit[]> {
@@ -52,6 +57,8 @@ export async function searchKnowledge(service: Service, input: KbSearchInput): P
     p_topic_keys: input.topicKeys && input.topicKeys.length > 0 ? [...input.topicKeys] : undefined,
     p_now: (input.now ?? new Date()).toISOString(),
     p_limit: input.limit ?? 20,
+    // 안 쓸 때는 인자를 보내지 않는다 — 함수가 아직 옛 서명인 DB 에서도 예전 읽기는 그대로 돈다.
+    ...(input.layered ? { p_layered: true } : {}),
   });
   if (error) throw new Error(`kb search failed: ${error.code ?? "unknown"}`);
   return (data ?? []).map((row) => ({

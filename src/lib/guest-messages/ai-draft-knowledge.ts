@@ -8,8 +8,9 @@ import "server-only";
  *   (질문에 주제 이름이 나온 것은 늘 · 그다음 가까운 순서로 `DRAFT_KNOWLEDGE_PICK` 만큼).
  * - 지식 뜻 숫자는 `knowledge_item_texts` 에 남겨 두고 글이 바뀐 것만 다시 만든다(가린 글만 보낸다).
  * - 질문 숫자가 없거나(키 없음 · 동의 거둠 · 실패) 지식 숫자가 다 없으면 예전처럼 전부(주제 이름이 나온 것 먼저 · 글자 한도).
- * - 방 · 건물 지식에는 범위를 적고, 회사 전체 지식과 부딪히면 더 좁은 범위가 이긴다고 알린다.
- * - 지식이 없거나 읽기 · 가리기가 실패하면 null — 초안은 지식 없이 그대로 만든다.
+ * - 층으로 읽는다(51a §10-18) — 같은 주제의 회사 · 건물 · 방 답을 같이 넣고 범위를 적는다. 부딪히면 더 좁은 범위가 이긴다고 알린다.
+ * - 설비 체크표(이 대화의 건물 · 객실만)를 뒤에 붙인다 — 있음 / 없음 · 자료에서 읽은 값 · 미확인. 설비 값이 없는 회사는 아무것도 안 붙는다.
+ * - 지식도 설비도 없거나 읽기 · 가리기가 실패하면 null — 초안은 지식 없이 그대로 만든다.
  * - `kb-import-server` 는 부르지 않는다(past-import → ai-assist-server 로 돌아오는 순환).
  */
 
@@ -19,6 +20,7 @@ import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { decisionBookingStatus } from "@/lib/ai/decide";
 import { replaceSecretValues, suggestTopicFromText, type KbSecretValues } from "@/lib/ai/kb-model";
+import { equipmentPromptBlock, loadEquipmentFacts } from "@/lib/ai/equipment-server";
 import { loadTopicNames, searchKnowledge, type KbHit } from "@/lib/ai/kb-search";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
 import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
@@ -46,7 +48,7 @@ const TOTAL_MAX_CHARS = 6_000;
  * 바닥 점수는 아무것도 안 맞는 질문만 막는다.
  */
 export const DRAFT_KNOWLEDGE_PICK = {
-  /** 질문에 이름이 나온 주제를 빼고 점수로 고르는 최대 개수. */
+  /** 질문에 이름이 나온 주제를 빼고 점수로 고르는 최대 주제 수. */
   maxFacts: 5,
   /** 이보다 낮은 지식은 넣지 않는다. */
   minScore: 0.2,
@@ -182,37 +184,51 @@ function withinBudget<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
+/** 같은 주제의 층(회사 · 건물 · 방) 묶음 — 고르기 · 자르기는 늘 이 단위다. 첫 줄이 나온 순서를 지킨다. */
+function byTopic<T>(entries: readonly T[], topicOf: (entry: T) => string): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const group = groups.get(topicOf(entry));
+    if (group) group.push(entry);
+    else groups.set(topicOf(entry), [entry]);
+  }
+  return [...groups.values()];
+}
+
 /**
  * 질문에 이름이 나온 주제는 늘, 그다음 가까운 순서로 — 가장 가까운 것과 차이 · 바닥 점수 · 개수로 자른다.
+ * **주제 단위로 고른다**: 건물 · 방 답은 회사 답과 다른 점만 적혀 있을 수 있어, 한 층만 들어가면 반쪽 답이 된다. 점수는 층 중 가장 가까운 것.
  * 넣은 회사 전체 지식 가까이(`scopeMargin`)에 있는 이 건물 · 방 지식은 개수 안에서 가장 먼 일반 지식 자리를 대신한다.
  */
 function pickRelevant(facts: readonly Fact[], vectors: readonly number[][], question: readonly number[]): Fact[] {
   const { maxFacts, minScore, margin, scopeMargin } = DRAFT_KNOWLEDGE_PICK;
-  const all = facts.map((fact, index) => ({ fact, score: cosineOf(question, vectors[index]) }));
+  const all = byTopic(facts.map((fact, index) => ({ fact, score: cosineOf(question, vectors[index]) })), ({ fact }) => fact.hit.topicKey).map((layers) => ({
+    facts: layers.map(({ fact }) => fact),
+    score: Math.max(...layers.map(({ score }) => score)),
+    asked: layers.some(({ fact }) => fact.asked),
+    orgOnly: layers.every(({ fact }) => fact.hit.scope === "org"),
+  }));
   // 기준 = 이름이 나온 주제까지 포함한 가장 가까운 점수 — 주제가 분명한 질문에 먼 지식이 따라붙지 않게.
   const top = Math.max(0, ...all.map(({ score }) => score));
-  const asked = all.filter(({ fact }) => fact.asked);
-  const ranked = all.filter(({ fact }) => !fact.asked).sort((a, b) => b.score - a.score);
+  const asked = all.filter((topic) => topic.asked);
+  const ranked = all.filter((topic) => !topic.asked).sort((a, b) => b.score - a.score);
   const near = ranked.filter(({ score }) => score >= minScore && score >= top - margin).slice(0, maxFacts);
 
-  const orgScores = [...asked, ...near].filter(({ fact }) => fact.hit.scope === "org").map(({ score }) => score);
-  const lowestOrg = Math.min(...orgScores);
-  const scoped = ranked.filter(
-    (entry) => !near.includes(entry) && entry.fact.hit.scope !== "org" && entry.score >= minScore && entry.score >= lowestOrg - scopeMargin,
-  );
-  for (const entry of scoped) {
+  const lowestOrg = Math.min(...[...asked, ...near].filter(({ orgOnly }) => orgOnly).map(({ score }) => score));
+  const scoped = ranked.filter((topic) => !near.includes(topic) && !topic.orgOnly && topic.score >= minScore && topic.score >= lowestOrg - scopeMargin);
+  for (const topic of scoped) {
     if (near.length < maxFacts) {
-      near.push(entry);
+      near.push(topic);
       continue;
     }
     // 자리가 없으면 가장 먼 일반(회사 전체) 지식을 뺀다 — 이미 넣은 좁은 범위 지식은 빼지 않는다.
-    const weakest = near.findLastIndex(({ fact }) => fact.hit.scope === "org");
+    const weakest = near.findLastIndex(({ orgOnly }) => orgOnly);
     if (weakest < 0) break;
     near.splice(weakest, 1);
-    near.push(entry);
+    near.push(topic);
   }
   near.sort((a, b) => b.score - a.score);
-  return [...asked, ...near].map(({ fact }) => fact);
+  return [...asked, ...near].flatMap((topic) => topic.facts);
 }
 
 export async function loadDraftKnowledge(
@@ -227,68 +243,100 @@ export async function loadDraftKnowledge(
     questionVector?: PromiseLike<number[] | null> | number[] | null;
   },
 ): Promise<MaskedText | null> {
-  const { organizationId, conversation, question, lang, now } = input;
+  const { organizationId, conversation } = input;
   try {
     const target = await loadTarget(db, organizationId, conversation);
-    const found = await searchKnowledge(db, { organizationId, ...target, lang, now, limit: SEARCH_LIMIT });
-    const hits = found.filter((hit): hit is KbHit & { body: string } => Boolean(hit.body?.trim()));
-    if (hits.length === 0) return null;
-
-    const topicKeys = [...new Set(hits.map((hit) => hit.topicKey))];
-    const [bodies, secrets, topics, names] = await Promise.all([
-      maskStoredAccessCodes(db, organizationId, hits.map((hit) => hit.body)),
-      loadKbSecrets(db, organizationId),
-      loadClassifyTopics(db, organizationId, topicKeys),
-      loadTopicNames(db, organizationId, topicKeys, "en"),
+    const [knowledge, equipment] = await Promise.all([
+      draftFacts(db, input, target),
+      // 설비를 못 읽어도 지식은 그대로 넣는다.
+      draftEquipment(db, organizationId, target),
     ]);
-    const hidden = [...secrets.wifi, ...secrets.entry];
-    const org = (text: string) => maskForModel(text, { source: "org", secrets: hidden });
-    // 질문에 이름이 그대로 나온 주제 — 둘 이상이면 모두(「와이파이랑 세탁기?」처럼 두 가지를 묻는 질문).
-    const asked = new Set(topics.filter((topic) => suggestTopicFromText([question], [topic]) === topic.key).map((topic) => topic.key));
-    const facts: Fact[] = hits.map((hit, index) => {
-      const name = oneBlock(names.get(hit.topicKey) ?? hit.topicKey);
-      const clean = oneBlock(cleanSecrets(bodies[index], secrets));
-      const body = clipMasked(org(clean), FACT_MAX_CHARS);
-      return {
-        hit,
-        asked: asked.has(hit.topicKey),
-        line: maskedPrompt`- [${org(`${name}${SCOPE_MARK[hit.scope] ?? ""}`)}] ${body}`,
-        embedText: org(`${name}\n${clean}`),
-      };
-    });
-
-    const questionVector = await Promise.resolve(input.questionVector ?? null).then(
-      (vector) => vector,
-      () => null,
-    );
-    let ordered: Fact[] = [...facts.filter((fact) => fact.asked), ...facts.filter((fact) => !fact.asked)];
-    if (questionVector) {
-      const vectors = await withinBudget(
-        factVectors(db, organizationId, facts).catch((error: unknown) => {
-          console.error("[guest-ai] knowledge vectors unavailable — using all facts", error instanceof Error ? error.message : "unknown");
-          return null;
-        }),
-        DRAFT_KNOWLEDGE_EMBED_BUDGET_MS,
-      );
-      if (!vectors) console.warn("[guest-ai] knowledge vectors not ready — using all facts", { organizationId });
-      if (vectors) ordered = pickRelevant(facts, vectors, questionVector);
-    }
-    if (ordered.length === 0) return null;
-
-    const kept: MaskedText[] = [];
-    let used = 0;
-    for (const { line } of ordered) {
-      if (used + line.text.length > TOTAL_MAX_CHARS) continue;
-      kept.push(line);
-      used += line.text.length;
-    }
-    const dropped = ordered.length - kept.length;
-    if (dropped > 0 || found.length >= SEARCH_LIMIT) {
-      console.warn("[guest-ai] draft knowledge over limit", { organizationId, dropped, searchFull: found.length >= SEARCH_LIMIT });
-    }
-    return maskedPrompt`Company-approved facts — use only the ones relevant to the guest's message. A fact marked for this room or this building overrides a company-wide fact on the same point. If a fact conflicts with a note above, use the fact:\n${joinMasked(kept, "\n")}`;
+    if (knowledge && equipment) return maskedPrompt`${knowledge}\n\n${equipment}`;
+    return knowledge ?? equipment;
   } catch (error) {
     console.error("[guest-ai] draft knowledge unavailable — drafting without it", error instanceof Error ? error.message : "unknown");
     return null;
   }
+}
+
+async function draftEquipment(db: Service, organizationId: string, target: Target): Promise<MaskedText | null> {
+  try {
+    const loaded = await loadEquipmentFacts(db, organizationId, target);
+    if (!loaded.hasAnyData) return null;
+    const secrets = await loadKbSecrets(db, organizationId);
+    return equipmentPromptBlock(loaded, [...secrets.wifi, ...secrets.entry]);
+  } catch (error) {
+    console.error("[guest-ai] equipment facts unavailable — drafting without them", error instanceof Error ? error.message : "unknown");
+    return null;
+  }
+}
+
+async function draftFacts(
+  db: Service,
+  input: { organizationId: string; question: string; lang: GuestLang; now: Date; questionVector?: PromiseLike<number[] | null> | number[] | null },
+  target: Target,
+): Promise<MaskedText | null> {
+  const { organizationId, question, lang, now } = input;
+  const found = await searchKnowledge(db, { organizationId, ...target, lang, now, limit: SEARCH_LIMIT, layered: true });
+  const hits = found.filter((hit): hit is KbHit & { body: string } => Boolean(hit.body?.trim()));
+  if (hits.length === 0) return null;
+
+  const topicKeys = [...new Set(hits.map((hit) => hit.topicKey))];
+  const [bodies, secrets, topics, names] = await Promise.all([
+    maskStoredAccessCodes(db, organizationId, hits.map((hit) => hit.body)),
+    loadKbSecrets(db, organizationId),
+    loadClassifyTopics(db, organizationId, topicKeys),
+    loadTopicNames(db, organizationId, topicKeys, "en"),
+  ]);
+  const hidden = [...secrets.wifi, ...secrets.entry];
+  const org = (text: string) => maskForModel(text, { source: "org", secrets: hidden });
+  // 질문에 이름이 그대로 나온 주제 — 둘 이상이면 모두(「와이파이랑 세탁기?」처럼 두 가지를 묻는 질문).
+  const asked = new Set(topics.filter((topic) => suggestTopicFromText([question], [topic]) === topic.key).map((topic) => topic.key));
+  const facts: Fact[] = hits.map((hit, index) => {
+    const name = oneBlock(names.get(hit.topicKey) ?? hit.topicKey);
+    const clean = oneBlock(cleanSecrets(bodies[index], secrets));
+    const body = clipMasked(org(clean), FACT_MAX_CHARS);
+    return {
+      hit,
+      asked: asked.has(hit.topicKey),
+      line: maskedPrompt`- [${org(`${name}${SCOPE_MARK[hit.scope] ?? ""}`)}] ${body}`,
+      embedText: org(`${name}\n${clean}`),
+    };
+  });
+
+  const questionVector = await Promise.resolve(input.questionVector ?? null).then(
+    (vector) => vector,
+    () => null,
+  );
+  let ordered: Fact[] = [...facts.filter((fact) => fact.asked), ...facts.filter((fact) => !fact.asked)];
+  if (questionVector) {
+    const vectors = await withinBudget(
+      factVectors(db, organizationId, facts).catch((error: unknown) => {
+        console.error("[guest-ai] knowledge vectors unavailable — using all facts", error instanceof Error ? error.message : "unknown");
+        return null;
+      }),
+      DRAFT_KNOWLEDGE_EMBED_BUDGET_MS,
+    );
+    if (!vectors) console.warn("[guest-ai] knowledge vectors not ready — using all facts", { organizationId });
+    if (vectors) ordered = pickRelevant(facts, vectors, questionVector);
+  }
+  if (ordered.length === 0) return null;
+
+  const kept: MaskedText[] = [];
+  let used = 0;
+  // 글자 한도도 주제 단위 — 한 주제의 층이 다 못 들어가면 그 주제를 통째로 뺀다.
+  for (const layers of byTopic(ordered, (fact) => fact.hit.topicKey)) {
+    // 주제 하나가 혼자서도 한도를 넘으면(아주 긴 답 여러 층) 버리지 않고 층마다 같은 몫으로 줄인다.
+    const over = layers.reduce((sum, { line }) => sum + line.text.length, 0) > TOTAL_MAX_CHARS;
+    const lines = layers.map(({ line }) => (over ? clipMasked(line, Math.floor(TOTAL_MAX_CHARS / layers.length) - 1) : line));
+    const size = lines.reduce((sum, line) => sum + line.text.length, 0);
+    if (used + size > TOTAL_MAX_CHARS) continue;
+    kept.push(...lines);
+    used += size;
+  }
+  const dropped = ordered.length - kept.length;
+  if (dropped > 0 || found.length >= SEARCH_LIMIT) {
+    console.warn("[guest-ai] draft knowledge over limit", { organizationId, dropped, searchFull: found.length >= SEARCH_LIMIT });
+  }
+  return maskedPrompt`Company-approved facts — use only the ones relevant to the guest's message. Facts under the same label are layers of one topic: read the company-wide fact together with the ones marked for this building or this room. Where they disagree on a point, the narrower one wins (this room, then this building, then company-wide). If a fact conflicts with a note above, use the fact:\n${joinMasked(kept, "\n")}`;
 }

@@ -123,7 +123,7 @@ describe("초안에 들어가는 지식", () => {
 
   it("글자 한도를 넘어 빠진 지식이 있으면 개수를 서버 기록에 남긴다", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await draft({ facts: Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, body: "z".repeat(1400) })) });
+    await draft({ facts: Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, topic_key: `custom_${i}`, body: "z".repeat(1400) })) });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("draft knowledge over limit"), expect.objectContaining({ dropped: 2 }));
     warn.mockClear();
     await draft({ facts: [{ id: "k1", body: "Short." }] });
@@ -204,6 +204,27 @@ describe("분량", () => {
     expect(notes).toContain("fact-parking");
     expect(notes).toContain("fact-wifi");
     expect(notes).not.toContain("fact-heating");
+    expect(notes.length).toBeLessThan(6_600);
+  });
+
+  it("한 주제의 층은 갈라지지 않는다 — 다 못 들어가면 그 주제를 통째로 뺀다", async () => {
+    const facts = [
+      ...["wifi", "trash", "luggage"].map((key) => ({ id: key, topic_key: key, body: long(`fact-${key}`), scope: "org" })),
+      { id: "b", topic_key: "checkin", body: long("layer-building"), scope: "building" },
+      { id: "o", topic_key: "checkin", body: long("layer-company"), scope: "org" },
+      { id: "s", topic_key: "heating", body: "short-heating", scope: "org" },
+    ];
+    const { notes } = await draft({ facts, question: "Quick question, thanks" });
+    expect(notes).toContain("fact-luggage");
+    expect(notes).not.toContain("layer-building");
+    expect(notes).not.toContain("layer-company");
+    expect(notes).toContain("short-heating");
+  });
+
+  it("주제 하나가 혼자 한도를 넘으면 버리지 않고 층마다 줄여 모두 넣는다", async () => {
+    const facts = Array.from({ length: 6 }, (_, i) => ({ id: `k${i}`, body: long(`layer-${i}`), scope: i < 3 ? "building" : "org" }));
+    const { notes } = await draft({ facts, question: "Is parking free?" });
+    for (let i = 0; i < 6; i += 1) expect(notes).toContain(`layer-${i}`);
     expect(notes.length).toBeLessThan(6_600);
   });
 
@@ -398,6 +419,20 @@ describe("질문과 가까운 지식만 고른다", () => {
     expect(notes).not.toContain("orgfar");
   });
 
+  it("고른 주제의 회사 · 건물 답은 점수가 달라도 같이 들어가고, 안 고른 주제는 층 모두 빠진다", async () => {
+    const facts = [
+      fact("sharedbldg", 0.6, { topic_key: "custom_shared", scope: "building" }),
+      fact("sharedorg", 0.1, { topic_key: "custom_shared", scope: "org" }),
+      fact("farbldg", 0.3, { topic_key: "custom_far", scope: "building" }),
+      fact("farorg", 0.1, { topic_key: "custom_far", scope: "org" }),
+    ];
+    const { notes } = await draft({ facts, question: QUESTION });
+    expect(notes).toContain("sharedbldg fact body.");
+    expect(notes).toContain("sharedorg fact body.");
+    expect(notes).not.toContain("farbldg");
+    expect(notes).not.toContain("farorg");
+  });
+
   it("좁은 범위 지식은 5개 안에서 가장 먼 회사 전체 지식 자리를 대신한다", async () => {
     const words = ["alpha", "bravo", "charlie", "delta", "echo"];
     const facts = [...words.map((word, index) => fact(word, 0.7 - index * 0.01, { scope: "org" })), fact("smokeword", 0.56, { scope: "building" })];
@@ -499,7 +534,8 @@ describe("범위 표시", () => {
     expect(notes).toContain("- [Smoking · this building] Smoking on the terrace is OK.");
     expect(notes).toContain("- [custom_rules] No smoking anywhere.");
     expect(notes).toContain("- [Wi-Fi · this room] Router is by the TV.");
-    expect(prompt).toMatch(/this room or this building .*over(rides)? .*company-wide/i);
+    expect(prompt).toMatch(/layers of one topic/i);
+    expect(prompt).toMatch(/narrower one wins \(this room, then this building, then company-wide\)/i);
     expect(prompt).toMatch(/only .*relevant to the guest/i);
   });
 });

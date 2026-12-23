@@ -177,6 +177,16 @@ const LOGIN_PATH_RE = /(^|[/._-])(login|log-in|logon|signin|sign-in|sso|saml|oau
 const LOGIN_HOST_RE = /^(login|signin|sso|auth|accounts|account|id)\./i;
 
 /** 다시 보내는 곳이 로그인 화면인가(경로 · 이름). */
+/**
+ * 예약 채널(에어비앤비 각 나라 도메인 · 짧은 주소 · 부킹닷컴 등)의 페이지 — 직접 읽지 않는다(채널 약관 · 로그인 벽).
+ * 도메인 끝이 정확히 채널일 때만 — `myairbnb-guide.com` 처럼 이름만 비슷한 일반 도메인은 막지 않는다.
+ */
+const CHANNEL_HOST_RE =
+  /(?:^|\.)(?:airbnb\.(?:[a-z]{2,3}|com?\.[a-z]{2})|abnb\.me|booking\.com|agoda\.com|vrbo\.com|expedia\.(?:[a-z]{2,3}|com?\.[a-z]{2}))$/;
+export function isChannelHost(host: string): boolean {
+  return CHANNEL_HOST_RE.test(host.trim().toLowerCase().replace(/\.$/, ""));
+}
+
 export function isLoginRedirect(target: URL): boolean {
   return LOGIN_HOST_RE.test(target.hostname) || LOGIN_PATH_RE.test(target.pathname);
 }
@@ -347,6 +357,8 @@ export async function safeFetch(rawUrl: string, deps: SafeFetchDeps = {}): Promi
     let current = checkUrl(rawUrl);
     for (let hop = 0; ; hop += 1) {
       if (!current.ok) return { ok: false, error: current.error };
+      // 예약 채널 페이지는 첫 주소든 다시 보내기 끝이든 읽지 않는다(요청 전에 거절).
+      if (isChannelHost(current.host)) return { ok: false, error: "blocked_address" };
       const checked = await resolveChecked(current.host, resolve, controller.signal);
       if (timedOut()) return { ok: false, error: "timeout" };
       if (!checked.ok) return { ok: false, error: checked.error };

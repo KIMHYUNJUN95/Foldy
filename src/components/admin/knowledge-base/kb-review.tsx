@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { getEquipmentGrid } from "@/actions/knowledge-equipment";
 import { getKnowledgeItem, listExcludedReplies, restoreExcludedReply, translatePastReplies } from "@/actions/knowledge-base";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { useAdminPanelA11y } from "@/components/admin/shared/use-admin-panel-a11y";
 import { hasMaskedValue, lostSentences, reviewApproveTexts, reviewText, reviewUnitSignature, type KbReviewBuckets, type KbReviewUnit } from "@/lib/ai/kb-review-model";
-import type { KbCandidate, KbGrid, KbItemInput } from "@/lib/ai/kb-types";
+import type { EquipmentBuilding, EquipmentGridResult } from "@/lib/ai/equipment-types";
+import { KB_APPROVE_MAX_ROOMS, type KbCandidate, type KbGrid, type KbItemInput } from "@/lib/ai/kb-types";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { kbEquipmentDictionary, type KbEquipmentDictionary } from "@/lib/kb-equipment-i18n";
 import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
+import { EQ_PICK_SEARCH_FROM, kbApproveTarget, kbReplacedItem, pickVisibleRooms, type KbApproveTarget, type KbPickMode } from "./kb-equipment-view";
 import { kbImportDay } from "./kb-import-view";
-import { isLive } from "./kb-view";
 
 type KbCopy = Dictionary["knowledgeBase"];
 
@@ -120,7 +123,7 @@ export function KbReviewSections({
   activeKey: string | null;
   deciding: boolean;
   onOpen: (key: string, edit?: boolean) => void;
-  onApprove: (ids: string[], item: KbItemInput) => void;
+  onApprove: (ids: string[], item: KbItemInput, roomIds?: string[]) => void;
 }) {
   const { review } = common;
   const sections = [
@@ -166,7 +169,7 @@ function ReviewRow({
   active: boolean;
   deciding: boolean;
   onOpen: (key: string, edit?: boolean) => void;
-  onApprove: (ids: string[], item: KbItemInput) => void;
+  onApprove: (ids: string[], item: KbItemInput, roomIds?: string[]) => void;
 }) {
   const quick = quickItem(unit, locale, baseLang);
   const topic = topicName(unit.topicKey);
@@ -262,7 +265,7 @@ export function KbReviewPanel({
   deciding: boolean;
   timeZone: string | null;
   onClose: () => void;
-  onApprove: (ids: string[], item: KbItemInput) => void;
+  onApprove: (ids: string[], item: KbItemInput, roomIds?: string[]) => void;
   onDismiss: (ids: string[]) => void;
   onKeepCurrent: (ids: string[]) => void;
 }) {
@@ -313,7 +316,7 @@ function ReviewForm({
   grid: KbGrid;
   deciding: boolean;
   timeZone: string | null;
-  onApprove: (ids: string[], item: KbItemInput) => void;
+  onApprove: (ids: string[], item: KbItemInput, roomIds?: string[]) => void;
   onDismiss: (ids: string[]) => void;
   onKeepCurrent: (ids: string[]) => void;
 }) {
@@ -327,7 +330,26 @@ function ReviewForm({
   const [topicKey, setTopicKey] = useState(unit.topicKey ?? "");
   // 승인된 답이 있으면 그 답에서 시작한다 — 무심코 누른 승인이 옛 답장으로 덮어쓰지 않게.
   // "" = 아직 안 고름(건물을 모르는 답) · "org" = 회사 공통.
-  const [place, setPlace] = useState(unit.needsBuilding ? "" : (unit.buildingId ?? "org"));
+  const [place, setPlaceState] = useState(unit.needsBuilding ? "" : (unit.buildingId ?? "org"));
+  // 건물을 고른 뒤 「건물 전체 / 객실 선택」 — 객실 목록은 설비 표와 같은 줄(실제 객실 하나 = 한 줄)을 쓴다.
+  const [mode, setMode] = useState<KbPickMode>("building");
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [roomList, setRoomList] = useState<{ state: "idle" | "loading" | "error" } | { state: "ready"; buildings: EquipmentBuilding[] }>({ state: "idle" });
+  const setPlace = (next: string) => {
+    setPlaceState(next);
+    setMode("building");
+    setPicked(new Set());
+  };
+  const loadRooms = () => {
+    setRoomList({ state: "loading" });
+    void getEquipmentGrid()
+      .then((res: EquipmentGridResult) => setRoomList(res.ok ? { state: "ready", buildings: res.buildings } : { state: "error" }))
+      .catch(() => setRoomList({ state: "error" }));
+  };
+  const pickMode = (next: KbPickMode) => {
+    setMode(next);
+    if (next === "rooms" && (roomList.state === "idle" || roomList.state === "error")) loadRooms();
+  };
   const localeTag = adminLocaleTag(locale);
 
   const option = unit.options.find((entry) => entry.key === choice) ?? null;
@@ -335,12 +357,14 @@ function ReviewForm({
   const chosen = option ?? (choice === VARIES ? { texts: unit.varies } : null);
   const text = choice === CUSTOM ? custom : chosen ? reviewText(chosen.texts, locale, baseLang) : "";
   const buildingId = place === "" || place === "org" ? null : place;
-  const replaces =
-    place === ""
-      ? null
-      : (grid.items.find(
-          (item) => item.topicKey === topicKey && item.scope === (buildingId ? "building" : "org") && item.buildingId === buildingId && item.audience === "booked" && isLive(item),
-        ) ?? null);
+  const rooms = useMemo(
+    () => (roomList.state === "ready" && buildingId ? (roomList.buildings.find((entry) => entry.id === buildingId)?.rooms ?? []) : []),
+    [roomList, buildingId],
+  );
+  // 승인이 가는 곳 · 그 승인으로 바뀌는 답은 한 곳에서 정한다 — 객실로 승인하면 건물 · 회사 답은 그대로 남는다.
+  const items = grid.items;
+  const target = useMemo(() => kbApproveTarget({ place, mode, rooms, picked, topicKey, items }), [place, mode, rooms, picked, topicKey, items]);
+  const replaces = useMemo(() => kbReplacedItem(target, topicKey, items), [target, topicKey, items]);
   const texts = reviewApproveTexts(chosen, choice === CUSTOM ? custom : null, locale, baseLang);
   // 저장되는 글 모두(보이지 않는 언어 포함)에 가려진 값이 없어야 한다.
   const masked = hasMaskedValue(text) || texts.some((entry) => hasMaskedValue(entry.body));
@@ -350,9 +374,16 @@ function ReviewForm({
   // 고른 적용 범위에 이미 있는 답(지금 답과 다른 항목일 때) — 무엇이 바뀌는지 읽기 전에는 승인하지 못한다.
   const [replaced, setReplaced] = useState<{ id: string; texts: LoadedTexts } | null>(null);
   const other = replaces && replaces.id !== unit.currentItemId ? replaces : null;
-  const onReplaced = useCallback((loaded: LoadedTexts) => other && setReplaced({ id: other.id, texts: loaded }), [other]);
+  const otherId = other?.id ?? null;
+  const onReplaced = useCallback(
+    (loaded: LoadedTexts) => {
+      if (otherId) setReplaced({ id: otherId, texts: loaded });
+    },
+    [otherId],
+  );
   const before = !replaces ? false : other ? (replaced?.id === other.id ? replaced.texts : null) : current;
-  const ready = !changed && Boolean(topicKey) && place !== "" && texts.length > 0 && !masked && before !== null;
+  const ready =
+    !changed && Boolean(topicKey) && target.kind !== "none" && (target.kind !== "rooms" || target.blocked === null) && texts.length > 0 && !masked && before !== null;
 
   const pick = (key: string) => {
     // 직접 입력은 지금 고른 답에서 시작한다 — 이미 쓴 글이 있으면 그대로.
@@ -373,6 +404,7 @@ function ReviewForm({
   }, [startEditing]);
   const approve = () => {
     if (!ready || deciding) return;
+    if (target.kind === "rooms") return onApprove(unit.ids, { topicKey, scope: "room", texts }, [...target.roomIds]);
     onApprove(unit.ids, { topicKey, scope: buildingId ? "building" : "org", buildingId, texts, replacesItemId: replaces?.id ?? null });
   };
   const rows = option ? option.evidence : unit.options.flatMap((entry) => entry.rows);
@@ -478,6 +510,19 @@ function ReviewForm({
                 placeholder={review.scopePick}
                 options={[{ value: "org", label: buildingName(null) }, ...grid.buildings.map((building) => ({ value: building.id, label: building.name }))]}
               />
+              {buildingId ? (
+                <RoomPick
+                  t={kbEquipmentDictionary[locale]}
+                  mode={mode}
+                  onMode={pickMode}
+                  state={roomList.state}
+                  rooms={rooms}
+                  picked={picked}
+                  onPicked={setPicked}
+                  target={target}
+                  onRetry={loadRooms}
+                />
+              ) : null}
               {replaces ? <p className="kb-sec__line">{review.replaces}</p> : null}
               {other ? (
                 <>
@@ -778,5 +823,125 @@ export function KbExcludedPanel({
         )}
       </div>
     </PanelFrame>
+  );
+}
+
+/** 건물을 고른 뒤 — 「건물 전체 / 객실 선택」과 객실 체크박스. 승인은 고른 객실마다 같은 답으로 하나씩 들어간다. */
+function RoomPick({
+  t,
+  mode,
+  onMode,
+  state,
+  rooms,
+  picked,
+  onPicked,
+  target,
+  onRetry,
+}: {
+  t: KbEquipmentDictionary;
+  mode: KbPickMode;
+  onMode: (mode: KbPickMode) => void;
+  state: "idle" | "loading" | "error" | "ready";
+  rooms: EquipmentBuilding["rooms"];
+  picked: ReadonlySet<string>;
+  onPicked: (next: ReadonlySet<string>) => void;
+  target: KbApproveTarget;
+  onRetry: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const pick = t.pick;
+  const shown = pickVisibleRooms(rooms, query);
+  const toggle = (key: string) => {
+    const next = new Set(picked);
+    if (!next.delete(key)) next.add(key);
+    onPicked(next);
+  };
+  const allShown = shown.length > 0 && shown.every((room) => picked.has(room.key));
+  const setShown = (on: boolean) => {
+    const next = new Set(picked);
+    for (const room of shown) {
+      if (on) next.add(room.key);
+      else next.delete(room.key);
+    }
+    onPicked(next);
+  };
+  const rows = target.kind === "rooms" ? target.rows : 0;
+  const blocked = target.kind === "rooms" ? target.blocked : null;
+  // 이미 답이 있는 객실 — 이름을 알려 주고 한 번에 뺄 수 있게(객실별 답 바꾸기는 답 표에서).
+  const taken = target.kind === "rooms" ? target.taken : [];
+  const takenNames = rooms.filter((room) => taken.includes(room.key)).map((room) => room.label);
+  const dropTaken = () => {
+    const next = new Set(picked);
+    for (const key of taken) next.delete(key);
+    onPicked(next);
+  };
+  return (
+    <>
+      <div className="eq-mode" role="group" aria-label={pick.modeAria}>
+        {(["building", "rooms"] as const).map((value) => (
+          <button key={value} type="button" className="kb-view" aria-pressed={mode === value} onClick={() => onMode(value)}>
+            {value === "building" ? pick.modeBuilding : pick.modeRooms}
+          </button>
+        ))}
+      </div>
+      {mode !== "rooms" ? null : state === "loading" || state === "idle" ? (
+        <p className="kb-sec__line" role="status">
+          {pick.loading}
+        </p>
+      ) : state === "error" ? (
+        <p className="kb-sec__line" role="alert">
+          {pick.loadFailed}{" "}
+          <button type="button" className="eq-text" onClick={onRetry}>
+            {t.retry}
+          </button>
+        </p>
+      ) : rooms.length === 0 ? (
+        <p className="kb-sec__line">{pick.noRooms}</p>
+      ) : (
+        <>
+          <div className="eq-pickbar">
+            {rooms.length > EQ_PICK_SEARCH_FROM ? (
+              <input
+                type="search"
+                className="kb-search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={pick.searchPlaceholder}
+                aria-label={pick.searchPlaceholder}
+              />
+            ) : null}
+            <button type="button" className="eq-text" disabled={shown.length === 0} onClick={() => setShown(!allShown)}>
+              {allShown ? pick.clearAll : pick.selectAll}
+            </button>
+          </div>
+          {shown.length === 0 ? (
+            <p className="kb-sec__line">{pick.noMatch}</p>
+          ) : (
+            <fieldset className="eq-pick" aria-label={pick.roomsAria}>
+              {shown.map((room) => (
+                <label key={room.key}>
+                  <input type="checkbox" checked={picked.has(room.key)} onChange={() => toggle(room.key)} />
+                  <span>{room.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <p className="kb-sec__line" role="status">
+            {blocked === "empty"
+              ? pick.noneSelected
+              : blocked === "too_many"
+                ? pick.tooMany.replace("{n}", String(KB_APPROVE_MAX_ROOMS))
+                : blocked === "has_answer"
+                  ? pick.roomHasAnswer.replace("{rooms}", takenNames.join(", "))
+                  : pick.appliesTo.replace("{n}", String(rows))}
+          </p>
+          {blocked === "has_answer" ? (
+            <button type="button" className="eq-text" onClick={dropTaken}>
+              {pick.dropTaken}
+            </button>
+          ) : null}
+        </>
+      )}
+    </>
   );
 }

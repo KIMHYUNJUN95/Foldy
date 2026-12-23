@@ -63,6 +63,13 @@ What is the door code for our room please?",
                   },
                   "type": "array",
                 },
+                "equipment": {
+                  "description": "Bracketed keys from the equipment checklist in the request for every item the guest asks about or the reply mentions or relies on. Empty when there is no checklist or none applies.",
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
                 "kind": {
                   "enum": [
                     "draft",
@@ -86,6 +93,7 @@ What is the door code for our room please?",
                 "checks",
                 "needsHuman",
                 "reason",
+                "equipment",
               ],
               "type": "object",
             },

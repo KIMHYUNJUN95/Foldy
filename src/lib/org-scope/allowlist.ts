@@ -210,8 +210,10 @@ export const ORG_SCOPE_EXEMPTION_CEILING = 0;
  * 대부분 표 이름을 인자로 받는 공용 도우미다 — 3단계에서 호출부 표 · 조건을 손으로 확인한다.
  */
 export const ORG_SCOPE_DYNAMIC_FROM: Readonly<Record<string, number>> = {
+  "src/actions/knowledge-equipment.ts": 1, // deleteEquipmentKind — 설비 값 · 찾은 값 표, organization_id 조건 걸림
   "src/actions/request-delete.ts": 2, // deleteRequestRow — 요청 표 이름을 받음
   "src/app/admin/attendance/actions.ts": 1, // planPastGapFill — 시급 · 고용형태 이력 표
+  "src/lib/ai/equipment-server.ts": 3, // 숙소 · 객실 · 설비 표 쪽 나눠 읽기 도우미 3곳, 모두 organization_id 조건 걸림
   "src/lib/complaints.ts": 4, // 연결 대상 표(assertLinksInOrg · findBySubmission · insertOnce)
   "src/lib/guest-messages/task-link-server.ts": 2, // 할 일 연결 대상 표
   "src/lib/ai-handoffs/server.ts": 1, // openOrMergeHandoff — 출처 표(HANDOFF_SOURCE_TABLES), organization_id 조건 걸림

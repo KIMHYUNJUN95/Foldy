@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkUrl, isBlockedAddress, isLoginRedirect, looksLikeLoginPage, safeFetch, type PinnedRequest, type ResolvedAddress } from "@/lib/ai/safe-fetch";
+import { checkUrl, isBlockedAddress, isChannelHost, isLoginRedirect, looksLikeLoginPage, safeFetch, type PinnedRequest, type ResolvedAddress } from "@/lib/ai/safe-fetch";
 
 vi.mock("server-only", () => ({}));
 
@@ -256,5 +256,43 @@ describe("safeFetch", () => {
       throw new Error("ECONNREFUSED 93.184.216.34:443");
     };
     expect(await safeFetch("https://example.com/", { resolve, request: broken })).toEqual({ ok: false, error: "http_error" });
+  });
+});
+
+describe("isChannelHost — 예약 채널 페이지는 읽지 않는다", () => {
+  it.each(["airbnb.com", "www.airbnb.com", "airbnb.co.kr", "www.airbnb.co.uk", "airbnb.com.au", "ja.airbnb.jp", "abnb.me", "www.abnb.me", "booking.com", "secure.booking.com", "AIRBNB.COM", "airbnb.com."])(
+    "%s → 막음",
+    (host) => expect(isChannelHost(host)).toBe(true),
+  );
+  it.each(["myairbnb-guide.com", "airbnb-guide.com", "notairbnb.com", "airbnb.example.com", "mybooking.com", "booking.com.example.org", "example.com", "abnb.me.example.com"])(
+    "%s → 일반 도메인이라 안 막음",
+    (host) => expect(isChannelHost(host)).toBe(false),
+  );
+
+  it("첫 주소가 채널이면 이름 풀기 · 요청 없이 거절", async () => {
+    const resolve = resolver({ "www.airbnb.com": [PUBLIC] });
+    const site = server({ "https://www.airbnb.com/rooms/1": html("<p>x</p>") });
+    expect(await safeFetch("https://www.airbnb.com/rooms/1", { resolve, request: site.request })).toEqual({ ok: false, error: "blocked_address" });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(site.calls).toEqual([]);
+  });
+
+  it("다시 보내기 끝이 채널이어도 거절(짧은 주소 · 두 번째 홉)", async () => {
+    const resolve = resolver({ "example.com": [PUBLIC], "short.example.com": [PUBLIC], "abnb.me": [PUBLIC], "www.booking.com": [PUBLIC] });
+    const site = server({
+      "https://example.com/a": { status: 302, headers: { location: "https://short.example.com/b" } },
+      "https://short.example.com/b": { status: 301, headers: { location: "https://www.booking.com/hotel/x.html" } },
+      "https://www.booking.com/hotel/x.html": html("<p>x</p>"),
+      "https://example.com/c": { status: 302, headers: { location: "https://abnb.me/xyz" } },
+    });
+    expect(await safeFetch("https://example.com/a", { resolve, request: site.request })).toEqual({ ok: false, error: "blocked_address" });
+    expect(await safeFetch("https://example.com/c", { resolve, request: site.request })).toEqual({ ok: false, error: "blocked_address" });
+    expect(site.calls.map((call) => call.url)).toEqual(["https://example.com/a", "https://short.example.com/b", "https://example.com/c"]);
+  });
+
+  it("이름만 비슷한 일반 도메인은 읽는다", async () => {
+    const resolve = resolver({ "myairbnb-guide.com": [PUBLIC] });
+    const site = server({ "https://myairbnb-guide.com/": html("<p>guide</p>") });
+    expect((await safeFetch("https://myairbnb-guide.com/", { resolve, request: site.request })).ok).toBe(true);
   });
 });

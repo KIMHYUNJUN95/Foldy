@@ -453,7 +453,15 @@ export type DraftOutput = {
   checks: AssistCheck[];
   needsHuman: boolean;
   reason: string | null;
+  /** 손님이 물었거나 답의 근거로 쓴 설비 키(설비 체크표의 `[키]`). 모델이 안 줬으면 null — 자동 보내기 판정이 안전한 쪽으로 본다. */
+  equipmentKeys?: string[] | null;
 };
+
+/** 설비 키 배열 — 글자 꼴만 본다(이 회사 체크표에 있는 키인지는 판정이 본다). */
+function equipmentKeysOf(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return [...new Set(value.map((key) => (typeof key === "string" ? key.trim().replace(/^\[|\]$/g, "").slice(0, 64) : "")))].slice(0, 40);
+}
 
 /** 확인 필요 문구 — 초안 안의 정확한 부분 문자열만, 겹침 없이, 최대 4개. */
 export function filterChecks(text: string, checks: readonly AssistCheck[]): AssistCheck[] {
@@ -499,7 +507,7 @@ export function validateDraftOutput(raw: unknown): DraftOutput | null {
     if (typeof part !== "string" || !why) continue;
     checks.push({ text: restoreLineMarks(part), why });
   }
-  return { kind: "draft", text, checks: filterChecks(text, checks), needsHuman: record.needsHuman, reason };
+  return { kind: "draft", text, checks: filterChecks(text, checks), needsHuman: record.needsHuman, reason, equipmentKeys: equipmentKeysOf(record.equipment) };
 }
 
 // ── 보낸 글 비교 ───────────────────────────────────────────────────────────────

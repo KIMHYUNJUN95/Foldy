@@ -641,7 +641,10 @@ function CellPanel({
   );
 }
 
-/** 가운데 확인 창 — 공용 `.modal` 모양. 첫 초점은 맨 앞(취소) 버튼 — Enter 한 번에 되돌리기 어려운 일이 일어나지 않게. */
+/**
+ * 가운데 확인 창 — 공용 `.modal` 모양. 첫 초점은 맨 앞(취소) 버튼 — Enter 한 번에 되돌리기 어려운 일이 일어나지 않게.
+ * 포커스 가두기 · 닫힐 때 연 곳으로 복귀 · 뒤 화면 스크롤 잠금은 공용 `useAdminPanelA11y` 그대로.
+ */
 export function KbConfirm({
   title,
   body,
@@ -654,8 +657,14 @@ export function KbConfirm({
   onClose: () => void;
 }) {
   const [shown, setShown] = useState(false);
+  // Esc 는 아래에서 직접 받는다(뒤에 열린 패널까지 함께 닫히지 않게 전파를 막아야 해서).
+  const dialogRef = useAdminPanelA11y<HTMLDivElement>(onClose, { trapFocus: true, disabled: true });
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setShown(true));
+    // 공용 훅이 창에 포커스를 둔 다음 프레임에 맨 앞 버튼으로(autoFocus 를 쓰면 훅이 「돌아갈 곳」을 이 버튼으로 잘못 기억한다).
+    const raf = requestAnimationFrame(() => {
+      setShown(true);
+      dialogRef.current?.querySelector<HTMLElement>(".modal__foot button:not([disabled])")?.focus({ preventScroll: true });
+    });
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -666,11 +675,11 @@ export function KbConfirm({
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [onClose]);
+  }, [onClose, dialogRef]);
   return (
     <>
       <div className={`modal-scrim${shown ? " on" : ""}`} onClick={onClose} />
-      <div className={`modal gm-root${shown ? " on" : ""}`} role="alertdialog" aria-modal="true" aria-label={title}>
+      <div ref={dialogRef} tabIndex={-1} className={`modal gm-root${shown ? " on" : ""}`} role="alertdialog" aria-modal="true" aria-label={title}>
         <div className="modal__h">
           <h2 className="modal__t">{title}</h2>
         </div>
@@ -678,11 +687,10 @@ export function KbConfirm({
           <p className="kb-sec__line">{body}</p>
         </div>
         <div className="modal__foot" style={{ justifyContent: "flex-end" }}>
-          {actions.map((a, i) => (
+          {actions.map((a) => (
             <button
               key={a.label}
               type="button"
-              autoFocus={i === 0}
               disabled={a.disabled}
               className={`gm-btn gm-btn--lg${a.primary ? " gm-btn--primary" : ""}${a.danger ? " kb-danger" : ""}`}
               onClick={a.onClick}

@@ -160,7 +160,11 @@ export type DecisionInput = {
   /** 회사의 KB 항목 수(승인 여부 무관) — 0 이면 「KB 를 채워 주세요」. */
   orgKbCount: number;
   /** 모델 초안 결과 — 아직 안 만들었으면 null. */
-  model: { confident: boolean; checks: readonly string[]; body: string } | null;
+  /**
+   * `equipmentKeys` — 모델이 돌려준 「손님이 물었거나 답의 근거로 쓴 설비 키」(51a §10-18 결정 4). 판정 함수는 읽지 않는다 —
+   * 서버(`decide-server`)가 이 회사 체크표와 맞춰 `checks` 로 바꾼다. 없으면 손님 글의 낱말로만 본다.
+   */
+  model: { confident: boolean; checks: readonly string[]; body: string; equipmentKeys?: readonly string[] | null } | null;
 };
 
 export type AiDecision = {

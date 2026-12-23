@@ -12,9 +12,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNod
 import { FileText, Image as ImageIcon, Link2, Lock, Type, X } from "lucide-react";
 import {
   addReferenceLink,
-  createReferenceUploadUrl,
   deleteReferenceSource,
-  finalizeReferenceUpload,
   listReferenceSources,
   refreshReferenceNow,
   reportReferenceMask,
@@ -22,7 +20,6 @@ import {
   setReferenceRefreshMode,
 } from "@/actions/knowledge-reference";
 import { getReferenceSourceDetail, type ReferenceDetailResult } from "@/actions/knowledge-reference-detail";
-import { compressImageFile } from "@/components/announcements/announcement-image-uploader";
 import { Yura } from "@/components/ai/yura";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { rowActivateProps } from "@/components/admin/shared/row-activate";
@@ -34,9 +31,9 @@ import type { ReferenceLimits, ReferenceUsage } from "@/lib/ai/reference-model";
 import type { ReferenceFailure, ReferenceListResult, ReferenceSource } from "@/lib/ai/reference-types";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary, Locale } from "@/lib/i18n";
-import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { kbImportDay, kbImportTime } from "./kb-import-view";
 import { KbConfirm } from "./kb-panel";
+import { REF_FILE_ACCEPT, uploadReferenceFile } from "./kb-reference-upload";
 import {
   REF_NOTE_MAX,
   refCheckFile,
@@ -51,9 +48,7 @@ import {
   refMeterPercent,
   refMimeOf,
   refReason,
-  refFinalizeNext,
   refTextFileName,
-  refUploadBody,
   type RefDisplayStatus,
   type RefFileMime,
 } from "./kb-reference-view";
@@ -1001,48 +996,12 @@ function RefAddPanel({
     roomId: scope.scope === "room" ? scope.roomId || undefined : undefined,
   });
 
-  /** 파일 · 붙여 넣은 글 — 서버가 자료 줄을 먼저 만들고 준 서명 주소로 올린 뒤 마무리(읽기 시작). */
+  /** 파일 · 붙여 넣은 글 — 올리는 순서는 `uploadReferenceFile`(설비 자동 입력과 같이 쓴다). */
   const uploadFile = async (raw: File, mime: RefFileMime): Promise<string | null> => {
-    // 사진은 다른 업로드처럼 클라이언트에서 줄여 올린다(형식은 그대로 JPEG · PNG).
-    const packed = mime === "image/jpeg" || mime === "image/png" ? await compressImageFile(raw).catch(() => raw) : raw;
-    const body = refUploadBody(packed, mime, raw.name);
-    const recheck = refCheckFile({ mime, bytes: body.size, usage, limits });
-    if (recheck) {
-      setError(recheck);
-      return null;
-    }
-    const ticket = await createReferenceUploadUrl({
-      title: title.trim() || undefined,
-      fileName: raw.name,
-      mime,
-      bytes: body.size,
-      ...scopeInput(),
-    }).catch(() => null);
-    if (!ticket?.ok) {
-      setError(failureKey(ticket?.error ?? "failed"));
-      return null;
-    }
-    setStep("uploading");
-    const { error: upError } = await getSupabaseBrowserClient()
-      .storage.from(ticket.bucket)
-      .uploadToSignedUrl(ticket.path, ticket.token, body, { contentType: mime });
-    if (upError) {
-      // 자료 줄은 processing 으로 남는다 — 지워서 한도를 돌려준다.
-      await deleteReferenceSource(ticket.sourceId).catch(() => null);
-      setError("upload_failed");
-      return null;
-    }
-    setStep("saving");
-    for (let attempt = 0; ; attempt += 1) {
-      const done = await finalizeReferenceUpload(ticket.sourceId).catch(() => null);
-      const next = refFinalizeNext(done, attempt);
-      if (next === "done" || next === "keep") return ticket.sourceId;
-      if (next === "retry") continue;
-      // 서버가 이미 지운 거절이면 not_found 로 조용히 끝난다.
-      await deleteReferenceSource(ticket.sourceId).catch(() => null);
-      setError(failureKey(done && !done.ok ? done.error : "failed"));
-      return null;
-    }
+    const res = await uploadReferenceFile({ raw, mime, usage, limits, title: title.trim() || undefined, target: scopeInput(), onStep: setStep });
+    if (res.ok) return res.sourceId;
+    setError(failureKey(res.error));
+    return null;
   };
 
   const submit = async () => {
@@ -1167,7 +1126,7 @@ function RefAddPanel({
                 hidden
                 aria-hidden="true"
                 tabIndex={-1}
-                accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,image/jpeg,image/png"
+                accept={REF_FILE_ACCEPT}
                 onChange={(e) => {
                   pickFile(e.target.files?.[0] ?? null);
                   e.target.value = "";

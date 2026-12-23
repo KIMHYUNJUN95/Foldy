@@ -3423,3 +3423,14 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 헤더와 토큰은 기록하지 않는다.
 
 **미들웨어는 그대로** — 건드리지 않았다. 그래서 두 가지가 위 약속과 모양이 다르다: 서비스 점검 중 503 몸통은 `{error: ...}`, 지원 보기 쿠키가 섞인 쓰기의 403 도 미들웨어 모양이다. 앱은 상태 코드로 판단한다.
+
+## 2026-12-23 설비 체크표 (`202701300101_ai_kb_equipment`, 51a §10-18, **로컬만 적용 · 운영 적용 전 · 커밋 전**)
+
+- 새 표 4개(`equipment_kinds_custom` · `equipment_values` · `equipment_findings` · `equipment_fill_runs`): RLS 켬 · `revoke all from public, anon, authenticated, service_role` 뒤 service_role = select/insert/update/delete, authenticated = **select 만**(TRUNCATE · REFERENCES · TRIGGER 없음), anon = 없음.
+- 읽기 정책 「<표>: viewers can read」 = 다른 `knowledge_*` 표와 같은 모양(`has_capability(org, auth.uid(), 'guest_messages.view')` 또는 승인된 지원 보기 갈래) + RESTRICTIVE 「org selected: <표>」(`organization_id = any(selected_organization_ids())`).
+- **사람 쓰기 정책 없음.** 쓰기는 서버 액션(`src/actions/knowledge-equipment.ts`)이 세션 회사 · 권한을 확인한 뒤 service_role 로만 한다 — 판정은 KB 화면과 같은 `canDoKbAction`(값 고치기 = `write`, 설비 더하기 · 지우기 · 링크 · 다시 읽기 = `referenceAdd`), 지원 보기는 읽기만. 가드는 `forbidden` 을 돌려준다(redirect 없음).
+- 함수 5개 = `search_path ''` · 실행 권한 public · anon · authenticated 회수, service_role 만. `ai_kb_search`(9 인자)는 security invoker(예전 그대로), `ai_kb_approve_rooms` · `ai_kb_undo_approve_many` · `ai_equipment_set` · `ai_equipment_store_findings` 는 security definer. `ai_equipment_set` · `ai_equipment_store_findings` 는 받은 건물 · 객실 · 자료 id 가 `p_organization_id` 회사 것인지 안에서 다시 본다(다른 회사 id 가 하나라도 섞이면 아무것도 쓰지 않는다). `ai_kb_undo_approve_many` 는 승인한 본인 · 시간 안 · 같은 승인 묶음만.
+- 자동 채우기는 **가린 대목**(`knowledge_source_chunks.body`)만 모델에 보낸다. 보내기 직전과 저장 직전에 출입 번호 · 비밀 값을 다시 가리고, 다시 가리기를 기다리는 자료(`remask_requested_at`)는 건너뛴다. 해외 처리 동의가 없거나 회사 AI 가 꺼짐 · 멈춤이면 **모든 길**(올리기 직후 · 다시 채우기 · 리스팅 · 매일)이 멈춘다(`consent_required` · `ai_disabled`). 회사 한도(`kb_extract`)에 든다.
+- 리스팅 링크: 에어비앤비 · 부킹닷컴 페이지는 서버가 읽지 않는다(주소에서 번호만 꺼냄 · 번호를 못 꺼내면 거절). 막기는 공용 `safe-fetch`(`isChannelHost`)에 있어 참고 자료 링크 · 단축 주소가 옮겨 가는 곳 · 매일 다시 읽기에도 같이 적용된다. 번호가 `room_listing_links` 로 이 회사 객실에 이어진 것만, 이 회사 Beds24 자격으로 Beds24 API 만 부른다.
+- 자동 보내기: 사람이 정한 설비 값만 근거가 된다. 모델이 답과 함께 돌려준 설비 키(손님이 물었거나 답이 기댄 것) 중 사람이 정하지 않은 것이 있거나 키 · 설비를 못 읽으면 `equipment_unconfirmed` 확인 항목이 붙어 자동으로 보내지 않고 초안으로 남는다.
+- 로컬 확인(되돌리는 트랜잭션 · 실제 역할): 권한 있는 사람 읽기 됨 · 쓰기 · TRUNCATE 거절 · 함수 실행 거절 · 알바 / 다른 회사 0줄 · anon 거절.

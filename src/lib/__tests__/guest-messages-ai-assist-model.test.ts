@@ -201,7 +201,13 @@ describe("모델 출력 검사", () => {
       checks: [],
       needsHuman: false,
       reason: null,
+      equipmentKeys: null,
     });
+    // 설비 키 — 배열이면 글자만 다듬어 남기고(대괄호 · 중복), 배열이 아니면 null(판정이 안전한 쪽으로 본다).
+    const keys = (equipment: unknown) => validateDraftOutput({ kind: "draft", text: "Hi.", checks: [], needsHuman: false, reason: "", equipment })?.equipmentKeys;
+    expect(keys(["washer", "[safe]", "washer", 3])).toEqual(["washer", "safe", ""]);
+    expect(keys([])).toEqual([]);
+    expect(keys("washer")).toBeNull();
   });
 
   it("줄바꿈 표시 둘레의 공백 · 바로 뒤 줄바꿈을 같이 정리하고, 확인할 곳도 같은 글로 남긴다", () => {

@@ -153,6 +153,13 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/knowledge-base.ts#undoDismissKnowledgeCandidates": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#updateKnowledgeItem": { bundle: "knowledge", risk: "medium", stage: "Y6" },
 
+  // src/actions/knowledge-equipment.ts
+  "src/actions/knowledge-equipment.ts#addEquipmentLink": { bundle: "knowledge", risk: "medium", stage: "Y6" },
+  "src/actions/knowledge-equipment.ts#createEquipmentKind": { bundle: "knowledge", risk: "low", stage: "Y6" },
+  "src/actions/knowledge-equipment.ts#getEquipmentGrid": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
+  "src/actions/knowledge-equipment.ts#runEquipmentFill": { bundle: "knowledge", risk: "medium", stage: "Y6" },
+  "src/actions/knowledge-equipment.ts#setEquipment": { bundle: "knowledge", risk: "medium", stage: "Y6" },
+
   // src/actions/knowledge-import.ts
   "src/actions/knowledge-import.ts#dismissImportedDifference": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-import.ts#getKnowledgeImportJob": { bundle: "knowledge", risk: "read", stage: "Y5-4" },

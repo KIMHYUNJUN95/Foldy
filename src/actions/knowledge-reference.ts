@@ -44,7 +44,7 @@ import type {
   ReferenceUploadUrlResult,
 } from "@/lib/ai/reference-types";
 import { roomBuildingOf } from "@/lib/ai/rooms-server";
-import { checkUrl } from "@/lib/ai/safe-fetch";
+import { checkUrl, isChannelHost } from "@/lib/ai/safe-fetch";
 import { contentHash } from "@/lib/ai/kb-import-model";
 import { maskForModel } from "@/lib/ai/mask";
 import { embedTexts } from "@/lib/ai/providers/embeddings";
@@ -283,6 +283,8 @@ export async function addReferenceLink(input: AddReferenceLinkInput): Promise<Re
   if (typeof input.url !== "string" || input.url.length > 2048) return invalid;
   const checked = checkUrl(input.url);
   if (!checked.ok) return fail(checked.error);
+  // 예약 채널 페이지는 읽지 않는다 — 줄을 만들기 전에 거절(이미 저장된 링크는 safeFetch 가 매번 거절).
+  if (isChannelHost(checked.host)) return fail("invalid_url");
   const url = checked.url.href;
   if (url.length > 2048) return invalid;
   const refreshMode = input.refreshMode === "manual" ? "manual" : input.refreshMode === undefined || input.refreshMode === "daily" ? "daily" : null;

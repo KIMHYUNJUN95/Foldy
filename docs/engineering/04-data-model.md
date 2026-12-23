@@ -3574,3 +3574,20 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **자동화 틱** `automation_tick_if_needed` — 깨우는 조건이 정시 발송 두 가지(`daily_report` · `cleaning_list`)의 `next_wake_at` + 10분마다(상태 점검)로 줄었다. 취소 · 당일예약 때문에 매 분 깨우지 않는다.
 - **새 카탈로그 사건** — `system.automation_failed` · `system.health_alert`(P2 · 잠금 · `automation.manage`) · `reservation.cancelled`(P3). 모두 묶음 「기타」.
 - **코드와 같이 나가야 한다** — 새 코드는 `channel_id` · `dedupe_key` 를 쓰고, 옛 코드는 `target` not null 을 기대한다. 마이그레이션 3개 적용과 배포를 같은 창에서.
+
+## 2026-12-23 설비 체크표 · 겹쳐 읽기 (`202701300101_ai_kb_equipment`, 51a §10-18, **로컬만 적용 · 운영 적용 전 · 커밋 전**)
+
+배포 순서: **마이그레이션 먼저, 코드 나중.** `ai_kb_search` 의 새 인자는 기본값이 꺼짐이라 지금 배포된 코드는 그대로 동작한다. 모든 표는 `organization_id`(→ organizations, cascade)를 갖고 건물 · 객실 · 자료는 `(id, organization_id)` 묶음 외래 키(cascade)라 다른 회사 줄을 가리킬 수 없다.
+
+- **`equipment_kinds_custom`** (새 표): 회사가 더한 설비. `key`(`custom_[a-z0-9]{6,24}`, 회사 안 유일) · `level`(`building|room`) · `name jsonb`(언어별 이름) · `created_by`. 기본 설비 5개(elevator = 건물 · safe · washer · dryer · netflix = 객실)는 표에 없고 코드(`equipment-model.ts`)에, 이름은 `src/lib/kb-equipment-i18n.ts` 에 있다.
+- **`equipment_values`** (새 표): 사람이 정한 값. `kind_key` · `building_id` 또는 `room_id`(둘 중 정확히 하나) · `value`(`present|absent`) · `updated_by` · `updated_at`. 유일: `(org, kind_key, building_id)` · `(org, kind_key, room_id)`. 줄이 없으면 「확인 안 됨」.
+- **`equipment_findings`** (새 표): AI 가 자료 · 리스팅에서 읽은 값. `source_kind`(`reference|listing`) · `source_id`(→ knowledge_sources, cascade — 자료를 지우면 같이 사라짐) 또는 `listing_id`(숫자 4~24자리) · `kind_key` · 건물 / 객실 · `value` · `quote`(자료 글에 그대로 있는 대목, 500자) · `title`. 사람 값을 덮지 않는다.
+- **`equipment_fill_runs`** (새 표): 자료 / 리스팅 하나의 마지막 자동 채우기. `status`(`running|done|failed`) · `fill_key`(자료 내용 해시 + 설비 목록 + 닿는 건물 · 객실 + 지시문 판 — 같으면 모델을 다시 부르지 않는다. 설비나 객실이 늘면 키가 달라져 다시 읽는다) · `filled` · `conflicts` · `error_code` · `started_at` · `finished_at`. 자료마다 · 리스팅마다 한 줄(부분 유일 색인). 리스팅 링크 목록도 이 표의 `listing` 줄이다.
+- **값 정하는 순서(코드 `resolveEquipmentCell`)**: 사람 값 › AI 값(자료끼리 다르면 「엇갈림」으로 비움) › 확인 안 됨. 한 실제 객실(같은 `opsUnitRoomKey`)의 방 번호들은 한 칸으로 읽고, 쓸 때는 모든 방 번호에 같이 쓴다.
+- 함수 **`ai_kb_search(…, p_limit, p_layered boolean default false)`** — 9번째 인자 추가(8 인자 함수는 지우고 다시 만듦 · 권한 다시 줌). `false` = 지금처럼 주제마다 가장 좁은 범위 한 줄. `true` = 같은 주제의 회사 · 건물 · 객실 줄을 함께 돌려준다(한도는 주제 단위로 잘라 층이 갈라지지 않는다. 초안 · 자동 판단 · AI 테스트가 씀. 프롬프트가 「좁은 쪽이 이긴다」를 적는다).
+- 새 함수 **`ai_kb_undo_approve_many(p_organization_id, p_actor, p_item_ids uuid[], p_candidate_ids uuid[], p_window_seconds int = 600)`** → `(status, item_ids, room_ids)` — 여러 객실에 한 번에 승인한 것을 한 트랜잭션으로 되돌린다(항목 지우기 + 후보 `pending` 으로). 묶음은 함수가 찾는다(같은 `source_ref` + `approved_at`) — 일부 id 만 받아도 전부 되돌린다. `invalid`(객실 범위가 아니거나 같은 승인 묶음이 아님) · `not_found` · `already_decided` · `forbidden`(승인한 사람이 아님) · `expired` · `ok`.
+- 새 함수 **`ai_equipment_set(p_organization_id, p_actor, p_kind_key, p_level, p_value, p_building_ids uuid[], p_room_ids uuid[])`** — 사람 값 여러 칸을 한 트랜잭션으로 쓰기 · 지우기(`p_value` null = 지우기). 모든 id 가 이 회사 것인지 · 설비 단위(건물 / 객실)와 칸이 맞는지 함수 안에서 다시 본다.
+- 새 함수 **`ai_equipment_store_findings(p_organization_id, p_source_kind, p_source_id, p_listing_id, p_findings jsonb, p_fill_key, p_filled, p_conflicts, p_content_hash)`** → 저장한 줄 수 — 자료 하나가 말한 값을 통째로 바꾸고 실행 줄을 `done` 으로 닫는다. 읽는 사이 자료가 바뀌었으면 -2(저장 안 함).
+- 새 함수 **`ai_kb_approve_rooms(…)`** → `(status, item_ids, conflict_item_id)` — 후보 잡기 · 겹침 검사 · 객실마다 항목 + 글을 한 트랜잭션으로. 하나라도 안 되면 아무것도 안 바뀐다.
+- 승인 여러 객실(51a §10-18 결정 9): 새 표 없음. `knowledge_items` 가 객실마다 한 줄, 같은 `source_ref`(`candidate:<ids>`)를 갖는다. 후보의 `item_id` 는 첫 항목.
+- `src/types/database.ts`: 표 4개 · `p_layered?` · 함수 4개 반영.

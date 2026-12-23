@@ -192,15 +192,59 @@ export type KbReplyTranslationsResult = { ok: true; translations: Record<string,
 /** 답장 정리를 멈춘 이유 — 화면 문구 키. */
 export type KbOrganizeBlock = "busy" | "consent_required" | "ai_disabled" | "cap_reached" | "cap_zero" | "unavailable" | "failed";
 export type KbOrganizeResult = { organized: number; excluded: number; remaining: number; blocked: KbOrganizeBlock | null };
+/**
+ * 여러 객실에 승인(§10-18 결정 9) — 계약:
+ *
+ *   approveKnowledgeCandidates(input: { candidateIds: string[]; item: KbItemInput; roomIds?: string[] })
+ *     - roomIds 없음(또는 빈 배열) = 지금 그대로: 항목 하나(item.scope · buildingId · roomId 대로).
+ *     - roomIds 있음 = item.scope 는 "room" 이어야 하고, item.roomId · item.buildingId 는 읽지 않는다. 객실마다 같은 글로 항목 하나씩,
+ *       전부 되거나 하나도 안 된다 — DB 함수 `ai_kb_approve_rooms` 한 트랜잭션. 최대 `KB_APPROVE_MAX_ROOMS` 개 · 모두 이 회사 객실 · `replacesItemId` 는 같이 못 씀(invalid).
+ *       어느 객실이든 같은 칸에 겹치는 승인 답이 있으면 아무것도 안 만들고 `conflict` + `conflictItemId`.
+ *       **서버가 같은 실제 객실의 판매 유닛을 모두 펼친다** — 화면이 유닛 하나만 보내도 그 객실의 유닛마다 항목이 생긴다.
+ *     - 돌려줌: 지금 모양 그대로 + `items`(만든 항목 전부 — 넘긴 순서, 펼친 유닛은 그 객실 바로 뒤) + `roomCount`(실제 객실 수 — 토스트는 이 수를 쓴다.
+ *       `items.length` 는 유닛 수라 더 클 수 있다). `item` = `items[0]`. 하나짜리 승인이면 `items` = [item] · `roomCount` 없음.
+ *
+ *   undoApproveKnowledgeCandidates(input: { itemId: string; candidateIds: string[]; itemIds?: string[] })
+ *     - `itemIds` 는 없어도 된다 — 서버가 `itemId` 의 출처(source_ref)로 같은 승인에서 만든 항목 전부를 찾아 한 트랜잭션으로 지운다
+ *       (일부만 줘도 전부 지운다. 그 묶음에 없는 id 가 섞이면 invalid). 하나라도 못 지우면(10분 지남 · 고침 · AI 가 씀) 아무것도 안 바뀐다.
+ *     - 돌려줌: 지금 모양 그대로 + `itemIds`(지운 항목 전부) + `roomCount`(되돌린 실제 객실 수 — 여러 객실 승인일 때만).
+ *
+ *   객실 고르기 목록 = `getEquipmentGrid()`(src/actions/knowledge-equipment.ts)의 `buildings[].rooms` —
+ *     한 줄 = 실제 객실 하나(`EquipmentRoom`: key · label · roomIds). 고른 줄들의 `roomIds` 를 모두 펼쳐 `roomIds` 로 보낸다
+ *     (같은 방을 여러 판매 유닛이 나눠 팔면 유닛마다 답이 하나씩 생겨야 어느 유닛 예약이든 그 답을 읽는다).
+ */
+export const KB_APPROVE_MAX_ROOMS = 60;
+
 export type KbApproveResult =
-  | { ok: true; item: KbItemDetail; approvedCandidateIds: string[]; maskedSecrets: boolean; endedItemId: string | null }
+  | {
+      ok: true;
+      item: KbItemDetail;
+      /** 만든 항목 전부(여러 객실 승인이면 객실마다 하나 · roomIds 순서). 하나짜리 승인이면 [item]. */
+      items?: KbItemDetail[];
+      /** 여러 객실 승인일 때만 — 실제 객실 수(같은 방을 나눠 파는 유닛은 하나로 센다). */
+      roomCount?: number;
+      approvedCandidateIds: string[];
+      maskedSecrets: boolean;
+      endedItemId: string | null;
+    }
   | KbFailure;
 export type KbDismissResult = { ok: true; dismissedCandidateIds: string[] } | KbFailure;
 export type KbCandidateCreateResult = { ok: true; candidateId: string; created: boolean } | KbFailure;
 export type KbTopicCreateResult = { ok: true; topic: KbTopic } | KbFailure;
 
 /** 승인 되돌리기 — 만든 항목은 지워지고(하드 삭제) 후보는 승인 대기로. 바꾸기 승인이었으면 옛 항목 끝날을 되살린 id. */
-export type KbUndoApproveResult = { ok: true; itemId: string; restoredCandidateIds: string[]; restoredItemId: string | null } | KbFailure;
+export type KbUndoApproveResult =
+  | {
+      ok: true;
+      itemId: string;
+      /** 지운 항목 전부(여러 객실 승인 되돌리기). */
+      itemIds?: string[];
+      /** 여러 객실 승인을 되돌렸을 때만 — 되돌린 실제 객실 수. */
+      roomCount?: number;
+      restoredCandidateIds: string[];
+      restoredItemId: string | null;
+    }
+  | KbFailure;
 /** 버리기 되돌리기 — 이 사람이 10분 안에 버린 후보 중 실제로 승인 대기로 돌린 id. */
 export type KbUndoDismissResult = { ok: true; restoredCandidateIds: string[] } | KbFailure;
 /** 「N개 주제로 시작」 — 이번에 새로 넣은 기본 주제 줄 수(두 번째부터 0). */

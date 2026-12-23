@@ -4734,6 +4734,159 @@ export type Database = {
           },
         ]
       }
+      equipment_fill_runs: {
+        Row: {
+          conflicts: number
+          error_code: string | null
+          fill_key: string | null
+          filled: number
+          finished_at: string | null
+          id: string
+          listing_id: string | null
+          organization_id: string
+          source_id: string | null
+          source_kind: "reference" | "listing"
+          started_at: string
+          status: "running" | "done" | "failed"
+        }
+        Insert: {
+          conflicts?: number
+          error_code?: string | null
+          fill_key?: string | null
+          filled?: number
+          finished_at?: string | null
+          id?: string
+          listing_id?: string | null
+          organization_id: string
+          source_id?: string | null
+          source_kind: "reference" | "listing"
+          started_at?: string
+          status: "running" | "done" | "failed"
+        }
+        Update: {
+          conflicts?: number
+          error_code?: string | null
+          fill_key?: string | null
+          filled?: number
+          finished_at?: string | null
+          id?: string
+          listing_id?: string | null
+          organization_id?: string
+          source_id?: string | null
+          source_kind?: "reference" | "listing"
+          started_at?: string
+          status?: "running" | "done" | "failed"
+        }
+        Relationships: []
+      }
+      equipment_findings: {
+        Row: {
+          building_id: string | null
+          created_at: string
+          id: string
+          kind_key: string
+          listing_id: string | null
+          organization_id: string
+          quote: string | null
+          room_id: string | null
+          source_id: string | null
+          source_kind: "reference" | "listing"
+          title: string
+          value: "present" | "absent"
+        }
+        Insert: {
+          building_id?: string | null
+          created_at?: string
+          id?: string
+          kind_key: string
+          listing_id?: string | null
+          organization_id: string
+          quote?: string | null
+          room_id?: string | null
+          source_id?: string | null
+          source_kind: "reference" | "listing"
+          title: string
+          value: "present" | "absent"
+        }
+        Update: {
+          building_id?: string | null
+          created_at?: string
+          id?: string
+          kind_key?: string
+          listing_id?: string | null
+          organization_id?: string
+          quote?: string | null
+          room_id?: string | null
+          source_id?: string | null
+          source_kind?: "reference" | "listing"
+          title?: string
+          value?: "present" | "absent"
+        }
+        Relationships: []
+      }
+      equipment_kinds_custom: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          key: string
+          level: "building" | "room"
+          name: Json
+          organization_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          key: string
+          level: "building" | "room"
+          name: Json
+          organization_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          key?: string
+          level?: "building" | "room"
+          name?: Json
+          organization_id?: string
+        }
+        Relationships: []
+      }
+      equipment_values: {
+        Row: {
+          building_id: string | null
+          id: string
+          kind_key: string
+          organization_id: string
+          room_id: string | null
+          updated_at: string
+          updated_by: string | null
+          value: "present" | "absent"
+        }
+        Insert: {
+          building_id?: string | null
+          id?: string
+          kind_key: string
+          organization_id: string
+          room_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          value: "present" | "absent"
+        }
+        Update: {
+          building_id?: string | null
+          id?: string
+          kind_key?: string
+          organization_id?: string
+          room_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          value?: "present" | "absent"
+        }
+        Relationships: []
+      }
       external_reviews: {
         Row: {
           created_at: string
@@ -11645,6 +11798,7 @@ export type Database = {
           p_limit?: number
           p_now?: string
           p_organization_id: string
+          p_layered?: boolean
           p_room_id?: string
           p_topic_keys?: string[]
         }
@@ -11675,6 +11829,58 @@ export type Database = {
           p_window_seconds?: number
         }
         Returns: { restored_item_id: string | null; status: string }[]
+      }
+      ai_equipment_set: {
+        Args: {
+          p_actor: string | null
+          p_building_ids: string[] | null
+          p_kind_key: string
+          p_level: string
+          p_organization_id: string
+          p_room_ids: string[] | null
+          p_value: string | null
+        }
+        Returns: number
+      }
+      ai_equipment_store_findings: {
+        Args: {
+          p_conflicts: number
+          p_content_hash?: string | null
+          p_fill_key: string | null
+          p_filled: number
+          p_findings: Json
+          p_listing_id: string | null
+          p_organization_id: string
+          p_source_id: string | null
+          p_source_kind: string
+        }
+        Returns: number
+      }
+      ai_kb_undo_approve_many: {
+        Args: {
+          p_actor: string
+          p_candidate_ids: string[]
+          p_item_ids: string[] | null
+          p_organization_id: string
+          p_window_seconds?: number
+        }
+        Returns: { item_ids: string[] | null; room_ids: string[] | null; status: string }[]
+      }
+      ai_kb_approve_rooms: {
+        Args: {
+          p_actor: string
+          p_audience: string
+          p_candidate_ids: string[]
+          p_organization_id: string
+          p_room_ids: string[]
+          p_source: string
+          p_source_ref: string
+          p_texts: Json
+          p_topic_key: string
+          p_valid_from: string | null
+          p_valid_until: string | null
+        }
+        Returns: { conflict_item_id: string | null; item_ids: string[] | null; status: string }[]
       }
       ai_kb_usage_counts: {
         Args: { p_item_ids?: string[]; p_organization_id: string; p_since: string }

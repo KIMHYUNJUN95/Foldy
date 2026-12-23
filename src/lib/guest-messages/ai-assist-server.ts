@@ -680,8 +680,14 @@ const OUTPUT_SCHEMA = {
     },
     needsHuman: { type: "boolean" },
     reason: { type: "string" },
+    equipment: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Bracketed keys from the equipment checklist in the request for every item the guest asks about or the reply mentions or relies on. Empty when there is no checklist or none applies.",
+    },
   },
-  required: ["kind", "text", "checks", "needsHuman", "reason"],
+  required: ["kind", "text", "checks", "needsHuman", "reason", "equipment"],
   additionalProperties: false,
 } as const;
 

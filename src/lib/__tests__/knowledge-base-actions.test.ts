@@ -150,6 +150,40 @@ type Rows = Record<string, Array<Record<string, unknown>>>;
 let vault: Map<string, string>;
 /** `ai_kb_undo_approve` 가짜 — 실제 판정 · 잠금 · 한 트랜잭션은 DB 함수(시험: scripts/dev/ai-msg-e0f-role-sim.sql). */
 let undoRpc: (args: Record<string, unknown>) => { data: unknown; error: unknown };
+let undoManyRpc: (args: Record<string, unknown>) => { data: unknown; error: unknown };
+
+/** `ai_kb_approve_rooms` 흉내 — 후보 잠금 · 회사 객실 확인 · 겹침 · 객실마다 항목 + 글 · 후보 승인을 한 번에(실제 함수는 한 트랜잭션). */
+function fakeApproveRooms(args: Record<string, unknown>, tables: Record<string, Array<Record<string, unknown>>>) {
+  const org = args.p_organization_id as string;
+  const candidateIds = args.p_candidate_ids as string[];
+  const roomIds = [...new Set(args.p_room_ids as string[])];
+  const reply = (status: string, extra: Record<string, unknown> = {}) => ({ data: [{ status, item_ids: null, conflict_item_id: null, ...extra }], error: null });
+  const candidates = tables.knowledge_candidates.filter((row) => row.organization_id === org && candidateIds.includes(row.id as string));
+  if (candidates.length !== candidateIds.length) return reply("not_found");
+  if (candidates.some((row) => row.status !== "pending")) return reply("already_decided");
+  const rooms = roomIds.map((id) => tables.rooms.find((row) => row.id === id && row.organization_id === org));
+  if (rooms.some((room) => !room)) return reply("invalid");
+  const clash = tables.knowledge_items.find(
+    (row) => row.organization_id === org && row.scope === "room" && row.status === "approved" && row.topic_key === args.p_topic_key && roomIds.includes(row.room_id as string),
+  );
+  if (clash) return reply("conflict", { conflict_item_id: clash.id });
+  const now = new Date().toISOString();
+  const itemIds = roomIds.map((roomId, i) => {
+    const id = `ee000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+    const property = tables.properties.find((row) => row.id === rooms[i]?.property_id);
+    tables.knowledge_items.push({
+      id, organization_id: org, scope: "room", building_id: property?.building_id ?? null, room_id: roomId, topic_key: args.p_topic_key, status: "approved",
+      audience: args.p_audience, source: args.p_source, source_ref: args.p_source_ref, valid_from: args.p_valid_from, valid_until: args.p_valid_until,
+      version: 1, approved_by: args.p_actor, approved_at: now, replaced_item_id: null, created_at: now, updated_at: now,
+    });
+    for (const text of args.p_texts as Array<{ lang: string; body: string }>) {
+      tables.knowledge_item_texts.push({ id: `${id}:${text.lang}`, organization_id: org, item_id: id, lang: text.lang, body: text.body, machine_translated: false });
+    }
+    return id;
+  });
+  for (const row of candidates) Object.assign(row, { status: "approved", decided_by: args.p_actor, decided_at: now, item_id: itemIds[0] });
+  return reply("ok", { item_ids: itemIds });
+}
 /** DB 함수 권한 흉내 — view + (manage 또는 property_info.edit), 2026-12-16 사용자 결정. */
 const MANAGE_ACTORS = new Set(["admin", "editor"]);
 
@@ -266,9 +300,10 @@ function seed(extra: Record<string, unknown[]> = {}) {
       ],
       ...extra,
     },
-    { ai_kb_usage_counts: usage, ai_kb_undo_approve: (args) => undoRpc(args), ...accessCodeRpcs() },
+    { ai_kb_usage_counts: usage, ai_kb_undo_approve: (args) => undoRpc(args), ai_kb_undo_approve_many: (args) => undoManyRpc(args), ai_kb_approve_rooms: fakeApproveRooms, ...accessCodeRpcs() },
   );
   undoRpc = () => ({ data: [{ status: "ok", restored_item_id: null }], error: null });
+  undoManyRpc = () => ({ data: [{ status: "ok" }], error: null });
 }
 
 const asAdmin = () => (session = { organization: { id: ORG }, user: { id: "admin", preferredLanguage: "ko" }, capabilities: ADMIN_CAPS, supportMode: null });
@@ -469,6 +504,127 @@ describe("후보", () => {
     });
     expect(result).toEqual({ ok: false, error: "conflict", conflictItemId: ITEM });
     expect(service.tables.knowledge_candidates[0]).toMatchObject({ status: "pending", decided_by: null });
+  });
+
+  describe("여러 객실에 승인(51a §10-18 결정 9)", () => {
+    const ROOM_2 = "d3000000-0000-4000-8000-000000000003";
+    /** ROOM 과 같은 실제 객실(같은 숙소 · 같은 이름)의 다른 판매 유닛. */
+    const ROOM_UNIT = "d5000000-0000-4000-8000-000000000005";
+    const roomItem = { topicKey: "parking", scope: "room", texts: [{ lang: "ko", body: "이 방은 주차 1대까지입니다." }] };
+    const orgItems = () => service.tables.knowledge_items.filter((row) => row.organization_id === ORG && row.id !== ITEM);
+    const tableWrites = () => service.writes.filter((w) => w.table === "knowledge_items" || w.table === "knowledge_candidates" || w.table === "knowledge_item_texts");
+    const approveCalls = () => service.rpcCalls.filter((c) => c.name === "ai_kb_approve_rooms");
+    beforeEach(() => {
+      service.tables.rooms.push({ id: ROOM_2, organization_id: ORG, property_id: PROP, room_label: "102" });
+    });
+
+    it("DB 함수 한 번(한 트랜잭션)으로 — 서버는 표를 직접 안 고치고, 넘긴 순서대로 돌려준다", async () => {
+      const result = await approveKnowledgeCandidates({ candidateIds: [CAND_1, CAND_2], item: { ...roomItem, roomId: ROOM_B, buildingId: BLD_B }, roomIds: [ROOM_2, ROOM, ROOM_2] });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(approveCalls()).toHaveLength(1);
+      expect(approveCalls()[0].args).toMatchObject({
+        p_organization_id: ORG,
+        p_actor: "admin",
+        p_candidate_ids: [CAND_1, CAND_2],
+        p_room_ids: [ROOM_2, ROOM],
+        p_topic_key: "parking",
+        p_source_ref: `candidate:${CAND_1},${CAND_2}`,
+        p_texts: [{ lang: "ko", body: "이 방은 주차 1대까지입니다." }],
+      });
+      expect(tableWrites()).toHaveLength(0);
+      expect(result.items?.map((item) => item.roomId)).toEqual([ROOM_2, ROOM]);
+      expect(result.item.id).toBe(result.items?.[0].id);
+      expect(result.roomCount).toBe(2);
+      const made = orgItems();
+      expect(made).toHaveLength(2);
+      expect(new Set(made.map((row) => row.source_ref)).size).toBe(1);
+      expect(service.tables.knowledge_candidates.filter((row) => row.organization_id === ORG).every((row) => row.status === "approved" && row.item_id === result.item.id)).toBe(true);
+    });
+
+    it("같은 실제 객실의 판매 유닛은 서버가 펼친다 — 유닛 하나만 보내도 유닛마다 항목, 객실 수는 실제 객실로 센다", async () => {
+      service.tables.rooms.push({ id: ROOM_UNIT, organization_id: ORG, property_id: PROP, room_label: "101" });
+      const result = await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: roomItem, roomIds: [ROOM_2, ROOM_UNIT] });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(approveCalls()[0].args).toMatchObject({ p_room_ids: [ROOM_2, ROOM_UNIT, ROOM] });
+      expect(result.items?.map((item) => item.roomId)).toEqual([ROOM_2, ROOM_UNIT, ROOM]);
+      expect(result.roomCount).toBe(2);
+    });
+
+    it("한 객실이라도 막히면 아무것도 남지 않는다 — 함수가 conflict 를 주면 그대로 돌려준다", async () => {
+      service.tables.knowledge_items.push(item({ id: "e7000000-0000-4000-8000-000000000007", scope: "room", building_id: BLD, room_id: ROOM, topic_key: "parking" }));
+      const before = service.tables.knowledge_items.length;
+      const result = await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: roomItem, roomIds: [ROOM_2, ROOM] });
+      expect(result).toEqual({ ok: false, error: "conflict", conflictItemId: "e7000000-0000-4000-8000-000000000007" });
+      expect(service.tables.knowledge_items).toHaveLength(before);
+      expect(tableWrites()).toHaveLength(0);
+      expect(service.tables.knowledge_candidates[0]).toMatchObject({ status: "pending", decided_by: null });
+    });
+
+    it("비밀처럼 보이는 글은 함수까지 가지 않는다 · 이미 결정된 후보는 already_decided", async () => {
+      const secret = await approveKnowledgeCandidates({
+        candidateIds: [CAND_1],
+        item: { ...roomItem, texts: [{ lang: "ko", body: "와이파이 비밀번호는 Abcd1234efgh 입니다." }] },
+        roomIds: [ROOM],
+      });
+      if (!secret.ok && secret.error === "secret_like") expect(approveCalls()).toHaveLength(0);
+      service.tables.knowledge_candidates[0].status = "approved";
+      expect(await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: roomItem, roomIds: [ROOM] })).toEqual({ ok: false, error: "already_decided" });
+      expect(orgItems()).toHaveLength(0);
+    });
+
+    it("다른 회사 객실 · 객실 범위가 아님 · 바꿀 항목 지정 · 61개는 invalid, 아무것도 안 만든다", async () => {
+      const before = service.tables.knowledge_items.length;
+      expect(await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: roomItem, roomIds: [ROOM, ROOM_B] })).toEqual({ ok: false, error: "invalid" });
+      expect(await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: { ...roomItem, scope: "org" }, roomIds: [ROOM] })).toEqual({ ok: false, error: "invalid" });
+      expect(await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: { ...roomItem, replacesItemId: ITEM }, roomIds: [ROOM] })).toEqual({ ok: false, error: "invalid" });
+      const many = Array.from({ length: 61 }, (_, i) => `d4000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+      expect(await approveKnowledgeCandidates({ candidateIds: [CAND_1], item: roomItem, roomIds: many })).toEqual({ ok: false, error: "invalid" });
+      expect(service.tables.knowledge_items).toHaveLength(before);
+      expect(tableWrites()).toHaveLength(0);
+      expect(service.tables.knowledge_candidates[0].status).toBe("pending");
+    });
+
+    describe("되돌리기", () => {
+      const A = "e8000000-0000-4000-8000-000000000008";
+      const B = "e9000000-0000-4000-8000-000000000009";
+      const C = "ea000000-0000-4000-8000-00000000000a";
+      beforeEach(() => {
+        service.tables.rooms.push({ id: ROOM_UNIT, organization_id: ORG, property_id: PROP, room_label: "101" });
+        const made = { scope: "room", building_id: BLD, topic_key: "parking", source: "manual", source_ref: `candidate:${CAND_1}` };
+        service.tables.knowledge_items.push(item({ ...made, id: A, room_id: ROOM_2 }), item({ ...made, id: B, room_id: ROOM }), item({ ...made, id: C, room_id: ROOM_UNIT }));
+        undoManyRpc = () => ({ data: [{ status: "ok", item_ids: [A, B, C], room_ids: [ROOM_2, ROOM, ROOM_UNIT] }], error: null });
+      });
+
+      it("itemIds 가 없어도 묶음 전체를 DB 함수 한 번으로 — 서버는 표를 직접 안 고친다", async () => {
+        const undo = await undoApproveKnowledgeCandidates({ itemId: A, candidateIds: [CAND_1] });
+        expect(undo).toEqual({ ok: true, itemId: A, itemIds: [A, B, C], roomCount: 2, restoredCandidateIds: [CAND_1], restoredItemId: null });
+        const calls = service.rpcCalls.filter((c) => c.name === "ai_kb_undo_approve_many");
+        expect(calls).toHaveLength(1);
+        expect(calls[0].args).toEqual({ p_organization_id: ORG, p_actor: "admin", p_item_ids: [A], p_candidate_ids: [CAND_1], p_window_seconds: 600 });
+        expect(service.rpcCalls.some((c) => c.name === "ai_kb_undo_approve")).toBe(false);
+        expect(tableWrites()).toHaveLength(0);
+      });
+
+      it("itemIds 를 일부만 줘도 같은 함수로 가고, 함수가 돌려준 전체를 알린다", async () => {
+        const undo = await undoApproveKnowledgeCandidates({ itemId: A, candidateIds: [CAND_1], itemIds: [A, B] });
+        expect(undo).toMatchObject({ ok: true, itemIds: [A, B, C], roomCount: 2 });
+        expect(service.rpcCalls.filter((c) => c.name === "ai_kb_undo_approve_many")[0].args).toMatchObject({ p_item_ids: [A, B] });
+      });
+
+      it("함수가 막으면 그 사유 · itemId 가 목록에 없으면 invalid", async () => {
+        undoManyRpc = () => ({ data: [{ status: "expired", item_ids: null, room_ids: null }], error: null });
+        expect(await undoApproveKnowledgeCandidates({ itemId: A, candidateIds: [CAND_1], itemIds: [A, B] })).toEqual({ ok: false, error: "stale", undoBlocked: "expired" });
+        expect(await undoApproveKnowledgeCandidates({ itemId: ITEM, candidateIds: [CAND_1], itemIds: [A, B] })).toEqual({ ok: false, error: "invalid" });
+      });
+
+      it("후보 승인으로 만든 객실 답이 아니면(회사 답 · 바꾸기 승인) 예전 함수 그대로", async () => {
+        await undoApproveKnowledgeCandidates({ itemId: ITEM, candidateIds: [CAND_1] });
+        expect(service.rpcCalls.some((c) => c.name === "ai_kb_undo_approve")).toBe(true);
+        expect(service.rpcCalls.some((c) => c.name === "ai_kb_undo_approve_many")).toBe(false);
+      });
+    });
   });
 
   it("후보 목록은 비밀 값 대신 자리 표시", async () => {
@@ -734,7 +890,7 @@ describe("승인 · 버리기 되돌리기(E0 후속)", () => {
   it("승인 되돌리기는 DB 함수 한 번(한 트랜잭션) — 조직 · 사람은 세션에서, 서버는 표를 직접 안 고친다", async () => {
     undoRpc = () => ({ data: [{ status: "ok", restored_item_id: ITEM }], error: null });
     const undo = await undoApproveKnowledgeCandidates({ itemId: NEW_ITEM, candidateIds: [CAND_2, CAND_1, CAND_2] });
-    expect(undo).toEqual({ ok: true, itemId: NEW_ITEM, restoredCandidateIds: [CAND_2, CAND_1], restoredItemId: ITEM });
+    expect(undo).toEqual({ ok: true, itemId: NEW_ITEM, itemIds: [NEW_ITEM], restoredCandidateIds: [CAND_2, CAND_1], restoredItemId: ITEM });
     const calls = service.rpcCalls.filter((c) => c.name === "ai_kb_undo_approve");
     expect(calls).toHaveLength(1);
     expect(calls[0].args).toEqual({ p_organization_id: ORG, p_actor: "admin", p_item_id: NEW_ITEM, p_candidate_ids: [CAND_2, CAND_1], p_window_seconds: 600 });

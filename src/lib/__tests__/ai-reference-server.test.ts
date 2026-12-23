@@ -445,6 +445,21 @@ describe("매일 다시 읽기(틱)", () => {
     expect(job).toMatchObject({ organization_id: ORG, kind: "reference_refresh", trigger: "daily", attempt: 1, status: "done", imported_count: 1 });
   });
 
+  it("글이 그대로여도 설비 채우기를 부른다 — 지난 채우기가 실패 · 한도로 못 끝났을 수 있다(건너뛰기는 채우기 쪽이 정한다)", async () => {
+    const fills: Array<{ sourceId: string; auto: boolean }> = [];
+    const fillEquipment: NonNullable<ReferenceDeps["fillEquipment"]> = async (_org, sourceId, options) => {
+      fills.push({ sourceId, auto: options?.auto === true });
+      return { ok: true, skipped: true, filled: 0 };
+    };
+    await runManualReference(deps({ fillEquipment }), { organizationId: ORG, sourceId: LINK, kind: "link", actorUserId: "u1" });
+    fills.length = 0;
+    Object.assign(sourceRow(LINK), { last_tried_at: "2026-12-14T00:00:00.000Z", last_ok_at: "2026-12-14T00:00:00.000Z" });
+    const out = await runDueReferenceRefreshes(deps({ fillEquipment }), [{ organization_id: ORG, run_date: "2026-12-16", timezone: "Asia/Tokyo" }], Date.now() + 60_000);
+    expect(out).toEqual([{ organizationId: ORG, result: "done" }]);
+    expect(fake.tables.ai_import_job_items.at(-1)).toMatchObject({ source_id: LINK, reason_key: "unchanged" });
+    expect(fills).toEqual([{ sourceId: LINK, auto: true }]);
+  });
+
   it("시간이 모자라면 미룸(deferred) — 같은 날 다시 하도록 다시 할 만한 코드로 끝낸다", async () => {
     const out = await runDueReferenceRefreshes(deps(), [{ organization_id: ORG, run_date: "2026-12-16", timezone: "Asia/Tokyo" }], Date.now() + 5_000);
     expect(out[0].result).toBe("deferred");

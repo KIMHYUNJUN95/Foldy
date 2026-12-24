@@ -96,3 +96,38 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # 2026-12-24: 직원 앱(apps/staff, React Native · Expo)도 자기 package.json · lock 을 가진 별도 앱이다. 타입 · 테스트 · lint 만 본다
+  # (앱 빌드 · 스토어 업로드는 여기서 하지 않는다). 테스트가 웹의 사전 · 메뉴 설정과 비교하므로 루트 패키지도 설치한다. 비밀값은 쓰지 않는다.
+  staff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/staff/package-lock.json
+
+      - name: Install web packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Install staff app packages
+        working-directory: apps/staff
+        run: npm ci --no-audit --no-fund
+
+      - name: Type check
+        working-directory: apps/staff
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: apps/staff
+        run: npm test
+
+      - name: Lint
+        working-directory: apps/staff
+        run: npm run lint

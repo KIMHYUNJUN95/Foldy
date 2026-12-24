@@ -2580,7 +2580,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 머리말 `x-foldy-org` 가 없는 요청은 전과 같다. 사용자 역할은 이 10표에 SELECT 만 있다(쓰기는 서버 키). 비상 접근은 도우미가 처리하므로 운영자 예외 갈래를 두지 않는다.
 - 운영 확인: 정책 10개 · 기존 정책 수 그대로 · 적용 기록 있음. 가드 `selected-org-rls-tasks.test.ts`. 설계는 문서 17 §3-4. `projects` 계열 3표는 바로 아래 절.
 
-## 프로젝트 3표 — 「선택한 회사」 제한 정책(2026-12-24) (`202702050101_selected_org_projects`, **로컬 확인 끝 · 운영 적용 전**)
+## 프로젝트 3표 — 「선택한 회사」 제한 정책(2026-12-24) (`202702050101_selected_org_projects`, **운영 적용 끝 2026-12-24**)
 
 - `projects`: `"org selected: projects"` RESTRICTIVE · for all · to authenticated · using = with check = `organization_id = any((select selected_organization_ids()))`.
 - 회사 칸이 없는 2표(`project_participants` · `project_sections`): 부모 `projects` 의 회사로 같은 조건(`exists (select 1 from projects p where p.id = <표>.project_id and p.organization_id = any(…))`).
@@ -3336,8 +3336,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 권한: 거두기 · 다시 동의 · 다시 켜기 = `guest_messages.manage`, 멈추기 = `guest_messages.reply`. 서버 액션(`AI_SETUP_ACTION_CAPABILITY`)과 RPC 가 각각 본다. 지원 보기(운영자)는 읽기만.
 - `ai_consent_revoke` = security definer · `search_path ''`, public · anon 실행 회수, authenticated · service_role 만. 본문에서 그 회사 멤버이고 manage 인지 확인(`42501`) — 다른 회사 어드민 · 매니저 · 스태프 거절. 액션은 세션 클라이언트로 불러 DB 가 한 번 더 막는다.
 - `ai_consent_withdrawn` 은 service_role 만. 트리거 함수는 사람이 직접 못 부른다.
-- `ai_org_set_paused(…, false)` 는 해외 처리를 거둔 채면 어드민이어도 `consent_required`. ~~동의 기록이 한 번도 없는 회사는 예전처럼 멈추고 다시 켠다.~~ → 2026-12-24 부터 동의 기록이 없는 회사도 다시 켜지 못한다(멈추기는 된다). `202702050102` 를 운영에 적용하기 전까지 DB 함수는 옛 규칙이고, 서버 액션이 먼저 막는다.
-  - **2026-12-24 바뀜(`202702050102_ai_unpause_requires_consent`, 로컬 확인 끝 · 운영 적용 전)**: 다시 켜기는 **살아 있는 해외 처리 동의**(`ai_consents` · `kind = 'overseas_processing'` · `revoked_at is null`, 옛 판도 됨)가 있어야 한다 — `ai_setup_finish` 와 같은 판정, 없으면 `consent_required`(`55000`).
+- `ai_org_set_paused(…, false)` 는 해외 처리를 거둔 채면 어드민이어도 `consent_required`. ~~동의 기록이 한 번도 없는 회사는 예전처럼 멈추고 다시 켠다.~~ → 2026-12-24 부터 동의 기록이 없는 회사도 다시 켜지 못한다(멈추기는 된다). DB 함수(`202702050102`)와 서버 액션이 같은 규칙이다.
+  - **2026-12-24 바뀜(`202702050102_ai_unpause_requires_consent`, 운영 적용 끝 2026-12-24)**: 다시 켜기는 **살아 있는 해외 처리 동의**(`ai_consents` · `kind = 'overseas_processing'` · `revoked_at is null`, 옛 판도 됨)가 있어야 한다 — `ai_setup_finish` 와 같은 판정, 없으면 `consent_required`(`55000`).
     동의 기록이 한 번도 없는 회사도 이제 거절된다(앱의 `consentAllows(…, "live")` · `setAiPaused` 와 같은 결과). 권한 검사 · 잠금 · 멈추기 갈래 · 반환 · `search_path` · 실행 권한은 그대로이고, 멈추기는 동의와 무관하게 된다. 데이터는 바꾸지 않는다(지금 멈춘 · 켜진 상태 그대로).
     시험 `ai-unpause-consent-db.test.ts`(PGlite — 동의 없음 · 거둠 · 지금 판 · 옛 판 · 거둔 뒤 다시 서명 · 다른 종류만 · 다른 회사만 × 켜기 · 멈추기 · 권한 없는 사람, 바뀐 곳이 판정 한 군데뿐인지).
 - `ai_consents` 사람 쓰기 정책은 여전히 없음(새 칸 `revoked_by` 포함).

@@ -262,7 +262,7 @@
         효과가 없는 길은 1차와 같다(브라우저 · 실시간 구독 `live-sources.ts` · 저장소 · 서비스 롤).
       - 가드 `selected-org-rls-tasks.test.ts`: 마이그레이션 모양 · 이 표를 읽는 파일에 머리말 없는 사용자 클라이언트가 없는지 · PGlite 로 A 선택 / B 선택 / 머리말 없음(`FOLDY_PGLITE_DIR`).
       - `projects` · `project_participants` · `project_sections` 는 바로 아래 묶음.
-    - **2차 둘째 묶음 — 프로젝트 3표(2026-12-24, `202702050101_selected_org_projects`, 로컬 확인 끝 · 운영 적용 전).**
+    - **2차 둘째 묶음 — 프로젝트 3표(2026-12-24, `202702050101_selected_org_projects`, 운영 적용 끝 2026-12-24).**
       - `projects` 는 회사 칸으로 1차와 같은 정책 `"org selected: projects"`. 자식 2표(`project_participants` · `project_sections`)는 부모로:
         `exists (select 1 from projects p where p.id = <표>.project_id and p.organization_id = any((select selected_organization_ids())))`.
       - 부모 정책만으로도 자식 줄은 함께 좁혀진다(기존 자식 정책의 `exists` 가 `projects` 의 RLS 를 탄다). 그 정책이 바뀌어도 남도록 자식 표에 따로 두고, 가드가 부모 정책을 뗀 채로 자식 줄을 확인한다.

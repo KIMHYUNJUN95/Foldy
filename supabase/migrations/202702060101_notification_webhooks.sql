@@ -24,9 +24,11 @@ alter table public.notification_channels
 
 -- 테스트 보내기의 분당 제한(회사 단위 1분 5번)은 기존 제한기(auth_attempts · take_rate_limit)에 종류 하나를 더해 쓴다 —
 -- 서버 인스턴스가 여러 개여도 한 곳에서 센다.
+-- app_google_login(202702090201, 직원 앱 Google 로그인)은 운영에 이 파일보다 먼저 적용됐다 — 목록에서 빼면 적용이 실패하거나
+-- (그 종류의 줄이 있을 때) Google 로그인 횟수 제한이 조용히 꺼진다. 이 제약을 다시 쓸 때는 지금 있는 종류를 모두 남긴다.
 alter table public.auth_attempts drop constraint if exists auth_attempts_action_check;
 alter table public.auth_attempts add constraint auth_attempts_action_check
-  check (action in ('sign_in', 'sign_up', 'resend_signup', 'password_reset', 'invite', 'recruit', 'client_error', 'lock_notice', 'webhook_test'));
+  check (action in ('sign_in', 'sign_up', 'resend_signup', 'password_reset', 'invite', 'recruit', 'client_error', 'lock_notice', 'app_google_login', 'webhook_test'));
 
 -- 웹훅 줄: 바깥 id 칸은 비운다(URL 을 넣는 자리가 아니다) · 자리 이름은 wh_ + 소문자/숫자.
 alter table public.notification_channels drop constraint if exists notification_channels_webhook_shape_check;

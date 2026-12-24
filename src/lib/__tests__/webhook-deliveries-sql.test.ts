@@ -904,7 +904,8 @@ describe.skipIf(!PGLITE_DIR)("웹훅 마이그레이션 — 실제 Postgres(PGli
   });
 
   it("테스트 보내기 제한 — 제한기 표가 webhook_test 종류를 받고, 모르는 종류는 여전히 막는다", async () => {
-    await db.exec(`insert into public.auth_attempts (action, key_kind, key_hash) values ('webhook_test', 'user', 'x'), ('sign_in', 'email', 'y')`);
+    // app_google_login(202702090201)이 먼저 적용된 DB 에 이 파일을 돌려도 Google 로그인 제한 종류가 남는다
+    await db.exec(`insert into public.auth_attempts (action, key_kind, key_hash) values ('webhook_test', 'user', 'x'), ('sign_in', 'email', 'y'), ('app_google_login', 'ip', 'z')`);
     await expect(db.exec(`insert into public.auth_attempts (action, key_kind, key_hash) values ('webhook_other', 'user', 'x')`)).rejects.toThrow(/auth_attempts_action_check/);
     await db.exec(`delete from public.auth_attempts`);
   });

@@ -210,7 +210,7 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 - 개인정보 신고 항목(`app.json` `ios.privacyManifests`)은 예전 앱의 `ios/App/App/PrivacyInfo.xcprivacy` 와 같다 — 수집 항목이 바뀌면 `src/lib/legal-content.ts` 와 함께 셋을 고친다.
 - iOS 권한 문구 번역(`locales/*.json`)은 `ios` 아래에만 둔다 — 밖에 두면 Android 글에도 들어가 정식 빌드의 lint 가 멈춘다.
 - Android 빌드는 Android Studio 의 Java 를 쓴다(`JAVA_HOME`). 더 새 Java 면 Gradle 이 「Unsupported class file」로 멈춘다.
-- Android 아이콘 전경 `assets/icon-adaptive.png` 는 루트의 `scripts/dev/generate-app-icons.mjs` 가 만든다.
+- 앱 아이콘 `assets/icon.png`(스토어 원본과 같은 그림) · Android 아이콘 전경 `assets/icon-adaptive.png` 는 루트의 `scripts/dev/generate-app-icons.mjs` 가 만든다.
 
 ```bash
 npx expo prebuild --clean

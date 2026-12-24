@@ -169,6 +169,7 @@ const logo = /(<img class="mark" src=")data:image\/png;base64,[^"]+/;
 if (!logo.test(html)) throw new Error("Offline logo missing");
 await writeFile(offlinePage, html.replace(logo, `$1data:image/png;base64,${offlineIcon.toString("base64")}`));
 await out("store-assets/icon-1024.png", ios1024);
+await out("apps/staff/assets/icon.png", ios1024);
 await out("store-assets/play-icon-512.png", await opaque(512));
 
 console.log("done");

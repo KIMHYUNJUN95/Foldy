@@ -92,6 +92,11 @@ test('개인정보 신고 — 예전 앱의 신고 항목이 빠지지 않는다
   for (const name of names) assert.ok(mine.includes(name), name);
 });
 
+test('앱 아이콘은 Foldy 로고 — Expo 기본 그림이 스토어에 올라가지 않게', () => {
+  const icon = readFileSync(new URL('../../../assets/icon.png', import.meta.url));
+  assert.ok(icon.equals(readFileSync(new URL('../../../../../store-assets/icon-1024.png', import.meta.url))));
+});
+
 test('위치 문구 — 「항상」 키는 앱스토어 올리기 검사용이고 내용은 「사용 중」과 같다', () => {
   for (const lang of ['ko', 'ja', 'en']) {
     const copy = JSON.parse(readFileSync(new URL(`../../../locales/${lang}.json`, import.meta.url), 'utf8'));

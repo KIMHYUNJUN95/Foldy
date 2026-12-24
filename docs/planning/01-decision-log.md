@@ -2,6 +2,17 @@
 
 This file records important project decisions.
 
+## 2026-12-24 — 입력기 변환 중 Esc 는 한 곳에서 막는다 (`src/lib/ime-escape-guard.ts`)
+
+- **왜**: 한국어 · 일본어 입력기에서 변환 중 Esc 는 「변환 취소」인데, Esc 를 듣는 창 · 패널 · 시트 대부분이 변환 상태를 보지 않아 창이 닫히고 쓰던 내용이 사라질 수 있었다. Chrome 에서 재현했다(언어 메뉴 · 약관 창 · 공용 패널 훅 · 바텀시트 · 설정 확인 창).
+- **결정**: 파일마다 고치지 않고 window capture 맨 앞의 리스너 하나가 변환 중 Esc(`isComposing` 또는 `keyCode` 229)의 전달만 끊는다. `preventDefault` 는 하지 않아 입력기의 변환 취소는 그대로다. 평소 Esc · Enter · Tab · 다른 키, 뒤로 가기가 코드로 보내는 Esc 는 바뀌지 않는다.
+- **자리**: 같은 window capture 끼리는 먼저 붙은 쪽이 먼저 불리므로 하이드레이션 전에 동기로 도는 `src/instrumentation-client.ts` 에서 등록한다. 이 파일에는 화면 코드보다 먼저 있어야 하는 가벼운 것만 둔다.
+- **`keyCode` 229 를 함께 보는 까닭**: Safari 는 변환이 끝났다는 이벤트를 keydown 보다 먼저 보낼 수 있어 `isComposing` 이 이미 false 다(WebKit 165004, MDN 권고). Esc 도 같은 순서인지는 공개 문서에 없다 — Enter 사례로 한 추측이고 실제 Safari 확인은 남았다.
+- **범위 밖**: 브라우저가 스스로 닫는 `<dialog>`(AI 세팅의 확인 · 나가기 창 2개)는 리스너로 막을 수 없다. 지금은 둘 다 입력칸이 없다. 입력칸이 있는 창을 `<dialog>` 로 새로 만들 때는 따로 확인한다.
+- **한글은 글자를 조합하는 중에도 변환 중으로 잡힌다**: 한글을 치던 중에는 Esc 를 한 번 더 눌러야 창이 닫힐 수 있다. 의도한 동작이고 `adm-dropdown` 등은 이미 그렇게 동작한다.
+- **확인**: `scripts/dev/ime-escape-check.mjs` — Chrome 에서 진짜 변환 상태를 CDP 로 만들고 Esc 도 CDP 로 보냈다. 로그인이 필요 없는 화면에서, 닿지 않는 가짜 Supabase 주소로 돌렸다(실제 DB 에 붙지 않음). **실제 입력기와 실제 Safari 는 확인하지 않았다.**
+- **제품 영향**: 모든 회사 · 모든 언어에 같게 적용. 회사 설정 · DB 변경 없음.
+
 ## 2026-12-24 — 직원 앱(`apps/staff`)도 푸시마다 자동 검사 (CI `staff` 작업)
 
 - `.github/workflows/ci.yml` 에 `staff` 작업을 더했다 — 깨끗하게 설치한 뒤 타입 · 테스트 · lint. 직원 앱 테스트가 웹의 사전 · 메뉴 설정과 비교하므로 루트 패키지도 함께 설치한다.

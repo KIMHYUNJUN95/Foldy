@@ -1,5 +1,10 @@
 # Admin Dashboard IA
 
+## Esc 와 입력기 (2026-12-24)
+
+입력기 변환 중 Esc(변환 취소)는 `src/lib/ime-escape-guard.ts` 가 공용으로 막는다 — 새 창 · 패널은 Esc 리스너에서 `isComposing` 을 따로 보지 않아도 된다(Enter 는 지금처럼 각자 본다). 브라우저가 스스로 닫는 `<dialog>` 는 여기에 들지 않는다.
+한글은 글자를 조합하는 중에도 변환 중으로 잡히므로, 한글을 치던 중에는 Esc 를 한 번 더 눌러야 창이 닫힐 수 있다(`adm-dropdown` 등 기존 동작과 같음 · 의도).
+
 ## 0-J J6c 2단계 — 옛 역할 이름이 화면에서 빠짐 (2026-12-18 · 커밋 전)
 
 이름 규칙은 `docs/engineering/17-appendix/17g-J6c-role-removal.md` §7-1. 옛 역할 이름(「오피스 관리자」 · 「현장 관리자」 · 「아르바이트 리더」 · 「CS 관리자」)은 과거 기록(활동 이력의 `member.role` 줄)에서만 `src/lib/legacy-role-names.ts` 로 보인다.

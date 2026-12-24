@@ -1,5 +1,9 @@
 # Mobile Navigation
 
+## Esc 와 입력기 (2026-12-24)
+
+입력기 변환 중 Esc(변환 취소)는 `src/lib/ime-escape-guard.ts` 가 공용으로 막는다 — 새 시트 · 창은 `isComposing` 을 따로 보지 않아도 된다. 뒤로 가기가 코드로 보내는 Esc 는 그대로 전달된다.
+
 ## 직원 앱(React Native) 안 웹 화면 (2026-12-23 · R2-2 · 커밋 전)
 
 새 직원 앱은 아직 옮기지 않은 화면을 앱 안 웹 화면(WebView)으로 보여 준다. 앱이 붙이는 `FoldyStaff/x.y.z` UA 가 있을 때만 아래가 적용되고, **브라우저 · PWA · 지금 Capacitor 앱(`StayOpsApp`)은 전과 완전히 같다.** UA 는 모양에만 쓰고 권한 · 로그인 판정에는 쓰지 않는다. 신호 계약은 `src/lib/app-api/contract/web-bridge.ts`, 설계는 `docs/planning/23a-rn-r2-design.md` §6.

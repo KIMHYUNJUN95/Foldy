@@ -12478,6 +12478,20 @@ export type Database = {
         }
         Returns: Json
       }
+      apply_hourly_rate_change: {
+        Args: {
+          p_actor_user_id: string
+          p_check_open?: boolean
+          p_effective_from: string
+          p_effective_to?: string
+          p_expected_open_id?: string
+          p_gap_fill?: boolean
+          p_hourly_rate: number
+          p_organization_id: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
       apply_membership_change: {
         Args: {
           p_actor_user_id: string

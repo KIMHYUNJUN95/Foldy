@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 // 지우기 · 보관 뒤 알림 정리. 체인(from → select/update/delete → eq … → maybeSingle 또는 await)을 기록한다.
 type Op = "select" | "insert" | "update" | "delete";
 type Call = { table: string; op: Op; filters: Record<string, unknown>; payload?: unknown };
-type Responder = (call: Call) => { data: unknown; error: { message: string } | null };
+type Responder = (call: Call) => { data: unknown; error: { code?: string; message: string } | null; count?: number | null };
 
 let responder: Responder = () => ({ data: null, error: null });
 const events: string[] = [];
@@ -87,6 +87,18 @@ vi.mock("@/lib/notifications/create", () => ({
   deleteAnnouncementNotifications: (...args: unknown[]) => cleanupNotifications(...(args as [])),
 }));
 
+// 일반 공지 게시 알림 · 활동 로그는 부른 횟수만 센다(응답이 사라진 새 공지 다시 보내기 — 2026-12-24).
+const notifyPublished = vi.fn(async () => undefined);
+vi.mock("@/lib/notifications/sources/activity-feed", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/notifications/sources/activity-feed")>()),
+  sendAnnouncementPublished: (...args: unknown[]) => notifyPublished(...(args as [])),
+}));
+const activityLog = vi.fn<(entry: { action: string }) => Promise<void>>(async () => undefined);
+vi.mock("@/lib/activity-log", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/activity-log")>()),
+  logActivityAfterResponse: (entry: { action: string }) => activityLog(entry),
+}));
+
 const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -160,6 +172,8 @@ beforeEach(() => {
   events.length = 0;
   removed.length = 0;
   notify.mockClear();
+  notifyPublished.mockClear();
+  activityLog.mockClear();
   cleanupNotifications.mockClear();
   caps = ["announcement.create", "announcement.manage"];
   sessionOrg = ORG;
@@ -593,5 +607,322 @@ describe("J5 ⑤ 고치기 — 수 세기 · 게시 막기 · 팀 사라짐 · �
     caps = ["announcement.create", "announcement.manage"];
     await countAnnouncementRecipients(input);
     expect(rpcCalls[1].args["p_announcement_id"]).toBe(ID);
+  });
+});
+
+describe("응답이 사라진 새 공지 — 같은 id 로 다시 보내기(2026-12-24)", () => {
+  const OTHER_ORG = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const newInput = { ...baseInput, expectedUpdatedAt: undefined, isNew: true };
+  /** 첫 요청이 저장한 줄 — newInput 과 내용이 같고, 만든 뒤 아무도 고치지 않았다(created_at = updated_at). */
+  const savedRow = (extra: Record<string, unknown> = {}) =>
+    existingRow({
+      title: "새 제목",
+      content: "새 본문",
+      status: "published",
+      target_tiers: [],
+      target_employment_types: [],
+      target_team_ids: [],
+      published_at: V1,
+      archived_at: null,
+      created_at: V1,
+      updated_at: V1,
+      ...extra,
+    });
+  type Read = Record<string, unknown> | null | "fail";
+  /**
+   * 공지 줄 읽기를 차례대로 돌려준다(마지막 값은 계속) — "fail" 은 읽기 오류. 알림 줄 수(`notifications` count)와
+   * insert 결과도 정한다.
+   */
+  function replay(options: {
+    reads: Read[];
+    insertError?: { code: string; message: string } | null;
+    notificationCount?: number | "fail";
+  }) {
+    let readIndex = 0;
+    responder = (call) => {
+      if (call.table === "announcements" && call.op === "select") {
+        const read = options.reads[Math.min(readIndex, options.reads.length - 1)];
+        readIndex += 1;
+        if (read === "fail") return { data: null, error: { message: "read failed" } };
+        const wanted = call.filters["organization_id"];
+        return { data: read && wanted !== undefined && wanted !== read["organization_id"] ? null : read, error: null };
+      }
+      if (call.table === "announcements" && call.op === "insert") return { data: null, error: options.insertError ?? null };
+      if (call.table === "notifications" && call.op === "select") {
+        return options.notificationCount === "fail"
+          ? { data: null, error: { message: "count failed" }, count: null }
+          : { data: null, error: null, count: options.notificationCount ?? 0 };
+      }
+      return { data: [{ id: ID }], error: null };
+    };
+  }
+  const writes = () => calls.filter((c) => c.table === "announcements" && c.op !== "select");
+  const logged = () => activityLog.mock.calls.map(([entry]) => entry.action);
+
+  it("처음 보내는 새 공지(isNew) — 한 번 만들고 알림 · 활동 로그도 한 번", async () => {
+    replay({ reads: [null] });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["insert"]);
+    expect(notifyPublished).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual(["announcement.create"]);
+  });
+
+  it("같은 내용 — 새로 만들지 않고 성공, 활동 로그 없음, 사진 안 지움", async () => {
+    replay({ reads: [savedRow()], notificationCount: 4 });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: true });
+    expect(writes()).toEqual([]);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+    expect(removed).toEqual([]);
+  });
+
+  it("같은 내용인데 알림 줄이 하나도 없으면(첫 요청이 알림 전에 죽음) 알림만 한 번 다시 부른다", async () => {
+    replay({ reads: [savedRow()], notificationCount: 0 });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: true });
+    expect(notifyPublished).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+    expect(logged()).toEqual([]);
+  });
+
+  it("같은 내용 · 중요 공지 — 알림 줄이 없을 때만 중요 알림을 한 번", async () => {
+    replay({ reads: [savedRow({ is_important: true })], notificationCount: 0 });
+    expect(await saveAnnouncementConsole({ ...newInput, isImportant: true })).toEqual({ ok: true });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notifyPublished).not.toHaveBeenCalled();
+
+    notify.mockClear();
+    replay({ reads: [savedRow({ is_important: true })], notificationCount: 2 });
+    expect(await saveAnnouncementConsole({ ...newInput, isImportant: true })).toEqual({ ok: true });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("알림 줄 수를 읽지 못하면 다시 부르지 않는다(모르면 보내지 않음)", async () => {
+    replay({ reads: [savedRow()], notificationCount: "fail" });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: true });
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("같은 내용 · 임시 저장 — 알림을 읽지도 부르지도 않는다", async () => {
+    replay({ reads: [savedRow({ status: "draft", published_at: null })] });
+    expect(await saveAnnouncementConsole({ ...newInput, status: "draft" })).toEqual({ ok: true });
+    expect(calls.some((c) => c.table === "notifications")).toBe(false);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
+  it("다른 내용(임시 저장 → 게시) · 아무도 안 고친 줄 — 수정 경로로 저장, 게시 알림 한 번 · 활동 로그 한 번", async () => {
+    replay({ reads: [savedRow({ status: "draft", published_at: null })] });
+    expect(await saveAnnouncementConsole({ ...newInput, title: "고친 제목" })).toEqual({ ok: true });
+    const ops = writes();
+    expect(ops.map((c) => c.op)).toEqual(["update"]);
+    // 잠금 값은 서버가 읽은 줄의 updated_at — 그사이 누가 고치면 0줄(conflict).
+    expect(ops[0]?.filters["updated_at"]).toBe(V1);
+    expect((ops[0]?.payload as { title: string; status: string }).title).toBe("고친 제목");
+    expect(rpcCalls).toHaveLength(1);
+    expect(notifyPublished).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual(["announcement.update"]);
+  });
+
+  it("다른 내용 · 게시 중이던 줄 — 본문만 고치고, 알림 줄이 이미 있으면 다시 알리지 않는다", async () => {
+    replay({ reads: [savedRow()], notificationCount: 3 });
+    expect(await saveAnnouncementConsole({ ...newInput, content: "고친 본문" })).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["update"]);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("다른 내용 · 사진을 빼고 더함 — 저장된 줄에서 빠진 사진만 지운다", async () => {
+    replay({ reads: [savedRow({ image_urls: [img("old.jpg"), img("keep.jpg")] })], notificationCount: 1 });
+    expect(await saveAnnouncementConsole({ ...newInput, imageUrls: [img("keep.jpg"), img("added.jpg")] })).toEqual({ ok: true });
+    expect(removed).toEqual([[`${ORG}/${ID}/old.jpg`]]);
+  });
+
+  it("다른 내용 · 이미 고쳐진 줄(updated_at ≠ created_at) — conflict, 쓰지 않고 저장된 사진은 안 지움", async () => {
+    replay({ reads: [savedRow({ updated_at: "2026-11-12T02:00:00.000000+00:00" })] });
+    expect(await saveAnnouncementConsole({ ...newInput, title: "고친 제목", imageUrls: [img("old.jpg"), img("new.jpg")] })).toEqual({
+      ok: false,
+      error: "conflict",
+    });
+    expect(writes()).toEqual([]);
+    expect(removed.flat()).toEqual([`${ORG}/${ID}/new.jpg`]);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+  });
+
+  it("남의 공지 id(같은 회사 · 관리 권한이 있어도) — 다른 회사 id 와 같은 답(save_failed), 쓰기 · 사진 삭제 · 알림 없음", async () => {
+    replay({ reads: [savedRow({ created_by_user_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" })] });
+    expect(await saveAnnouncementConsole({ ...newInput, title: "덮어쓰기", imageUrls: [img("x.jpg")] })).toEqual({
+      ok: false,
+      error: "save_failed",
+    });
+    expect(writes()).toEqual([]);
+    expect(removed).toEqual([]);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+  });
+
+  it("다른 회사 공지 id — 세션 회사에서는 안 보이고 insert 가 23505 로 막힌다 → save_failed, 그 줄은 건드리지 않는다", async () => {
+    replay({ reads: [savedRow({ organization_id: OTHER_ORG })], insertError: { code: "23505", message: "duplicate key" } });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "save_failed" });
+    expect(writes().map((c) => c.op)).toEqual(["insert"]);
+    // 지우는 것은 내 회사 폴더의 내가 올린 사진뿐.
+    expect(removed.flat().every((path) => path.startsWith(`${ORG}/${ID}/`))).toBe(true);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+  });
+
+  it("작성 권한이 없으면 내 공지 id 여도 forbidden(없는 id 와 같은 답)", async () => {
+    caps = [];
+    replay({ reads: [savedRow()] });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "forbidden" });
+    expect(writes()).toEqual([]);
+    expect(removed).toEqual([]);
+  });
+
+  it("23505 경합 — 진 쪽은 다시 읽어 같은 내용이면 성공, 이긴 쪽 사진을 지우지 않고 활동 로그도 남기지 않는다", async () => {
+    replay({ reads: [null, savedRow()], insertError: { code: "23505", message: "duplicate key" }, notificationCount: 2 });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["insert"]);
+    expect(removed).toEqual([]);
+    expect(notifyPublished).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
+  });
+
+  it("게시로 저장됐는데 알림 줄이 0개인 채 내용을 고쳐 다시 보냄 — 일반 공지는 게시 알림이 한 번 간다", async () => {
+    replay({ reads: [savedRow()], notificationCount: 0 });
+    expect(await saveAnnouncementConsole({ ...newInput, content: "고친 본문" })).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["update"]);
+    expect(notifyPublished).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("게시로 저장됐는데 알림 줄이 0개인 채 내용을 고쳐 다시 보냄 — 중요 공지는 중요 알림이 한 번 간다", async () => {
+    replay({ reads: [savedRow({ is_important: true })], notificationCount: 0 });
+    expect(await saveAnnouncementConsole({ ...newInput, isImportant: true, content: "고친 본문" })).toEqual({ ok: true });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notifyPublished).not.toHaveBeenCalled();
+  });
+
+  it("다시 보낸 새 공지는 팀 유지 검사를 건너뛴다 — 저장된 팀을 다른 팀으로 바꿔도(뺀 팀 목록 없이) 저장된다", async () => {
+    const T1 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+    const T2 = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+    replay({ reads: [savedRow({ status: "draft", published_at: null, target_scope: "roles", target_team_ids: [T1] })] });
+    const base = responder;
+    responder = (call) => (call.table === "teams" ? { data: [{ id: T2 }], error: null } : base(call));
+    expect(
+      await saveAnnouncementConsole({ ...newInput, status: "draft", targetScope: "roles", targetTeamIds: [T2] }),
+    ).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["update"]);
+  });
+
+  it("팝업 시각의 표기만 다르거나(+09:00 ↔ +00:00) 대상 배열 순서만 다르면 같은 내용 — 쓰기 0번", async () => {
+    const TA = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1";
+    const TB = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
+    replay({
+      reads: [
+        savedRow({
+          show_popup_on_app_open: true,
+          popup_until: "2027-06-01T03:00:00+00:00",
+          target_scope: "roles",
+          target_tiers: ["manager", "staff"],
+          target_team_ids: [TA, TB],
+        }),
+      ],
+      notificationCount: 1,
+    });
+    expect(
+      await saveAnnouncementConsole({
+        ...newInput,
+        showPopup: true,
+        popupUntil: "2027-06-01T12:00:00+09:00",
+        targetScope: "roles",
+        targetTiers: ["staff", "manager"],
+        targetTeamIds: [TB, TA],
+      }),
+    ).toEqual({ ok: true });
+    expect(writes()).toEqual([]);
+    expect(logged()).toEqual([]);
+  });
+
+  it("다시 보낸 요청의 사진 주소가 이 공지 폴더 것이 아니면 invalid_images — 쓰기 · 사진 삭제 없음", async () => {
+    replay({ reads: [savedRow()] });
+    const foreign = `https://proj.supabase.co/storage/v1/object/public/announcement-images/${OTHER_ORG}/${ID}/x.jpg`;
+    // 같이 보낸 이 공지 폴더 사진도 지우지 않는다(수정 경로의 「새로 올린 사진 치우기」로 넘어가지 않는다).
+    expect(
+      await saveAnnouncementConsole({ ...newInput, title: "고친 제목", imageUrls: [foreign, img("fresh.jpg")] }),
+    ).toEqual({
+      ok: false,
+      error: "invalid_images",
+    });
+    expect(writes()).toEqual([]);
+    expect(removed).toEqual([]);
+  });
+
+  it("23505 뒤 다시 읽어도 줄이 없으면 그대로 끝난다 — insert 는 한 번", async () => {
+    replay({ reads: [null], insertError: { code: "23505", message: "duplicate key" } });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "save_failed" });
+    expect(writes().map((c) => c.op)).toEqual(["insert"]);
+  });
+
+  it("23505 뒤 다시 도는 것은 한 번뿐 — 줄이 보였다 사라졌다 해도 insert 는 두 번에서 멈춘다(무한 반복 없음)", async () => {
+    // 읽기: 없음 → (23505 뒤) 있음 → (다시 돌 때) 없음 → (23505 뒤) 있음 → … 막지 않으면 끝없이 돈다.
+    replay({
+      reads: [null, savedRow(), null, savedRow(), null, savedRow(), null, savedRow(), null],
+      insertError: { code: "23505", message: "duplicate key" },
+    });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "save_failed" });
+    expect(writes().map((c) => c.op)).toEqual(["insert", "insert"]);
+  });
+
+  it("게시 응답을 잃은 뒤 「초안 저장」으로 다시 눌러 초안이 되면 — 이미 나간 그 공지 알림을 지운다", async () => {
+    replay({ reads: [savedRow()], notificationCount: 3 });
+    expect(await saveAnnouncementConsole({ ...newInput, status: "draft" })).toEqual({ ok: true });
+    expect(writes().map((c) => c.op)).toEqual(["update"]);
+    expect(cleanupNotifications).toHaveBeenCalledTimes(1);
+    expect(cleanupNotifications.mock.calls[0]?.[1 as never]).toEqual({ organizationId: ORG, announcementId: ID });
+    expect(notifyPublished).not.toHaveBeenCalled();
+  });
+
+  it("보통 수정 경로도 게시 → 초안이면 알림을 지우고, 게시 → 게시는 지우지 않는다", async () => {
+    scenario(existingRow({ status: "published", archived_at: null }));
+    expect(await saveAnnouncementConsole({ ...baseInput, status: "draft" })).toEqual({ ok: true });
+    expect(cleanupNotifications).toHaveBeenCalledTimes(1);
+
+    cleanupNotifications.mockClear();
+    scenario(existingRow({ status: "published", archived_at: null }));
+    expect(await saveAnnouncementConsole(baseInput)).toEqual({ ok: true });
+    expect(cleanupNotifications).not.toHaveBeenCalled();
+  });
+
+  it("23505 뒤 다시 읽기가 실패하면 save_failed — 모르면 사진을 지우지 않는다", async () => {
+    replay({ reads: [null, "fail"], insertError: { code: "23505", message: "duplicate key" } });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "save_failed" });
+    expect(removed).toEqual([]);
+  });
+
+  it("처음 읽기가 실패하면 save_failed — 만들지도 지우지도 않는다", async () => {
+    replay({ reads: ["fail"] });
+    expect(await saveAnnouncementConsole(newInput)).toEqual({ ok: false, error: "save_failed" });
+    expect(writes()).toEqual([]);
+    expect(removed).toEqual([]);
+  });
+
+  it("입력 오류 정리 — 공지가 있는지 읽지 못하면 사진을 지우지 않는다", async () => {
+    replay({ reads: ["fail"] });
+    expect(await saveAnnouncementConsole({ ...newInput, title: " " })).toEqual({ ok: false, error: "invalid_announcement" });
+    expect(removed).toEqual([]);
+  });
+
+  it("isNew 가 없는 수정 요청은 그대로 — expectedUpdatedAt 이 없으면 invalid_announcement(J6a)", async () => {
+    replay({ reads: [savedRow()] });
+    expect(await saveAnnouncementConsole({ ...baseInput, expectedUpdatedAt: undefined })).toEqual({
+      ok: false,
+      error: "invalid_announcement",
+    });
+    expect(writes()).toEqual([]);
   });
 });

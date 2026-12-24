@@ -97,11 +97,15 @@ async function canCreateInOrganization(
   return (await memberCapabilities(organizationId, userId)).includes("announcement.create");
 }
 
-async function getAnnouncement(announcementId: string) {
+/**
+ * 세션 회사의 공지 한 줄 — `failed` 는 읽기 오류(없는 것과 다르다). 저장 액션은 「없음」과 「모름」을 갈라서 쓴다:
+ * 모르면 만들지도 · 사진을 지우지도 않는다(2026-12-24).
+ */
+async function readAnnouncement(announcementId: string): Promise<{ row: AnnouncementRow | null; failed: boolean }> {
   const sessionOrgId = await getSessionOrgId();
-  if (!sessionOrgId) return null;
+  if (!sessionOrgId) return { row: null, failed: false };
 
-  const { data } = await getSupabaseServiceClient()
+  const { data, error } = await getSupabaseServiceClient()
     .from("announcements")
     .select(
       "id, organization_id, title, content, created_by_user_id, target_scope, target_tiers, target_employment_types, target_team_ids, status, is_important, is_pinned, show_popup_on_app_open, popup_until, allow_comments, image_urls, published_at, archived_at, created_at, updated_at",
@@ -110,17 +114,24 @@ async function getAnnouncement(announcementId: string) {
     .eq("organization_id", sessionOrgId)
     .maybeSingle();
 
-  return data as AnnouncementRow | null;
+  if (error) return { row: null, failed: true };
+  return { row: data as AnnouncementRow | null, failed: false };
 }
 
-async function announcementExists(announcementId: string, organizationId: string) {
-  const { data } = await getSupabaseServiceClient()
+async function getAnnouncement(announcementId: string) {
+  return (await readAnnouncement(announcementId)).row;
+}
+
+/** 있으면 true, 없으면 false, 읽지 못했으면 null(모름). */
+async function announcementExists(announcementId: string, organizationId: string): Promise<boolean | null> {
+  const { data, error } = await getSupabaseServiceClient()
     .from("announcements")
     .select("id")
     .eq("id", announcementId)
     .eq("organization_id", organizationId)
     .maybeSingle();
 
+  if (error) return null;
   return Boolean(data);
 }
 
@@ -202,7 +213,8 @@ async function cleanupSubmittedAnnouncementImages(
   announcementId: string,
 ) {
   if (!isValidUUID(organizationId) || !isValidUUID(announcementId)) return;
-  if (await announcementExists(announcementId, organizationId)) return;
+  // 없다고 확인됐을 때만 지운다 — 읽지 못했으면(모름) 저장된 공지의 사진일 수 있어 그대로 둔다(2026-12-24).
+  if ((await announcementExists(announcementId, organizationId)) !== false) return;
   const paths = getValidatedAnnouncementImagePaths(
     imageUrls,
     organizationId,
@@ -400,6 +412,11 @@ type SaveAnnouncementConsoleInput = {
   isPinned: boolean;
   showPopup: boolean;
   popupUntil: string | null;
+  /**
+   * 새 공지 작성 창이 보낸 요청(2026-12-24). 작성 창은 열려 있는 동안 같은 id 를 쓰므로, 응답이 사라져 다시 누르면 같은 id 가 또 온다.
+   * 그 id 의 줄이 이미 있으면 내가 방금 만든 줄일 때만 이어서 저장한다(아래 `judgeResentCreate`). 수정 요청은 보내지 않는다.
+   */
+  isNew?: boolean;
   /** 수정할 때 불러온 행의 updated_at — 그사이 남이 고쳤으면 저장하지 않고 `conflict`(2026-11-12). 수정인데 없으면 `invalid_announcement`(J6a). 새 공지는 필요 없음. */
   expectedUpdatedAt?: string | null;
 };
@@ -476,8 +493,63 @@ function normalizeConsolePopupUntil(
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+const sameInstant = (a: string | null, b: string | null) =>
+  a === b || (a !== null && b !== null && new Date(a).getTime() === new Date(b).getTime());
+
+/** 저장된 줄이 이번에 보낸 내용과 같은가 — 작성 창이 정하는 칸 전부(제목 · 본문 · 상태 · 대상 · 사진 · 중요 · 고정 · 팝업). */
+function storedAnnouncementMatches(
+  row: AnnouncementRow,
+  sent: {
+    title: string;
+    content: string;
+    status: "draft" | "published";
+    target: AnnouncementTarget;
+    imageUrls: string[];
+    isImportant: boolean;
+    isPinned: boolean;
+    showPopup: boolean;
+    popupUntil: string | null;
+  },
+): boolean {
+  return (
+    row.title === sent.title &&
+    row.content === sent.content &&
+    row.status === sent.status &&
+    announcementTargetsEqual(announcementTargetFromRow(row), sent.target) &&
+    row.image_urls.length === sent.imageUrls.length &&
+    row.image_urls.every((url, index) => url === sent.imageUrls[index]) &&
+    row.is_important === sent.isImportant &&
+    row.is_pinned === sent.isPinned &&
+    row.show_popup_on_app_open === sent.showPopup &&
+    sameInstant(row.popup_until, sent.popupUntil)
+  );
+}
+
+/**
+ * 이 공지로 만든 알림 줄이 하나도 없는가 — 첫 요청이 저장 뒤 · 알림 전에 끊겼는지 본다. 읽지 못하면 false(모르면 다시 보내지 않는다).
+ * 알림은 사람마다 중복 키가 있어 다시 불러도 같은 사람에게 두 번 가지 않지만, 받은 알림을 지운 사람은 키가 풀려 다시 받을 수 있다.
+ * 그래서 「아무도 아직 받지 않았을 때」만 다시 부른다.
+ */
+async function announcementHasNoNotifications(organizationId: string, announcementId: string): Promise<boolean> {
+  const { count, error } = await getSupabaseServiceClient()
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("source_type", "announcement")
+    .eq("source_id", announcementId);
+  return !error && count === 0;
+}
+
 export async function saveAnnouncementConsole(
   input: SaveAnnouncementConsoleInput,
+): Promise<AnnouncementConsoleResult> {
+  return saveAnnouncement(input, false);
+}
+
+/** `afterRace` — insert 가 23505 로 진 뒤 한 번만 다시 도는 길(다시 읽어 같은 판정을 한다). */
+async function saveAnnouncement(
+  input: SaveAnnouncementConsoleInput,
+  afterRace: boolean,
 ): Promise<AnnouncementConsoleResult> {
   const userId = await getCurrentUserId();
   if (!userId) return { ok: false, error: "forbidden" };
@@ -530,9 +602,79 @@ export async function saveAnnouncementConsole(
   }
 
   const service = getSupabaseServiceClient();
-  const existing = await getAnnouncement(announcementId);
+  const read = await readAnnouncement(announcementId);
+  // 있는지 모르면 만들지도 · 사진을 지우지도 않는다 — 다시 누르면 같은 id 로 이어진다.
+  if (read.failed) return { ok: false, error: "save_failed" };
+  const existing = read.row;
   const now = new Date().toISOString();
   const popupUntil = normalizeConsolePopupUntil(input.showPopup, input.popupUntil);
+
+  // 새 공지 요청인데 그 id 의 줄이 이미 있다 = 응답이 사라진 뒤 다시 누른 것(또는 거의 동시에 두 번). 새로 만들지 않는다.
+  // `resent` 면 아래 수정 경로를 타되, 잠금 값은 서버가 방금 읽은 줄의 updated_at 이다.
+  let resent = false;
+  if (existing && input.isNew === true) {
+    // 권한 확인은 새 공지와 같은 순서 · 같은 답 — 없는 id 와 구별되지 않는다.
+    if (!input.organizationId || !isValidUUID(input.organizationId)) return { ok: false, error: "invalid_organization" };
+    if (!(await canCreateInOrganization(userId, input.organizationId))) return { ok: false, error: "forbidden" };
+    // 내가 만든 줄이 아니면 다른 회사 id(23505)와 같은 답. 그 줄 · 사진은 건드리지 않는다.
+    if (existing.created_by_user_id !== userId || existing.organization_id !== input.organizationId) {
+      return { ok: false, error: "save_failed" };
+    }
+    if (
+      imageUrls.length > maxAnnouncementImages ||
+      imageUrls.some((url) => !isValidAnnouncementImageUrl(url, existing.organization_id, announcementId))
+    ) {
+      return { ok: false, error: "invalid_images" };
+    }
+    if (
+      storedAnnouncementMatches(existing, {
+        title,
+        content,
+        status,
+        target,
+        imageUrls,
+        isImportant: input.isImportant,
+        isPinned: input.isPinned,
+        showPopup: input.showPopup,
+        popupUntil,
+      })
+    ) {
+      // 이미 저장된 그대로 — 쓰지 않고 성공. 활동 로그는 첫 요청 몫이라 다시 남기지 않는다.
+      if (status === "published" && (await announcementHasNoNotifications(existing.organization_id, announcementId))) {
+        if (input.isImportant) {
+          await createImportantAnnouncementNotifications(service, {
+            organizationId: existing.organization_id,
+            announcementId,
+            announcementTitle: title,
+            actorUserId: userId,
+            target,
+          });
+        } else {
+          await sendAnnouncementPublished(service, {
+            organizationId: existing.organization_id,
+            actorUserId: userId,
+            announcementId,
+            announcementTitle: title,
+            target,
+          });
+        }
+      }
+      return { ok: true };
+    }
+    // 내용이 다르다(응답이 사라진 뒤 고쳤거나 임시 저장 → 게시). 만든 뒤 누가 고친 줄이면 덮어쓰지 않는다.
+    if (!sameInstant(existing.created_at, existing.updated_at)) {
+      await cleanupStoragePaths(
+        getValidatedAnnouncementImagePaths(
+          imageUrls.filter((u) => !existing.image_urls.includes(u)),
+          existing.organization_id,
+          announcementId,
+        ),
+      );
+      return { ok: false, error: "conflict" };
+    }
+    resent = true;
+  }
+  const expectedUpdatedAt = resent && existing ? existing.updated_at : input.expectedUpdatedAt;
 
   if (existing) {
     // 수정 경로 — 조직은 바꿀 수 없으므로 저장된 조직 기준으로 검증한다.
@@ -558,12 +700,14 @@ export async function saveAnnouncementConsole(
     }
     // 동시 수정 잠금 값(`expectedUpdatedAt`)을 빠뜨린 수정 요청은 잠금 없이 덮어쓰게 두지 않고 잘못된 요청으로 거절한다(J6a).
     // `conflict` 는 값이 있는데 그사이 바뀐 경우에만. 새 공지(아래 insert 경로)는 불러온 행이 없어 이 값이 필요 없다.
-    if (typeof input.expectedUpdatedAt !== "string" || input.expectedUpdatedAt === "") {
+    if (typeof expectedUpdatedAt !== "string" || expectedUpdatedAt === "") {
       await cleanupStoragePaths(newlyUploaded);
       return { ok: false, error: "invalid_announcement" };
     }
     // 원래 팀이 사용자가 빼지 않았는데 사라졌으면 거절 — 화면이 이름 없는 id 를 버려 대상이 넓어지는 것을 막는다(M2).
+    // 다시 보낸 새 공지는 「원래 팀」이 없다 — 작성 창이 고른 팀이 전부라 이 확인을 건너뛴다.
     if (
+      !resent &&
       target.scope === "roles" &&
       !announcementTeamsKept(existing.target_team_ids ?? [], target.teamIds, input.removedTargetTeamIds)
     ) {
@@ -608,7 +752,7 @@ export async function saveAnnouncementConsole(
       .eq("id", announcementId)
       .eq("organization_id", existing.organization_id);
     // 동시 수정 막기 — 불러온 뒤 누가 고치거나 보관했으면 0줄이 되어 덮어쓰지 않는다(보관 공지를 몰래 되살리지 않음).
-    update = update.eq("updated_at", input.expectedUpdatedAt);
+    update = update.eq("updated_at", expectedUpdatedAt);
     const { data: updatedRows, error } = await update.select("id");
 
     if (error) {
@@ -629,6 +773,12 @@ export async function saveAnnouncementConsole(
     );
     await cleanupStoragePaths(removedPaths);
 
+    // 게시 중이던 공지가 초안이 되면 알림함에서도 내린다 — `setAnnouncementStatusConsole` 과 같은 방식(2026-12-24).
+    // 게시 응답을 잃은 뒤 「초안 저장」으로 다시 누른 새 공지도 이 길로 온다.
+    if (wasPublished && status !== "published") {
+      await deleteAnnouncementNotifications(service, { organizationId, announcementId });
+    }
+
     // 게시된 공지를 «중요»로 올리거나 대상을 바꾸면 새로 대상이 된 사람에게도 알린다(2026-10-26).
     // 알림 중복 키가 사람마다 있어 이미 받은 사람에게는 다시 가지 않는다. 대상 비교는 0-J J4 새 칸(단계 · 고용 형태 · 팀).
     const before = announcementTargetFromRow(existing);
@@ -639,10 +789,17 @@ export async function saveAnnouncementConsole(
       !sameSet(before.tiers, target.tiers) ||
       !sameSet(before.employmentTypes, target.employmentTypes) ||
       !sameSet(before.teamIds, target.teamIds);
+    // 다시 보낸 새 공지가 이미 게시 중이던 줄이면, 첫 요청이 알림 전에 끊겼을 수 있다 — 알림 줄이 하나도 없을 때만 처음 게시 알림을 채운다.
+    const fillFirstNotice =
+      resent &&
+      wasPublished &&
+      status === "published" &&
+      existing.is_important === input.isImportant &&
+      (await announcementHasNoNotifications(organizationId, announcementId));
     if (
       status === "published" &&
       input.isImportant &&
-      (!wasPublished || !existing.is_important || targetChanged)
+      (!wasPublished || !existing.is_important || targetChanged || fillFirstNotice)
     ) {
       if (wasPublished && !existing.is_important) {
         await deleteAnnouncementPublishedNotifications(service, { organizationId, announcementId });
@@ -656,6 +813,7 @@ export async function saveAnnouncementConsole(
       });
     }
     if (
+      (fillFirstNotice && !input.isImportant) ||
       shouldNotifyAnnouncementPublished({
         nextStatus: status,
         isImportant: input.isImportant,
@@ -727,6 +885,13 @@ export async function saveAnnouncementConsole(
   });
 
   if (error) {
+    // 같은 id 로 거의 동시에 온 다른 요청이 먼저 만들었다(23505) — 진 쪽은 다시 읽어 위의 판정을 그대로 탄다(한 번만).
+    // 이긴 쪽 사진을 지우지 않게, 정리는 그 판정에 맡긴다. 다시 읽어도 안 보이면(다른 회사 id) 아래로 내려가 지금처럼 거절한다.
+    if (error.code === "23505" && input.isNew === true && !afterRace) {
+      const again = await readAnnouncement(announcementId);
+      if (again.failed) return { ok: false, error: "save_failed" };
+      if (again.row) return saveAnnouncement(input, true);
+    }
     await cleanupSubmittedAnnouncementImages(imageUrls, organizationId, announcementId);
     return { ok: false, error: saveErrorCode(error) };
   }

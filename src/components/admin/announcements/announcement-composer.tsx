@@ -5,6 +5,7 @@
 // 사진은 저장할 때 브라우저에서 Storage 로 바로 올리고(Server Action 크기 제한 우회) URL 만 액션에 넘긴다.
 // docs/product/11-announcement-workflow.md → Composer / Edit Flow 참고.
 import { startTransition, useEffect, useRef, useState, useTransition } from "react";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { ChevronLeft, Plus, X } from "lucide-react";
 import { AdmDropdown, type AdmOption } from "@/components/admin/shared/adm-dropdown";
 import { AdminDatePicker } from "@/components/admin/shared/admin-date-picker";
@@ -46,6 +47,105 @@ function fileExtension(file: File): string {
   return file.type.split("/")[1] ?? "jpg";
 }
 
+export type AnnouncementSaveOutcome =
+  | { kind: "saved" }
+  /** 응답을 못 받았다 — 저장됐을 수도, 안 됐을 수도 있다. */
+  | { kind: "unknown" }
+  | { kind: "upload_failed" }
+  /** 앞선 저장이 아직 도는 중이라 이번 호출은 아무것도 하지 않았다. */
+  | { kind: "ignored" }
+  /** 서버가 분명히 거절했다. `afterUnknown` = 앞서 응답을 못 받은 저장이 있었다(그 저장이 들어갔을 수 있다). */
+  | { kind: "rejected"; error: string; afterUnknown: boolean };
+
+type AnnouncementSaveRunInput = {
+  organizationId: string;
+  images: readonly { id: string; file: File }[];
+  upload: (path: string, file: File) => Promise<string>;
+  save: (announcementId: string, uploadedUrls: string[]) => Promise<{ ok: true } | { ok: false; error: string }>;
+  cleanup: (announcementId: string, paths: string[]) => void;
+};
+
+/**
+ * 작성 창 하나의 저장 묶음(2026-12-24) — 공지 id 하나와 「이미 올린 사진」 기억을 창이 열려 있는 동안 들고 있다.
+ * - 응답이 사라지면(`save` 가 던짐) `unknown`: 올린 사진을 지우지 않고 기억한다. 다시 누르면 같은 id · 같은 사진 주소로 보낸다
+ *   (서버는 같은 id 의 새 공지 요청을 「다시 온 요청」으로 판정한다 — `saveAnnouncementConsole` 의 `isNew`).
+ * - 서버가 분명히 거절하면 올린 사진을 정리하고 기억을 비운다 — 지운 주소를 다음에 다시 쓰지 않는다.
+ * - 그사이 뺀 사진은 저장이 확인된 뒤에 정리한다(그 전에는 저장된 공지가 쓰고 있을 수 있다).
+ * 화면 상태를 만지지 않는 순수한 판정이라 시험은 이 함수로 한다(__tests__/announcement-composer-resend.test.tsx).
+ */
+export function createAnnouncementSaveSession(
+  announcementId: string,
+  makeKey: () => string = () => crypto.randomUUID(),
+) {
+  const uploaded = new Map<string, { path: string; url: string }>();
+  let unknown = false;
+  let running = false;
+
+  async function attempt(input: AnnouncementSaveRunInput): Promise<AnnouncementSaveOutcome> {
+    const cleanup = (paths: string[]) => {
+      if (paths.length > 0) input.cleanup(announcementId, paths);
+    };
+    const fresh: string[] = [];
+    try {
+      for (const image of input.images) {
+        if (uploaded.has(image.id)) continue;
+        const path = `${input.organizationId}/${announcementId}/${makeKey()}.${fileExtension(image.file)}`;
+        const url = await input.upload(path, image.file);
+        uploaded.set(image.id, { path, url });
+        fresh.push(image.id);
+      }
+    } catch {
+      // 이번에 올린 것만 지운다 — 앞서 응답을 못 받은 저장이 쓴 사진은 건드리지 않는다.
+      cleanup(fresh.map((id) => uploaded.get(id)!.path));
+      for (const id of fresh) uploaded.delete(id);
+      return { kind: "upload_failed" };
+    }
+
+    const sent = input.images.map((image) => uploaded.get(image.id)!);
+    let result: { ok: true } | { ok: false; error: string };
+    try {
+      result = await input.save(
+        announcementId,
+        sent.map((entry) => entry.url),
+      );
+    } catch (error) {
+      // 서버 액션이 redirect 하면 Next 가 이동용 오류로 거절한다(server-action-reducer) — 삼키면 이동이 막히니 다시 던진다.
+      unstable_rethrow(error);
+      unknown = true;
+      return { kind: "unknown" };
+    }
+
+    const afterUnknown = unknown;
+    unknown = false;
+    const sentPaths = new Set(sent.map((entry) => entry.path));
+    const all = [...uploaded.values()].map((entry) => entry.path);
+    uploaded.clear();
+    if (result.ok) {
+      cleanup(all.filter((path) => !sentPaths.has(path)));
+      return { kind: "saved" };
+    }
+    // 저장이 안 됐으면 올린 사진은 어디서도 가리키지 않는다 — 지운다(2026-11-12). 앞선 저장이 들어가 쓰고 있는 사진이
+    // 섞여 있으면 서버(`cleanupAnnouncementImagePaths`)가 요청을 통째로 거절해 아무것도 지우지 않는다.
+    cleanup(all);
+    return { kind: "rejected", error: result.error, afterUnknown };
+  }
+
+  return {
+    announcementId,
+    resultUnknown: () => unknown,
+    async run(input: AnnouncementSaveRunInput): Promise<AnnouncementSaveOutcome> {
+      // 한 번에 하나만 — 겹치면 같은 사진을 두 번 올리거나 기억이 엇갈린다.
+      if (running) return { kind: "ignored" };
+      running = true;
+      try {
+        return await attempt(input);
+      } finally {
+        running = false;
+      }
+    },
+  };
+}
+
 export function AnnouncementComposer({
   item,
   w,
@@ -77,6 +177,11 @@ export function AnnouncementComposer({
   onSaved: (published: boolean) => void;
 }) {
   const isNew = item === null;
+  // 새 공지의 id 는 작성 창이 열릴 때 한 번만 만든다 — 응답이 사라져 다시 눌러도 같은 공지로 간다(2026-12-24).
+  const [saveSession] = useState(() => createAnnouncementSaveSession(item?.id ?? crypto.randomUUID()));
+  // 저장 응답을 못 받은 상태 — 저장됐을 수도 있다. 회사를 못 바꾸게 하고(사진 경로 · id 가 그 회사 것), 나가면 목록을 새로 읽는다.
+  const [resultUnknown, setResultUnknown] = useState(false);
+  const router = useRouter();
   // 게시 중인 공지를 고칠 때는 게시 상태 그대로 「저장」만 — 초안으로 내리는 건 패널의 「초안으로」가 맡는다.
   const editingLive = item?.status === "published";
   // 새 공지는 지금 보고 있는 조직에서 시작한다. 지금 조직이 없으면(플랫폼 관리자) 비워 두고 고르게 한다(2026-11-20).
@@ -137,7 +242,12 @@ export function AnnouncementComposer({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty, savingAs]);
 
-  const leave = () => (dirty ? setLeaving(true) : onClose());
+  // 저장됐는지 모르는 채로 나가면 목록을 새로 읽는다 — 저장된 공지가 있으면 바로 보이게.
+  const close = () => {
+    if (resultUnknown) router.refresh();
+    onClose();
+  };
+  const leave = () => (dirty || resultUnknown ? setLeaving(true) : close());
 
   useEffect(() => {
     if (isNew) titleRef.current?.focus();
@@ -283,83 +393,79 @@ export function AnnouncementComposer({
     clearError();
     setSavingAs(status);
 
-    const announcementId = item?.id ?? crypto.randomUUID();
     const targetOrg = item?.organizationId ?? org;
-    const uploadedUrls: string[] = [];
-    const uploadedPaths: string[] = [];
-    const cleanup = () => {
-      if (uploadedPaths.length > 0) {
-        startTransition(async () => {
-          await cleanupAnnouncementImagePaths(announcementId, uploadedPaths);
-        });
-      }
-    };
-
-    if (newImages.length > 0) {
-      setUploading(true);
-      try {
-        const supabase = getSupabaseBrowserClient();
-        for (const image of newImages) {
-          const path = `${targetOrg}/${announcementId}/${crypto.randomUUID()}.${fileExtension(image.file)}`;
-          // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 가 /api/announcement-images 로 연다.
-          const url = requireStoragePublicObjectUrl(BUCKET, path);
-          const { error: uploadError } = await supabase.storage
-            .from(BUCKET)
-            .upload(path, image.file, { contentType: image.file.type, upsert: false });
-          if (uploadError) throw uploadError;
-          uploadedPaths.push(path);
-          uploadedUrls.push(url);
-        }
-      } catch {
-        cleanup();
-        haptic("error");
-        fail(t.errProcess);
-        setUploading(false);
-        setSavingAs(null);
-        return;
-      }
-      setUploading(false);
-    }
-
     // 고른 값은 도쿄 날짜라 +09:00 을 붙여 보낸다(붙이지 않으면 서버 시간대로 읽혀 9시간 밀린다).
     const popupUntil = popup && popupDate ? `${popupDate}T${popupTime}:00+09:00` : null;
+    if (newImages.length > 0) setUploading(true);
 
     startServerTransition(async () => {
-      const result = await saveAnnouncementConsole({
-        announcementId,
+      const outcome = await saveSession.run({
         organizationId: targetOrg,
-        title: trimmedTitle,
-        content: trimmedBody,
-        status,
-        targetScope: scope,
-        targetTiers: scope === "roles" ? tiers : [],
-        targetEmploymentTypes: scope === "roles" ? employmentTypes : [],
-        targetTeamIds: scope === "roles" ? pickedTeamIds : [],
-        // 사용자가 직접 뺀 원래 팀 — 서버는 이 밖에서 사라진 원래 팀이 있으면 거절한다(몰래 대상이 넓어지지 않게).
-        removedTargetTeamIds: (item?.targetTeamIds ?? []).filter((id) => !teamIds.includes(id)),
-        imageUrls: [...existingImages, ...uploadedUrls],
-        isImportant: important,
-        isPinned: pinned,
-        showPopup: popup,
-        popupUntil,
-        expectedUpdatedAt: item?.updatedAt ?? null,
+        images: newImages,
+        upload: async (path, file) => {
+          // 저장용 표준 주소를 올리기 전에 만든다(기준 주소가 없으면 올리지 않고 실패, PMS 0-F). 버킷은 비공개 — 화면은 requestImageSrc() 가 /api/announcement-images 로 연다.
+          const url = requireStoragePublicObjectUrl(BUCKET, path);
+          const { error: uploadError } = await getSupabaseBrowserClient()
+            .storage.from(BUCKET)
+            .upload(path, file, { contentType: file.type, upsert: false });
+          if (uploadError) throw uploadError;
+          return url;
+        },
+        save: (announcementId, uploadedUrls) => {
+          setUploading(false);
+          return saveAnnouncementConsole({
+            announcementId,
+            isNew,
+            organizationId: targetOrg,
+            title: trimmedTitle,
+            content: trimmedBody,
+            status,
+            targetScope: scope,
+            targetTiers: scope === "roles" ? tiers : [],
+            targetEmploymentTypes: scope === "roles" ? employmentTypes : [],
+            targetTeamIds: scope === "roles" ? pickedTeamIds : [],
+            // 사용자가 직접 뺀 원래 팀 — 서버는 이 밖에서 사라진 원래 팀이 있으면 거절한다(몰래 대상이 넓어지지 않게).
+            removedTargetTeamIds: (item?.targetTeamIds ?? []).filter((id) => !teamIds.includes(id)),
+            imageUrls: [...existingImages, ...uploadedUrls],
+            isImportant: important,
+            isPinned: pinned,
+            showPopup: popup,
+            popupUntil,
+            expectedUpdatedAt: item?.updatedAt ?? null,
+          });
+        },
+        cleanup: (announcementId, paths) => {
+          startTransition(async () => {
+            await cleanupAnnouncementImagePaths(announcementId, paths);
+          });
+        },
       });
+      if (outcome.kind === "ignored") return;
+      setUploading(false);
       setSavingAs(null);
-      if (result.ok) {
+      setResultUnknown(saveSession.resultUnknown());
+      if (outcome.kind === "saved") {
         haptic("success");
         onSaved(status === "published");
+        return;
+      }
+      haptic("error");
+      if (outcome.kind === "unknown") {
+        // 응답이 사라졌다 — 저장됐을 수도 있다. 글 · 사진 · 대상은 그대로 두고, 다시 누르면 같은 공지로 이어서 저장된다(2026-12-24).
+        fail(w.vSaveUnknown);
+      } else if (outcome.kind === "upload_failed") {
+        fail(t.errProcess);
       } else {
-        // 저장이 안 됐으면 방금 올린 사진은 어디서도 가리키지 않는다 — 지운다(2026-11-12).
-        cleanup();
-        haptic("error");
         fail(
-          result.error === "conflict"
-            ? t.errConflict
-            : result.error === "invalid_target"
+          outcome.error === "conflict"
+            ? outcome.afterUnknown
+              ? w.vSavedMaybe
+              : t.errConflict
+            : outcome.error === "invalid_target"
               ? w.vTargetInvalid
-              : result.error === "no_recipients"
+              : outcome.error === "no_recipients"
                 ? w.vNoRecipients
-                : result.error === "count_failed"
+                : outcome.error === "count_failed"
                   ? w.vCountFailed
                   : t.errProcess,
         );
@@ -408,7 +514,7 @@ export function AnnouncementComposer({
               }}
               ariaLabel={w.org}
               ariaDescribedBy={errorField === "org" ? "anw-err-org" : undefined}
-              disabled={busy}
+              disabled={busy || resultUnknown}
             />
             {fieldError("org")}
           </div>
@@ -583,7 +689,7 @@ export function AnnouncementComposer({
         </div>
       </aside>
 
-      {leaving ? <LeaveConfirm w={w} onStay={() => setLeaving(false)} onLeave={onClose} /> : null}
+      {leaving ? <LeaveConfirm w={w} onStay={() => setLeaving(false)} onLeave={close} /> : null}
     </div>
   );
 }

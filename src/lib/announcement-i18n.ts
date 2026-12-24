@@ -351,6 +351,10 @@ export type AnnouncementWhiteCopy = {
   vNoRecipients: string;
   /** 서버가 받을 사람 수를 세지 못해 게시를 거절함(초안은 됨). */
   vCountFailed: string;
+  /** 저장 응답을 못 받았을 때 — 저장됐는지 모른다. 다시 누르면 같은 공지로 이어서 저장된다(2026-12-24). */
+  vSaveUnknown: string;
+  /** 응답을 못 받은 뒤 다시 눌렀는데 그사이 공지가 바뀌어 있을 때 — 앞선 저장이 들어갔을 수 있다. */
+  vSavedMaybe: string;
   /** 고르기 메뉴 칸 이름(문장 속 lTier* 와 따로 — en 은 대문자 단수). */
   oTierAdmin: string;
   oTierManager: string;
@@ -864,6 +868,8 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       vTargetInvalid: "대상을 다시 골라 주세요. 없는 팀이나 단계가 있어요.",
       vNoRecipients: "받는 사람이 없어 게시하지 않았어요. 대상을 다시 골라 주세요.",
       vCountFailed: "받는 사람 수를 세지 못해 게시하지 않았어요. 잠시 뒤 다시 해 주세요.",
+      vSaveUnknown: "저장됐는지 확인하지 못했어요. 방금 누른 저장 버튼을 다시 누르면 이어서 저장돼요.",
+      vSavedMaybe: "앞서 누른 저장이 반영됐을 수 있어요. 공지 목록에서 이 공지를 다시 열어 확인해 주세요.",
       oTierAdmin: "어드민",
       oTierManager: "매니저",
       oTierStaff: "스태프",
@@ -1301,6 +1307,8 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       vTargetInvalid: "対象を選び直してください。存在しないチームや段階が含まれています。",
       vNoRecipients: "受け取る人がいないため掲示しませんでした。対象を選び直してください。",
       vCountFailed: "対象者の人数を数えられなかったため掲示しませんでした。しばらくしてからもう一度お試しください。",
+      vSaveUnknown: "保存できたか確認できませんでした。先ほど押した保存ボタンをもう一度押すと、続きから保存されます。",
+      vSavedMaybe: "先ほどの保存が反映されている可能性があります。お知らせ一覧からこのお知らせを開き直して確認してください。",
       oTierAdmin: "アドミン",
       oTierManager: "マネージャー",
       oTierStaff: "スタッフ",
@@ -1723,6 +1731,8 @@ const dictionaries: Record<Locale, AnnouncementDictionary> = {
       vTargetInvalid: "Choose the target again. It includes a team or tier that does not exist.",
       vNoRecipients: "Not published: no one would receive it. Choose the target again.",
       vCountFailed: "Not published: could not count recipients. Try again in a moment.",
+      vSaveUnknown: "Could not confirm the save. Press the same save button again to continue saving.",
+      vSavedMaybe: "Your earlier save may have gone through. Open this notice again from Notices to check.",
       oTierAdmin: "Admin",
       oTierManager: "Manager",
       oTierStaff: "Staff",

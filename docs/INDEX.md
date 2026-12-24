@@ -47,6 +47,9 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Multilingual Strategy](./product/03-multilingual-strategy.md) | Confirmed | Korean/Japanese/English rules |
 | [Organization and Invitations](./product/04-organization-invitations.md) | Confirmed | Org, membership, invite flow |
 | [Admin Dashboard IA](./product/05-admin-web-ia.md) | Living | Admin dashboard principles, IA, and module priorities |
+| [Admin Shell](./product/05-admin-shell.md) | Living | PC 관리자 공통 화면 — 메뉴 안내 · 상단 예약 검색 · 공통 동작 |
+| [Sidebar 2A](./product/sidebar-2a.md) | Living | 왼쪽 메뉴 2A — 메뉴 분류 · 용어 · 자동 확장 · 핀 고정 · 가로 탐색 |
+| [Building Map Motion](./product/building-map-motion.md) | Living | 오늘의 건물 모형 단지 — PC 대시보드 · 모바일 홈 · 예약 캘린더 건물 선택 |
 | [Property and Room Model](./product/06-property-room-model.md) | Confirmed | Property/room structure |
 | [Cleaning Workflow](./product/07-cleaning-workflow.md) | Confirmed | Cleaning timer and records |
 | [Maintenance Workflow](./product/08-maintenance-workflow.md) | Confirmed | Maintenance request workflow |
@@ -90,13 +93,17 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [PMS Productization — Workflow · Tracker](./planning/22-pms-productization-workflow.md) | 진행 중 | Per-stage workflow (design → confirm → implement → review → two-org test → commit), done/open checklist for stages 0~6, open decisions K1~K4 |
 | [Mobile Native — React Native (Expo) Decision](./planning/23-mobile-native-rn-decision.md) | 결정 · CS 시험판 합격 | Staff mobile app rebuilt in RN/Expo after PMS stage-0 check; scope, timing R0~R5, libraries, API layer, what changes in 17/19/22 (2026-12-08) |
 | [Staff App R2 Design](./planning/23a-rn-r2-design.md) | 확정 · 진행 중 | Login, Bearer API over shared cores, web-view session, CS endpoints, app shell, security tests, decisions (2026-12-23) |
-| [Notification Batch — Plan · Schedule · Workflow](./planning/24-notification-batch-plan.md) | 기획 · 구현 전 | 알림 일괄 구현 추천안(직접 만든 엔진 + 웹 푸시/Expo 푸시 · 따라가기 · 근무 중 먼저 · 확인 → 다음 사람 · 아침 요약) · 우선순위 목록 · 단계 N0~N6 · 결정 대기 (2026-12-10) |
+| [Notification Batch — Plan · Schedule · Workflow](./planning/24-notification-batch-plan.md) | 구현 중 — N1~N4 · 알림 B1 main 반영 | 알림 일괄 구현 추천안(직접 만든 엔진 + 웹 푸시/Expo 푸시 · 따라가기 · 근무 중 먼저 · 확인 → 다음 사람 · 아침 요약) · 우선순위 목록 · 단계 N0~N6 · 결정 대기 (2026-12-10) |
+| [Notification Catalog](./planning/24a-notification-catalog.md) | 확정(N0) | 24 부록 — 알림 사건마다 받는 사람 · 채널 · 출처 표 |
+| [Notification Native-grade Settings](./planning/24b-notification-native-settings.md) | 결정 확정(2026-12-15) · B1 main 반영 | 24 부록 — 받는 때 · 울림 단계 · 급한 알림 확인 · 기기 상태, 결정 B-1~B-13 |
 | [Self Check-in PRD](./product/44-self-checkin-prd.md) | Draft | Requirements (FR/NFR), personas, journeys, KPIs, risks, acceptance criteria |
 | [Self Check-in Staff Call](./product/46-self-checkin-staff-call.md) | Living | Tablet ↔ staff call on demand — decisions, states, API contract, LiveKit tokens, screens |
 | [Guest Messaging](./product/47-guest-messaging.md) | Living — 1~6단계 배포(2026-11-13) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, waiting-time display, usage view, building info card, message → task |
 | [PMS Productization](./product/50-pms-productization.md) | 기획 | Selling Foldy to other operators — current structure audit, Beds24 API v2 scope, Japan rules (명부 · 숙박세 · 적격청구서), decisions D1~D10, phase plan (4차: 0 바닥 → 1~4 주력 · 집주인 → 5 판매 준비 …) |
 | [AI Guest Messaging Product](./product/51-ai-guest-messaging-product.md) | 기획 | 주력 ① — multi-company AI replies, knowledge base, self-setup wizard, AI handoff queue shared by all three main products |
 | [AI Guest Messaging — Stage 1 Design](./product/51a-ai-guest-messaging-stage1-design.md) | 설계 | 1단계 상세 설계 — 권한 키 · 표 · 흐름 · 대기함↔알림 · 묶음 A~H · 시험 (2026-12-14 컨펌) |
+| [Ask Yura — Chat Design](./product/51b-yura-chat-design.md) | 구현 — Y1~Y4b main 반영 | 「유라에게 묻기」 채팅 상세 설계 |
+| [Yura Actions Plan](./product/51c-yura-actions-plan.md) | 진행 중 — Y5(읽기) 진행 · Y6 · Y7(쓰기) 구현 전 | 유라의 모든 조작 계획 — 읽기 · 쓰기를 사용자 권한대로, 액션 등록 규칙(§7) |
 | [Owner Management](./product/52-owner-management.md) | 기획 | 운영대행(B) — owners, contracts (fee type as settings), monthly owner statements (Excel + PDF), owner portal `/portal` |
 | [AI Pricing Product](./product/53-ai-pricing-product.md) | 기획 | 주력 ② — PriceLabs A+, price-owner lock per date × room, overrides, change log source |
 | [Self Check-in Productization](./product/54-self-checkin-productization.md) | 기획 | 주력 ③ — remove company hardcoding, door codes as secrets (Vault), regional legal rule table |
@@ -105,7 +112,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Integrations Provider Scopes](./product/56a-integrations-provider-scopes.md) | 조사(2026-12-08) · 구현 전 | 56 부록 — 서비스별 읽기 · 쓰기 · 지우기 · 받기 권한 표 · 인증 · 제한 · 「최대 범위」 스코프(Beds24 · PriceLabs · Slack · Telegram · LINE WORKS · Teams · LINE · WhatsApp · 카카오 · Google Calendar · freee · RemoteLOCK · 원격 MCP) |
 | [Webhooks](./product/56b-webhooks.md) | 결정 · 시안 확정(2026-12-24) · 구현 중 | 56 부록 — 회사가 지정한 주소(Zapier · Make · n8n)로 알림 사건 보내기: 결정 W1~W6 · 서명 · 다시 보내기 · 보안 · 화면 |
 | [Activity Log](./product/57-activity-log.md) | 구현(1~3단계 — 바닥 · 화면 · 기능별 기록, 운영 반영 2026-12-07) | 「로그」 — 직원 · 시스템 행동 기록 한 곳, `activity_log.view` + 민감 줄은 기능 권한, IP · 기기 대표 · 개발자만, 보관 7/2/1년 · 고칠 수 없음, 1분 묶기, Excel + PDF |
-| [Service Pause](./product/58-service-pause.md) | 구현(2026-12-14 · 커밋 전) | 서비스 점검 모드 — Foldy 전체 접속 막기 · 열린 화면 실시간 덮개 · 안내 문구(ko · ja · en · 추천 문구) · 운영자 통과 · 웹훅/크론 계속, `/ops/service-pause` |
+| [Service Pause](./product/58-service-pause.md) | 운영 반영 끝(2026-12-14) | 서비스 점검 모드 — Foldy 전체 접속 막기 · 열린 화면 실시간 덮개 · 안내 문구(ko · ja · en · 추천 문구) · 운영자 통과 · 웹훅/크론 계속, `/ops/service-pause` |
 | [Guest Country](./product/59-guest-country.md) | 구현(1차 · 운영 반영 · 과거 예약 채우기 끝 2026-12-17) | 「국가별 예약」 — 나라별 예약 · 박수 · 건물별 분포, 판정 근거(채널 · 번호 · 언어 추정) 저장 · 모름 항상 표시, 어드민, PC + 모바일, Excel + PDF |
 
 ## Design Docs
@@ -125,6 +132,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Data Model](./engineering/04-data-model.md) | Living | Implemented Supabase/PostgreSQL schema contract |
 | [RLS Permissions](./engineering/05-rls-permissions.md) | Living | Implemented RLS and server-side permission contract |
 | [Environment Setup](./engineering/07-environment-setup.md) | Living | Environment variables and service setup |
+| [Native App QA](./engineering/native-qa.md) | Living | 직원 앱 오류 분류와 반복 검사 |
 | [Linen Defect Technical Design](./engineering/08-linen-defect-technical-design.md) | Living | Implemented linen schema, RLS, and action design |
 | [Todo / Task Technical Design](./engineering/09-todo-task-technical-design.md) | Living | Implemented task, sharing, recurrence, and calendar design |
 | [Attendance / Payroll Technical Design](./engineering/11-attendance-payroll-technical-design.md) | Living | Implemented attendance and hourly gross-pay technical design |

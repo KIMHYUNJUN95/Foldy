@@ -964,7 +964,7 @@ iOS 앱은 Apple Business Manager Custom App 또는 Unlisted App 으로 **비공
 이식하는 모든 기능은 저쪽 원본(`/mnt/c/-stay-ari-manager-main`)의 구조 · 데이터 흐름 · 규칙을 먼저 끝까지 읽고,
 Foldy 계약(모바일 · 다국어 · 조직 격리 · 서버 권한 · 실시간)에 맞춰 개선해서 다시 짓는다. 그대로 복사하거나
 추측으로 만들지 않는다. 숫자는 기본 「저쪽 그대로」, 바꾸면 이유를 적고 확인받는다. 원본과 같은 기간으로 대조해
-검증한다. 상세: `docs/product/31-stay-ari-migration-overview.md` 「이식 원칙」.
+검증한다. 상세: `docs/archive/31-stay-ari-migration-overview.md` 「이식 원칙」.
 
 ## 2026-10-01 증분 정합성은 취소분을 `status=cancelled` 로 따로 묻는다
 
@@ -7200,7 +7200,7 @@ body 를 상속해 «우연히» 맞고 있었다).
 
 업무가 웹 두 개에 나뉘어 있다(Foldy 현장 운영 / STAY ARI Manager 가격·매출·자동화).
 **하나의 웹으로 합치고 저쪽을 폐지한다.** 기획 문서:
-[31](../product/31-stay-ari-migration-overview.md) ·
+[31](../archive/31-stay-ari-migration-overview.md) ·
 [32](../product/32-ops-admin-area.md) ·
 [33](../product/33-calendar-write-features.md) ·
 [34](../product/34-metrics-and-automation.md)

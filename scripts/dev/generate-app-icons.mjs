@@ -149,6 +149,8 @@ for (const [d, k] of Object.entries(densities)) {
     await sharp({ create: { width: adaptive, height: adaptive, channels: 3, background: BG } }).png().toBuffer(),
   );
 }
+// 직원 앱(React Native, apps/staff) — 적응형 전경. 배경색은 apps/staff/app.json `adaptiveIcon.backgroundColor` = BG.
+await out("apps/staff/assets/icon-adaptive.png", await png(1024, { markScale: ADAPTIVE_MARK, background: false }));
 // Android 12+ 시작 화면 아이콘(아이콘 원 색 = BG, styles.xml). 240dp 중 가운데 160dp 원만 보인다 — 적응형과 같은 비율.
 await out(`${res}/drawable-nodpi/splash_icon.png`, await png(960, { markScale: ADAPTIVE_MARK, background: false }));
 

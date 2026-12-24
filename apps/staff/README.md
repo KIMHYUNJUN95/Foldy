@@ -43,10 +43,10 @@ R2-2 「앱 틀」까지 들어 있다: 로그인(비밀번호 · Google) → �
 | 종류 | 개수 | 등록에 필요한 값 | 쓰는 곳 |
 | --- | --- | --- | --- |
 | 웹 애플리케이션 | 1 | (없음) | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` — id 토큰의 대상(aud). 서버 · Supabase 가 이 id 를 받아들이도록 설정돼 있어야 한다 |
-| iOS | 1 | 번들 id `app.foldy.staff.pilot` | `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` |
-| Android | 서명 키마다 1 | 패키지 이름 `app.foldy.staff.pilot` + 그 키의 SHA-1 | 앱에 넣는 값은 없다(Google 이 패키지 · 서명으로 확인) |
+| iOS | 앱 id 마다 1 | 번들 id — 정식 `app.foldy.staff`, 개발용 `app.foldy.staff.pilot` | `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` |
+| Android | 앱 id · 서명 키마다 1 | 패키지 이름(정식 `app.foldy.staff`, 개발용 `app.foldy.staff.pilot`) + 그 키의 SHA-1 | 앱에 넣는 값은 없다(Google 이 패키지 · 서명으로 확인) |
 
-Android 는 **서명 키가 다르면 클라이언트도 따로**다: 개발 빌드 키, 스토어 올리기 키, Play 앱 서명 키(Play Console › 앱 무결성에서 SHA-1 확인). 번들 id · 패키지 이름은 `app.json` 값이고, 정식 앱 id 로 바뀌면 클라이언트도 다시 등록한다.
+Android 는 **서명 키가 다르면 클라이언트도 따로**다: 개발 빌드 키, 스토어 올리기 키, Play 앱 서명 키(Play Console › 앱 무결성에서 SHA-1 확인). 개발용 번들 id · 패키지 이름은 `app.json`, 정식은 `app.config.ts` 에 있다. 정식용 클라이언트는 따로 등록한다.
 
 개발 빌드가 쓰는 키의 SHA-1 뽑기(`android/app/build.gradle` `signingConfigs.debug` → `android/app/debug.keystore`. `android/` 는 prebuild 가 만드는 git 무시 폴더라, 지우고 다시 만들어도 Expo 틀의 같은 키가 들어간다):
 
@@ -54,7 +54,7 @@ Android 는 **서명 키가 다르면 클라이언트도 따로**다: 개발 빌
 keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android | grep SHA1
 ```
 
-지금 `build.gradle` 은 release 빌드도 이 개발 키로 서명한다(Expo 기본 틀). 출시 전에 올리기 키를 따로 만들고 그 SHA-1 로 Android 클라이언트를 하나 더 등록한다.
+개발용 앱은 release 빌드도 이 개발 키로 서명한다(Expo 기본 틀). 정식 앱은 올리기 키로만 서명된다 — 아래 「정식 앱 만들기」.
 
 ### Google 로그인 문제 해결
 
@@ -197,6 +197,27 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 **`modules/foldy-web-data` 가 들어가기 전에 만든 개발용 앱은 켜자마자 `Cannot find native module 'FoldyWebData'` 로 멈춘다 — 개발용 앱을 다시 빌드한다**(`npm run ios` · `npm run android`).
 개발 빌드에서 대화 시험판은 `foldy-staff-pilot://dev/chat` 으로 연다(출시 빌드에서는 첫 화면으로 돌아간다).
 
+## 정식 앱 만들기 (스토어용)
+
+`FOLDY_APP_VARIANT=store` 를 주면 앱 id 가 `app.foldy.staff`, 이름이 「Foldy」인 정식 앱이 된다. 주지 않으면 개발용(`app.foldy.staff.pilot`)이다.
+
+- **필요한 값**: 위 「설정」의 서버 · Supabase · Google 값 + `FOLDY_BUILD_NUMBER`(1부터. 스토어에 올릴 때마다 1씩 올린다 — 같은 번호는 다시 못 올린다).
+  JS 는 빌드할 때 다시 묶이므로 **prebuild 와 빌드에 같은 값**을 준다. iOS 는 prebuild 가 `ios/.xcode.env` 에 적어 두어 Xcode 를 바로 열어도 되고, Android 는 `FOLDY_APP_VARIANT` 없이 빌드하면 멈춘다.
+  하나라도 없거나 서버 · Supabase 주소가 `https://` 가 아니면 만들기를 멈추고 이름만 알린다.
+- 네이티브 메시지 화면을 넣을 때만 `EXPO_PUBLIC_NATIVE_MESSAGES=1`(직원 시험용).
+- **값을 바꾸면 `npx expo prebuild --clean` 부터** 다시 한다. 네이티브 폴더(`ios/` · `android/`)는 개발용과 같이 못 쓴다 — 정식은 저장소를 복사한 폴더에서 만드는 편이 낫다.
+- **Android 서명**: `~/.gradle/gradle.properties` 의 `FOLDY_UPLOAD_STORE_FILE` · `FOLDY_UPLOAD_STORE_PASSWORD` · `FOLDY_UPLOAD_KEY_ALIAS` · `FOLDY_UPLOAD_KEY_PASSWORD`. 없으면 개발 키로 서명하지 않고 멈춘다. 키 파일과 비밀번호는 저장소에 넣지 않는다.
+- 개인정보 신고 항목(`app.json` `ios.privacyManifests`)은 예전 앱의 `ios/App/App/PrivacyInfo.xcprivacy` 와 같다 — 수집 항목이 바뀌면 `src/lib/legal-content.ts` 와 함께 셋을 고친다.
+- iOS 권한 문구 번역(`locales/*.json`)은 `ios` 아래에만 둔다 — 밖에 두면 Android 글에도 들어가 정식 빌드의 lint 가 멈춘다.
+- Android 빌드는 Android Studio 의 Java 를 쓴다(`JAVA_HOME`). 더 새 Java 면 Gradle 이 「Unsupported class file」로 멈춘다.
+- Android 아이콘 전경 `assets/icon-adaptive.png` 는 루트의 `scripts/dev/generate-app-icons.mjs` 가 만든다.
+
+```bash
+npx expo prebuild --clean
+# iOS: Xcode 에서 ios/*.xcworkspace → Product › Archive
+cd android && ./gradlew :app:bundleRelease   # app/build/outputs/bundle/release/app-release.aab
+```
+
 ## 검사
 
 ```bash
@@ -222,7 +243,7 @@ npx expo export --platform android --output-dir <임시 폴더>
 - 데이터는 전부 가짜다(실제 회사 · 숙소 · 손님 이름 없음). 네트워크를 쓰지 않는다. 「보내기」는 화면 안 목록에만 더한다.
 - 입력 바는 **하나뿐이고 항상 떠 있으며**, 포커스 때문에 높이가 바뀌지 않는다(글 줄 수로만 바뀐다).
 - 문제를 가리는 지연 · 타이머 · 손으로 맞춘 애니메이션 곡선은 없다. 타이머는 측정용 자동 조작(`src/pilot/selfDrive/`)에만 있다.
-- 앱 식별자 `app.foldy.staff.pilot` 은 **시험판 전용**이다. 정식 앱의 중립 식별자는 아직 정하지 않았다.
+- 앱 식별자 `app.foldy.staff.pilot` 은 **개발용**이다. 정식 앱은 `app.foldy.staff`(위 「정식 앱 만들기」).
 
 ## 구성
 

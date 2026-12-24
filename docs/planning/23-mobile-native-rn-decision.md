@@ -87,7 +87,7 @@
 - 시험 중 알게 된 것(R3-CS 가 이어받음): ① 키보드가 열리는 순간 React 갱신이 겹치면 입력창이 먼저 튄다 → Reanimated `DISABLE_COMMIT_PAUSING_MECHANISM` 필요 ② `KeyboardGestureArea` 에 offset 을 주면 끌어 닫을 때 입력창이 약 50pt 지나친다 → 주지 않는다 ③ 「맨 끝」 판정은 키보드 높이를 더해 직접 계산한다 ④ iOS 에 지원 언어(ko · ja · en)를 등록해야 기기 언어를 따른다. 자세한 내용은 `apps/staff/README.md`.
 - R2 상세 설계 초안: [23a](./23a-rn-r2-design.md)(2026-12-23 확정). CS 다음 화면도 0단계 끝을 기다리지 않고 안정된 화면부터 한 화면씩 이어서 옮긴다(23a §8-7).
 - 시험판이 불합격이면 R2 로 가지 않고 방법을 다시 정한다.
-- 시험용 앱 id `app.foldy.staff.pilot` 은 임시다. 실제 앱의 중립 id 는 R2 에서 정한다(§10-11).
+- **정식 앱 id = `app.foldy.staff` · 이름 「Foldy」(2026-12-24 사용자 확정).** 스토어에 등록한 뒤에는 바꿀 수 없다. `app.foldy.staff.pilot` 은 개발용으로 남긴다 — 한 휴대폰에 둘 다 깔 수 있다.
 
 ## 5. `/mobile` 웹 정책 (사용자 결정 4)
 
@@ -201,7 +201,7 @@
 8. 대체 수단(`/mobile` 웹) 은퇴 날짜
 9. 비용: EAS 요금제, Apple · Google 계정 시점, 실기기(iPhone 1 · Android 1 — 사용자 준비)
 10. 회사 선택을 기기마다 따로 둘지(지금은 사람마다 `profiles.last_used_organization_id` — 앱에서 바꾸면 웹도 바뀜)
-11. 중립 앱 id · 앱 이름(22 Q8 · 중립 브랜드 · 도메인과 함께)
+11. ~~중립 앱 id · 앱 이름~~ — 2026-12-24 확정: `app.foldy.staff` · Foldy
 12. `/mobile` 은퇴 뒤 예전 알림 주소 · Slack 「Foldy 에서 열기」 · PC 모바일 미리보기 처리
 
 ## 12. 대시보드 · 다운로드 사이트 (2026-12-09 사용자 결정)

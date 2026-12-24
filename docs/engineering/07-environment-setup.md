@@ -1381,6 +1381,15 @@ order by a.created_at desc;
 - 로컬 Supabase 에 네 파일을 차례로 올려 확인했다(2026-12-21, `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < <파일>`). 처음 0103 은 `app_language = text` 비교 오류로 멈췄고(회사 기본 언어 칸은 enum) `::text` 로 고쳤다 — 시험 DB 도 같은 enum 을 쓰게 바꿨다.
 - 확인: `FOLDY_PGLITE_DIR=… npx vitest run src/lib/__tests__/notification-channels-sql`(네 파일을 차례로 두 번 올려 본다) · 역할 시험 `scripts/dev/notif-slack-queue-role-sim.sql`(로컬 Supabase 전용 · rollback).
 
+### 0-I D 웹훅 채널 — `202702060101_notification_webhooks.sql` (2026-12-24, **로컬만 적용 · 운영 미적용**)
+
+- **순서: 마이그레이션 → 코드 배포**(대시보드 SQL 편집기, 사용자 컨펌 뒤). 새 코드의 웹훅 화면과 보내기는 이 파일의 표 · 함수를 쓴다.
+- **새 환경 변수 없음.** 호출 주소는 `app_cron_base_url()`, 토큰은 알림 발송과 같은 Vault 값 `notification_dispatch_cron_token` 을 쓴다.
+- pg_cron 작업 두 개를 등록한다: `notification-webhook-dispatch`(매분 — 보낼 줄이나 알릴 자동 중지가 있을 때만 `/api/cron/webhooks` 호출) · `notification-webhook-cleanup`(매일 18:50 UTC). 다시 돌려도 지운 뒤 새로 걸어 하나씩만 남는다.
+- 적용 뒤 확인: `select jobname, schedule, active from cron.job where jobname like 'notification-webhook-%'` 는 2줄, 모두 `active = true`.
+- 로컬 적용: `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202702060101_notification_webhooks.sql`.
+- 시험: `FOLDY_PGLITE_DIR=… npx vitest run src/lib/__tests__/webhook-deliveries-sql`(PGlite). `webhook-*-local.test.ts` 세 개는 로컬 Supabase 가 떠 있어야 돈다.
+
 ### 0-J J6c 1단계 DB 준비 — `202701180101` → `202701180201` (2026-12-18, **로컬만 적용 · 운영 미적용 · 커밋 전**)
 
 - `202701180101_j6c_trainer_employment_data.sql`(운영 미적용) — 현장 관리자 교육 담당 켜기 · 이력 없는 아르바이트(활성 · 초대됨 · 정지)에 시급 줄.

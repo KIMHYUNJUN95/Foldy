@@ -9,7 +9,11 @@ const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const EMAIL = "staff@example.com";
 const APP = { access_token: "app.access.tok", refresh_token: "app-refresh", expires_at: 2000000000, expires_in: 3600 };
 const WEB = { access_token: "web.access.tok", refresh_token: "web-refresh", expires_at: 2000000001, expires_in: 3600 };
-const ID_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJnb29nbGUtc3ViLTEyMyJ9.c2lnbmF0dXJlLXZhbHVl";
+// 가짜 토큰 — 통째로 적으면 비밀값 검사(gitleaks `jwt`)에 걸려 조각으로 만든다.
+const ID_TOKEN = [{ alg: "RS256" }, { sub: "google-sub-123" }]
+  .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+  .concat(Buffer.from("signature-value").toString("base64url"))
+  .join(".");
 const NONCE = "Zm9sZHktcmF3LW5vbmNlLTAxMjM0NTY3ODktYWJjZGVm";
 const SECRETS = [APP.access_token, APP.refresh_token, WEB.access_token, WEB.refresh_token, ID_TOKEN, NONCE, EMAIL];
 

@@ -32,3 +32,22 @@ export function parsePageGuardMessage(raw: unknown): PageGuardNotice | null {
     return null;
   }
 }
+
+/**
+ * 주소만 바뀐 이동(문서는 그대로)을 놓치지 않게 — Android 웹뷰는 이때도 「읽는 중」 신호 하나만 보내고 끝낼 때가 있다
+ * (`doUpdateVisitedHistory` 가 그 순간의 진행률로 `loading` 을 정한다). 「다 열림」이 따로 오지 않으므로 문서에 직접 묻는다.
+ * 이미 다 열린 문서만 지금 주소를 답한다. 새 문서를 읽는 중이면 답하지 않는다 — 그때는 「다 열림」 신호가 온다.
+ */
+export function settledProbeScript(): string {
+  return `(function(){try{if(document.readyState==='complete')window.ReactNativeWebView.postMessage(JSON.stringify({foldySettled:location.href}));}catch(e){}})();true;`;
+}
+
+/** 물음의 답 — 기다리던 주소와 같을 때만. 새 문서로 넘어가기 직전의 옛 문서가 답한 것은 버린다. */
+export function settledUrl(raw: unknown, waiting: string | null): string | null {
+  if (typeof raw !== 'string' || raw.length > 16_384 || !waiting) return null;
+  try {
+    return (JSON.parse(raw) as { foldySettled?: unknown } | null)?.foldySettled === waiting ? waiting : null;
+  } catch {
+    return null;
+  }
+}

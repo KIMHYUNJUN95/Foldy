@@ -145,16 +145,23 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     pathsRef.current = paths;
   }, [paths]);
   const messagesNative = nativeScreenFor(MESSAGES_SCREEN_ID) !== null && known.some((row) => row.id === MESSAGES_SCREEN_ID);
+  /** 대화 주소에서 오던 자리로 되돌리는 중인 웹 화면 — 같은 주소 신호가 거듭 와도 한 번만 되돌린다. */
+  const returning = useRef(new Map<string, string>());
   const onPath = useCallback(
     (id: string, path: string) => {
       // 웹 화면(알림 · 넘긴 일 · 링크)이 대화를 열려 하면, 스위치가 켜진 번들에서만 네이티브 화면이 받는다.
       const conversation = nativeConversationFor(path, messagesNative);
+      if (conversation && returning.current.get(id) === conversation) return;
+      returning.current.delete(id);
       if (conversation) {
         setNativeTarget((current) => ({ id: conversation, seq: (current?.seq ?? 0) + 1 }));
         show(MESSAGES_SCREEN_ID);
         // 웹 화면은 오던 자리로 돌려 둔다(돌아왔을 때 대화가 두 번 보이지 않게).
         const pane = panes.current.get(id);
-        if (pane?.canGoBack()) pane.goBack();
+        if (pane?.canGoBack()) {
+          returning.current.set(id, conversation);
+          pane.goBack();
+        }
         return;
       }
       // 웹 화면의 탭 줄(피드백 → 「메시지」)이 메시지 목록으로 가려 하면 네이티브 화면으로 돌아온다.

@@ -7,7 +7,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { parseStaffWebMessage, type StaffWebMessage } from '../core/contract';
 import type { HandoffEvent } from '../core/handoff';
 import { navMarkerScript } from '../core/layout';
-import { pageGuardScript, parsePageGuardMessage } from '../core/pageGuard';
+import { pageGuardScript, parsePageGuardMessage, settledProbeScript, settledUrl } from '../core/pageGuard';
 import { paneAfterCrash } from '../core/pane';
 import { promptResetScript } from '../core/promptReset';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
@@ -50,6 +50,7 @@ const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method=
 const ESCAPE = `(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));}catch(e){}})();true;`;
 
 const GUARD = pageGuardScript();
+const SETTLED_PROBE = settledProbeScript();
 
 /** 이 값은 앱 프로세스가 새로 시작될 때 한 번 정해진다. */
 const PROMPT_RESET = promptResetScript(String(Date.now()));
@@ -71,6 +72,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const [attempt, setAttempt] = useState(0);
   // 마지막으로 연 우리 화면 — 프로세스가 죽어 새로 읽을 때 그 자리로 돌아간다.
   const lastUrl = useRef<string | null>(null);
+  /** Android — 「읽는 중」으로만 온 주소. 문서가 다 열렸다고 답하거나 「다 열림」이 오면 비운다. */
+  const waitingUrl = useRef<string | null>(null);
   const lastCrashAt = useRef<number | null>(null);
   const [stale, setStale] = useState(false);
   const [uri, setUri] = useState(() => appUrl(origin, href) ?? `${origin}/mobile`);
@@ -133,6 +136,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
 
   const seen = useCallback(
     (url: string) => {
+      waitingUrl.current = null;
       const nav = classifyNavigation(url, origin);
       if (nav.kind === 'app') {
         lastUrl.current = url;
@@ -224,7 +228,10 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           }}
           onNavigationStateChange={(state) => {
             canGoBack.current = state.canGoBack;
-            if (!state.loading) seen(state.url);
+            if (!state.loading) return seen(state.url);
+            if (Platform.OS !== 'android') return;
+            waitingUrl.current = state.url;
+            web.current?.injectJavaScript(SETTLED_PROBE);
           }}
           onLoadEnd={(event) => {
             if ('code' in event.nativeEvent) return;
@@ -242,6 +249,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           onRenderProcessGone={crashed}
           onMessage={(event) => {
             if (!isOwnOrigin(event.nativeEvent.url, origin)) return;
+            const settled = settledUrl(event.nativeEvent.data, waitingUrl.current);
+            if (settled) return seen(settled);
             const guard = parsePageGuardMessage(event.nativeEvent.data);
             if (guard) return guard === 'document' ? modalClosed() : notInApp();
             const message = parseStaffWebMessage(event.nativeEvent.data);

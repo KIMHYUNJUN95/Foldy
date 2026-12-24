@@ -10,3 +10,5 @@ c30b1abd07cb14695b2f331d3418102af40214e2:supabase/migrations/202612020002_cron_b
 c30b1abd07cb14695b2f331d3418102af40214e2:src/lib/__tests__/cron-base-url-sql.test.ts:generic-api-key:83
 # 2026-12-24 유라 내 근무(e04ec334) — 주소 가리기를 시험하는 가짜 주소(files.example.com)의 가짜 토큰, 실제 값이 아님
 e04ec334c86d99730300014a174ba05fdfe4a7ab:src/lib/__tests__/yura-chat/yura-my-work.test.ts:generic-api-key:798
+# 2026-12-24 직원 앱 Google 로그인 시험의 가짜 id 토큰(내용 google-sub-123 · signature-value) — 그 뒤 조각으로 바꿈
+9529356343fdb5cc3ae5b2f4beb3264fd9bcb7cc:src/lib/__tests__/app-api-google-login.test.ts:jwt:12

@@ -702,42 +702,219 @@ export type Database = {
           },
         ]
       }
+      ai_auto_building_settings: {
+        Row: {
+          building_id: string
+          channels: string[] | null
+          created_at: string
+          enabled: boolean
+          excluded_topics: string[]
+          organization_id: string
+          schedule: Json | null
+          stages: string[] | null
+          updated_at: string
+          updated_by: string | null
+          wait_minutes: number | null
+        }
+        Insert: {
+          building_id: string
+          channels?: string[] | null
+          created_at?: string
+          enabled?: boolean
+          excluded_topics?: string[]
+          organization_id: string
+          schedule?: Json | null
+          stages?: string[] | null
+          updated_at?: string
+          updated_by?: string | null
+          wait_minutes?: number | null
+        }
+        Update: {
+          building_id?: string
+          channels?: string[] | null
+          created_at?: string
+          enabled?: boolean
+          excluded_topics?: string[]
+          organization_id?: string
+          schedule?: Json | null
+          stages?: string[] | null
+          updated_at?: string
+          updated_by?: string | null
+          wait_minutes?: number | null
+        }
+        Relationships: []
+      }
       ai_auto_policies: {
         Row: {
+          auto_off_at: string | null
           building_id: string | null
           channel: string | null
           created_at: string
           enabled_at: string | null
           enabled_by: string | null
           id: string
-          mode: "off" | "draft" | "auto"
+          mode: "off" | "draft" | "confirm" | "auto"
           organization_id: string
           topic_key: string
           updated_at: string
         }
         Insert: {
+          auto_off_at?: string | null
           building_id?: string | null
           channel?: string | null
           created_at?: string
           enabled_at?: string | null
           enabled_by?: string | null
           id?: string
-          mode?: "off" | "draft" | "auto"
+          mode?: "off" | "draft" | "confirm" | "auto"
           organization_id: string
           topic_key: string
           updated_at?: string
         }
         Update: {
+          auto_off_at?: string | null
           building_id?: string | null
           channel?: string | null
           created_at?: string
           enabled_at?: string | null
           enabled_by?: string | null
           id?: string
-          mode?: "off" | "draft" | "auto"
+          mode?: "off" | "draft" | "confirm" | "auto"
           organization_id?: string
           topic_key?: string
           updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_auto_replies: {
+        Row: {
+          acted_at: string | null
+          acted_by: string | null
+          ai_run_id: string | null
+          attempts: number
+          body: string | null
+          body_lang: string | null
+          building_id: string | null
+          channel: string | null
+          claimed_at: string | null
+          compare_after: string | null
+          compare_attempts: number
+          compared_at: string | null
+          conversation_id: string
+          created_at: string
+          disclosed_at: string | null
+          evidence_hash: string | null
+          guest_message_id: string
+          guest_sent_at: string
+          id: string
+          mode: "auto" | "confirm" | "shadow" | "handoff" | null
+          organization_id: string
+          outbox_id: string | null
+          reason_codes: string[]
+          send_at: string | null
+          status: "new" | "picked" | "waiting" | "confirm" | "shadow" | "handoff_wait" | "handed_off" | "queued" | "confirmed" | "sent" | "uncertain" | "failed" | "cancelled" | "skipped" | "gave_up"
+          topic_key: string | null
+          updated_at: string
+        }
+        Insert: {
+          acted_at?: string | null
+          acted_by?: string | null
+          ai_run_id?: string | null
+          attempts?: number
+          body?: string | null
+          body_lang?: string | null
+          building_id?: string | null
+          channel?: string | null
+          claimed_at?: string | null
+          compare_after?: string | null
+          compare_attempts?: number
+          compared_at?: string | null
+          conversation_id: string
+          created_at?: string
+          disclosed_at?: string | null
+          evidence_hash?: string | null
+          guest_message_id: string
+          guest_sent_at: string
+          id?: string
+          mode?: "auto" | "confirm" | "shadow" | "handoff" | null
+          organization_id: string
+          outbox_id?: string | null
+          reason_codes?: string[]
+          send_at?: string | null
+          status?: "new" | "picked" | "waiting" | "confirm" | "shadow" | "handoff_wait" | "handed_off" | "queued" | "confirmed" | "sent" | "uncertain" | "failed" | "cancelled" | "skipped" | "gave_up"
+          topic_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          acted_at?: string | null
+          acted_by?: string | null
+          ai_run_id?: string | null
+          attempts?: number
+          body?: string | null
+          body_lang?: string | null
+          building_id?: string | null
+          channel?: string | null
+          claimed_at?: string | null
+          compare_after?: string | null
+          compare_attempts?: number
+          compared_at?: string | null
+          conversation_id?: string
+          created_at?: string
+          disclosed_at?: string | null
+          evidence_hash?: string | null
+          guest_message_id?: string
+          guest_sent_at?: string
+          id?: string
+          mode?: "auto" | "confirm" | "shadow" | "handoff" | null
+          organization_id?: string
+          outbox_id?: string | null
+          reason_codes?: string[]
+          send_at?: string | null
+          status?: "new" | "picked" | "waiting" | "confirm" | "shadow" | "handoff_wait" | "handed_off" | "queued" | "confirmed" | "sent" | "uncertain" | "failed" | "cancelled" | "skipped" | "gave_up"
+          topic_key?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      ai_auto_samples: {
+        Row: {
+          building_id: string | null
+          channel: string | null
+          compared_at: string
+          conversation_id: string
+          created_at: string
+          guest_message_id: string
+          id: string
+          organization_id: string
+          reasked: boolean
+          topic_key: string
+          verdict: "same" | "different" | null
+        }
+        Insert: {
+          building_id?: string | null
+          channel?: string | null
+          compared_at?: string
+          conversation_id: string
+          created_at?: string
+          guest_message_id: string
+          id?: string
+          organization_id: string
+          reasked?: boolean
+          topic_key: string
+          verdict: "same" | "different" | null
+        }
+        Update: {
+          building_id?: string | null
+          channel?: string | null
+          compared_at?: string
+          conversation_id?: string
+          created_at?: string
+          guest_message_id?: string
+          id?: string
+          organization_id?: string
+          reasked?: boolean
+          topic_key?: string
+          verdict?: "same" | "different" | null
         }
         Relationships: []
       }
@@ -1150,6 +1327,18 @@ export type Database = {
           tone: string
           updated_at: string
           yura_daily_limit_per_user: number
+          auto_quality_checked_at: string | null
+          auto_started_at: string | null
+          auto_started_by: string | null
+          auto_paused_at: string | null
+          auto_paused_by: string | null
+          auto_wait_minutes: number
+          auto_channels: string[]
+          auto_stages: string[]
+          auto_handoff_words: string[]
+          auto_min_samples: number
+          auto_min_match_pct: number
+          auto_max_reask_pct: number
           yura_guard_percent: number
           yura_memory_enabled: boolean
         }
@@ -1186,6 +1375,18 @@ export type Database = {
           tone?: string
           updated_at?: string
           yura_daily_limit_per_user?: number
+          auto_quality_checked_at?: string | null
+          auto_started_at?: string | null
+          auto_started_by?: string | null
+          auto_paused_at?: string | null
+          auto_paused_by?: string | null
+          auto_wait_minutes?: number
+          auto_channels?: string[]
+          auto_stages?: string[]
+          auto_handoff_words?: string[]
+          auto_min_samples?: number
+          auto_min_match_pct?: number
+          auto_max_reask_pct?: number
           yura_guard_percent?: number
           yura_memory_enabled?: boolean
         }
@@ -1222,6 +1423,18 @@ export type Database = {
           tone?: string
           updated_at?: string
           yura_daily_limit_per_user?: number
+          auto_quality_checked_at?: string | null
+          auto_started_at?: string | null
+          auto_started_by?: string | null
+          auto_paused_at?: string | null
+          auto_paused_by?: string | null
+          auto_wait_minutes?: number
+          auto_channels?: string[]
+          auto_stages?: string[]
+          auto_handoff_words?: string[]
+          auto_min_samples?: number
+          auto_min_match_pct?: number
+          auto_max_reask_pct?: number
           yura_guard_percent?: number
           yura_memory_enabled?: boolean
         }
@@ -11978,6 +12191,63 @@ export type Database = {
           notification_incident_key: string | null
         }[]
       }
+      ai_auto_quality: {
+        Args: { p_organization_id: string; p_since: string }
+        Returns: { topic_key: string; samples: number; same_count: number; reask_count: number; answered: number }[]
+      }
+      ai_auto_reply_claim: {
+        Args: { p_organization_id: string; p_now: string; p_limit?: number; p_retry_seconds?: number; p_max_attempts?: number }
+        Returns: Database["public"]["Tables"]["ai_auto_replies"]["Row"][]
+      }
+      ai_auto_reply_compare_claim: {
+        Args: { p_organization_id: string; p_now: string; p_limit?: number }
+        Returns: Database["public"]["Tables"]["ai_auto_replies"]["Row"][]
+      }
+      ai_auto_reply_drop_stale: {
+        Args: { p_organization_id: string; p_outbox_ids: string[]; p_now: string; p_auto_enabled: boolean; p_max_age_seconds?: number }
+        Returns: string[]
+      }
+      ai_auto_reply_enqueue: {
+        Args: {
+          p_organization_id: string
+          p_reply_id: string
+          p_body: string
+          p_disclosure: string | null
+          p_now: string
+          p_path: string
+          p_actor?: string | null
+          p_auto_enabled?: boolean
+        }
+        Returns: { result: string; outbox_id: string | null }[]
+      }
+      ai_auto_reply_find_new: {
+        Args: { p_organization_id: string; p_now: string; p_quiet_seconds?: number; p_limit?: number }
+        Returns: number
+      }
+      ai_auto_reply_mark_reask: { Args: { p_organization_id: string; p_reply_id: string }; Returns: number }
+      ai_auto_reply_record_sample: {
+        Args: { p_organization_id: string; p_reply_id: string; p_verdict: string | null; p_now: string }
+        Returns: boolean
+      }
+      ai_auto_reply_started_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }
+      ai_auto_schedule_ok: { Args: { p_schedule: Json }; Returns: boolean }
+      ai_auto_set_staff_only: {
+        Args: { p_organization_id: string; p_topic_key: string; p_staff_only: boolean; p_name: Json | null; p_actor: string }
+        Returns: string
+      }
+      ai_auto_set_topic_mode: {
+        Args: { p_organization_id: string; p_topic_key: string; p_mode: string; p_actor: string; p_now: string; p_quality_days: number }
+        Returns: string
+      }
+      ai_auto_start: {
+        Args: { p_organization_id: string; p_actor: string; p_schedule: Json; p_wait_minutes: number; p_now: string }
+        Returns: string
+      }
+      ai_auto_topic_answers: {
+        Args: { p_organization_id: string; p_now: string }
+        Returns: { topic_key: string; org_wide: boolean; building_ids: string[] }[]
+      }
+      ai_auto_words_ok: { Args: { p_words: string[] }; Returns: boolean }
       ai_check_eval_set_org: { Args: never; Returns: unknown }
       ai_kb_search: {
         Args: {

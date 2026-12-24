@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
+import { AiRepliesTabs } from "@/components/admin/ai-auto-reply/ai-replies-tabs";
 import { AiOnLine } from "@/components/admin/ai-setup/ai-pause";
 import { AiSetupBand } from "@/components/admin/ai-setup/ai-setup-band";
 import { showsPause } from "@/components/admin/ai-setup/ai-setup-view";
@@ -12,6 +12,7 @@ import { AdminShell } from "@/components/shell/admin-shell";
 import { navTerms } from "@/lib/navigation-terms";
 import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
+import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
 import { getDictionary } from "@/lib/i18n";
 import { kbReviewDictionary } from "@/lib/kb-review-i18n";
 import { getOrgLocale } from "@/lib/org-locale";
@@ -72,12 +73,8 @@ export default async function AdminAiRepliesPage({
             <AdminSectionTabs ariaLabel={title} currentId="ai-replies" tabs={sectionTabs} />
           </div>
         ) : null}
-        {/* AI 답장 안의 화면 줄 — 지금은 지식베이스 하나(자동 정책 · 사용량은 다음 묶음). */}
-        <nav className="gm-tabs" aria-label={copy.tabsAria}>
-          <Link href="/admin/ai-replies" className="gm-tab" aria-current="page">
-            {copy.subKb}
-          </Link>
-        </nav>
+        {/* AI 응대 관리 안의 화면 줄 — 지식베이스 · 자동 응답(51d). */}
+        <AiRepliesTabs current="kb" ariaLabel={copy.tabsAria} labels={{ kb: copy.subKb, auto: aiAutoReplyDictionary[locale].tab }} />
         <div className="gm-tabpage">
           <AiSetupBand copy={dict.aiSetup} settingsCopy={dict.aiSettings} state={setupState} supportMode={supportMode} />
             <KbConsole

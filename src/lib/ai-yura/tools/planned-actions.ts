@@ -14,6 +14,21 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/activity-log.ts#listActivityLogsAction": { bundle: "activity_log", risk: "read", stage: "Y5-9" },
   "src/actions/activity-log.ts#loadActivityDetailExtrasAction": { bundle: "activity_log", risk: "read", stage: "Y5-9" },
 
+  // src/actions/ai-auto-reply.ts — 손님에게 나가는 답을 바꾸는 설정. 「다시 켜기」(setAutoReplyPaused false) 등급은 사용자 결정 대기(51c).
+  "src/actions/ai-auto-reply.ts#getAutoReplyView": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
+  "src/actions/ai-auto-reply.ts#saveAutoReplyBuilding": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#saveAutoReplyConditions": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#saveAutoReplyHandoffWords": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#setAutoReplyPaused": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#setAutoReplyStaffOnlyTopic": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#setAutoReplyTopicMode": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#startAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#cancelAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#listConversationAutoReply": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
+  "src/actions/ai-auto-reply.ts#listWaitingAutoReplies": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
+  "src/actions/ai-auto-reply.ts#sendAutoReplyNow": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#sendConfirmedAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+
   // src/actions/ai-handoffs.ts
   "src/actions/ai-handoffs.ts#claimHandoff": { bundle: "handoffs", risk: "low", stage: "Y6" },
   "src/actions/ai-handoffs.ts#closeHandoff": { bundle: "handoffs", risk: "low", stage: "Y6" },

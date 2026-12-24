@@ -1,3 +1,4 @@
+import { OPEN_AUTO_REPLY_GATE } from "@/lib/__tests__/ai-auto-reply/open-gate";
 import { describe, expect, it } from "vitest";
 import { REFERENCE_DECISION_RULES, conflictCandidateIds, decideAiAction, type DecisionInput } from "@/lib/ai/decide";
 
@@ -24,6 +25,7 @@ function input(overrides: Partial<DecisionInput> = {}): DecisionInput {
     references: [],
     orgKbCount: 5,
     model: { confident: true, checks: [], body: "There is no parking on site." },
+    autoReply: OPEN_AUTO_REPLY_GATE,
     conversation: {
       channel: "airbnb",
       bookingStatus: "confirmed",

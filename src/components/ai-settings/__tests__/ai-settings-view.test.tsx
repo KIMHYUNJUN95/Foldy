@@ -34,7 +34,7 @@ type Opts = { variant?: "pc" | "mobile"; access?: { view: boolean; pause: boolea
 const ADMIN = { view: true, pause: true, resume: true, revoke: true };
 const MANAGER = { view: true, pause: false, resume: false, revoke: false };
 
-function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6, yuraChats: 0, yuraMemories: 0 }, opts: Opts = {}) {
+function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6, autoReplies: 0, yuraChats: 0, yuraMemories: 0 }, opts: Opts = {}) {
   const d = getDictionary(locale);
   const html = renderToStaticMarkup(
     <AiSettingsView

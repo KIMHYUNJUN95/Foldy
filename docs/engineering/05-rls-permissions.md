@@ -3654,3 +3654,14 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 발송 기록에는 예약 정보가 들 수 있어 브라우저 역할은 읽지 못한다. 화면은 서버 액션(`integrations.read` 확인)이 고른 칸만 받는다. 바꾸는 액션은 `integrations.manage` 를 확인한다.
 - URL 과 서명 키는 Vault 에만 있고, 표에는 호스트와 끝 4자리만 둔다.
 - `notification_webhook_*` 함수는 `service_role` 만 실행한다. `security definer` 는 `notification_webhook_tick`(Vault 토큰 읽기)과 채널 삭제 트리거 `notification_channels_webhook_cleanup`(비밀값 참조 삭제)이다. 다시 만든 `notification_slack_handoff_refill` 은 전부터 `security definer` 였고, Slack 채널만 돌려주게 조건을 더했다.
+
+## 2026-12-24 AI 자동 응답 (`202702080101` · `202702080102`, 51d, **로컬만 적용 · 운영 적용 전**)
+
+| 표 | 읽기(authenticated) | 쓰기 |
+| --- | --- | --- |
+| `ai_auto_building_settings` | `guest_messages.view` + 고른 회사 | service_role |
+| `ai_auto_replies` | `guest_messages.view` + 고른 회사, `mode` 가 auto · confirm 인 줄만 | service_role |
+| `ai_auto_samples` | 없음(정책 · 권한 모두 없음) | service_role |
+
+- 서버 액션 `src/actions/ai-auto-reply.ts`: 설정 · 주제 끄기 = `guest_messages.manage`, 지금 보내기 · 보내지 않기 · 모두 멈추기 = `guest_messages.reply`, 보기 = `guest_messages.view`. 지원 모드는 읽기만.
+- 함수는 모두 anon · authenticated 실행 권한이 없다. 역할 시험: `scripts/dev/ai-auto-reply-role-sim.sql` · `ai-auto-reply-run-role-sim.sql` · `ai-auto-reply-run-concurrency.sh`.

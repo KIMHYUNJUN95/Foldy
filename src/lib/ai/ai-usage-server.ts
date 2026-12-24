@@ -19,7 +19,7 @@ function countOf(result: { count: number | null; error: { code?: string } | null
 
 async function loadCounts(service: Service, organizationId: string, since: string, until: string): Promise<AiUsageCounts> {
   // 한 번 실행 = 한 줄(`ai_runs`). 시험셋 실행은 회사 사용량이 아니라서 뺀다.
-  const runs = (kind: "kb_extract" | "test_chat" | "yura_chat" | "yura_memory") =>
+  const runs = (kind: "kb_extract" | "test_chat" | "auto_send" | "yura_chat" | "yura_memory") =>
     service
       .from("ai_runs")
       .select("id", { count: "exact", head: true })
@@ -28,7 +28,7 @@ async function loadCounts(service: Service, organizationId: string, since: strin
       .is("eval_set_id", null)
       .gte("created_at", since)
       .lt("created_at", until);
-  const [drafts, candidateRuns, kbRuns, testChats, yuraChats, yuraMemories] = await Promise.all([
+  const [drafts, candidateRuns, kbRuns, testChats, autoReplies, yuraChats, yuraMemories] = await Promise.all([
     service
       .from("guest_reply_assist_events")
       .select("id", { count: "exact", head: true })
@@ -44,6 +44,7 @@ async function loadCounts(service: Service, organizationId: string, since: strin
       .lt("started_at", until),
     runs("kb_extract"),
     runs("test_chat"),
+    runs("auto_send"),
     runs("yura_chat"),
     runs("yura_memory"),
   ]);
@@ -51,6 +52,8 @@ async function loadCounts(service: Service, organizationId: string, since: strin
     drafts: countOf(drafts, "draft count"),
     kbCandidates: countOf(candidateRuns, "candidate count") + countOf(kbRuns, "kb count"),
     testChats: countOf(testChats, "test chat count"),
+    // AI 자동 응답(51d) — 답 만들기 · 직원 답과 비교하기. 비교도 회사 월 한도를 쓴다.
+    autoReplies: countOf(autoReplies, "auto reply count"),
     // 「유라에게 묻기」(51b) — 질문 · 기억 요약은 저마다 한 줄. 화면에 그리는 것은 Y4.
     yuraChats: countOf(yuraChats, "yura chat count"),
     yuraMemories: countOf(yuraMemories, "yura memory count"),

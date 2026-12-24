@@ -5,7 +5,7 @@
  * 판정은 `ai-state-model.ts`(순수) · 권한은 서버(`getConversationAiView().canToggle` · 끄기/켜기 액션이 다시 본다).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   getConversationAiView,
   getEvidenceText,
@@ -324,6 +324,23 @@ export function EvidenceChips({
   );
 }
 
+/** 보낸 AI 답 아래 「이 주제 끄기」(51d) — 바꿀 수 있는 사람에게만 화면이 값을 넣는다. 없으면 아무것도 그리지 않는다. */
+export type AutoTopicOff = { label: string; aria: string; topics: ReadonlySet<string>; pending: boolean; turnOff: (topicKey: string, name: string) => void };
+export const AutoTopicOffContext = createContext<AutoTopicOff | null>(null);
+
+function TopicOffLink({ chips }: { chips: readonly EvidenceChip[] }) {
+  const off = useContext(AutoTopicOffContext);
+  const topic = off ? chips.find((chip) => chip.kind === "kb" && off.topics.has(chip.topicKey)) : undefined;
+  if (!off || !topic) return null;
+  return (
+    <span>
+      <button type="button" className="gm-link" aria-label={off.aria.replace("{topic}", topic.name)} disabled={off.pending} onClick={() => off.turnOff(topic.topicKey, topic.name)}>
+        {off.label}
+      </button>
+    </span>
+  );
+}
+
 /**
  * 말풍선 아래 회색 출처 글(결정 2) — 「·」 구분은 부모 `.gm-sep-list` 가 그린다.
  * 근거 칩은 이 줄에 넣지 않는다 — 바로 아래 자기 줄(`SourceChipsRow`)이라 좁은 폰 · 긴 일본어에서도 줄 끝이 잘리지 않는다.
@@ -333,7 +350,12 @@ export function SourceFoot({ line, copy, autoLabel }: { line: SourceLine; copy: 
     case "auto":
       return <span>{autoLabel}</span>;
     case "ai_auto":
-      return <span>{copy.srcAiAuto}</span>;
+      return (
+        <>
+          <span>{copy.srcAiAuto}</span>
+          <TopicOffLink chips={line.chips} />
+        </>
+      );
     case "ai_draft":
       return (
         <>

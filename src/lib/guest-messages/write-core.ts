@@ -713,6 +713,30 @@ function validOutboxId(value: unknown): value is string {
 }
 
 /**
+ * 보내지 못한 AI 답을 다시 보낼 때 — 답 줄을 결과 기다림으로 되돌리고(다음 발송 결과를 이어받게), 글에 든 안내 문구의 시각도 되살린다
+ * (다음 AI 답에 문구가 또 붙지 않게). 실패해도 다시 보내기는 그대로 간다.
+ */
+async function reopenAiReply(supabase: ReturnType<typeof db>, organizationId: string, outboxId: string): Promise<void> {
+  const reopened = await supabase
+    .from("ai_auto_replies")
+    .update({ status: "queued" })
+    .eq("organization_id", organizationId)
+    .eq("outbox_id", outboxId)
+    .eq("status", "failed")
+    .select("conversation_id, disclosed_at");
+  if (reopened.error) return logFailure("retry ai reply", reopened.error);
+  const reply = reopened.data?.[0];
+  if (!reply?.disclosed_at) return;
+  const disclosed = await supabase
+    .from("guest_conversations")
+    .update({ ai_disclosed_at: reply.disclosed_at })
+    .eq("organization_id", organizationId)
+    .eq("id", reply.conversation_id)
+    .is("ai_disclosed_at", null);
+  if (disclosed.error) logFailure("retry ai disclosure", disclosed.error);
+}
+
+/**
  * 다시 보내기 — 보내지 못한 줄(직접 예약 · 채널 모름 제외)과 「나갔는지 모름」 줄. 모름은 손님에게 두 번 갈 수 있어서
  * 화면이 먼저 확인을 받고 `confirmUncertain: true` 로 부른다.
  */
@@ -724,13 +748,14 @@ export async function retryGuestOutboxCore(auth: GuestReadAuth, outboxId: string
   try {
     const found = await supabase
       .from("guest_message_outbox")
-      .select("id, status, error_code, conversation_id")
+      .select("id, kind, status, error_code, conversation_id")
       .eq("organization_id", auth.organizationId)
       .eq("id", outboxId)
       .maybeSingle();
     if (found.error) throw new Error(`query failed: ${found.error.code ?? "unknown"}`);
     const row = found.data as {
       id: string;
+      kind: string;
       status: "failed" | "uncertain" | "queued" | "sending" | "sent" | "cancelled";
       error_code: string | null;
       conversation_id: string | null;
@@ -738,6 +763,7 @@ export async function retryGuestOutboxCore(auth: GuestReadAuth, outboxId: string
     if (!row) return { ok: false, errorKey: "not_found" };
     if (!isRetryableOutbox(row.status, row.error_code)) return { ok: false, errorKey: "stale" };
     if (row.status === "uncertain" && options.confirmUncertain !== true) return { ok: false, errorKey: "invalid" };
+    const wasAi = row.kind === "ai";
     const updated = await supabase
       .from("guest_message_outbox")
       .update({
@@ -745,6 +771,8 @@ export async function retryGuestOutboxCore(auth: GuestReadAuth, outboxId: string
         next_try_at: new Date().toISOString(),
         error_code: null,
         attempts: 0,
+        // AI 답을 사람이 다시 보내면 직원 발송이다 — `ai` 로 두면 보내기 직전 재확인(1시간 · 멈춤)이 줄과 메시지를 조용히 지운다.
+        ...(wasAi ? { kind: "reply" } : {}),
       })
       .eq("organization_id", auth.organizationId)
       .eq("id", outboxId)
@@ -752,6 +780,7 @@ export async function retryGuestOutboxCore(auth: GuestReadAuth, outboxId: string
       .select("id");
     if (updated.error) throw new Error(`query failed: ${updated.error.code ?? "unknown"}`);
     if ((updated.data ?? []).length === 0) return { ok: false, errorKey: "stale" };
+    if (wasAi) await reopenAiReply(supabase, auth.organizationId, outboxId);
     kickOutbox(auth.organizationId);
     if (row.conversation_id) {
       await logConversationActivity(auth, "guest_message.outbox_retry", row.conversation_id, null, {

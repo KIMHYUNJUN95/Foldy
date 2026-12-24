@@ -44,7 +44,17 @@ import {
   type GmCopy,
 } from "@/components/guest-messages/gm-format";
 import { useThread } from "@/components/guest-messages/use-thread";
-import { AiStatusLine, AiToggle, EvidenceView, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
+import { AiStatusLine, AiToggle, AutoTopicOffContext, EvidenceView, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
+import {
+  AutoReplyBubble,
+  AutoReplyEditor,
+  AutoReplyLine,
+  AutoReplyStatus,
+  useAutoReplyRows,
+  useAutoReplyThread,
+  useComposerCopy,
+} from "@/components/guest-messages/auto-reply-thread";
+import type { AutoReplyThreadCopy } from "@/lib/ai-auto-reply-i18n";
 import { useInboxLive } from "@/components/guest-messages/use-inbox-live";
 import { statusIncludesDone } from "@/lib/guest-messages/inbox-paging";
 import { useInboxSearchContext } from "@/components/guest-messages/inbox-search-provider";
@@ -80,6 +90,9 @@ import type { AssistSimilar } from "@/lib/guest-messages/ai-assist-types";
 
 type Shared = Dictionary["admin"]["shared"];
 
+const NO_MESSAGES: InboxThread["messages"] = [];
+const NO_ROWS: InboxListData["rows"] = [];
+
 export function MessagesConsole({
   organizationId,
   copy,
@@ -99,6 +112,8 @@ export function MessagesConsole({
   taskKinds = [],
   taskCategoryCopy,
   handoffCopy = null,
+  autoCopy,
+  autoStarted,
 }: {
   /** 실시간 구독 필터(조직) — 권한 · 조직 판정은 서버 액션이 다시 한다. */
   organizationId: string;
@@ -124,6 +139,10 @@ export function MessagesConsole({
   taskCategoryCopy: TaskCategoryCopy;
   /** 「넘긴 일」 문구 — 있으면 답장이 넘긴 일을 같이 닫을 때 되돌리기 토스트(51a §9). 답할 권한이 없으면 null. */
   handoffCopy?: InboxAutoCloseCopy | null;
+  /** AI 대기 답 문구(`aiAutoReplyDictionary[locale].thread`). */
+  autoCopy: AutoReplyThreadCopy;
+  /** 이 회사가 자동 응답을 시작했나 — 아니면 대기 답을 묻지 않는다. */
+  autoStarted: boolean;
 }) {
   const router = useRouter();
   const now = useNow();
@@ -260,6 +279,20 @@ export function MessagesConsole({
     follow.follow();
     afterChange();
   };
+  const auto = useAutoReplyThread({
+    organizationId,
+    started: autoStarted,
+    paused: ai.view?.paused === true,
+    conversationId: thread?.conversation.id ?? null,
+    messages: thread?.messages ?? NO_MESSAGES,
+    copy: autoCopy,
+    canReply,
+    canManage,
+    notify: (message, action) => (action ? showActionToast(message, action) : showToast(message)),
+    onChanged: afterSend,
+  });
+  const composerCopy = useComposerCopy(copy, autoCopy, auto.reply !== null);
+  const listed = useAutoReplyRows(found ? found.map((each) => each.row) : (list?.rows ?? NO_ROWS), copy, autoCopy, autoStarted, auto.reply?.id);
   const sendWithHandoff = useInboxAutoCloseSend(
     handoffCopy,
     (message, action) => (action ? showActionToast(message, action) : showToast(message)),
@@ -401,7 +434,7 @@ export function MessagesConsole({
                           aria-current={row.id === selected ? "true" : undefined}
                           onClick={() => choose(row.id)}
                         >
-                          <ConversationRowBody row={row} copy={copy} locale={locale} now={now} withDates match={match} />
+                          <ConversationRowBody {...listed(row)} locale={locale} now={now} withDates match={match} />
                         </button>
                       </div>
                     </div>
@@ -428,7 +461,7 @@ export function MessagesConsole({
                     aria-current={row.id === selected ? "true" : undefined}
                     onClick={() => choose(row.id)}
                   >
-                    <ConversationRowBody row={row} copy={copy} locale={locale} now={now} withDates />
+                    <ConversationRowBody {...listed(row)} locale={locale} now={now} withDates />
                   </button>
                 </div>
               </div>
@@ -529,44 +562,60 @@ export function MessagesConsole({
               </div>
             </div>
             <div className="gm-tbody">
-              <ThreadMessages
-                thread={thread}
-                copy={copy}
-                locale={locale}
-                canReply={canReply}
-                translateAll={viewLang !== null}
-                viewLang={viewLang}
-                notify={(message) => showToast(message)}
-                onChanged={afterChange}
-                surface="admin"
-                selectable={taskKind !== null}
-                pickedIds={picked}
-                onTogglePick={togglePick}
-                endRef={follow.endRef}
-                provenance={ai.provenance}
+              <AutoTopicOffContext.Provider value={auto.topicOff}>
+                <ThreadMessages
+                  thread={thread}
+                  copy={copy}
+                  locale={locale}
+                  canReply={canReply}
+                  translateAll={viewLang !== null}
+                  viewLang={viewLang}
+                  notify={(message) => showToast(message)}
+                  onChanged={afterChange}
+                  surface="admin"
+                  selectable={taskKind !== null}
+                  pickedIds={picked}
+                  onTogglePick={togglePick}
+                  endRef={follow.endRef}
+                  provenance={ai.provenance}
+                  onOpenEvidence={(open) => setEvidence({ ...open, conversationId: thread.conversation.id })}
+                />
+              </AutoTopicOffContext.Provider>
+              <AutoReplyBubble
+                auto={auto}
+                copy={autoCopy}
+                aiCopy={copy.aiState}
                 onOpenEvidence={(open) => setEvidence({ ...open, conversationId: thread.conversation.id })}
               />
             </div>
             <div className="gm-tfoot">
               <NewMessagesPill count={follow.unseen} copy={copy} onJump={follow.jump} />
-              <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/admin/handoffs?handoff=${id}`} />
-              <Composer
-                key={thread.conversation.id}
-                organizationId={organizationId}
-                thread={thread}
-                copy={copy}
-                clockCopy={clockCopy}
-                locale={locale}
-                canReply={canReply}
-                variant="pc"
-                notify={(message) => showToast(message)}
-                onSent={afterSend}
-                sendReply={sendWithHandoff}
-                canManageReplies={canManage}
-                onEditBuilding={setEditBuilding}
-                insertsRefreshKey={insertsRefreshKey}
-                onAssistSimilar={(list) => setAssistSimilar({ id: thread.conversation.id, list })}
-              />
+              {auto.reply ? (
+                <AutoReplyLine auto={auto} copy={autoCopy} />
+              ) : (
+                <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/admin/handoffs?handoff=${id}`} />
+              )}
+              <AutoReplyStatus auto={auto} copy={autoCopy} />
+              <AutoReplyEditor auto={auto} copy={autoCopy} />
+              <div hidden={auto.editing !== null}>
+                <Composer
+                  key={`${thread.conversation.id}:${auto.composerEpoch}`}
+                  organizationId={organizationId}
+                  thread={thread}
+                  copy={composerCopy}
+                  clockCopy={clockCopy}
+                  locale={locale}
+                  canReply={canReply}
+                  variant="pc"
+                  notify={(message) => showToast(message)}
+                  onSent={afterSend}
+                  sendReply={sendWithHandoff}
+                  canManageReplies={canManage}
+                  onEditBuilding={setEditBuilding}
+                  insertsRefreshKey={insertsRefreshKey}
+                  onAssistSimilar={(list) => setAssistSimilar({ id: thread.conversation.id, list })}
+                />
+              </div>
             </div>
           </>
         )}

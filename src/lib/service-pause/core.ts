@@ -147,6 +147,7 @@ const EXEMPT_EXACT = new Set<string>([
   "/api/beds24/tick",
   "/api/cron/webhooks",
   "/api/cron/yura-cleanup",
+  "/api/guest-messages/ai",
   "/api/guest-messages/auto",
   "/api/guest-messages/media-backfill",
   "/api/guest-messages/outbox",

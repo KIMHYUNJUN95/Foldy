@@ -29,7 +29,7 @@ const STATE: AiSettingsViewState = {
 };
 const LOCALES = ["ko", "ja", "en"] as const;
 const LOCALE_TAG = { ko: "ko-KR", ja: "ja-JP", en: "en-US" } as const;
-const ZERO: AiUsageCounts = { drafts: 0, kbCandidates: 0, testChats: 0, yuraChats: 0, yuraMemories: 0 };
+const ZERO: AiUsageCounts = { drafts: 0, kbCandidates: 0, testChats: 0, autoReplies: 0, yuraChats: 0, yuraMemories: 0 };
 
 type Yura = { memoryEnabled: boolean; canManage: boolean } | null;
 

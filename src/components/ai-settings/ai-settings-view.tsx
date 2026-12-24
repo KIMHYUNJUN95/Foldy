@@ -628,6 +628,7 @@ function Usage({
     counts.drafts +
       counts.kbCandidates +
       counts.testChats +
+      counts.autoReplies +
       counts.yuraChats +
       counts.yuraMemories ===
       0 &&
@@ -679,6 +680,12 @@ function Usage({
                 <dt>{s.rowTest}</dt>
                 <dd className="num">
                   {s.count.replace("{n}", num.format(counts.testChats))}
+                </dd>
+              </div>
+              <div>
+                <dt>{s.rowAuto}</dt>
+                <dd className="num">
+                  {s.count.replace("{n}", num.format(counts.autoReplies))}
                 </dd>
               </div>
               <div>

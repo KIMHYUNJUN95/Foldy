@@ -61,21 +61,15 @@ function parseSnapshot(value: unknown): Snapshot {
   return out;
 }
 
-export async function loadMessageProvenance(
-  service: Service,
-  input: { organizationId: string; messageIds: readonly string[]; locale: string },
-): Promise<Map<string, MessageProvenance>> {
-  const out = new Map<string, MessageProvenance>();
-  const ids = [...new Set(input.messageIds)];
-  if (ids.length === 0) return out;
-  const { data: messages, error } = await service
-    .from("guest_messages")
-    .select("id, origin, ai_run_id")
-    .eq("organization_id", input.organizationId)
-    .in("id", ids);
-  if (error) throw new Error(`provenance messages read failed: ${error.code ?? "unknown"}`);
+type RunProvenance = { decision: MessageProvenance["decision"]; conflict: boolean; evidence: EvidenceChip[] };
 
-  const runIds = [...new Set((messages ?? []).map((row) => row.ai_run_id).filter((id): id is string => Boolean(id)))];
+/** run → 근거 칩. 보낸 메시지(출처 줄)와 아직 보내지 않은 AI 답(대기 답)이 같이 쓴다. 이 회사 run 만. */
+export async function loadRunProvenance(
+  service: Service,
+  input: { organizationId: string; runIds: readonly string[]; locale: string },
+): Promise<Map<string, RunProvenance>> {
+  const out = new Map<string, RunProvenance>();
+  const runIds = [...new Set(input.runIds)];
   const runs = new Map<string, { decision: string | null; snapshot: Snapshot; conflict: boolean }>();
   if (runIds.length > 0) {
     const { data, error: runError } = await service
@@ -120,16 +114,12 @@ export async function loadMessageProvenance(
     for (const row of data ?? []) sourceTitles.set(row.id, row.title);
   }
 
-  for (const row of messages ?? []) {
-    const run = row.ai_run_id ? runs.get(row.ai_run_id) : undefined;
-    const decision = run?.decision === "draft" || run?.decision === "auto" || run?.decision === "handoff" ? run.decision : null;
-    out.set(row.id, {
-      messageId: row.id,
-      source: sourceLabelOf(row.origin),
-      runId: run ? row.ai_run_id : null,
-      decision,
+  for (const [id, run] of runs) {
+    out.set(id, {
+      decision: run.decision === "draft" || run.decision === "auto" || run.decision === "handoff" ? run.decision : null,
+      conflict: run.conflict,
       evidence: [
-        ...(run?.snapshot.kb ?? []).map((item): EvidenceChip => ({
+        ...run.snapshot.kb.map((item): EvidenceChip => ({
           ...item,
           kind: "kb",
           sourceId: null,
@@ -137,7 +127,7 @@ export async function loadMessageProvenance(
           name: names.get(item.topicKey) ?? item.topicKey,
           deleted: !alive.has(item.id),
         })),
-        ...(run?.snapshot.references ?? []).map((ref): EvidenceChip => ({
+        ...run.snapshot.references.map((ref): EvidenceChip => ({
           kind: "reference",
           id: ref.id,
           name: sourceTitles.get(ref.sourceId) ?? ref.title,
@@ -150,6 +140,38 @@ export async function loadMessageProvenance(
           deleted: !sourceTitles.has(ref.sourceId),
         })),
       ],
+    });
+  }
+  return out;
+}
+
+export async function loadMessageProvenance(
+  service: Service,
+  input: { organizationId: string; messageIds: readonly string[]; locale: string },
+): Promise<Map<string, MessageProvenance>> {
+  const out = new Map<string, MessageProvenance>();
+  const ids = [...new Set(input.messageIds)];
+  if (ids.length === 0) return out;
+  const { data: messages, error } = await service
+    .from("guest_messages")
+    .select("id, origin, ai_run_id")
+    .eq("organization_id", input.organizationId)
+    .in("id", ids);
+  if (error) throw new Error(`provenance messages read failed: ${error.code ?? "unknown"}`);
+
+  const runs = await loadRunProvenance(service, {
+    organizationId: input.organizationId,
+    runIds: (messages ?? []).map((row) => row.ai_run_id).filter((id): id is string => Boolean(id)),
+    locale: input.locale,
+  });
+  for (const row of messages ?? []) {
+    const run = row.ai_run_id ? runs.get(row.ai_run_id) : undefined;
+    out.set(row.id, {
+      messageId: row.id,
+      source: sourceLabelOf(row.origin),
+      runId: run ? row.ai_run_id : null,
+      decision: run?.decision ?? null,
+      evidence: run?.evidence ?? [],
       referenceConflict: run?.conflict ?? false,
     });
   }

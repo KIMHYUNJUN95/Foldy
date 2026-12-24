@@ -35,6 +35,7 @@ import {
 import { BEDS24_SEND_TIMEOUT_MS } from "@/lib/guest-messages/beds24-adapter";
 import type { Json } from "@/types/database";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
+import { autoSendEnvOn } from "@/lib/ai/auto-reply-model";
 
 type Client = SupabaseClient<Database>;
 
@@ -102,6 +103,8 @@ export async function runGuestOutbox(
     adapter?: Pick<GuestMessageChannelAdapter, "send">;
     /** 새 묶음을 시작하지 않는 시각(ms, `Date.now()` 기준). 라우트는 함수 시작부터 잰 `outboxDeadlineFrom()` 을 넘긴다. */
     deadlineMs?: number;
+    /** AI 자동 응답 줄(kind ai)을 보내도 되나 — 기본은 플랫폼 스위치(`GUEST_AI_AUTO_SEND_ENABLED=1`). 꺼져 있으면 잡은 줄을 버린다. */
+    aiAutoEnabled?: boolean;
   } = {},
 ): Promise<RunGuestOutboxResult> {
   if (!(deps.enabled ?? (await isGuestMessageSendEnabledForOrg(supabase, organizationId)))) return { ran: false, reason: "disabled" };
@@ -128,11 +131,17 @@ export async function runGuestOutbox(
   const dueReplies = await readDue("reply", slots);
   if (dueReplies.error) throw new Error(`outbox due read failed: ${dueReplies.error.message}`);
   const dueIds = ((dueReplies.data ?? []) as Array<{ id: string }>).map((row) => row.id).slice(0, slots);
-  // kind 'ai' 줄은 아직 읽지 않는다 — 묶음 짜기(outbox.ts) · 순서 조건 · 보내기는 묶음 D(docs/engineering/04 「outbox kind = 'ai'」).
   if (dueIds.length < slots) {
     const dueAuto = await readDue("auto", slots - dueIds.length);
     if (dueAuto.error) throw new Error(`outbox due read failed: ${dueAuto.error.message}`);
     dueIds.push(...((dueAuto.data ?? []) as Array<{ id: string }>).map((row) => row.id).slice(0, slots - dueIds.length));
+  }
+  // AI 자동 응답(kind 'ai', 51d §5)은 직원 답장 · 자동 안내 다음 — 남은 자리만 쓴다. 못 읽으면 이번 바퀴에서는 빼고 간다
+  // (AI 줄 때문에 직원 답장이 멈추지 않게).
+  if (dueIds.length < slots) {
+    const dueAi = await readDue("ai", slots - dueIds.length);
+    if (dueAi.error) console.error("[guest-messages/outbox] ai due read failed", dueAi.error.code ?? "unknown");
+    else dueIds.push(...((dueAi.data ?? []) as Array<{ id: string }>).map((row) => row.id).slice(0, slots - dueIds.length));
   }
   if (dueIds.length === 0) return { ran: false, reason: "empty" };
 
@@ -150,9 +159,15 @@ export async function runGuestOutbox(
 
   // 자동 안내는 보내기 직전에 한 번 더 — 보낼 시각에서 6시간이 지났거나(크레딧 선 · 429 로 밀림) 예약이 취소됐으면 보내지 않는다.
   const dropped = await dropStaleAutoRows(supabase, organizationId, claimedRows.filter((row) => row.kind === "auto"), now);
+  // AI 자동 응답도 보내기 직전에 한 번 더(DB 함수 하나가 대화 줄을 잠그고 본다) — 스위치 · 멈춤 · 1시간 밀림 · 그사이 직원 답 · 새 고객 글.
+  const aiRows = claimedRows.filter((row) => row.kind === "ai");
+  for (const id of await dropStaleAiRows(supabase, organizationId, aiRows, now, deps.aiAutoEnabled ?? autoSendEnvOn())) dropped.add(id);
   const rows = claimedRows.filter((row) => !dropped.has(row.id));
   const claimedIds = new Set(rows.map((row) => row.id));
-  if (rows.length === 0) return { ran: true, sent: 0, failed: 0, uncertain: 0, requeued: 0, stoppedReason: null };
+  if (rows.length === 0) {
+    if (aiRows.length > 0) await syncAiReplyResults(supabase, organizationId, now);
+    return { ran: true, sent: 0, failed: 0, uncertain: 0, requeued: 0, stoppedReason: null };
+  }
 
   const conversationIds = [...new Set(rows.map((row) => row.conversation_id))];
   const conversations = await supabase
@@ -367,11 +382,14 @@ export async function runGuestOutbox(
     await markUncertain(supabase, organizationId, [...sending], "runner_error");
     await requeue(supabase, organizationId, [...claimedIds].filter((id) => !handled.has(id) && !sending.has(id)));
     if (autoResults.length > 0) await syncAutoRuns(supabase, organizationId, autoResults);
+    if (aiRows.length > 0) await syncAiReplyResults(supabase, organizationId, now).catch(() => undefined);
     throw error;
   }
 
   // 자동 안내 실행 줄의 결과(5단계) — 보냄 · 못 보냄만 옮긴다(모름은 queued 그대로, 화면이 큐 상태를 같이 본다).
   if (autoResults.length > 0) await syncAutoRuns(supabase, organizationId, autoResults);
+  // AI 자동 응답 줄(ai_auto_replies)을 큐 결과에 맞춘다 — 이번에 AI 줄을 잡았을 때만.
+  if (aiRows.length > 0) await syncAiReplyResults(supabase, organizationId, now);
 
   const leftover = [...claimedIds].filter((id) => !handled.has(id));
   if (leftover.length > 0) {
@@ -487,6 +505,126 @@ async function dropStaleAutoRows(supabase: Client, organizationId: string, rows:
     console.warn("[guest-messages/outbox] hold:unverified_reservation", { count: hold.length });
   }
   return dropped;
+}
+
+/** 큐에 들어간 뒤 이 시간이 지난 AI 답은 보내지 않는다(51d §5-2 — 늦은 답은 직원이 본다). */
+export const AI_REPLY_MAX_QUEUE_AGE_SEC = 3_600;
+
+/**
+ * 잡은 AI 자동 응답 줄 가운데 보내면 안 되는 것 — DB 함수 `ai_auto_reply_drop_stale` 가 큐 줄 `cancelled`(`ai_<이유>`) ·
+ * 대기 메시지 줄 지움 · 답 줄 `skipped` · 안내 문구 시각 되돌리기를 한 번에 한다. 확인을 못 하면 **보내지 않는다** —
+ * 잡은 AI 줄을 모두 queued 로 되돌리고 이번 바퀴에서 뺀다(자동 안내와 달리 닫힌 쪽: 스위치 · 멈춤을 못 봤는데 보내면 안 된다).
+ */
+async function dropStaleAiRows(supabase: Client, organizationId: string, rows: readonly DueRow[], now: Date, aiAutoEnabled: boolean): Promise<Set<string>> {
+  const dropped = new Set<string>();
+  if (rows.length === 0) return dropped;
+  const ids = rows.map((row) => row.id);
+  const checked = await supabase.rpc("ai_auto_reply_drop_stale", {
+    p_organization_id: organizationId,
+    p_outbox_ids: ids,
+    p_now: now.toISOString(),
+    p_auto_enabled: aiAutoEnabled,
+    p_max_age_seconds: AI_REPLY_MAX_QUEUE_AGE_SEC,
+  });
+  if (checked.error || !Array.isArray(checked.data)) {
+    console.error("[guest-messages/outbox] ai recheck failed — not sending", checked.error?.code ?? "unknown");
+    await requeue(supabase, organizationId, ids);
+    return new Set(ids);
+  }
+  for (const id of checked.data as unknown[]) if (typeof id === "string") dropped.add(id);
+  if (dropped.size > 0) console.warn("[guest-messages/outbox] drop:ai", { count: dropped.size });
+  return dropped;
+}
+
+const AI_SYNC_LIMIT = 200;
+
+/**
+ * AI 자동 응답 줄(`ai_auto_replies`)을 발송 큐 결과에 맞춘다 — queued · uncertain 줄만 본다(51d §5).
+ * 보냄 → `sent` + 표본(verdict 없음 — 비교할 직원 답이 없어 「다시 물음」만 센다) · 못 보냄 → `failed` + 붙였던 안내 문구 시각 되돌리기 ·
+ * 모름 → `uncertain`(다시 보내지 않는다. 되돌아온 글로 큐 줄이 sent 가 되면 다음에 sent 로) · 취소 → `skipped`.
+ * 실패는 로그만(발송 결과는 큐 줄에 있다 — 다음 바퀴가 다시 맞춘다). 돌려주는 값 = 바꾼 줄 수.
+ */
+export async function syncAiReplyResults(supabase: Client, organizationId: string, now: Date): Promise<number> {
+  const pending = await supabase
+    .from("ai_auto_replies")
+    .select("id, status, outbox_id, conversation_id, disclosed_at")
+    .eq("organization_id", organizationId)
+    .in("status", ["queued", "uncertain"])
+    .not("outbox_id", "is", null)
+    // queued 먼저 — 결과를 모르는 줄(uncertain)이 쌓여도 새 줄이 밀리지 않게.
+    .order("status", { ascending: true })
+    .order("updated_at", { ascending: true })
+    .limit(AI_SYNC_LIMIT);
+  if (pending.error) {
+    console.error("[guest-messages/outbox] ai reply read failed", pending.error.code ?? "unknown");
+    return 0;
+  }
+  const replies = (pending.data ?? []).filter((row): row is typeof row & { outbox_id: string } => !!row.outbox_id);
+  if (replies.length === 0) return 0;
+  const outbox = await supabase
+    .from("guest_message_outbox")
+    .select("id, status")
+    .eq("organization_id", organizationId)
+    .in("id", replies.map((row) => row.outbox_id));
+  if (outbox.error) {
+    console.error("[guest-messages/outbox] ai outbox read failed", outbox.error.code ?? "unknown");
+    return 0;
+  }
+  const statusOf = new Map((outbox.data ?? []).map((row) => [row.id, row.status as string]));
+  const NEXT: Record<string, "sent" | "failed" | "uncertain" | "skipped"> = { sent: "sent", failed: "failed", uncertain: "uncertain", cancelled: "skipped" };
+  let changed = 0;
+  const logs: Array<{ id: string; status: "sent" | "failed" }> = [];
+  for (const reply of replies) {
+    const next = NEXT[statusOf.get(reply.outbox_id) ?? ""];
+    if (!next || next === reply.status) continue;
+    // 이긴 쪽만 뒤처리 — 두 바퀴가 같이 돌아도 표본 · 기록이 두 번 남지 않는다.
+    const saved = await supabase
+      .from("ai_auto_replies")
+      .update({ status: next })
+      .eq("organization_id", organizationId)
+      .eq("id", reply.id)
+      .eq("status", reply.status)
+      .select("id");
+    if (saved.error) {
+      console.error("[guest-messages/outbox] ai reply sync failed", saved.error.code ?? "unknown");
+      continue;
+    }
+    if ((saved.data ?? []).length === 0) continue;
+    changed += 1;
+    if (next === "sent") {
+      const sample = await supabase.rpc("ai_auto_reply_record_sample", { p_organization_id: organizationId, p_reply_id: reply.id, p_verdict: null as unknown as string, p_now: now.toISOString() });
+      if (sample.error) console.error("[guest-messages/outbox] ai sample failed", sample.error.code ?? "unknown");
+      logs.push({ id: reply.id, status: "sent" });
+    } else if (next === "failed") {
+      // 안내 문구가 실제로는 나가지 않았다 — 다음 답에 다시 붙도록 시각을 되돌린다(그 답이 적은 시각일 때만).
+      if (reply.disclosed_at) {
+        const undone = await supabase
+          .from("guest_conversations")
+          .update({ ai_disclosed_at: null })
+          .eq("organization_id", organizationId)
+          .eq("id", reply.conversation_id)
+          .eq("ai_disclosed_at", reply.disclosed_at);
+        if (undone.error) console.error("[guest-messages/outbox] ai disclosure undo failed", undone.error.code ?? "unknown");
+      }
+      logs.push({ id: reply.id, status: "failed" });
+    }
+  }
+  // 활동 로그(docs/product/57) — AI 가 보낸 답 한 통 = 한 줄(시스템). 「모름」은 결과가 정해질 때까지 남기지 않는다. 글 · 주제는 넣지 않는다.
+  if (logs.length > 0) {
+    await logSystemActivities(
+      logs.map((row) => ({
+        organizationId,
+        source: "cron" as const,
+        feature: "guest_messages" as const,
+        action: "guest_ai.auto_sent",
+        targetType: "ai_auto_reply",
+        targetId: row.id,
+        result: row.status === "sent" ? ("succeeded" as const) : ("failed" as const),
+        errorCode: row.status === "sent" ? null : "send_failed",
+      })),
+    );
+  }
+  return changed;
 }
 
 /** 확인 못 한 예약의 자동 안내를 붙잡아 둘 때 다음 시도까지(Beds24 값으로 다시 쓰이길 기다림). */

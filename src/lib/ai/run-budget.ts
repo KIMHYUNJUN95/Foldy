@@ -18,7 +18,7 @@ export type RunReservation = { ok: true; runId: string } | { ok: false; reason: 
 
 export async function reserveAiRun(
   service: Service,
-  input: { organizationId: string; kind: "kb_extract" | "test_chat"; reserveMicroUsd: number; now: Date },
+  input: { organizationId: string; kind: "kb_extract" | "test_chat" | "auto_send"; reserveMicroUsd: number; now: Date },
 ): Promise<RunReservation> {
   try {
     const caps = await guestAiCapsFor(service, input.organizationId);

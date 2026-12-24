@@ -1,0 +1,646 @@
+/**
+ * AI 자동 응답 한 바퀴(묶음 G-2, 51d §5) — 가짜 모델 · 가짜 DB 로 전체 흐름.
+ * DB 함수(찾기 · 잡기 · 큐 넣기 · 표본)는 여기서 같은 규칙을 흉내 낸다. 실제 함수는 `scripts/dev/ai-auto-reply-run-role-sim.sql` 이 본다.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
+
+vi.mock("server-only", () => ({}));
+const { openOrMergeHandoff, logSystemActivities } = vi.hoisted(() => ({ openOrMergeHandoff: vi.fn(), logSystemActivities: vi.fn() }));
+vi.mock("@/lib/ai-handoffs/server", () => ({ openOrMergeHandoff }));
+vi.mock("@/lib/activity-log", () => ({ logSystemActivities, logActivityAfterResponse: vi.fn() }));
+vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: async (texts: readonly unknown[]) => texts.map(() => [0.1, 0.2]) }));
+
+import { runAutoReplies } from "@/lib/ai/auto-reply-run";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
+
+const ORG = "11111111-1111-4111-8111-111111111111";
+const ORG_B = "22222222-2222-4222-8222-222222222222";
+const BLD = "b0000000-0000-4000-8000-000000000001";
+const CONV = "ac0c0000-0000-4000-8000-00000000000a";
+const CONV_B = "ac0c0000-0000-4000-8000-00000000000b";
+const TOPIC = "parking";
+const T0 = Date.parse("2026-12-15T03:00:00Z");
+const iso = (ms: number) => new Date(ms).toISOString();
+
+type Row = Record<string, unknown>;
+let service: ReturnType<typeof createFakeSupabase>;
+let nowMs = T0;
+let seq = 0;
+let capLeft = 1_000_000;
+let draft: ReturnType<typeof vi.fn>;
+let classify: ReturnType<typeof vi.fn>;
+let compare: ReturnType<typeof vi.fn>;
+let samples: Row[];
+
+const settingsRow = (org: string, extra: Row = {}): Row => ({
+  organization_id: org, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 3, access_info_days_before: 1, reference_auto_send: false,
+  schedule: {}, auto_started_at: "2026-12-01T00:00:00.000Z", auto_paused_at: null, auto_quality_checked_at: iso(T0), auto_wait_minutes: 0, auto_channels: ["airbnb", "booking"],
+  auto_stages: ["inquiry", "before_checkin", "staying", "after_checkout"], auto_handoff_words: [], auto_min_samples: 30, auto_min_match_pct: 85, auto_max_reask_pct: 10, disclosure_text: {}, ...extra,
+});
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) => AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })));
+const conversation = (id: string, org: string, extra: Row = {}): Row => ({
+  id, organization_id: org, channel: "airbnb", check_in_date: "2026-12-20", check_out_date: "2026-12-23", ai_paused_until: null, last_guest_at: null,
+  property_id: org === ORG ? "prop-1" : null, room_id: null, reservation_id: org === ORG ? "res-1" : null, guest_name: null, guest_language: "en", room_label: null, property_name: null, ai_disclosed_at: null, ...extra,
+});
+
+const isHuman = (row: Row) => row.direction === "host" && (row.origin === null || row.origin === "staff" || row.origin === "ai_draft");
+const t = (value: unknown) => Date.parse(String(value));
+
+function addMessage(direction: "guest" | "host", body: string, atMs: number, extra: Row = {}) {
+  seq += 1;
+  const row = { id: `00000000-0000-4000-8000-${String(seq).padStart(12, "0")}`, organization_id: ORG, conversation_id: CONV, direction, body, sent_at: iso(atMs), origin: direction === "host" ? "staff" : null, ...extra };
+  service.tables.guest_messages.push(row);
+  return row;
+}
+const replies = (org = ORG) => service.tables.ai_auto_replies.filter((row) => row.organization_id === org);
+const outbox = () => service.tables.guest_message_outbox;
+const settings = () => service.tables.ai_org_settings.find((row) => row.organization_id === ORG)!;
+const run = (org = ORG, extra: { deadlineMs?: number } = {}) => runAutoReplies(service.client as never, org, { now: () => new Date(nowMs), classify: classify as never, draft: draft as never, compare: compare as never, ...extra });
+
+beforeEach(() => {
+  vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+  vi.stubEnv("GUEST_AI_FAKE", "");
+  vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
+  vi.stubEnv("GUEST_AI_AUTO_SEND_ENABLED", "1");
+  nowMs = T0;
+  seq = 0;
+  capLeft = 1_000_000;
+  samples = [];
+  openOrMergeHandoff.mockReset();
+  openOrMergeHandoff.mockResolvedValue({ id: "h1", created: true, count: 1, incidentKey: "k" });
+  logSystemActivities.mockReset();
+  service = createFakeSupabase(
+    {
+      organizations: [{ id: ORG, name: "A", timezone: "Asia/Tokyo", status: "active" }, { id: ORG_B, name: "B", timezone: "Asia/Tokyo", status: "active" }],
+      organization_settings: [{ organization_id: ORG, guest_ai_monthly_cap_micro_usd: 50_000_000, translation_monthly_char_cap: 0, recruit_ingest_enabled: false, guest_messages_send_enabled: true, beds24_webhook_capture_messages: false, checkin_kiosk_require_mrz: false, ai_business_description: null }],
+      buildings: [{ id: BLD, organization_id: ORG, name: "A" }],
+      properties: [{ id: "prop-1", organization_id: ORG, building_id: BLD }],
+      reservations: [{ id: "res-1", organization_id: ORG, status: "confirmed", raw_payload: { status: "confirmed" } }],
+      guest_conversations: [conversation(CONV, ORG), conversation(CONV_B, ORG_B)],
+      guest_messages: [],
+      guest_message_outbox: [],
+      ai_auto_replies: [],
+      ai_org_settings: [settingsRow(ORG), settingsRow(ORG_B, { auto_started_at: null })],
+      ai_auto_building_settings: [{ organization_id: ORG, building_id: BLD, enabled: true, excluded_topics: [], schedule: null, wait_minutes: null, channels: null, stages: null }],
+      ai_auto_policies: [{ organization_id: ORG, topic_key: TOPIC, building_id: null, channel: null, mode: "auto" }],
+      ai_consents: liveConsents(ORG, ORG_B),
+      knowledge_topics_custom: [],
+      knowledge_items: [{ id: "k-park", organization_id: ORG, topic_key: TOPIC, scope: "org", building_id: null, room_id: null, status: "approved", audience: "booked", body: "Coin parking next door." }],
+      knowledge_item_texts: [],
+      knowledge_candidates: [],
+      ai_import_jobs: [],
+      ai_runs: [],
+      ai_handoffs: [],
+      guest_reply_assist_events: [],
+      building_access_codes: [],
+    },
+    {
+      ai_kb_search: (args, tables) => ({
+        data: tables.knowledge_items
+          .filter((row) => row.organization_id === args.p_organization_id && row.status === "approved")
+          .map((row) => ({ item_id: row.id, scope: row.scope, topic_key: row.topic_key, audience: row.audience ?? "booked", building_id: null, room_id: null, valid_from: null, valid_until: null, status: "approved", lang: "en", body: row.body })),
+        error: null,
+      }),
+      ai_reference_search: () => ({ data: [], error: null }),
+      mask_access_codes: (args) => ({ data: args.p_texts as string[], error: null }),
+      reveal_access_codes: () => ({ data: [], error: null }),
+      guest_reply_assist_cost_since_org: () => ({ data: 0, error: null }),
+      guest_reply_assist_cost_since: () => ({ data: 0, error: null }),
+      ai_run_reserve: (args, tables) => {
+        if (Number(args.p_reserve_micro_usd) > capLeft) return { data: null, error: null };
+        const id = `run-${tables.ai_runs.length + 1}`;
+        tables.ai_runs.push({ id, organization_id: args.p_organization_id, kind: args.p_kind, cost_micro_usd: args.p_reserve_micro_usd });
+        return { data: id, error: null };
+      },
+      ai_auto_quality: (args) => ({ data: args.p_organization_id === ORG ? [{ topic_key: TOPIC, samples: 40, same_count: 38, reask_count: 1, answered: 40 }] : [], error: null }),
+      ai_auto_reply_find_new: (args, tables) => {
+        const org = args.p_organization_id;
+        const started = tables.ai_org_settings.find((row) => row.organization_id === org)?.auto_started_at;
+        if (!started) return { data: 0, error: null };
+        const quietBefore = t(args.p_now) - Number(args.p_quiet_seconds) * 1000;
+        let made = 0;
+        for (const conv of tables.guest_conversations.filter((row) => row.organization_id === org)) {
+          const all = tables.guest_messages.filter((row) => row.conversation_id === conv.id).sort((a, b) => t(a.sent_at) - t(b.sent_at));
+          const last = all.at(-1);
+          if (!last || last.direction !== "guest" || t(last.sent_at) < t(started) || t(last.sent_at) > quietBefore) continue;
+          if (tables.ai_auto_replies.some((row) => row.guest_message_id === last.id)) continue;
+          for (const old of tables.ai_auto_replies.filter((row) => row.conversation_id === conv.id && ["new", "waiting", "confirm", "handoff_wait"].includes(String(row.status)))) {
+            old.status = "skipped";
+            old.reason_codes = ["new_guest_message"];
+          }
+          tables.ai_auto_replies.push({
+            id: `a0000000-0000-4000-8000-${String(tables.ai_auto_replies.length + 1).padStart(12, "0")}`, organization_id: org, conversation_id: conv.id, guest_message_id: last.id, guest_sent_at: last.sent_at,
+            topic_key: null, building_id: null, channel: null, mode: null, status: "new", body: null, body_lang: null, send_at: null, ai_run_id: null, reason_codes: [], outbox_id: null, claimed_at: null,
+            attempts: 0, evidence_hash: null, compare_after: null, compare_attempts: 0, compared_at: null, disclosed_at: null, acted_by: null, acted_at: null, created_at: args.p_now, updated_at: args.p_now,
+          });
+          made += 1;
+        }
+        return { data: made, error: null };
+      },
+      ai_auto_reply_claim: (args, tables) => {
+        const out: Row[] = [];
+        for (const row of tables.ai_auto_replies.filter((each) => each.organization_id === args.p_organization_id)) {
+          const stuck = row.status === "picked" && t(row.claimed_at) <= t(args.p_now) - 600_000;
+          if (row.status !== "new" && !stuck) continue;
+          if (Number(row.attempts) >= 3) {
+            row.status = "gave_up";
+            continue;
+          }
+          if (out.length >= Number(args.p_limit)) break;
+          Object.assign(row, { status: "picked", claimed_at: args.p_now, attempts: Number(row.attempts) + 1 });
+          out.push({ ...row });
+        }
+        return { data: out, error: null };
+      },
+      ai_auto_reply_enqueue: (args, tables) => {
+        const one = (result: string, outbox_id: string | null = null) => ({ data: [{ result, outbox_id }], error: null });
+        const row = tables.ai_auto_replies.find((each) => each.id === args.p_reply_id && each.organization_id === args.p_organization_id);
+        if (!row) return one("not_found");
+        const auto = args.p_path === "auto";
+        if (!(auto ? ["waiting"] : ["waiting", "confirm"]).includes(String(row.status))) return one("already_done");
+        const org = tables.ai_org_settings.find((each) => each.organization_id === args.p_organization_id)!;
+        const conv = tables.guest_conversations.find((each) => each.id === row.conversation_id)!;
+        if (auto) {
+          if (!args.p_auto_enabled) return one("switch_off");
+          if (org.auto_paused_at) return one("auto_paused");
+          if (conv.ai_paused_until && t(conv.ai_paused_until) > t(args.p_now)) return one("conversation_paused");
+          if (!args.p_actor && t(row.send_at) > t(args.p_now)) return one("not_due");
+        }
+        const later = tables.guest_messages.filter((each) => each.conversation_id === row.conversation_id && t(each.sent_at) > t(row.guest_sent_at));
+        const superseded = later.some(isHuman) ? "staff_replied" : later.some((each) => each.direction === "guest") ? "new_guest_message" : null;
+        if (superseded) {
+          Object.assign(row, { status: "skipped", reason_codes: [superseded] });
+          return one(superseded);
+        }
+        const id = `0b000000-0000-4000-8000-${String(tables.guest_message_outbox.length + 1).padStart(12, "0")}`;
+        const first = auto && !conv.ai_disclosed_at && String(args.p_disclosure ?? "").trim();
+        const body = first ? `${String(args.p_disclosure).trim()}\n\n${args.p_body}` : String(args.p_body);
+        if (first) conv.ai_disclosed_at = args.p_now;
+        tables.guest_message_outbox.push({ id, organization_id: args.p_organization_id, conversation_id: row.conversation_id, kind: auto ? "ai" : "reply", status: "queued", body, updated_at: args.p_now });
+        tables.guest_messages.push({ id: `m-${id}`, organization_id: args.p_organization_id, conversation_id: row.conversation_id, direction: "host", origin: auto ? "ai_auto" : "ai_draft", body, sent_at: args.p_now, outbox_id: id });
+        Object.assign(row, { status: auto ? "queued" : "confirmed", outbox_id: id, disclosed_at: first ? args.p_now : null });
+        return one("ok", id);
+      },
+      ai_auto_reply_record_sample: (args, tables) => {
+        const row = tables.ai_auto_replies.find((each) => each.id === args.p_reply_id && each.organization_id === args.p_organization_id);
+        if (!row || row.compared_at) return { data: false, error: null };
+        row.compared_at = args.p_now;
+        samples.push({ reply: row.id, verdict: args.p_verdict });
+        return { data: true, error: null };
+      },
+      // 비교할 때가 된 줄만 — 직원이 답했거나 24시간이 지난 줄. 준 줄은 뒤로 미룬다(10분 · 20분 · 40분 …).
+      ai_auto_reply_compare_claim: (args, tables) => {
+        const now = t(args.p_now);
+        const due = tables.ai_auto_replies
+          .filter((row) => row.organization_id === args.p_organization_id && !row.compared_at && row.body && ["shadow", "confirm", "confirmed", "skipped", "cancelled", "failed", "handoff_wait", "handed_off"].includes(String(row.status)))
+          .filter((row) => !row.compare_after || t(row.compare_after) <= now)
+          .filter((row) => now - t(row.guest_sent_at) > 86_400_000 || tables.guest_messages.some((each) => each.conversation_id === row.conversation_id && isHuman(each) && t(each.sent_at) > t(row.guest_sent_at)))
+          .slice(0, Number(args.p_limit));
+        for (const row of due) Object.assign(row, { compare_after: iso(now + 600_000 * 2 ** Number(row.compare_attempts)), compare_attempts: Number(row.compare_attempts) + 1 });
+        return { data: due.map((row) => ({ ...row })), error: null };
+      },
+      ai_auto_reply_mark_reask: () => ({ data: 0, error: null }),
+    },
+  );
+  classify = vi.fn(async () => ({ ok: true, parsed: { topics: [{ n: 1, topic: TOPIC }] }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 300 }));
+  draft = vi.fn(async () => ({ ok: true, output: { kind: "draft", text: "Yes, there is coin parking next door.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 2_000 }));
+  compare = vi.fn(async () => ({ ok: true, same: true, model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
+});
+afterEach(() => vi.unstubAllEnvs());
+
+/** 고객이 2분 전에 물었다. */
+const ask = (text = "Is there a parking space?") => addMessage("guest", text, nowMs - 120_000);
+
+describe("자동 발송", () => {
+  it("조건이 모두 열려 있으면 답을 만들어 큐에 넣고, 첫 답에만 안내 문구가 붙는다", async () => {
+    ask();
+    const result = await run();
+    expect(result).toMatchObject({ ran: true, found: 1, made: 1, waiting: 1, queued: 1, failed: 0 });
+    expect(replies()).toEqual([expect.objectContaining({ status: "queued", mode: "auto", topic_key: TOPIC, body: "Yes, there is coin parking next door.", body_lang: "en" })]);
+    expect(outbox()).toEqual([expect.objectContaining({ kind: "ai", organization_id: ORG, conversation_id: CONV })]);
+    expect(String(outbox()[0].body)).toMatch(/\n\nYes, there is coin parking next door\.$/);
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(service.tables.ai_runs).toEqual([expect.objectContaining({ kind: "auto_send", organization_id: ORG })]);
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+
+    // 보낸 결과를 잇는다 — 표본은 판정 없이(AI 가 보낸 답) 남는다.
+    outbox()[0].status = "sent";
+    nowMs += 60_000;
+    expect(await run()).toMatchObject({ synced: 1, made: 0, queued: 0 });
+    expect(replies()[0].status).toBe("sent");
+    expect(samples).toEqual([{ reply: replies()[0].id, verdict: null }]);
+    expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  it("기다리는 시간 전에는 보내지 않고, 지나면 보낸다(시간 경계)", async () => {
+    settings().auto_wait_minutes = 5;
+    const message = ask();
+    expect(await run()).toMatchObject({ waiting: 1, queued: 0 });
+    expect(replies()[0]).toMatchObject({ status: "waiting", send_at: iso(t(message.sent_at) + 300_000) });
+    nowMs = t(message.sent_at) + 300_000 - 1_000;
+    expect(await run()).toMatchObject({ queued: 0 });
+    expect(outbox()).toHaveLength(0);
+    nowMs = t(message.sent_at) + 300_000;
+    expect(await run()).toMatchObject({ queued: 1 });
+    expect(outbox()).toHaveLength(1);
+    expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  it("보낼 시각에서 한 시간이 지난 답은 보내지 않는다", async () => {
+    settings().auto_wait_minutes = 5;
+    ask();
+    await run();
+    nowMs += 3_600_000 + 600_000;
+    await run();
+    expect(replies()[0]).toMatchObject({ status: "shadow", reason_codes: ["stale"] });
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("기다리는 사이 직원이 먼저 답하면 보내지 않는다", async () => {
+    settings().auto_wait_minutes = 5;
+    ask();
+    await run();
+    addMessage("host", "We have parking.", nowMs + 60_000);
+    nowMs += 400_000;
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(["shadow", "skipped"]).toContain(replies()[0].status);
+  });
+
+  it("기다리는 사이 고객이 새 글을 보내면 앞 답은 닫고 새 글에만 답한다", async () => {
+    settings().auto_wait_minutes = 5;
+    ask();
+    await run();
+    addMessage("guest", "Also, how much is it?", nowMs + 60_000);
+    nowMs += 400_000;
+    await run();
+    nowMs += 400_000;
+    await run();
+    expect(replies().map((row) => row.status)).toEqual(["skipped", "queued"]);
+    expect(replies()[0].reason_codes).toEqual(["new_guest_message"]);
+    expect(outbox()).toHaveLength(1);
+    // 이어 쓴 글은 하나로 묶어 답한다.
+    expect(JSON.stringify(draft.mock.calls[1])).toContain("Also, how much is it?");
+  });
+
+  it("기다리는 사이 모두 멈추면 보내지 않는다", async () => {
+    settings().auto_wait_minutes = 5;
+    ask();
+    await run();
+    settings().auto_paused_at = iso(nowMs + 1_000);
+    nowMs += 400_000;
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "shadow" });
+    expect(replies()[0].reason_codes).toContain("auto_paused");
+  });
+
+  it("두 바퀴가 동시에 돌아도 답은 한 번만 만들고 한 번만 넣는다", async () => {
+    ask();
+    await Promise.all([run(), run()]);
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(replies()).toHaveLength(1);
+    expect(outbox()).toHaveLength(1);
+  });
+
+  it("발송 결과를 모르면 그대로 표시하고 다시 보내지 않는다", async () => {
+    ask();
+    await run();
+    outbox()[0].status = "uncertain";
+    nowMs += 60_000;
+    await run();
+    nowMs += 60_000;
+    await run();
+    expect(replies()[0].status).toBe("uncertain");
+    expect(outbox()).toHaveLength(1);
+    expect(samples).toEqual([]);
+  });
+
+  it("출입 번호 · 와이파이를 채우지 못하면 보내지 않고 직원에게 넘긴다", async () => {
+    service.tables.guest_conversations[0].check_in_date = "2026-12-15";
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text: "The Wi-Fi is {wifi}.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "handed_off", reason_codes: ["handoff:send_failed", "severity:normal", "secret_unfilled"], body: "The Wi-Fi is {wifi}." });
+    expect(openOrMergeHandoff).toHaveBeenCalledTimes(1);
+    expect(openOrMergeHandoff.mock.calls[0][1]).toMatchObject({ organizationId: ORG, sourceType: "guest_conversation", sourceId: CONV, reasonCode: "send_failed" });
+  });
+});
+
+describe("플랫폼 스위치 · 회사 발송", () => {
+  it("스위치가 꺼져 있으면 비교만 — 큐에 넣지 않고 대기함도 열지 않는다", async () => {
+    vi.stubEnv("GUEST_AI_AUTO_SEND_ENABLED", "");
+    settings().auto_handoff_words = ["zebra"];
+    ask();
+    await run();
+    addMessage("host", "x", nowMs + 1_000, { origin: "ai_auto" });
+    addMessage("guest", "There is a zebra in the room", nowMs + 2_000);
+    nowMs += 200_000;
+    await run();
+    expect(replies().map((row) => row.status)).toEqual(["shadow", "shadow"]);
+    expect(replies()[0].reason_codes).toContain("platform_switch_off");
+    expect(outbox()).toHaveLength(0);
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+  });
+
+  it("회사 발송 칸이 꺼져 있으면 넣지 않는다(새 회사 기본)", async () => {
+    service.tables.organization_settings.splice(0);
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "shadow" });
+    expect(replies()[0].reason_codes).toContain("org_send_off");
+  });
+
+  it("발송 스위치(GUEST_MESSAGES_SEND_ENABLED)가 꺼져도 넣지 않는다", async () => {
+    vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "0");
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0].status).toBe("shadow");
+  });
+});
+
+describe("직원 확인 · 비교만 · 넘김", () => {
+  it("직원 확인 후 발송 주제는 답을 만들어 두고 보내지 않는다", async () => {
+    service.tables.ai_auto_policies[0].mode = "confirm";
+    ask();
+    expect(await run()).toMatchObject({ confirm: 1, queued: 0 });
+    expect(replies()[0]).toMatchObject({ status: "confirm", mode: "confirm", body: "Yes, there is coin parking next door." });
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("그 밖의 주제는 비교만 — 직원이 답하면 뜻이 같은지 본다(가린 글만 모델로)", async () => {
+    service.tables.ai_auto_policies.splice(0);
+    ask();
+    expect(await run()).toMatchObject({ shadow: 1 });
+    expect(replies()[0]).toMatchObject({ status: "shadow", mode: "shadow" });
+    expect(samples).toEqual([]);
+    addMessage("host", "Sure — coin parking is right next door.", nowMs + 60_000);
+    nowMs += 120_000;
+    await run();
+    expect(compare).toHaveBeenCalledTimes(1);
+    expect(samples).toEqual([{ reply: replies()[0].id, verdict: "same" }]);
+    expect(outbox()).toHaveLength(0);
+    // 비교는 한 번만.
+    nowMs += 120_000;
+    await run();
+    expect(compare).toHaveBeenCalledTimes(1);
+  });
+
+  it("넘길 단어가 있으면 답을 만들지 않고 대기함으로 — 한 번만 연다", async () => {
+    settings().auto_handoff_words = ["zebra"];
+    ask("There is a zebra in the room");
+    await run();
+    nowMs += 60_000;
+    await run();
+    expect(draft).not.toHaveBeenCalled();
+    expect(replies()[0]).toMatchObject({ status: "handed_off", mode: "handoff", body: null });
+    expect(openOrMergeHandoff).toHaveBeenCalledTimes(1);
+    expect(openOrMergeHandoff.mock.calls[0][1]).toMatchObject({ organizationId: ORG, sourceId: CONV });
+    // 고객 글 · 단어는 기록에 남지 않는다.
+    expect(JSON.stringify(replies())).not.toContain("zebra");
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("넘길 일이어도 기다리는 사이 직원이 답했으면 대기함을 열지 않는다", async () => {
+    Object.assign(settings(), { auto_handoff_words: ["zebra"], auto_wait_minutes: 5 });
+    ask("There is a zebra in the room");
+    await run();
+    if (replies()[0].status === "handoff_wait") {
+      addMessage("host", "On my way.", nowMs + 30_000);
+      nowMs += 400_000;
+      await run();
+      expect(replies()[0]).toMatchObject({ status: "skipped", reason_codes: ["staff_replied"] });
+      expect(openOrMergeHandoff).not.toHaveBeenCalled();
+    } else {
+      // 급한 단어로 읽혔으면 바로 연다.
+      expect(replies()[0].status).toBe("handed_off");
+    }
+  });
+});
+
+describe("실패 · 한도 · 시작 전 · 다른 회사", () => {
+  it("모델이 실패하면 보내지도 넘기지도 않고, 세 번 뒤에는 포기한다", async () => {
+    draft.mockImplementation(async () => ({ ok: false, model: "m", inputTokens: 0, outputTokens: 0, costMicroUsd: 0 }));
+    ask();
+    for (let i = 0; i < 5; i += 1) {
+      await run();
+      nowMs += 660_000;
+    }
+    expect(draft).toHaveBeenCalledTimes(3);
+    expect(replies()[0].status).toBe("gave_up");
+    expect(outbox()).toHaveLength(0);
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+  });
+
+  it("회사 한도가 차면 조용히 멈춘다", async () => {
+    capLeft = 0;
+    ask();
+    await run();
+    expect(draft).not.toHaveBeenCalled();
+    expect(replies()[0]).toMatchObject({ status: "skipped", body: null });
+    expect(outbox()).toHaveLength(0);
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+  });
+
+  it("시작 전 회사에서는 아무것도 읽지 않고 모델도 부르지 않는다", async () => {
+    settings().auto_started_at = null;
+    ask();
+    expect(await run()).toMatchObject({ ran: false, reason: "not_started" });
+    expect(replies()).toHaveLength(0);
+    expect(draft).not.toHaveBeenCalled();
+    expect(classify).not.toHaveBeenCalled();
+    expect(service.writes).toHaveLength(0);
+  });
+
+  it("시작 시각 이전 글은 건드리지 않는다", async () => {
+    settings().auto_started_at = iso(nowMs - 60_000);
+    ask();
+    expect(await run()).toMatchObject({ ran: true, found: 0, made: 0 });
+    expect(replies()).toHaveLength(0);
+    expect(draft).not.toHaveBeenCalled();
+  });
+
+  it("회사 AI 가 꺼졌거나 동의가 없으면 새 답을 만들지 않는다", async () => {
+    service.tables.ai_consents.splice(0);
+    ask();
+    expect(await run()).toMatchObject({ reason: "ai_off", made: 0 });
+    expect(draft).not.toHaveBeenCalled();
+    expect(replies()).toHaveLength(0);
+  });
+
+  it("다른 회사의 글 · 답은 건드리지 않는다", async () => {
+    ask();
+    service.tables.guest_messages.push({ id: "b-1", organization_id: ORG_B, conversation_id: CONV_B, direction: "guest", body: "Hello from B", sent_at: iso(nowMs - 120_000), origin: null });
+    await run();
+    expect(await run(ORG_B)).toMatchObject({ ran: false, reason: "not_started" });
+    expect(replies(ORG_B)).toHaveLength(0);
+    expect(outbox().every((row) => row.organization_id === ORG)).toBe(true);
+    expect(JSON.stringify(draft.mock.calls)).not.toContain("Hello from B");
+  });
+});
+
+describe("안전 검사에서 찾은 것", () => {
+  it("긴 글의 앞쪽에 쓴 금지 주제(환불)도 놓치지 않는다", async () => {
+    ask(`I want a full refund for my booking. ${"We walked around the town and it was lovely. ".repeat(40)} Is there a parking space?`);
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(draft).not.toHaveBeenCalled();
+    expect(replies()[0]).toMatchObject({ mode: "handoff", body: null });
+  });
+
+  it("다 읽지 못할 만큼 긴 글에는 자동으로 답하지 않는다", async () => {
+    ask(`${"We walked around the town and it was lovely. ".repeat(120)} Is there a parking space?`);
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "shadow" });
+    expect(replies()[0].reason_codes).toContain("guest_text_long");
+  });
+
+  it("사진이 붙은 글에는 자동으로 답하지 않는다(AI 는 사진을 보지 못한다)", async () => {
+    addMessage("guest", "Is there a parking space?", nowMs - 120_000, { attachments: [{ kind: "image" }] });
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "shadow" });
+    expect(replies()[0].reason_codes).toContain("guest_attachment");
+  });
+
+  it("기다리는 사이 승인된 답변이 바뀌면 옛 답을 보내지 않는다", async () => {
+    settings().auto_wait_minutes = 5;
+    ask();
+    await run();
+    expect(replies()[0].status).toBe("waiting");
+    service.tables.knowledge_items[0].body = "There is no parking any more.";
+    nowMs += 400_000;
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0]).toMatchObject({ status: "shadow" });
+    expect(replies()[0].reason_codes).toContain("answer_changed");
+  });
+
+  it("급한 넘김을 열다 실패하면 다음 바퀴가 다시 연다", async () => {
+    // 같은 바퀴의 「기다린 넘김」 단계에서도 한 번 더 해 본다 — 두 번 다 실패.
+    openOrMergeHandoff.mockRejectedValueOnce(new Error("db down")).mockRejectedValueOnce(new Error("db down"));
+    ask("There is a gas leak in the room, I smell gas");
+    await run();
+    expect(replies()[0].status).toBe("handoff_wait");
+    nowMs += 60_000;
+    await run();
+    expect(replies()[0].status).toBe("handed_off");
+    expect(openOrMergeHandoff).toHaveBeenCalledTimes(3);
+    expect(openOrMergeHandoff.mock.calls[2][1]).toMatchObject({ severity: "urgent" });
+  });
+
+  const answer = (text: string) => draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text, checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+
+  it("고객이 비밀번호라고 묻지 않아도, 공개할 날 전에는 출입 번호 · 와이파이가 든 답을 보내지 않는다", async () => {
+    service.tables.guest_conversations[0].check_in_date = "2027-01-20";
+    service.tables.guest_conversations[0].check_out_date = "2027-01-23";
+    for (const body of ["Use {entry_code_room} at the door.", "The Wi-Fi is {wifi}."]) {
+      answer(body);
+      ask("How do we get into the apartment when we arrive?");
+      nowMs += 300_000;
+      await run();
+    }
+    expect(replies()).toHaveLength(2);
+    for (const row of replies()) {
+      expect(row.status).toBe("shadow");
+      expect(row.reason_codes).toContain("access_info_too_early");
+    }
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("예약이 확정되지 않은 문의에는 와이파이가 든 답을 보내지 않는다", async () => {
+    service.tables.guest_conversations[0].reservation_id = null;
+    service.tables.knowledge_items[0].audience = "inquiry";
+    answer("The Wi-Fi is {wifi}.");
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0].status).toBe("shadow");
+  });
+
+  it("체크아웃한 고객에게는 출입 번호를 보내지 않는다", async () => {
+    service.tables.guest_conversations[0].check_in_date = "2026-12-10";
+    service.tables.guest_conversations[0].check_out_date = "2026-12-13";
+    answer("Use {entry_code_room} at the door.");
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0].status).toBe("shadow");
+  });
+
+  it("운영 시간은 보내는 때로 본다 — 19:55 에 온 글은 밤 시간(20시부터)에 답한다", async () => {
+    const night = { kind: "range", from: "20:00", to: "08:00" };
+    settings().schedule = { mode: "weekly", days: Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, night])) };
+    settings().auto_wait_minutes = 15;
+    nowMs = Date.parse("2026-12-15T10:57:00Z"); // 도쿄 19:57, 글은 19:55
+    settings().auto_quality_checked_at = iso(nowMs);
+    ask();
+    await run();
+    expect(replies()[0].status).toBe("waiting");
+    nowMs = Date.parse("2026-12-15T11:10:00Z");
+    await run();
+    expect(replies()[0].status).toBe("queued");
+    expect(outbox()).toHaveLength(1);
+  });
+
+  it("본문에 주소로 온 사진도 사진이다", async () => {
+    ask('Is there a parking space? <a href="https://a0.muscache.com/im/pictures/abc.jpg">Image</a>');
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(replies()[0].reason_codes).toContain("guest_attachment");
+  });
+
+  it("자동 안내가 사이에 끼어도 앞 질문까지 함께 읽는다", async () => {
+    addMessage("guest", "There is a gas leak in the room, I smell gas", nowMs - 180_000);
+    addMessage("host", "Check-in guide", nowMs - 150_000, { origin: "auto_rule" });
+    ask();
+    await run();
+    expect(outbox()).toHaveLength(0);
+    expect(openOrMergeHandoff.mock.calls[0]?.[1]).toMatchObject({ severity: "urgent" });
+  });
+
+  it("근거 칩에 쓸 근거를 비용 줄에 남긴다", async () => {
+    ask();
+    await run();
+    expect(service.tables.ai_runs[0].kb_evidence).toEqual([expect.objectContaining({ id: "k-park", topicKey: TOPIC })]);
+  });
+
+  it("비밀값을 못 채운 답의 넘김도 실패하면 다시 연다", async () => {
+    openOrMergeHandoff.mockRejectedValueOnce(new Error("db down"));
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text: "The Wi-Fi is {wifi}.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    service.tables.guest_conversations[0].check_in_date = "2026-12-15";
+    ask();
+    await run();
+    nowMs += 60_000;
+    await run();
+    expect(replies()[0].status).toBe("handed_off");
+    expect(openOrMergeHandoff.mock.calls.at(-1)?.[1]).toMatchObject({ reasonCode: "send_failed" });
+    expect(openOrMergeHandoff).toHaveBeenCalledTimes(2);
+  });
+
+  it("시간이 없으면 줄을 잡지 않는다(시도 횟수가 헛되이 늘지 않게)", async () => {
+    ask();
+    await run(ORG, { deadlineMs: Date.now() - 1 });
+    expect(replies()[0]).toMatchObject({ status: "new", attempts: 0 });
+  });
+
+  it("비교 모델이 계속 실패해도 매 바퀴 부르지 않는다", async () => {
+    service.tables.ai_auto_policies.splice(0);
+    compare.mockImplementation(async () => ({ ok: false, model: "m", inputTokens: 0, outputTokens: 0, costMicroUsd: 0 }));
+    ask();
+    await run();
+    addMessage("host", "Sure, next door.", nowMs + 1_000);
+    for (let i = 0; i < 20; i += 1) {
+      nowMs += 60_000;
+      await run();
+    }
+    expect(compare.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});

@@ -9,7 +9,7 @@ import type { InboxThread } from "@/lib/guest-messages/inbox-model";
 const BOTTOM_SLACK = 80;
 
 /** 대화를 감싼 스크롤 칸(PC 대화 칸 · 모바일 셸 본문) — 실제로 넘치는 칸이 먼저, 없으면 첫 스크롤 칸, 그것도 없으면 문서. */
-function scrollerOf(anchor: HTMLElement | null): HTMLElement | null {
+export function scrollerOf(anchor: HTMLElement | null): HTMLElement | null {
   let el = anchor?.parentElement ?? null;
   let first: HTMLElement | null = null;
   while (el) {

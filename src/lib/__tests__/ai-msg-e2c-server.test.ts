@@ -1,3 +1,4 @@
+import { OPEN_AUTO_SETTINGS, openAutoBuildingRow, openAutoQuality } from "@/lib/__tests__/ai-auto-reply/open-gate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
@@ -5,6 +6,7 @@ vi.mock("server-only", () => ({}));
 
 const ORG_A = "11111111-1111-4111-8111-111111111111";
 const ORG_B = "22222222-2222-4222-8222-222222222222";
+const BLD_A = "b0000000-0000-4000-8000-00000000000a";
 const CONV_A = "ac0c0000-0000-4000-8000-00000000000a";
 const NOW = new Date("2026-12-15T03:00:00.000Z");
 
@@ -81,12 +83,14 @@ function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
     {
       organizations: [{ id: ORG_A, timezone: "Asia/Tokyo" }, { id: ORG_B, timezone: "Asia/Tokyo" }],
       guest_conversations: [
-        { id: CONV_A, organization_id: ORG_A, channel: "airbnb", check_in_date: "2026-12-20", check_out_date: "2026-12-23", ai_paused_until: null, last_guest_at: null, property_id: null, room_id: null, reservation_id: "res-a", guest_name: "Emma Stone" },
+        { id: CONV_A, organization_id: ORG_A, channel: "airbnb", check_in_date: "2026-12-20", check_out_date: "2026-12-23", ai_paused_until: null, last_guest_at: null, property_id: "prop-a", room_id: null, reservation_id: "res-a", guest_name: "Emma Stone" },
       ],
       ai_consents: liveConsents(ORG_A),
-      ai_org_settings: [{ organization_id: ORG_A, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 3, access_info_days_before: 1, reference_auto_send: opts.autoSend ?? false }],
-      properties: [],
-      buildings: [],
+      ai_org_settings: [{ organization_id: ORG_A, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 3, access_info_days_before: 1, reference_auto_send: opts.autoSend ?? false, ...OPEN_AUTO_SETTINGS }],
+      // 자동 응답 조건은 열어 둔다(51d) — 이 파일은 근거 · 자료 판정을 본다.
+      ai_auto_building_settings: [openAutoBuildingRow(ORG_A, BLD_A)],
+      properties: [{ id: "prop-a", organization_id: ORG_A, building_id: BLD_A }],
+      buildings: [{ id: BLD_A, organization_id: ORG_A, name: "A" }],
       reservations: [{ id: "res-a", organization_id: ORG_A, status: "confirmed", raw_payload: { status: "confirmed" } }],
       guest_messages: [],
       ai_auto_policies: [{ organization_id: ORG_A, topic_key: "parking", building_id: null, channel: null, mode: "auto" }],
@@ -95,7 +99,7 @@ function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
       knowledge_source_chunks: [chunk(ORG_A, "c-hi", 0.82), chunk(ORG_A, "c-lo", 0.3), chunk(ORG_B, "c-b", 0.99)],
       ai_runs: [],
     },
-    { ai_kb_search: kbSearch, ai_reference_search: referenceSearch, mask_access_codes: maskAccessCodes },
+    { ai_kb_search: kbSearch, ai_reference_search: referenceSearch, mask_access_codes: maskAccessCodes, ai_auto_quality: openAutoQuality(ORG_A, ["parking"]) },
   );
 }
 
@@ -117,6 +121,7 @@ const model = { confident: true, checks: [], body: "No parking on site." };
 
 beforeEach(() => {
   vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
+  vi.stubEnv("GUEST_AI_AUTO_SEND_ENABLED", "1");
   capReached = false;
   maskFails = false;
   compareCalls = [];

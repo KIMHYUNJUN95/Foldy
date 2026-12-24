@@ -87,6 +87,15 @@ const pastWithdrawn = { overseas_processing: consent(true), past_conversation_us
 
 // DecisionReason 이 늘면 여기서 tsc 가 막는다 → 세 언어 문장도 같이 넣게.
 const REASONS: Record<DecisionReason, true> = {
+  handoff_word: true,
+  auto_not_started: true,
+  auto_paused: true,
+  auto_building_off: true,
+  auto_topic_excluded: true,
+  auto_outside_hours: true,
+  auto_channel_off: true,
+  auto_stage_off: true,
+  auto_quality_low: true,
   channel_not_replyable: true, channel_window_closed: true, booking_self_service: true, prompt_injection: true,
   "forbidden.sensitive": true, "forbidden.day_dependent": true, "forbidden.safety": true, "forbidden.review_threat": true,
   "forbidden.strong_emotion": true, "forbidden.human_request": true, "forbidden.bot_question": true,

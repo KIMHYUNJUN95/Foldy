@@ -8,6 +8,9 @@ import { MobileShell } from "@/components/shell/mobile-shell";
 import { canSeeStaffCodes } from "@/lib/guest-messages/access-codes";
 import { UUID_RE } from "@/lib/guest-messages/inbox-model";
 import { creatableKinds } from "@/lib/guest-messages/task-link-model";
+import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
+import { autoReplyStarted } from "@/lib/ai/auto-reply-server";
+import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOnboardingState } from "@/lib/onboarding";
@@ -26,7 +29,11 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
 
   const locale = session.user.preferredLanguage;
   const dict = getDictionary(locale);
-  const [badges, result] = await Promise.all([getMobileNavBadges(), getGuestConversation(id)]);
+  const [badges, result, autoStarted] = await Promise.all([
+    getMobileNavBadges(),
+    getGuestConversation(id),
+    autoReplyStarted(getSupabaseServiceClient(), session.organization.id),
+  ]);
   if (!result.ok && result.errorKey === "not_found") notFound();
 
   return (
@@ -38,6 +45,8 @@ export default async function MobileMessageThreadPage({ params }: { params: Prom
           conversationId={id}
           initial={result.thread}
           copy={dict.guestMessages}
+          autoCopy={aiAutoReplyDictionary[locale].thread}
+          autoStarted={autoStarted}
           clockCopy={dict.worldClock}
           locale={locale}
           canReply={session.capabilities.includes("guest_messages.reply")}

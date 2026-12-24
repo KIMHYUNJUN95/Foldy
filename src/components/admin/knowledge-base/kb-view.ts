@@ -118,6 +118,15 @@ export function kbCell(
   return { ...base, tone: waiting > 0 ? "empty" : "none", item: null };
 }
 
+/**
+ * 칸 패널 아래 버튼 — 답이 있으면 「기간 끝내기 · 고치기」, 없으면 「쓰기」, 쓰기 권한이 없으면 없음.
+ * 자동 금지(항상 직원) 주제도 같다: AI 가 보내지 않을 뿐, 그 답은 직원이 보고 쓰므로 고칠 수 있어야 한다.
+ */
+export function kbPanelFoot(input: { canWrite: boolean; hasLive: boolean }): "edit" | "write" | "none" {
+  if (!input.canWrite) return "none";
+  return input.hasLive ? "edit" : "write";
+}
+
 /** 채운 정도 — 사람이 답하는 주제를 뺀 (주제 × 건물) 칸 중 답이 쓰이는(승인 · 공통) 칸 비율 0~100. 칸이 없으면 null. */
 export function kbCoverage(grid: Pick<KbGrid, "items" | "today" | "topics" | "buildings">): number | null {
   const topics = grid.topics.filter((t) => !t.neverAuto);

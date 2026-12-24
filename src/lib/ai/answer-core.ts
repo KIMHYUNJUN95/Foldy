@@ -1,0 +1,249 @@
+import "server-only";
+
+/**
+ * 「주제 → 근거 → 답 → 판정」 한 길 — 시험 채팅(51a §12-3)과 자동 응답(51d §5)이 같은 함수를 쓴다.
+ * 아무것도 보내지 않고 대기함도 열지 않는다. 남는 것은 `ai_runs` 한 줄(주제 고르기 + 답 쓰기를 합친 비용 · 토큰) —
+ * 글만 보고 넘긴 질문은 모델을 부르지 않아 줄이 없다. 비밀값은 모델에 가지 않고, 돌려주는 답에도 자리 표시({wifi} 등)만 있다.
+ */
+
+import type { getSupabaseServiceClient } from "@/lib/supabase/service";
+import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
+import { decideAiAction, type AiDecision, type DecisionInput } from "@/lib/ai/decide";
+import { decisionInputOf, gatherDecisionEvidence, judgeDecision, type DecisionContext, type GatheredEvidence } from "@/lib/ai/decide-server";
+import { cleanSecrets } from "@/lib/ai/kb-import-server";
+import { equipmentPromptBlock } from "@/lib/ai/equipment-server";
+import type { KbHit } from "@/lib/ai/kb-search";
+import { loadKbSecrets } from "@/lib/ai/kb-server";
+import { joinMasked, maskedPrompt, maskForModel, type MaskedText } from "@/lib/ai/mask";
+import { canSendOverseas, loadDraftProfile } from "@/lib/ai/org-settings-server";
+import { NO_USAGE, type ModelUsage } from "@/lib/ai/providers/text-model";
+import { reserveAiRun, settleAiRun } from "@/lib/ai/run-budget";
+import { AI_TEST_DEFAULT_QUESTIONS } from "@/lib/ai/test-questions";
+import { buildClassifyPrompt, classifyWithClaude, keywordTopic, loadClassifyTopics, readClassified, type TopicClassifier } from "@/lib/ai/topic-classify";
+import { isGuestAiFake } from "@/lib/guest-messages/ai-config";
+import { callDraftModel } from "@/lib/guest-messages/ai-assist-server";
+import { buildDraftSystemPrompt } from "@/lib/guest-messages/ai-business-context";
+import { getOrgAiBusinessPhrase } from "@/lib/org-settings";
+
+type Service = ReturnType<typeof getSupabaseServiceClient>;
+
+const PAGE = 1_000;
+export const ANSWER_LANG_NAMES = { ko: "Korean", ja: "Japanese", en: "English" } as const;
+export type AnswerLang = keyof typeof ANSWER_LANG_NAMES;
+
+export const ANSWER_CORE = { evidenceMax: 6, evidenceMaxChars: 1_500 } as const;
+
+export type AnswerCoreDeps = { service: Service; now: () => Date; classify?: TopicClassifier; draft?: typeof callDraftModel };
+
+export type AnswerCoreInput = {
+  organizationId: string;
+  context: DecisionContext;
+  guestText: string;
+  lang: AnswerLang;
+  /** 주제를 이미 알면 그 값 — 없으면 고른다. */
+  topicKey: string | null;
+  /** 이 판정의 「지금」(context.now 와 같은 값). */
+  now: Date;
+  budget: { kind: "test_chat" | "auto_send"; reserveMicroUsd: number; promptVersion: string };
+  /** 프롬프트의 예약 줄(영어 한 줄 — 비밀값 · 이름 없음). */
+  reservationLine: string;
+  /** 로그 꼬리표. */
+  tag: string;
+};
+
+type Judged = Awaited<ReturnType<typeof judgeDecision>>;
+
+export type AnswerCoreResult =
+  /** 글만 보고 넘김(금지 주제 · 지시 섞기 · 끈 주제 · 넘길 단어) — 검색 · 모델 없음. */
+  | { kind: "early"; decision: AiDecision }
+  | { kind: "refused"; error: "cap_reached" | "cap_zero" | "consent_required" | "failed" }
+  | {
+      kind: "answered";
+      decision: AiDecision;
+      evidence: Judged["evidence"];
+      references: Judged["references"];
+      gathered: GatheredEvidence;
+      topicKey: string | null;
+      /** 자리 표시가 든 답(비밀값 없음). 넘김 · 모델이 답을 안 쓴 경우 null. */
+      body: string | null;
+      runId: string;
+    };
+
+const EARLY_REASONS = new Set(["prompt_injection", "topic_off", "handoff_word"]);
+
+/** 고를 수 있는 주제 — 이 건물에서 쓸 승인 지식이 있는 것 + 회사가 정책을 둔 것(「끔」을 지키려고). */
+async function candidateTopicKeys(service: Service, organizationId: string, context: DecisionContext): Promise<string[]> {
+  const keys = new Set<string>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await service
+      .from("knowledge_items")
+      .select("topic_key, scope, building_id")
+      .eq("organization_id", organizationId)
+      .eq("status", "approved")
+      .neq("audience", "staff_only")
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw new Error(`test topics read failed: ${error.code ?? "unknown"}`);
+    for (const row of data ?? []) {
+      if (row.scope === "org" || (row.scope === "building" && row.building_id === context.buildingId)) keys.add(row.topic_key);
+    }
+    if ((data ?? []).length < PAGE) break;
+  }
+  // `*` 는 주제가 아니라 「모든 주제」 정책 — 후보로 주면 모델이 고를 수 있다. 효과는 판정(resolvePolicyMode)이 고른 주제에 그대로 건다.
+  for (const row of context.policyRows) if (row.topic_key !== "*" && (!row.building_id || row.building_id === context.buildingId)) keys.add(row.topic_key);
+  return [...keys].sort();
+}
+
+const addUsage = (a: ModelUsage, b: ModelUsage): ModelUsage => ({
+  model: b.model,
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  costMicroUsd: a.costMicroUsd + b.costMicroUsd,
+});
+
+/** 가짜 모드 — 기본 질문과 같은 글이면 그 질문의 주제. */
+function fakeTopic(text: string, keys: readonly string[]): string | null {
+  const found = AI_TEST_DEFAULT_QUESTIONS.find((question) => Object.values(question.text).includes(text));
+  return found && keys.includes(found.topicKey) ? found.topicKey : null;
+}
+
+const SCOPE_MARK: Record<KbHit["scope"], string> = { org: "", building: "[this building] ", room: "[this room] " };
+const SCOPE_MARK_RE = /^\[this (?:building|room)\] /;
+const LAYER_RULE =
+  "These notes are layers of one topic: read the unmarked company-wide note together with the ones marked for this building or this room. Where they disagree on a point, the narrower one wins (this room, then this building).";
+
+async function buildAnswerPrompt(
+  service: Service,
+  organizationId: string,
+  input: { lang: AnswerLang; facts: string[]; guest: MaskedText; secrets: string[]; equipment?: MaskedText | null; reservationLine: string },
+): Promise<{ system: MaskedText; user: MaskedText }> {
+  const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(service, organizationId), loadDraftProfile(service, organizationId)]);
+  const org = (value: string) => maskForModel(value, { source: "org", secrets: input.secrets });
+  const lines = joinMasked(input.facts.map((fact) => org(`- ${fact}`)), "\n");
+  const layered = input.facts.some((fact) => SCOPE_MARK_RE.test(fact));
+  const facts = layered ? maskedPrompt`${org(LAYER_RULE)}\n${lines}` : lines;
+  const notes = input.equipment ? maskedPrompt`${facts}\n\n${input.equipment}` : facts;
+  return {
+    system: org(buildDraftSystemPrompt(phrase, profile)),
+    user: maskedPrompt`${org(`Write the reply in ${ANSWER_LANG_NAMES[input.lang]}.`)}\n\n## Reservation\n${org(input.reservationLine)}\n\n## Building notes\n${notes}\n\n## Message to answer\n${input.guest}`,
+  };
+}
+
+export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput): Promise<AnswerCoreResult> {
+  const { service } = deps;
+  const { organizationId, context, guestText: text, lang, now, budget } = input;
+  let runId: string | null = null;
+  let usage: ModelUsage = NO_USAGE;
+  const settle = async (reasons: string[]) => {
+    if (runId) await settleAiRun(service, organizationId, runId, usage, { promptVersion: budget.promptVersion, durationMs: Math.max(0, deps.now().getTime() - now.getTime()), reasons });
+  };
+
+  try {
+    const base = { organizationId, guestText: text, now };
+
+    // 1) 글만 보고 넘기는 것(금지 주제 · 지시 섞기 · 끈 주제 · 넘길 단어)은 검색 · 모델 없이 끝낸다 — 판정은 실제와 같은 함수.
+    const early = decideAiAction(decisionInputOf(context, { guestText: text, topicKey: input.topicKey, model: null }, { hits: [], referenceHits: [] }));
+    if (early.reasons.some((reason) => reason.startsWith("forbidden.") || EARLY_REASONS.has(reason))) return { kind: "early", decision: early };
+
+    const reserved = await reserveAiRun(service, { organizationId, kind: budget.kind, reserveMicroUsd: budget.reserveMicroUsd, now });
+    if (!reserved.ok) return { kind: "refused", error: reserved.reason };
+    runId = reserved.runId;
+    const reservedRunId = reserved.runId;
+
+    // 2) 비밀값 준비 — 못 읽으면 모델에 보내지 않는다(아래 catch).
+    const secrets = await loadKbSecrets(service, organizationId);
+    const secretList = [...secrets.wifi, ...secrets.entry];
+    const cleanAll = async (texts: readonly string[]) =>
+      texts.length === 0 ? [] : (await maskStoredAccessCodes(service, organizationId, texts)).map((value) => cleanSecrets(value, secrets));
+    const [cleanGuest] = await cleanAll([text]);
+    const guestMasked = maskForModel(cleanGuest, { source: "guest", secrets: secretList });
+
+    // 묻는 사이 해외 처리 동의를 거뒀으면 모델을 부르지 않는다(51a §12-4).
+    const withdrawn = async (): Promise<AnswerCoreResult> => {
+      await settle(["consent_required"]);
+      return { kind: "refused", error: "consent_required" };
+    };
+
+    // 3) 근거 — 주제를 모르면 자료부터 찾고, 고를 주제가 있을 때만 모델로 고른다.
+    let topicKey = input.topicKey;
+    let gathered = await gatherDecisionEvidence(service, context, { ...base, topicKey, lang });
+    if (!topicKey) {
+      const keys = await candidateTopicKeys(service, organizationId, context);
+      if (keys.length > 0) {
+        const topics = await loadClassifyTopics(service, organizationId, keys);
+        if (isGuestAiFake()) {
+          topicKey = fakeTopic(text, keys) ?? keywordTopic(text, topics);
+        } else {
+          if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
+          const picked = await (deps.classify ?? classifyWithClaude)(buildClassifyPrompt([guestMasked], topics));
+          usage = addUsage(usage, picked);
+          if (!picked.ok) {
+            await settle(["classify_failed"]);
+            return { kind: "refused", error: "failed" };
+          }
+          topicKey = readClassified(picked.parsed, 1, topics)[0];
+        }
+      }
+      if (topicKey) gathered = await gatherDecisionEvidence(service, context, { ...base, topicKey, lang, referenceHits: gathered.referenceHits });
+    }
+
+    const judge = (model: DecisionInput["model"]) => judgeDecision(service, context, { ...base, topicKey, model }, gathered);
+    const finish = async (result: Judged, body: string | null): Promise<AnswerCoreResult> => {
+      await settle(result.decision.reasons);
+      return {
+        kind: "answered",
+        decision: result.decision,
+        evidence: result.evidence,
+        references: result.references,
+        gathered,
+        topicKey,
+        body: result.decision.action === "handoff" ? null : body,
+        runId: reservedRunId,
+      };
+    };
+
+    // 4) 먼저 판정 — 넘김이면 답을 쓰지 않는다.
+    const first = await judge(null);
+    if (first.decision.action === "handoff") return await finish(first, null);
+
+    // 5) 답 쓰기 — 판정이 고른 근거만, 비밀값을 가리고.
+    // 층으로 읽은 답 — 범위를 앞에 적는다(같은 주제에서 더 좁은 범위가 이긴다).
+    const hitById = new Map(gathered.hits.map((hit) => [hit.itemId, hit.body ? `${SCOPE_MARK[hit.scope]}${hit.body}` : hit.body]));
+    const refById = new Map(gathered.referenceHits.map((hit) => [hit.chunkId, hit.body]));
+    const facts = await cleanAll(
+      [...first.decision.evidenceIds.map((id) => hitById.get(id)), ...first.decision.referenceIds.map((id) => refById.get(id))]
+        .flatMap((body) => (body ? [body] : []))
+        .slice(0, ANSWER_CORE.evidenceMax)
+        .map((body) => body.slice(0, ANSWER_CORE.evidenceMaxChars)),
+    );
+    if (isGuestAiFake()) {
+      const fakeBody = (facts[0] ?? "").replace(SCOPE_MARK_RE, "");
+      return await finish(await judge({ confident: true, checks: [], body: fakeBody }), fakeBody);
+    }
+
+    const equipment = gathered.equipment ? equipmentPromptBlock(gathered.equipment, secretList) : null;
+    const prompt = await buildAnswerPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList, equipment, reservationLine: input.reservationLine });
+    if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
+    const draft = await (deps.draft ?? callDraftModel)(prompt.system, prompt.user, lang);
+    usage = addUsage(usage, draft);
+    if (!draft.ok) {
+      await settle(["draft_failed"]);
+      return { kind: "refused", error: "failed" };
+    }
+    const { output } = draft;
+    if (output.kind !== "draft" || !output.text.trim()) return await finish(await judge({ confident: false, checks: [], body: "" }), null);
+    const [cleanBody] = await cleanAll([output.text]);
+    // 6) 모델 답까지 넣어 실제와 같은 마지막 판정.
+    const last = await judge({
+      confident: !output.needsHuman,
+      checks: output.checks.map((check) => (typeof check === "string" ? check : check.text)),
+      body: cleanBody,
+      equipmentKeys: output.equipmentKeys ?? null,
+    });
+    return await finish(last, cleanBody);
+  } catch (error) {
+    console.error(`[${input.tag}]`, error instanceof Error ? error.name : "unknown");
+    await settle(["failed"]).catch(() => undefined);
+    return { kind: "refused", error: "failed" };
+  }
+}

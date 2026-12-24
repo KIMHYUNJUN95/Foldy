@@ -19,7 +19,10 @@ export const ORG_OWNED_TABLES = [
   "stays", // checkin
   "access_code_reveals", // public
   "access_codes", // public
+  "ai_auto_building_settings", // public
   "ai_auto_policies", // public
+  "ai_auto_replies", // public
+  "ai_auto_samples", // public
   "ai_consents", // public
   "ai_draft_outcomes", // public
   "ai_eval_results", // public

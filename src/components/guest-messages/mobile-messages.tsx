@@ -9,6 +9,17 @@
  */
 
 import { MobileConversationRow } from "./mobile-conversation-row";
+import {
+  AutoReplyBubble,
+  AutoReplyEditor,
+  AutoReplyLine,
+  AutoReplyStatus,
+  useAutoReplyRows,
+  useAutoReplyThread,
+  useComposerCopy,
+} from "@/components/guest-messages/auto-reply-thread";
+import { notifyPaneMutated } from "@/lib/split-pane";
+import type { AutoReplyThreadCopy } from "@/lib/ai-auto-reply-i18n";
 import { GuestLocalTime, type WorldClockCopy } from "@/components/shared/guest-local-time";
 import { haptic } from "@/lib/haptics";
 import Link from "next/link";
@@ -45,7 +56,7 @@ import {
   type GmCopy,
 } from "@/components/guest-messages/gm-format";
 import { useThread } from "@/components/guest-messages/use-thread";
-import { AiStatusLine, AiToggle, EvidenceSheet, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
+import { AiStatusLine, AiToggle, AutoTopicOffContext, EvidenceSheet, useConversationAi, type EvidenceOpen } from "@/components/guest-messages/ai-state";
 import { useInboxLive } from "@/components/guest-messages/use-inbox-live";
 import { statusIncludesDone } from "@/lib/guest-messages/inbox-paging";
 import { useInboxSearchContext } from "@/components/guest-messages/inbox-search-provider";
@@ -84,6 +95,9 @@ function tellList(id: string, next: RowNext | null) {
   if (typeof window === "undefined") return;
   postRowChange(window, id, next);
 }
+
+const NO_MESSAGES: InboxThread["messages"] = [];
+const NO_ROWS: InboxListData["rows"] = [];
 
 type ToastState = {
   id: number;
@@ -125,6 +139,8 @@ function listHref(status: InboxStatusFilter, building: string | null, channel: I
 export function MobileInbox({
   organizationId,
   copy,
+  autoCopy,
+  autoStarted,
   locale,
   data,
   status,
@@ -138,6 +154,10 @@ export function MobileInbox({
   /** 실시간 구독 필터(조직) — 권한 · 조직 판정은 서버 액션이 다시 한다. */
   organizationId: string;
   copy: GmCopy;
+  /** AI 대기 답 문구(`aiAutoReplyDictionary[locale].thread`). */
+  autoCopy: AutoReplyThreadCopy;
+  /** 이 회사가 자동 응답을 시작했나 — 아니면 대기 답을 묻지 않는다. */
+  autoStarted: boolean;
   locale: string;
   data: InboxListData | null;
   status: InboxStatusFilter;
@@ -161,6 +181,7 @@ export function MobileInbox({
   const list = inbox.list;
   const search = useInboxSearchContext();
   const found = search.active ? searchRows(search) : null;
+  const listed = useAutoReplyRows(found ? found.map((each) => each.row) : (list?.rows ?? NO_ROWS), copy, autoCopy, autoStarted, list);
   const liveSources = useMemo(() => guestInboxLiveSources(organizationId), [organizationId]);
   // 검색 중에도 목록은 계속 합쳐 둔다(지우면 바로 맞는 목록). 결과는 같은 검색어로 다시 찾아 갈아 끼운다 — 줄을 하나씩 고치면 필터 · 순서가 어긋난다.
   useLiveChanges(liveSources, {
@@ -275,7 +296,7 @@ export function MobileInbox({
                 <div className="row-collapse" key={row.id}>
                   <div>
                     <Link className="gm-row" href={`/mobile/messages/${row.id}`}>
-                      <MobileConversationRow row={row} copy={copy} locale={locale} now={now} withDates={false} match={match} />
+                      <MobileConversationRow {...listed(row)} locale={locale} now={now} withDates={false} match={match} />
                     </Link>
                   </div>
                 </div>
@@ -298,7 +319,7 @@ export function MobileInbox({
             >
               <div>
                 <Link className="gm-row" href={`/mobile/messages/${row.id}`}>
-                  <MobileConversationRow row={row} copy={copy} locale={locale} now={now} withDates={false} />
+                  <MobileConversationRow {...listed(row)} locale={locale} now={now} withDates={false} />
                 </Link>
               </div>
             </div>
@@ -337,6 +358,8 @@ export function MobileThreadScreen({
   taskKinds = [],
   taskCategoryCopy,
   handoffCopy = null,
+  autoCopy,
+  autoStarted,
 }: {
   /** 실시간 구독 필터(조직 — 자동 안내 실행 줄). */
   organizationId: string;
@@ -355,6 +378,10 @@ export function MobileThreadScreen({
   taskCategoryCopy: TaskCategoryCopy;
   /** 「넘긴 일」 문구 — 있으면 답장이 넘긴 일을 같이 닫을 때 되돌리기 토스트(51a §9). 답할 권한이 없으면 null. */
   handoffCopy?: InboxAutoCloseCopy | null;
+  /** AI 대기 답 문구(`aiAutoReplyDictionary[locale].thread`). */
+  autoCopy: AutoReplyThreadCopy;
+  /** 이 회사가 자동 응답을 시작했나 — 아니면 대기 답을 묻지 않는다. */
+  autoStarted: boolean;
 }) {
   const router = useRouter();
   const now = useNow();
@@ -401,6 +428,22 @@ export function MobileThreadScreen({
     controller.refresh();
   };
   const sendWithHandoff = useInboxAutoCloseSend(handoffCopy, notify, controller.refresh);
+  const auto = useAutoReplyThread({
+    organizationId,
+    started: autoStarted,
+    paused: ai.view?.paused === true,
+    conversationId: thread?.conversation.id ?? null,
+    messages: thread?.messages ?? NO_MESSAGES,
+    copy: autoCopy,
+    canReply,
+    canManage,
+    notify,
+    onChanged: () => {
+      afterSend();
+      notifyPaneMutated();
+    },
+  });
+  const composerCopy = useComposerCopy(copy, autoCopy, auto.reply !== null);
 
   const setDone = (done: boolean) => {
     tellList(conversationId, stateAfterAction(done ? "done" : "reopen"));
@@ -525,27 +568,38 @@ export function MobileThreadScreen({
         </button>
       </div>
       <div className="gm-mthread__body">
-        <ThreadMessages
-          thread={thread}
-          copy={copy}
-          locale={locale}
-          canReply={canReply}
-          translateAll={viewLang !== null}
-          viewLang={viewLang}
-          notify={notifyThread}
-          onChanged={refreshThread}
-          surface="mobile"
-          selectable={selecting}
-          pickedIds={picked}
-          onTogglePick={togglePick}
-          endRef={follow.endRef}
-          provenance={ai.provenance}
-          onOpenEvidence={setEvidence}
-        />
+        <AutoTopicOffContext.Provider value={auto.topicOff}>
+          <ThreadMessages
+            thread={thread}
+            copy={copy}
+            locale={locale}
+            canReply={canReply}
+            translateAll={viewLang !== null}
+            viewLang={viewLang}
+            notify={notifyThread}
+            onChanged={refreshThread}
+            surface="mobile"
+            selectable={selecting}
+            pickedIds={picked}
+            onTogglePick={togglePick}
+            endRef={follow.endRef}
+            provenance={ai.provenance}
+            onOpenEvidence={setEvidence}
+          />
+        </AutoTopicOffContext.Provider>
+        <AutoReplyBubble auto={auto} copy={autoCopy} aiCopy={copy.aiState} onOpenEvidence={setEvidence} />
       </div>
       <div className="gm-mfoot">
         <NewMessagesPill count={follow.unseen} copy={copy} onJump={follow.jump} />
-        {selecting ? null : <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/mobile/handoffs/${id}`} />}
+        {selecting ? null : auto.reply ? (
+          <AutoReplyLine auto={auto} copy={autoCopy} />
+        ) : (
+          <AiStatusLine ai={ai} copy={copy.aiState} handoffHref={(id) => `/mobile/handoffs/${id}`} />
+        )}
+        <AutoReplyStatus auto={auto} copy={autoCopy} />
+        <div hidden={selecting}>
+          <AutoReplyEditor auto={auto} copy={autoCopy} />
+        </div>
         {selecting ? (
           <div className="gm-tselect" role="group" aria-label={copy.taskPickMessages}>
             <span className="gm-hint">{picked.size > 0 ? fill(copy.taskPickedCount, { n: picked.size }) : copy.taskSelectHint}</span>
@@ -566,12 +620,12 @@ export function MobileThreadScreen({
           </div>
         ) : null}
         {/* 고르는 동안에도 답장 칸은 그대로 둔다(쓰던 글이 사라지지 않게) — 숨기기만. */}
-        <div hidden={selecting}>
+        <div hidden={selecting || auto.editing !== null}>
           <Composer
-            key={row.id}
+            key={`${row.id}:${auto.composerEpoch}`}
             organizationId={organizationId}
             thread={thread}
-            copy={copy}
+            copy={composerCopy}
             clockCopy={clockCopy}
             locale={locale}
             canReply={canReply}

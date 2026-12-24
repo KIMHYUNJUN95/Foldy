@@ -18,6 +18,19 @@ import {
 } from "@/config/ai-guest-policy";
 import type { HandoffSeverity } from "@/lib/ai-handoffs/types";
 import { HANDOFF_NO_EVIDENCE_REASON } from "@/lib/ai-handoffs/types";
+import { hasUnfilledPlaceholder } from "@/lib/guest-messages/ai-assist-model";
+import {
+  isProductStaffOnlyTopic,
+  isScheduleOpen,
+  matchHandoffWords,
+  mergeBuildingConditions,
+  qualityDemotes,
+  resolveStage,
+  type AutoReplyBuildingRow,
+  type AutoReplyThresholds,
+  type TopicQuality,
+} from "@/lib/ai/auto-reply-model";
+import type { AutoReplyChannel, AutoReplyConditions, AutoReplyStage } from "@/lib/ai/auto-reply-types";
 import { assistTopicFlags } from "@/lib/guest-messages/ai-assist-model";
 import type { AutoBookingStatus } from "@/lib/guest-messages/auto-model";
 import { opsReservationKind } from "@/lib/ops-reservation-kind";
@@ -39,6 +52,8 @@ export type DecisionReason =
   | "topic_off"
   | "topic_unknown"
   | "no_evidence"
+  /** 회사가 적어 둔 「넘길 단어」가 손님 글에 있다(51d). 어떤 단어인지는 남기지 않는다. */
+  | "handoff_word"
   // 초안(자동 안 됨)
   | "policy_not_auto"
   | "topic_never_auto"
@@ -54,6 +69,15 @@ export type DecisionReason =
   | "platform_switch_off"
   | "airbnb_inquiry_link"
   | "access_info_too_early"
+  // 자동 응답 조건(51d) — 자동 발송만 막는다(초안으로 내림). 대기함으로 넘기지 않는다.
+  | "auto_not_started"
+  | "auto_paused"
+  | "auto_building_off"
+  | "auto_topic_excluded"
+  | "auto_outside_hours"
+  | "auto_channel_off"
+  | "auto_stage_off"
+  | "auto_quality_low"
   // 참고 자료(E2-c, 51a §10-15)
   | "reference_not_auto"
   // 표시만(자동을 막지 않음)
@@ -93,7 +117,78 @@ const HANDOFF_REASONS: ReadonlySet<string> = new Set([
   "topic_off",
   "topic_unknown",
   "no_evidence",
+  "handoff_word",
 ]);
+
+/** 대기함 이유 코드(`handoffs.reasons.handoff_word`) — 넘길 단어로 넘긴 일. */
+export const HANDOFF_WORD_REASON = "handoff_word";
+
+/**
+ * 자동 응답 조건(51d §3 · §4) — 회사 설정 · 이 대화 건물의 설정 · 이 주제의 품질. 서버(`decide-server` 의 `loadAutoGate`)가 채운다.
+ * 판정에 주지 않으면(없음 · null) 닫힌 것으로 본다 — 자동 발송은 안 되고(`auto_not_started`) 넘길 단어는 보지 않는다.
+ * 기다리는 시간(`waitMinutes`)은 판정이 아니라 보내는 쪽(묶음 G-2)이 지킨다.
+ */
+export type AutoReplyGate = {
+  /** `ai_org_settings.auto_started_at` 이 있다. */
+  started: boolean;
+  /** 「모두 멈추기」(`auto_paused_at`). */
+  paused: boolean;
+  /** 회사 기본 조건. */
+  conditions: AutoReplyConditions;
+  /** 이 대화 건물의 설정 줄. null = 줄 없음 · 건물을 모름 → 꺼짐. */
+  building: AutoReplyBuildingRow | null;
+  /** 넘길 단어 — 시작 전 · 멈춤 중에도 본다(회사가 적어 둔 말). */
+  handoffWords: readonly string[];
+  /** 이 주제의 최근 비교 수. */
+  quality: TopicQuality;
+  /** 비교 수를 읽지 못했다 — 모르는 채로 자동 발송하지 않는다(초안은 그대로). */
+  qualityUnknown?: boolean;
+  thresholds: AutoReplyThresholds;
+  /**
+   * 예약 단계를 모르는 손님(시험 채팅 — 확정 예약인데 날짜가 없다). 확정 손님 단계(체크인 전 · 숙박 중 · 체크아웃 후)가
+   * 하나도 켜져 있지 않을 때만 `auto_stage_off`.
+   */
+  stageUnknown?: boolean;
+};
+
+const CONFIRMED_STAGES: readonly AutoReplyStage[] = ["before_checkin", "staying", "after_checkout"];
+
+/** 자동 응답 조건 가운데 자동 발송을 막는 것 — 순서는 화면에 보이는 순서. */
+function autoGateReasons(input: DecisionInput, today: string): DecisionReason[] {
+  const gate = input.autoReply ?? null;
+  if (!gate || !gate.started) return ["auto_not_started"];
+  const out: DecisionReason[] = [];
+  if (gate.paused) out.push("auto_paused");
+  const effective = mergeBuildingConditions(gate.conditions, gate.building);
+  if (!effective.enabled) out.push("auto_building_off");
+  else {
+    const { conversation } = input;
+    if (input.topicKey && effective.excludedTopics.includes(input.topicKey)) out.push("auto_topic_excluded");
+    if (!isScheduleOpen(effective.schedule, input.scheduleAt ?? input.now, input.timezone)) out.push("auto_outside_hours");
+    if (!conversation.channel || !effective.channels.includes(conversation.channel as AutoReplyChannel)) out.push("auto_channel_off");
+    const stageOpen = gate.stageUnknown
+      ? CONFIRMED_STAGES.some((stage) => effective.stages.includes(stage))
+      : effective.stages.includes(
+          resolveStage({ confirmed: conversation.bookingStatus === "confirmed", checkInDate: conversation.checkInDate, checkOutDate: conversation.checkOutDate, today }),
+        );
+    if (!stageOpen) out.push("auto_stage_off");
+  }
+  // 품질은 저장이 auto 인 주제만 — 초안 · 확인 주제에는 이유를 더하지 않는다.
+  if (input.policyMode === "auto") {
+    // 이미 켠 주제는 내릴 때 기준으로만 막는다(51d §5-3) — 비교 횟수가 줄었다고 막지 않는다.
+    if (gate.qualityUnknown || qualityDemotes(gate.quality, gate.thresholds)) out.push("auto_quality_low");
+  }
+  return out;
+}
+
+/**
+ * 자동 응답이 닫힌 자리인가 — 넘김 판정에서도 쓴다(넘김에는 막는 이유가 붙지 않아서). 시작 안 함 · 모두 멈춤 · 건물 · 채널 ·
+ * 예약 단계가 닫혀 있으면 대기함을 열지 않는다(51d §5-1). 운영 시간 · 뺀 주제 · 품질은 넘김과 상관없다.
+ */
+export function autoReplyScopeClosed(input: DecisionInput): boolean {
+  const scope: ReadonlySet<string> = new Set(["auto_not_started", "auto_paused", "auto_building_off", "auto_channel_off", "auto_stage_off"]);
+  return autoGateReasons(input, zonedToday(input.timezone, input.now)).some((reason) => scope.has(reason));
+}
 
 /**
  * 판정용 예약 상태 — 판매 캘린더와 같은 판정(`opsReservationKind`)을 그대로 쓴다(2026-12-15 사용자 결정).
@@ -119,6 +214,8 @@ export type DecisionEvidence = {
 
 export type DecisionInput = {
   now: Date;
+  /** 운영 시간을 볼 시각 — 나중에 보낼 답이면 보낼 때(51d §5-1). 없으면 now. */
+  scheduleAt?: Date;
   /** 회사 시간대(`organizations.timezone`) — 오늘 · 기간 계산 기준. */
   timezone: string;
   /** `ai_org_settings` 줄. null = 설정 없음(빈 회사) — 기본값으로 판정하고 자동은 안 됨. */
@@ -151,7 +248,8 @@ export type DecisionInput = {
   guestText: string;
   topicKey: string | null;
   /** 그 주제 × 건물 × 채널 정책(`ai_auto_policies`) — 없으면 null(= 초안). */
-  policyMode: "off" | "draft" | "auto" | null;
+  /** `confirm`(직원 확인 후 발송, 51d)은 auto 가 아니다 — 판정은 초안과 같다(`policy_not_auto`). 실행 연결은 묶음 G-2. */
+  policyMode: "off" | "draft" | "confirm" | "auto" | null;
   /** 회사가 「자동 금지」로 더한 주제(`knowledge_topics_custom.never_auto`). */
   companyNeverAutoTopics: readonly string[];
   evidence: readonly DecisionEvidence[];
@@ -159,6 +257,8 @@ export type DecisionInput = {
   references?: readonly { id: string; similarity: number; differs?: boolean }[];
   /** 회사의 KB 항목 수(승인 여부 무관) — 0 이면 「KB 를 채워 주세요」. */
   orgKbCount: number;
+  /** 자동 응답 조건(51d). 없음 · null = 닫힘(자동 발송 안 됨). */
+  autoReply?: AutoReplyGate | null;
   /** 모델 초안 결과 — 아직 안 만들었으면 null. */
   /**
    * `equipmentKeys` — 모델이 돌려준 「손님이 물었거나 답의 근거로 쓴 설비 키」(51a §10-18 결정 4). 판정 함수는 읽지 않는다 —
@@ -234,10 +334,20 @@ function handoffFor(reasons: readonly DecisionReason[], forbidden: readonly Forb
   const severity: HandoffSeverity = urgent ? "urgent" : "normal";
   if (forbidden.includes("strong_emotion") || forbidden.includes("review_threat")) return { reasonCode: "strong_emotion", severity };
   if (forbidden.length > 0 || reasons.includes("booking_self_service")) return { reasonCode: "forbidden_topic", severity };
+  if (reasons.includes("handoff_word")) return { reasonCode: HANDOFF_WORD_REASON, severity };
   if (reasons.every((reason) => reason === "no_evidence" || reason === "topic_unknown")) {
     return { reasonCode: HANDOFF_NO_EVIDENCE_REASON, severity };
   }
   return { reasonCode: "other", severity };
+}
+
+/** 출입 번호 · 와이파이 값을 지금 이 고객에게 줘도 되나 — 확정 예약이고, 체크인 N일 전부터 체크아웃 날까지. */
+export function accessInfoOpen(input: Pick<DecisionInput, "now" | "timezone" | "org" | "conversation">): boolean {
+  const { conversation } = input;
+  if (conversation.bookingStatus !== "confirmed" || !conversation.checkInDate) return false;
+  const today = zonedToday(input.timezone, input.now);
+  if (today < ymdShift(conversation.checkInDate, -(input.org?.accessInfoDaysBefore ?? 1))) return false;
+  return !conversation.checkOutDate || today <= conversation.checkOutDate;
 }
 
 export function decideAiAction(input: DecisionInput): AiDecision {
@@ -261,6 +371,8 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   if (asksAccess && !booked) reasons.push("access_info_inquiry");
 
   if (input.policyMode === "off") reasons.push("topic_off");
+  // 넘길 단어 — 있다는 것만 남긴다(어떤 단어인지 · 손님 글은 기록하지 않는다).
+  if (input.autoReply && matchHandoffWords(text, input.autoReply.handoffWords).length > 0) reasons.push("handoff_word");
 
   // 검사 2 — 승인 · 기간 · 공개 범위가 맞는 근거. 주제를 모르면 어느 KB 항목도 이 질문의 근거가 아니다(51a §11-6).
   const evidenceIds = input.topicKey
@@ -297,7 +409,9 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   // 여기부터는 초안 이상 — 자동이 막히는 이유만 모은다.
   const org = input.org;
   if (input.policyMode !== "auto") reasons.push("policy_not_auto");
-  if (input.topicKey && input.companyNeverAutoTopics.includes(input.topicKey)) reasons.push("topic_never_auto");
+  // 제품이 정한 「항상 직원」 주제는 회사가 풀 수 없다 — 저장이 auto 여도 자동이 아니다.
+  if (input.topicKey && (isProductStaffOnlyTopic(input.topicKey) || input.companyNeverAutoTopics.includes(input.topicKey))) reasons.push("topic_never_auto");
+  reasons.push(...autoGateReasons(input, today));
   if (!input.model) reasons.push("no_model_output");
   else {
     if (!input.model.confident) reasons.push("model_not_confident");
@@ -313,10 +427,10 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   if (conversation.consecutiveAutoCount >= (org?.maxConsecutiveAuto ?? 0)) reasons.push("consecutive_auto_limit");
   if (!input.budgetLeft) reasons.push("budget_exhausted");
   if (!input.platformAutoOn) reasons.push("platform_switch_off");
-  if (asksAccess && booked && conversation.checkInDate) {
-    const opensOn = ymdShift(conversation.checkInDate, -(org?.accessInfoDaysBefore ?? 1));
-    if (today < opensOn) reasons.push("access_info_too_early");
-  }
+  const tooEarly = booked && conversation.checkInDate !== null && today < ymdShift(conversation.checkInDate, -(org?.accessInfoDaysBefore ?? 1));
+  // 고객이 비밀번호라고 묻지 않아도 답에 출입 번호 · 와이파이 자리가 있으면 같은 규칙으로 막는다(날짜 없는 시험 채팅은 빼고).
+  const givesAccess = input.model !== null && hasUnfilledPlaceholder(input.model.body, []) && !input.autoReply?.stageUnknown;
+  if ((asksAccess && tooEarly) || (givesAccess && !accessInfoOpen(input))) reasons.push("access_info_too_early");
   if (evidenceIds.length === 0 && referenceIds.length > 0 && !org?.referenceAutoSend) reasons.push("reference_not_auto");
 
   const blocking = reasons.filter((reason) => !INFO_REASONS.has(reason));
@@ -324,7 +438,7 @@ export function decideAiAction(input: DecisionInput): AiDecision {
 }
 
 
-export type AutoPolicyRow = { topic_key: string; building_id: string | null; channel: string | null; mode: "off" | "draft" | "auto" };
+export type AutoPolicyRow = { topic_key: string; building_id: string | null; channel: string | null; mode: "off" | "draft" | "confirm" | "auto" };
 
 /**
  * 주제 × 건물 × 채널 정책 고르기 — 가장 좁은 줄이 이긴다(건물+채널 › 건물 › 채널 › 회사, 같은 범위면 정확한 주제 › `*`).

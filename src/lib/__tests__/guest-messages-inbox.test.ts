@@ -310,6 +310,19 @@ describe("답장 보내기", () => {
     expect(await retryGuestOutbox(outboxId, { confirmUncertain: true })).toEqual({ ok: true });
     expect(fake.tables.guest_message_outbox[0].status).toBe("queued");
   });
+
+  it("보내지 못한 AI 답을 사람이 다시 보내면 직원 발송이 된다(보내기 직전 재확인이 조용히 지우지 않게)", async () => {
+    const outboxId = await sendOne();
+    Object.assign(fake.tables.guest_message_outbox[0], { status: "failed", kind: "ai" });
+    const disclosedAt = "2026-12-01T00:00:00.000Z";
+    fake.tables.ai_auto_replies = [{ id: "ar-1", organization_id: ORG, outbox_id: outboxId, conversation_id: AIRBNB, status: "failed", disclosed_at: disclosedAt }];
+    const conversation = fake.tables.guest_conversations.find((row) => row.id === AIRBNB)!;
+    conversation.ai_disclosed_at = null;
+    expect(await retryGuestOutbox(outboxId)).toEqual({ ok: true });
+    expect(fake.tables.guest_message_outbox[0]).toMatchObject({ status: "queued", kind: "reply" });
+    expect(fake.tables.ai_auto_replies[0].status).toBe("queued");
+    expect(conversation.ai_disclosed_at).toBe(disclosedAt);
+  });
 });
 
 describe("처리 끝 · 나중에", () => {

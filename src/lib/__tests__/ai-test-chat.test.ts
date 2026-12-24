@@ -1,3 +1,4 @@
+import { OPEN_AUTO_SETTINGS, openAutoBuildingRow, openAutoQuality } from "@/lib/__tests__/ai-auto-reply/open-gate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
   vi.stubEnv("GUEST_AI_FAKE", "");
   vi.stubEnv("GUEST_MESSAGES_SEND_ENABLED", "1");
+  vi.stubEnv("GUEST_AI_AUTO_SEND_ENABLED", "1");
   capLeft = 1_000_000;
   maskFails = false;
   openOrMergeHandoff.mockReset();
@@ -69,6 +71,7 @@ beforeEach(() => {
         error: null,
       }),
       ai_reference_search: () => ({ data: [], error: null }),
+      ai_auto_quality: openAutoQuality(ORG, ["parking"]),
       mask_access_codes: (args) => (maskFails ? { data: null, error: { code: "x" } } : { data: (args.p_texts as string[]).map((text) => text.replace(/7390/g, "{entry_code_room}")), error: null }),
       guest_reply_assist_cost_since_org: () => ({ data: 0, error: null }),
       guest_reply_assist_cost_since: () => ({ data: 0, error: null }),
@@ -137,6 +140,10 @@ describe("시험 채팅", () => {
     service.tables.ai_auto_policies.push({ organization_id: ORG, topic_key: "parking", building_id: null, channel: null, mode: "off" });
     expect(await ask()).toMatchObject({ ok: true, answer: { action: "handoff", reasons: expect.arrayContaining(["topic_off"]) } });
     service.tables.ai_auto_policies[0].mode = "auto";
+    // 자동 응답을 시작하지 않은 회사 — 실제로는 자동 발송이 안 되므로 「자동」이라고 답하지 않는다(51d).
+    expect(await ask()).toMatchObject({ ok: true, answer: { action: "draft", reasons: expect.arrayContaining(["auto_not_started"]) } });
+    service.tables.ai_org_settings.push({ organization_id: ORG, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 2, access_info_days_before: 1, reference_auto_send: false, ...OPEN_AUTO_SETTINGS });
+    service.tables.ai_auto_building_settings = [openAutoBuildingRow(ORG, BLD)];
     expect(await ask()).toMatchObject({ ok: true, answer: { action: "auto" } });
   });
 

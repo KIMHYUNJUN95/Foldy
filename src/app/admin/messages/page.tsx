@@ -24,6 +24,8 @@ import { countPendingCandidates } from "@/lib/guest-messages/reply-candidates-se
 import { loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
 import { loadResolvedSavedReply } from "@/lib/guest-messages/task-link-server";
 import { localizeBuildingName } from "@/lib/room-label-normalization";
+import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
+import { autoReplyStarted } from "@/lib/ai/auto-reply-server";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { canSeeStaffCodes } from "@/lib/guest-messages/access-codes";
@@ -173,13 +175,14 @@ export default async function AdminMessagesPage({
 
     // 고른 대화가 주소에 있으면 목록과 같이 읽는다(기다림 줄이기). 없으면 목록 첫 줄을 이어서 읽는다.
     // 관리 권한 없이 건물 칸만 고치는 사람 — 「정해 둔 문구」 탭이 없으니 첫 화면 위에 건물 정보 후보 입구를 둔다(49 §9-6).
-    const [list, requestedThread, stall, infoCounts] = await Promise.all([
+    const [list, requestedThread, stall, infoCounts, autoStarted] = await Promise.all([
       listGuestConversations({ status, building, channel }),
       requested ? getGuestConversation(requested) : Promise.resolve(null),
       canManage ? loadStallNotice(db, organizationId) : Promise.resolve(null),
       !canManage && canEditInfo
         ? countPendingCandidates(db, organizationId, ["guest_info"]).catch(() => ({ replies: 0, info: 0 }))
         : Promise.resolve(null),
+      autoReplyStarted(db, organizationId),
     ]);
     const data = list.ok ? list : null;
     const selectedId = requested ?? data?.rows[0]?.id ?? null;
@@ -197,6 +200,8 @@ export default async function AdminMessagesPage({
           key={inboxListKey(status)}
           organizationId={organizationId}
           copy={copy}
+          autoCopy={aiAutoReplyDictionary[locale].thread}
+          autoStarted={autoStarted}
           clockCopy={dict.worldClock}
           shared={dict.admin.shared}
           locale={locale}

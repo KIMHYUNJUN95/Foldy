@@ -3654,3 +3654,12 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **한도**: 회사당 웹훅 5개(`notification_webhook_max_per_org()` — `activated_at` 이 있는 것만 센다), 회사당 하루 10,000건(`notification_webhook_daily_limit()`).
 - **보관**: 받는 쪽 응답 본문은 저장하지 않는다. 기록은 30일, 하루 건수는 40일 뒤 지운다. 한 번도 켜지 않은 초안은 30분이 지나면 다음 정리 때 지운다.
 - 웹훅 채널이나 회사를 지우면 상태 · 기록 · 비밀값 참조 · Vault 줄이 같이 지워진다.
+
+## 2026-12-24 AI 자동 응답 (`202702080101_ai_auto_reply` · `202702080102_ai_auto_reply_run`, 51d, **로컬만 적용 · 운영 적용 전**)
+
+- 새 표 `ai_auto_building_settings`(회사 · 건물당 한 줄): 켜기 · 뺄 주제 · 운영 시간 · 채널 · 기다리는 시간 · 예약 단계. null = 회사 기본, 줄이 없으면 꺼짐.
+- 새 표 `ai_auto_samples`(고객 글당 한 줄): AI 답과 직원 답 비교 결과(`verdict` same · different · null = AI 가 보낸 답) · `reasked`(답을 받은 뒤 24시간 안에 같은 주제를 또 물음). 글 원문은 없다.
+- 새 표 `ai_auto_replies`(고객 글당 한 줄, `guest_message_id` 유일): 답 본문 · 방식 · 상태 · 보낼 시각 · 이유 · 근거 지문 · 발송 큐 연결. 본문에는 비밀값 대신 자리표시만 둔다.
+- `ai_org_settings`: 시작 · 멈춤 시각, 기다리는 시간, 채널, 단계, 넘길 단어, 켤 때 기준, `auto_quality_checked_at`. `ai_auto_policies.mode` 값 추가 + `auto_off_at`(끈 지 10분 안 실행 취소).
+- 함수 `ai_auto_*` 는 모두 회사 인자를 받고 service_role 만 실행한다(`ai_auto_reply_started_orgs` 만 cron 이 회사 목록을 읽는 플랫폼 함수). `ai_run_reserve` 와 비용 합 함수는 `auto_send` 도 회사 월 한도에 넣는다.
+- 정기 실행 `guest-messages-ai`(1분) = `guest_messages_cron_fire('ai')`.

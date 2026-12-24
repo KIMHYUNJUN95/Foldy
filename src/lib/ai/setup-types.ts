@@ -106,7 +106,7 @@ export type AiSetupStateResult = { ok: true; state: AiSetupState } | AiSetupFail
 
 /** 설정 › AI 한 번에 읽기 — 세팅 상태 + 이번 달 사용량(%와 횟수만, 돈 없음). */
 export type AiSettingsPageResult =
-  | { ok: true; state: AiSetupState; usage: { percent: number | null; counts: { drafts: number; kbCandidates: number; testChats: number; yuraChats: number; yuraMemories: number } | null } }
+  | { ok: true; state: AiSetupState; usage: { percent: number | null; counts: { drafts: number; kbCandidates: number; testChats: number; autoReplies: number; yuraChats: number; yuraMemories: number } | null } }
   | AiSetupFailure;
 
 export type AiPastRange = { kind: "90d" } | { kind: "1y" } | { kind: "custom"; from: string; to: string };

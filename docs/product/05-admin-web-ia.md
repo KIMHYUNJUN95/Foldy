@@ -1,5 +1,11 @@
 # Admin Dashboard IA
 
+## 2026-12-24 「AI 응대 관리」 › 「자동 응답」 `/admin/ai-replies/auto` (묶음 G · 커밋함 · 푸시 전)
+
+- 탭 「지식베이스 | 자동 응답」. 시작 화면 → 주제 · 건물별 · 운영 조건 세 보기. 보기 = `guest_messages.view`, 바꾸기 · 다시 켜기 = `guest_messages.manage`, 모두 멈추기 = `guest_messages.reply`.
+- `/admin/messages` 대화에 AI 대기 답 말풍선 · 상태 줄(보내지 않기 · 지금 보내기 / 수정 · 보내기), 보낸 AI 답 아래 「이 주제 끄기」, 목록 줄에 「AI 발송 대기 · 확인 대기」. 모바일 대화도 같다.
+- 자세한 규칙은 `51d-ai-auto-reply.md`.
+
 ## Esc 와 입력기 (2026-12-24)
 
 입력기 변환 중 Esc(변환 취소)는 `src/lib/ime-escape-guard.ts` 가 공용으로 막는다 — 새 창 · 패널은 Esc 리스너에서 `isComposing` 을 따로 보지 않아도 된다(Enter 는 지금처럼 각자 본다). 브라우저가 스스로 닫는 `<dialog>` 는 여기에 들지 않는다.

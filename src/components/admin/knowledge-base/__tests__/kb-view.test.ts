@@ -11,6 +11,7 @@ import {
   groupCandidates,
   kbApproveRetry,
   kbCell,
+  kbPanelFoot,
   kbCoverage,
   kbDetailAfterSave,
   kbErrorKey,
@@ -71,6 +72,18 @@ function cand(over: Partial<KbCandidate>): KbCandidate {
 
 const wifi = { key: "wifi", neverAuto: false };
 const none = new Map<string, number>();
+
+describe("kbPanelFoot — 칸 패널 아래 버튼", () => {
+  it("자동 금지(항상 직원) 주제여도 답변은 쓰고 고칠 수 있다 — 직원이 보고 쓰는 답", () => {
+    expect(kbPanelFoot({ canWrite: true, hasLive: true })).toBe("edit");
+    expect(kbPanelFoot({ canWrite: true, hasLive: false })).toBe("write");
+  });
+
+  it("쓰기 권한이 없으면 버튼 없음", () => {
+    expect(kbPanelFoot({ canWrite: false, hasLive: true })).toBe("none");
+    expect(kbPanelFoot({ canWrite: false, hasLive: false })).toBe("none");
+  });
+});
 
 describe("kbCell — 상태 말 하나(승인 · 공통 · 비어 있음 · — · 사람이 답함)", () => {
   it("자동 금지 주제는 늘 「사람이 답함」", () => {

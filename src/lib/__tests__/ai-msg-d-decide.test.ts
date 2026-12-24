@@ -1,3 +1,4 @@
+import { OPEN_AUTO_REPLY_GATE } from "@/lib/__tests__/ai-auto-reply/open-gate";
 import { describe, expect, it } from "vitest";
 import {
   channelWindowOpen,
@@ -30,6 +31,7 @@ function base(overrides: Partial<DecisionInput> = {}, conversation: Partial<Deci
     evidence: [{ id: "kb-1", status: "approved", audience: "booked", validFrom: null, validUntil: null }],
     orgKbCount: 5,
     model: { confident: true, checks: [], body: "Check-in is from 15:00." },
+    autoReply: OPEN_AUTO_REPLY_GATE,
     ...overrides,
     conversation: {
       channel: "airbnb",

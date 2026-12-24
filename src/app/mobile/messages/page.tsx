@@ -6,6 +6,8 @@ import { SectionTabs } from "@/components/shell/section-tabs";
 import { SplitList } from "@/components/shell/split-list";
 import { resolveMobileSection } from "@/config/navigation";
 import { INBOX_STATUS_FILTERS, parseChannelFilter, type InboxStatusFilter } from "@/lib/guest-messages/inbox-model";
+import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
+import { autoReplyStarted } from "@/lib/ai/auto-reply-server";
 import { getDictionary } from "@/lib/i18n";
 import { inboxListKey, inboxSearchSlotKey, normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
 import { loadStallNotice } from "@/lib/guest-messages/channel-overview-server";
@@ -52,11 +54,12 @@ export default async function MobileMessagesPage({
     ...(session.capabilities.includes("property_info.edit") ? (["guest_info"] as const) : []),
   ];
   const db = getSupabaseServiceClient();
-  const [badges, list, stall, candidates] = await Promise.all([
+  const [badges, list, stall, candidates, autoStarted] = await Promise.all([
     getMobileNavBadges(),
     listGuestConversations({ status, building, channel }),
     canManage ? loadStallNotice(db, session.organization.id) : Promise.resolve(null),
     candidateKinds.length > 0 ? countPendingCandidates(db, session.organization.id, candidateKinds).catch(() => null) : Promise.resolve(null),
+    autoReplyStarted(db, session.organization.id),
   ]);
 
   return (
@@ -73,6 +76,8 @@ export default async function MobileMessagesPage({
             key={inboxListKey(status)}
             organizationId={session.organization.id}
             copy={dict.guestMessages}
+            autoCopy={aiAutoReplyDictionary[locale].thread}
+            autoStarted={autoStarted}
             locale={locale}
             data={list.ok ? list : null}
             status={status}

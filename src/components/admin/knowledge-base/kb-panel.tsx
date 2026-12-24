@@ -59,6 +59,7 @@ import {
   roomsWithKind,
   upsertAccessCode,
   type KbApproveRetry,
+  kbPanelFoot,
 } from "./kb-view";
 
 type KbCopy = Dictionary["knowledgeBase"];
@@ -578,9 +579,10 @@ function CellPanel({
         ) : null}
       </>
     );
-    // 승인된 칸의 패널은 「기간 끝내기 · 고치기」만(시안 r-approved).
-    if (canWrite && !topic?.neverAuto) {
-      foot = live ? (
+    // 승인된 칸의 패널은 「기간 끝내기 · 고치기」만(시안 r-approved). 자동 금지 주제도 답은 고칠 수 있다(`kbPanelFoot`).
+    const footKind = kbPanelFoot({ canWrite, hasLive: Boolean(live) });
+    if (footKind !== "none") {
+      foot = footKind === "edit" ? (
         <>
           <button type="button" className="gm-btn" disabled={!shown} onClick={() => setMode("end")}>
             {copy.end}

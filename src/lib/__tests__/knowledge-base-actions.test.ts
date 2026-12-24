@@ -1075,6 +1075,27 @@ describe("기본 주제 한 번에 만들기", () => {
     expect(after.ok && after.grid.topics.filter((t) => t.custom)).toHaveLength(0);
   });
 
+  it("기본 주제 하나를 「항상 직원」으로 돌린 줄은 시작 표시가 아니다 — 첫날 카드가 그대로 · 시작하면 그 표시는 남는다", async () => {
+    asManager();
+    // 자동 응답 화면에서 항상 직원으로 돌리면 그 키의 줄 하나가 생긴다(51d).
+    service.tables.knowledge_topics_custom.push({ organization_id: ORG, key: "wifi", name: { ko: "와이파이", ja: "Wi-Fi", en: "Wi-Fi" }, never_auto: true });
+    const before = await listKnowledgeBase();
+    expect(before.ok && before.grid.defaultTopicsStarted).toBe(false);
+    expect(before.ok && before.grid.topics.find((t) => t.key === "wifi")?.neverAuto).toBe(true);
+    const started = await createDefaultKnowledgeTopics();
+    expect(started.ok && started.created).toBe(KB_DEFAULT_TOPIC_KEYS.length - 1);
+    const after = await listKnowledgeBase();
+    expect(after.ok && after.grid.defaultTopicsStarted).toBe(true);
+    expect(after.ok && after.grid.topics.find((t) => t.key === "wifi")?.neverAuto).toBe(true);
+  });
+
+  it("다른 회사의 기본 주제 줄은 시작 표시로 세지 않는다", async () => {
+    asManager();
+    for (const key of KB_DEFAULT_TOPIC_KEYS) service.tables.knowledge_topics_custom.push({ organization_id: ORG_B, key, name: {}, never_auto: false });
+    const grid = await listKnowledgeBase();
+    expect(grid.ok && grid.grid.defaultTopicsStarted).toBe(false);
+  });
+
   it("근거 칩 · 출처의 기본 주제 이름은 저장된 줄 이름이 아니라 사전(언어별) — 사전이 바뀌어도 따라감", async () => {
     service.tables.knowledge_topics_custom.push(
       { organization_id: ORG, key: "wifi", name: { ko: "옛 와이파이 이름", en: "Old" }, never_auto: false },

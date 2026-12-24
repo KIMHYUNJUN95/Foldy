@@ -188,6 +188,8 @@ export async function processOutboxBatch(input: {
     }
   }
   groups.push(due.filter((row) => row.kind === "auto").slice(0, batchLimit));
+  // AI 자동 응답(kind ai)은 직원 답장 · 자동 안내 다음 — 한 번에 묶어 보낸다(51d §5). 넘치는 줄은 다음 바퀴가 집는다.
+  groups.push(due.filter((row) => row.kind === "ai").slice(0, batchLimit));
 
   for (const planned of groups) {
     const group = planned.filter((row) => {
@@ -243,7 +245,7 @@ export async function processOutboxBatch(input: {
         attachment = loaded.attachment;
       }
     }
-    if (group[0].kind === "auto") {
+    if (group[0].kind === "auto" || group[0].kind === "ai") {
       const remaining = knownRemainingCredit(credit, nowMs);
       if (remaining !== null && remaining - estimateBatchCost(group.length, credit.requestCost) < reserve) {
         stoppedReason = "credit_reserve";

@@ -47,6 +47,15 @@ export function isKbAudience(value: unknown): value is KbAudience {
   return typeof value === "string" && (AUDIENCES as readonly string[]).includes(value);
 }
 
+/**
+ * 회사가 「N개 주제로 시작」을 했는가 — 기본 주제 키마다 회사 줄이 있어야 한다.
+ * 줄 하나만 있는 것은 그 주제를 「항상 직원」으로 돌린 표시일 수 있어(51d) 시작으로 보지 않는다.
+ */
+export function defaultTopicsStartedOf(rowKeys: readonly string[]): boolean {
+  const have = new Set(rowKeys);
+  return KB_DEFAULT_TOPIC_KEYS.every((key) => have.has(key));
+}
+
 export function isDefaultTopicKey(key: string): boolean {
   return (KB_DEFAULT_TOPIC_KEYS as readonly string[]).includes(key);
 }

@@ -24,8 +24,20 @@ import {
   resolvePolicyMode,
   type AiDecision,
   type AutoPolicyRow,
+  type AutoReplyGate,
   type DecisionInput,
 } from "@/lib/ai/decide";
+import {
+  AUTO_REPLY_DEFAULT_CONDITIONS,
+  autoSendEnvOn,
+  buildingViewOf,
+  normalizeChannels,
+  normalizeStages,
+  scheduleOrDefault,
+  thresholdsOf,
+  type TopicQuality,
+} from "@/lib/ai/auto-reply-model";
+import { AUTO_REPLY_LIMITS } from "@/lib/ai/auto-reply-types";
 import {
   countKnowledgeItems,
   evidenceSnapshot,
@@ -58,7 +70,85 @@ export class AiDecisionTargetError extends Error {
   }
 }
 
-export type DecisionContext = Omit<DecisionInput, "guestText" | "topicKey" | "model" | "policyMode" | "evidence" | "references"> & {
+/** 자동 응답 조건(51d) — 주제를 고르기 전 값. 주제별 품질은 `decisionInputOf` 가 고른다. */
+export type AutoGateContext = Omit<AutoReplyGate, "quality"> & { qualityOf: Readonly<Record<string, TopicQuality>> };
+
+/**
+ * 플랫폼 스위치 — AI 가 고객에게 직접 보내도 되나. `GUEST_AI_AUTO_SEND_ENABLED=1`(기본 꺼짐) 이고 손님 메시지 발송 스위치도 켜져 있을 때만.
+ * 꺼져 있으면 답은 만들고 직원 답과 비교만 한다(51d §5-2). 회사마다의 발송 칸은 보낼 때 따로 본다.
+ */
+export function aiAutoSendPlatformOn(): boolean {
+  return hasAnthropicKey() && envAllowsSend(process.env.GUEST_MESSAGES_SEND_ENABLED, true) && autoSendEnvOn();
+}
+
+const NO_QUALITY: TopicQuality = { samples: 0, same: 0, reask: 0 };
+const DAY_MS = 86_400_000;
+
+/**
+ * 자동 응답 조건 읽기 — 대화 판정과 시험 채팅이 같이 쓴다. 회사 설정 · 그 건물의 설정 줄(모두 조직 조건) · 주제별 품질.
+ * - 설정 줄이 없는 회사 = 시작 안 함. 건물을 모르거나 줄이 없으면 건물 꺼짐.
+ * - 품질(`ai_auto_quality`, 최근 90일)은 자동 발송으로 저장한 주제가 있을 때만 센다. 세기가 실패하면 모르는 것으로 본다 —
+ *   자동만 막히고(`auto_quality_low`) 초안은 그대로 만들어진다. 이미 켠 주제는 내릴 때 기준(`qualityDemotes`)으로만 막는다.
+ * - 저장된 채널 · 단계 꼴이 틀리면 빈 목록(닫힘).
+ */
+export async function loadAutoGate(
+  service: Service,
+  input: { organizationId: string; buildingId: string | null; now: Date; hasAutoPolicy: boolean },
+): Promise<AutoGateContext> {
+  const { organizationId, buildingId, now } = input;
+  const [settings, building, quality] = await Promise.all([
+    service
+      .from("ai_org_settings")
+      .select("schedule, auto_started_at, auto_paused_at, auto_wait_minutes, auto_channels, auto_stages, auto_handoff_words, auto_min_samples, auto_min_match_pct, auto_max_reask_pct")
+      .eq("organization_id", organizationId)
+      .maybeSingle(),
+    buildingId
+      ? service
+          .from("ai_auto_building_settings")
+          .select("building_id, enabled, excluded_topics, schedule, wait_minutes, channels, stages")
+          .eq("organization_id", organizationId)
+          .eq("building_id", buildingId)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    input.hasAutoPolicy
+      ? service.rpc("ai_auto_quality", {
+          p_organization_id: organizationId,
+          p_since: new Date(now.getTime() - AUTO_REPLY_LIMITS.qualityDays * DAY_MS).toISOString(),
+        })
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  for (const result of [settings, building]) {
+    if (result.error) throw new Error(`auto reply settings read failed: ${result.error.code ?? "unknown"}`);
+  }
+  if (quality.error) console.error("[ai-decide] auto quality skipped", { code: quality.error.code ?? "unknown" });
+  const qualityOf: Record<string, TopicQuality> = {};
+  for (const row of (quality.error || !Array.isArray(quality.data) ? [] : quality.data) as Array<{ topic_key: string; samples: number; same_count: number; reask_count: number; answered?: number | null }>) {
+    qualityOf[row.topic_key] = { samples: Number(row.samples), same: Number(row.same_count), reask: Number(row.reask_count), answered: Number(row.answered ?? row.samples) };
+  }
+  const row = settings.data;
+  const buildingRow = building.data;
+  return {
+    started: Boolean(row?.auto_started_at),
+    paused: Boolean(row?.auto_paused_at),
+    conditions: row
+      ? {
+          schedule: scheduleOrDefault(row.schedule),
+          waitMinutes: row.auto_wait_minutes,
+          channels: normalizeChannels(row.auto_channels) ?? [],
+          stages: normalizeStages(row.auto_stages) ?? [],
+        }
+      : AUTO_REPLY_DEFAULT_CONDITIONS,
+    building: buildingRow ? buildingViewOf(buildingRow.building_id, "", buildingRow) : null,
+    handoffWords: row?.auto_handoff_words ?? [],
+    thresholds: thresholdsOf(row),
+    qualityOf,
+    qualityUnknown: Boolean(quality.error) || !Array.isArray(quality.data),
+  };
+}
+
+export type DecisionContext = Omit<DecisionInput, "guestText" | "topicKey" | "model" | "policyMode" | "evidence" | "references" | "autoReply"> & {
+  /** 자동 응답 조건. 없으면(옛 호출) 닫힘 — 자동 발송 안 됨. */
+  autoGate?: AutoGateContext;
   buildingId: string | null;
   guestName: string | null;
   roomId: string | null;
@@ -147,6 +237,9 @@ export async function loadDecisionContext(
   });
   const stats = hostRunStats((hosts.data ?? []) as Array<{ origin: string | null; sent_at: string }>);
   const row = settings.data;
+  const buildingId = (property.data as { building_id: string | null } | null)?.building_id ?? null;
+  const policyRows = (policies.data ?? []) as AutoPolicyRow[];
+  const autoGate = await loadAutoGate(service, { organizationId, buildingId, now, hasAutoPolicy: policyRows.some((policy) => policy.mode === "auto") });
   const budgetLeft = !(await assistCapReached(service, organizationId, now));
 
   return {
@@ -162,7 +255,7 @@ export async function loadDecisionContext(
           referenceAutoSend: row.reference_auto_send === true,
         }
       : null,
-    platformAutoOn: hasAnthropicKey() && envAllowsSend(process.env.GUEST_MESSAGES_SEND_ENABLED, true),
+    platformAutoOn: aiAutoSendPlatformOn(),
     budgetLeft,
     conversation: {
       channel: conversation.channel,
@@ -176,11 +269,12 @@ export async function loadDecisionContext(
     },
     companyNeverAutoTopics: neverAuto,
     orgKbCount: kbCount,
-    buildingId: (property.data as { building_id: string | null } | null)?.building_id ?? null,
+    autoGate,
+    buildingId,
     roomId: conversation.room_id,
     guestName: conversation.guest_name,
     audience: bookingStatus === "confirmed" ? "booked" : "inquiry",
-    policyRows: (policies.data ?? []) as AutoPolicyRow[],
+    policyRows,
   };
 }
 
@@ -347,8 +441,11 @@ export function decisionInputOf(
   input: Pick<JudgeInput, "guestText" | "topicKey"> & { model: DecisionInput["model"] },
   { hits, referenceHits }: GatheredEvidence,
 ): DecisionInput {
+  const { autoGate, ...rest } = context;
+  const { qualityOf, ...gate } = autoGate ?? { qualityOf: null };
   return {
-    ...context,
+    ...rest,
+    autoReply: autoGate && qualityOf ? { ...(gate as Omit<AutoReplyGate, "quality">), quality: (input.topicKey && Object.hasOwn(qualityOf, input.topicKey) ? qualityOf[input.topicKey] : null) ?? NO_QUALITY } : null,
     guestText: input.guestText,
     topicKey: input.topicKey,
     model: input.model,

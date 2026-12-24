@@ -27,6 +27,7 @@ import {
   suggestTopicFromText,
   windowsOverlap,
   type NormalizedItemInput,
+  defaultTopicsStartedOf,
 } from "@/lib/ai/kb-model";
 import {
   ITEM_COLUMNS,
@@ -133,9 +134,10 @@ export async function listKnowledgeBase(): Promise<KbGridResult> {
         .select("id", { count: "exact", head: true })
         .eq("organization_id", auth.organizationId)
         .eq("status", "pending"),
+      // 「시작함」 = 기본 주제 줄이 모두 있음. 줄 하나는 「항상 직원」으로 돌린 표시일 수 있어(51d) 줄이 있다는 것만으로는 시작이 아니다.
       service
         .from("knowledge_topics_custom")
-        .select("key", { count: "exact", head: true })
+        .select("key")
         .eq("organization_id", auth.organizationId)
         .in("key", [...KB_DEFAULT_TOPIC_KEYS]),
     ]);
@@ -157,7 +159,7 @@ export async function listKnowledgeBase(): Promise<KbGridResult> {
         canWrite: canDoKbAction("write", auth.capabilities, auth.supportView),
         canDelete: canDoKbAction("delete", auth.capabilities, auth.supportView),
         supportView: auth.supportView,
-        defaultTopicsStarted: (started.count ?? 0) > 0,
+        defaultTopicsStarted: defaultTopicsStartedOf((started.data ?? []).map((row) => row.key)),
       },
     };
   } catch (error) {
@@ -1304,7 +1306,8 @@ export async function createKnowledgeTopic(input: { name: Record<string, string>
 
 /**
  * 「N개 주제로 시작」 — 플랫폼 기본 주제(`KB_DEFAULT_TOPIC_KEYS`)를 회사 주제 줄로 넣는다(이름 ko · ja · en = i18n).
- * 기본 주제는 줄이 없어도 표에 늘 보이므로, 이 줄은 「시작함」 표시(`defaultTopicsStarted`)와 회사별 설정(자동 금지) 자리다.
+ * 기본 주제는 줄이 없어도 표에 늘 보인다. 「시작함」(`defaultTopicsStarted`)은 기본 주제 줄이 **모두** 있다는 뜻이다 —
+ * 줄 하나하나는 회사별 설정(자동 금지 = 항상 직원, 51d) 자리이기도 해서, 몇 줄만 있는 것은 시작이 아니다. 이미 있는 줄의 설정은 그대로 둔다.
  * 두 번 눌러도 새로 만들지 않는다((조직, 키) 고유 · 이미 있는 줄은 그대로).
  */
 export async function createDefaultKnowledgeTopics(): Promise<KbDefaultTopicsResult> {

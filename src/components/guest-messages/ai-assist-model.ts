@@ -15,7 +15,7 @@ export type AssistDraft = {
   /** 「틀렸어요」 흐름 — 이유 고르는 중 · 기록함 · 기록 뒤 그대로 둠. */
   wrong: "none" | "asking" | "noted" | "kept";
   /** 「다시 만들기」가 안 됐을 때 — 앞 초안을 그대로 두고 줄에 이유만 보인다. */
-  redo?: "fail" | "cap" | "direct";
+  redo?: "fail" | "cap" | "consent" | "direct";
 };
 
 export type AssistState =
@@ -24,6 +24,8 @@ export type AssistState =
   | ({ kind: "draft" } & AssistDraft)
   | { kind: "direct"; reason: string | null }
   | { kind: "cap" }
+  /** 회사의 AI 사용 동의가 없어 못 만듦 — 다시 시도 버튼 없이 까닭만. */
+  | { kind: "consent" }
   | { kind: "fail" };
 
 /** 세 언어 자리 표시 전부 — 초안 상태와 상관없이 글에 남아 있으면 보내기를 막는다(서버와 같은 목록). */
@@ -69,11 +71,20 @@ export function resolveDraftResult(prev: AssistDraft | null, result: AssistDraft
   }
   const noQuestion = !result.ok && result.errorKey === "invalid";
   if (prev) {
-    const redo = result.ok ? "direct" : result.errorKey === "cap" ? "cap" : noQuestion ? undefined : "fail";
+    const redo = result.ok
+      ? "direct"
+      : result.errorKey === "cap"
+        ? "cap"
+        : result.errorKey === "consent_required"
+          ? "consent"
+          : noQuestion
+            ? undefined
+            : "fail";
     return { state: { kind: "draft", ...prev, wrong: "none", redo }, text: null, discardId: null, noQuestion };
   }
   if (result.ok) return { state: { kind: "direct", reason: result.reason }, text: null, discardId: null, noQuestion };
   if (result.errorKey === "cap") return { state: { kind: "cap" }, text: null, discardId: null, noQuestion };
+  if (result.errorKey === "consent_required") return { state: { kind: "consent" }, text: null, discardId: null, noQuestion };
   if (noQuestion) return { state: { kind: "idle" }, text: null, discardId: null, noQuestion };
   return {
     state: result.errorKey === "failed" || result.errorKey === "unavailable" ? { kind: "fail" } : { kind: "idle" },
@@ -172,6 +183,6 @@ export function yuraStateOf(state: AssistState, capped: boolean): YuraState {
   if (state.kind === "draft") return state.needsHuman || state.checks.length > 0 ? "alert" : "draft";
   if (state.kind === "direct") return "handoff";
   if (state.kind === "fail") return "error";
-  if (capped || state.kind === "cap") return "sleepy";
+  if (capped || state.kind === "cap" || state.kind === "consent") return "sleepy";
   return "idle";
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { overseasConsentMissing } from "@/lib/ai/ai-settings-model";
 import type { AiSetupState } from "@/lib/ai/setup-types";
 import type { Dictionary } from "@/lib/i18n";
 import { AI_SETTINGS_PATH } from "./ai-pause";
@@ -64,8 +65,9 @@ export function AiSetupBand({ copy, settingsCopy, state, supportMode }: { copy: 
   );
 }
 
-/** 한도에 걸린 동안에는 「초안은 계속 만든다」고 말하지 않는다. */
+/** 한도에 걸린 동안에는 「초안은 계속 만든다」고 말하지 않는다. 동의 기록이 없는 회사는 AI 가 돌지 않으므로 「초안이 생기지 않는다」고 말한다. */
 function consentBody(state: AiSetupState, c: AiSetupCopy["band"]): string {
+  if (overseasConsentMissing(state.consents.overseas_processing)) return c.withdrawnStaff;
   const outdated = state.consents.overseas_processing.outdated;
   if (state.capBlocked) return outdated ? c.consentOutdatedCap : c.consentBodyCap;
   return outdated ? c.consentOutdated : c.consentBody;

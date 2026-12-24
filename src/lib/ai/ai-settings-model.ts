@@ -18,20 +18,28 @@ export type AiSettingsStatusInput = {
 
 /**
  * - new · resume: 아직 켜기 전(세팅 안 함 · 세팅 중)
- * - paused · withdrawn: 멈춤(동의를 거둬 멈춘 것은 withdrawn)
+ * - paused · withdrawn · pausedConsent: 멈춤(동의를 거둬 멈춘 것은 withdrawn, 동의 기록이 없어 다시 켤 수 없는 것은 pausedConsent — 다시 켜기 대신 동의 길을 보인다)
  * - capReached · capZero: 이번 달 한도에 닿음 · 회사 한도 0
- * - consent: 해외 처리 동의가 지금 판이 아님
+ * - consent: 해외 처리 동의가 지금 판이 아님(옛 판 — AI 는 돈다) 또는 **동의 기록이 없음**(AI 가 돌지 않는다, 2026-12-24 — `overseasConsentMissing`)
  * 우선순위: 멈춤 > 한도 > 동의(초안이 안 생기는 까닭 중 사람이 먼저 알아야 할 것부터).
  */
-export type AiSettingsStatus = "new" | "resume" | "on" | "paused" | "withdrawn" | "capReached" | "capZero" | "consent";
+export type AiSettingsStatus = "new" | "resume" | "on" | "paused" | "withdrawn" | "pausedConsent" | "capReached" | "capZero" | "consent";
 
 export function aiSettingsStatus(state: AiSettingsStatusInput): AiSettingsStatus {
   if (!state.enabled) return state.setupStep > 0 ? "resume" : "new";
-  if (state.paused) return state.consents.overseas_processing.withdrawn ? "withdrawn" : "paused";
+  if (state.paused) {
+    if (state.consents.overseas_processing.withdrawn) return "withdrawn";
+    return overseasConsentMissing(state.consents.overseas_processing) ? "pausedConsent" : "paused";
+  }
   if (state.capBlocked === "zero") return "capZero";
   if (state.capBlocked === "reached") return "capReached";
   const overseas = state.consents.overseas_processing;
   return overseas.signed && !overseas.outdated ? "on" : "consent";
+}
+
+/** 해외 처리 동의 기록이 없음(서명한 적 없음) — 거둔 것 · 옛 판과 다르다. 켜진 회사여도 AI 가 돌지 않는다(`consentAllows(…, "live")`). */
+export function overseasConsentMissing(consent: ConsentFlags): boolean {
+  return !consent.signed && !consent.outdated && !consent.withdrawn;
 }
 
 export type AiUsageRowLabel = "paused" | "cap" | "consent" | "notSetUp" | "setupInProgress";
@@ -47,6 +55,7 @@ export function aiUsageRowLabel(status: AiSettingsStatus): AiUsageRowLabel | nul
     case "capReached":
     case "capZero":
       return "cap";
+    case "pausedConsent":
     case "consent":
       return "consent";
     case "new":

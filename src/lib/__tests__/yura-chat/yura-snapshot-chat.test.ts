@@ -31,7 +31,7 @@ import { canAskYura } from "@/lib/ai-yura/yura-access";
 
 function signIn(capabilities: string[], settings: Record<string, unknown>[], over: Record<string, unknown> = {}, tables: Record<string, Record<string, unknown>[]> = {}) {
   h.service = createFakeSupabase({
-    ai_consents: [],
+    ai_consents: [{ id: "c0", kind: "overseas_processing", organization_id: ORG, revoked_at: null, signed_at: "2026-12-01T00:00:00Z", text_version: "v1" }],
     ai_org_settings: settings,
     guest_conversations: [],
     organization_settings: [],

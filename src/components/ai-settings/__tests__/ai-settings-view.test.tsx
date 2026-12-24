@@ -30,15 +30,19 @@ const state = (over: Partial<AiSettingsViewState> = {}): AiSettingsViewState => 
 
 const LOCALE_TAG = { ko: "ko-KR", ja: "ja-JP", en: "en-US" } as const;
 
-function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6, yuraChats: 0, yuraMemories: 0 }) {
+type Opts = { variant?: "pc" | "mobile"; access?: { view: boolean; pause: boolean; resume: boolean; revoke: boolean } };
+const ADMIN = { view: true, pause: true, resume: true, revoke: true };
+const MANAGER = { view: true, pause: false, resume: false, revoke: false };
+
+function render(locale: "ko" | "ja" | "en", over: Partial<AiSettingsViewState> = {}, counts = { drafts: 1234, kbCandidates: 0, testChats: 6, yuraChats: 0, yuraMemories: 0 }, opts: Opts = {}) {
   const d = getDictionary(locale);
   const html = renderToStaticMarkup(
     <AiSettingsView
       copy={{ s: d.aiSettings, setup: { on: d.aiSetup.on, ask: d.aiSetup.ask, consent: d.aiSetup.consent, band: d.aiSetup.band }, yura: getYuraMemorySettingsCopy(locale) }}
       state={state(over)}
       usage={{ percent: 40, counts }}
-      access={{ view: true, pause: true, resume: true, revoke: true }}
-      variant="mobile"
+      access={opts.access ?? ADMIN}
+      variant={opts.variant ?? "mobile"}
       localeTag={LOCALE_TAG[locale]}
       timeZone="Asia/Tokyo"
       month={12}
@@ -68,6 +72,58 @@ describe("설정 › AI 화면 — 한도 상태 머리글", () => {
     expect(html).toContain(s.capTitle);
     expect(html).not.toContain("{date}");
     expect(html).not.toContain(s.capZeroTitle);
+  });
+});
+
+describe("설정 › AI 화면 — 해외 처리 동의 기록이 없는 켜진 회사", () => {
+  const none = { overseas_processing: consent({ signed: false }), past_conversation_use: consent() };
+
+  it.each(["ko", "ja", "en"] as const)("%s — 서명하라고 말하고, 「초안은 계속 만든다」고 말하지 않는다", (locale) => {
+    const d = getDictionary(locale);
+    const { html, s } = render(locale, { consents: none });
+    expect(html).toContain(d.aiSetup.band.consentTitle);
+    expect(html).toContain(s.pausedBody);
+    expect(html).not.toContain(d.aiSetup.band.consentBody);
+  });
+
+  describe("멈춘 데다 동의 기록도 없는 회사 — 다시 켜기는 성공할 수 없다", () => {
+    it.each(["ko", "ja", "en"] as const)("%s — 어드민(PC)에게는 다시 켜기 대신 1단계 동의로 가는 링크", (locale) => {
+      const d = getDictionary(locale);
+      const { html, s } = render(locale, { paused: true, pausedAt: "2026-12-20T01:00:00.000Z", consents: none }, undefined, { variant: "pc" });
+      expect(html).toContain(d.aiSetup.band.consentTitle);
+      expect(html).toContain(s.pausedBody);
+      expect(html).toContain('href="/admin/ai/setup?step=1"');
+      expect(html).toContain(d.aiSetup.band.sign);
+      expect(html).not.toContain("data-ai-switch");
+      expect(html).not.toContain(s.withdrawnBody);
+      // 멈춘 사실 · 시각은 그대로 보인다.
+      expect(html).toContain("ais-head__by");
+    });
+
+    it.each(["ko", "ja", "en"] as const)("%s — 어드민(모바일)에게는 「PC 에서」 한 줄, 어드민 화면 링크는 없다", (locale) => {
+      const { html, s } = render(locale, { paused: true, consents: none });
+      expect(html).toContain(s.pcOnly);
+      expect(html).not.toContain("/admin/");
+      expect(html).not.toContain("data-ai-switch");
+    });
+
+    it.each(["ko", "ja", "en"] as const)("%s — 매니저에게는 어드민에게 알리라는 말, 버튼 · 링크는 없다", (locale) => {
+      const d = getDictionary(locale);
+      const { html } = render(locale, { paused: true, consents: none }, undefined, { variant: "pc", access: MANAGER });
+      expect(html).toContain(d.aiSetup.band.consentTitle);
+      expect(html).toContain(d.aiSetup.band.withdrawnAsk);
+      expect(html).not.toContain("data-ai-switch");
+      expect(html).not.toContain("step=1");
+    });
+
+    it("동의가 살아 있는 멈춘 회사는 그대로 다시 켜기", () => {
+      const d = getDictionary("ko");
+      const { html, s } = render("ko", { paused: true }, undefined, { variant: "pc" });
+      expect(html).toContain(s.pausedTitle);
+      expect(html).toContain(d.aiSetup.on.resume);
+      expect(html).toContain("data-ai-switch");
+      expect(html).not.toContain(d.aiSetup.band.consentTitle);
+    });
   });
 });
 

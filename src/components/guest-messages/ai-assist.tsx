@@ -379,12 +379,19 @@ export function AssistLine({
         onClear={onClear}
       />
     );
-  } else if (state.kind === "direct" || state.kind === "fail" || capped) {
+  } else if (
+    state.kind === "direct" ||
+    state.kind === "fail" ||
+    state.kind === "consent" ||
+    capped
+  ) {
     const [title, desc] =
       state.kind === "direct"
         ? [a.directTitle, a.directBody]
         : state.kind === "fail"
           ? [a.failTitle, a.failBody]
+          : state.kind === "consent"
+            ? [a.consentTitle, a.consentBody]
           : [a.capTitle, fill(a.capBody, { date: reopenLabel(locale) })];
     body = (
       <>
@@ -488,6 +495,8 @@ function DraftLine({
       ? a.failTitle
       : state.redo === "cap"
         ? a.capTitle
+        : state.redo === "consent"
+          ? a.consentTitle
         : state.redo === "direct"
           ? a.directTitle
           : null;

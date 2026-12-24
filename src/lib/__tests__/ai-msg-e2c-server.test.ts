@@ -24,6 +24,14 @@ vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: (...args: unknown[
 import { runAiDecision } from "@/lib/ai/decide-server";
 import type { ReferenceComparer } from "@/lib/ai/reference-compare";
 import { assistCapReached } from "@/lib/guest-messages/ai-assist-server";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
+
+/** 살아 있는 동의 줄 — AI 로 보내려면 동의 기록이 있어야 한다(51a §12-4, 2026-12-24). */
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) =>
+    AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
+  );
 
 type Tables = Record<string, Record<string, unknown>[]>;
 
@@ -75,6 +83,7 @@ function setup(opts: { autoSend?: boolean; kb?: boolean } = {}) {
       guest_conversations: [
         { id: CONV_A, organization_id: ORG_A, channel: "airbnb", check_in_date: "2026-12-20", check_out_date: "2026-12-23", ai_paused_until: null, last_guest_at: null, property_id: null, room_id: null, reservation_id: "res-a", guest_name: "Emma Stone" },
       ],
+      ai_consents: liveConsents(ORG_A),
       ai_org_settings: [{ organization_id: ORG_A, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 3, access_info_days_before: 1, reference_auto_send: opts.autoSend ?? false }],
       properties: [],
       buildings: [],

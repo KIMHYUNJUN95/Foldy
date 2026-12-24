@@ -123,11 +123,14 @@ describe("거둔 동의", () => {
     expect(consentStates([revoked, line({ id: "c2", signed_at: "2026-12-18T00:00:00Z" })]).overseas_processing).toMatchObject({ signed: true, withdrawn: false, revokedAt: null });
     expect(consentStates([revoked, line({ id: "c2", text_version: "2020-01-01" })]).overseas_processing).toMatchObject({ signed: false, outdated: true, withdrawn: false });
   });
-  it("판정 하나 — 밤 · 매일 자동은 서명이 있어야, 사람이 누른 일 · 이미 쓰던 AI 는 거두지만 않았으면", () => {
+  it("판정 하나 — 매일 자동은 지금 판 서명, AI 로 보내기 · 켜기는 살아 있는 동의(옛 판도 됨), 번역만 거두지만 않았으면", () => {
     const none = consentStates([]).overseas_processing;
     const signed = consentStates([line()]).overseas_processing;
+    const older = consentStates([line({ text_version: "2020-01-01" })]).overseas_processing;
     const withdrawn = consentStates([revoked]).overseas_processing;
-    expect([none, signed, withdrawn].map((state) => consentAllows(state, "signed"))).toEqual([false, true, false]);
-    expect([none, signed, withdrawn].map((state) => consentAllows(state, "not_withdrawn"))).toEqual([true, true, false]);
+    const all = [none, signed, older, withdrawn];
+    expect(all.map((state) => consentAllows(state, "signed"))).toEqual([false, true, false, false]);
+    expect(all.map((state) => consentAllows(state, "live"))).toEqual([false, true, true, false]);
+    expect(all.map((state) => consentAllows(state, "not_withdrawn"))).toEqual([true, true, true, false]);
   });
 });

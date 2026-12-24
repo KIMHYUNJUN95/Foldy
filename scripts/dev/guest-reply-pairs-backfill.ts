@@ -29,6 +29,7 @@ import {
   type ThreadMessage,
 } from "@/lib/guest-messages/ai-assist-model";
 import { maskForModel } from "@/lib/ai/mask";
+import { canUsePastConversations } from "@/lib/ai/org-settings-server";
 import { embedTexts } from "@/lib/ai/providers/embeddings";
 import { canonicalPropertyName, secretsOf } from "@/lib/guest-messages/ai-assist-server";
 import { GUEST_AI_CONFIG, activeEmbedModel, hasVoyageKey } from "@/lib/guest-messages/ai-config";
@@ -82,23 +83,20 @@ async function codesFor(organizationId: string, propertyName: string | null): Pr
 }
 
 /**
- * 지난 대화 · 해외 처리 동의 중 하나라도 거둔 회사인가(51a §12-4) — 질문이 Voyage 로 나가므로 둘 다 본다.
- * 읽지 못하면 거둔 것으로 본다. 저장 직전은 DB 트리거가 지난 대화 동의를 한 번 더 막는다.
+ * 이 회사의 지난 대화를 쓰면 안 되나 — 서버와 같은 문(`canUsePastConversations`, 51a §12-4): 회사 AI 가 켜져 있고
+ * 지난 대화 · 해외 처리 동의가 둘 다 살아 있어야 한다(기록이 없는 회사 · 거둔 회사 · 읽기 실패는 건너뛴다).
+ * 질문이 Voyage 로 나가므로 둘 다 본다. 저장 직전은 DB 트리거가 지난 대화 동의를 한 번 더 막는다.
  */
-async function readWithdrawn(organizationId: string): Promise<boolean> {
-  for (const kind of ["past_conversation_use", "overseas_processing"] as const) {
-    const { data, error } = await db.rpc("ai_consent_withdrawn", { p_organization_id: organizationId, p_kind: kind });
-    if (!error && data !== true) continue;
-    console.error(`  회사 ${organizationId} — ${error ? `동의 확인 실패(${error.code})` : `동의를 거둠(${kind})`}, 건너뜀`);
-    return true;
-  }
-  return false;
+async function readBlocked(organizationId: string): Promise<boolean> {
+  if (await canUsePastConversations(db, organizationId)) return false;
+  console.error(`  회사 ${organizationId} — AI 가 꺼져 있거나 동의가 없음(또는 확인 실패), 건너뜀`);
+  return true;
 }
-const withdrawnCache = new Map<string, boolean>();
-async function consentWithdrawn(organizationId: string): Promise<boolean> {
-  const withdrawn = withdrawnCache.get(organizationId) ?? (await readWithdrawn(organizationId));
-  withdrawnCache.set(organizationId, withdrawn);
-  return withdrawn;
+const blockedCache = new Map<string, boolean>();
+async function consentBlocked(organizationId: string): Promise<boolean> {
+  const blocked = blockedCache.get(organizationId) ?? (await readBlocked(organizationId));
+  blockedCache.set(organizationId, blocked);
+  return blocked;
 }
 
 const stats = { conversations: 0, questions: 0, skipped: 0, remasked: 0, written: 0, failedBatches: 0 };
@@ -112,12 +110,12 @@ async function flush() {
     stats.written += part.length;
     return;
   }
-  // 모으는 사이 거둔 회사는 보내기 직전에 뺀다.
+  // 모으는 사이 거두거나 멈춘 회사는 보내기 직전에 뺀다.
   const blocked = new Set<string>();
   for (const organizationId of new Set(part.map((pair) => pair.organization_id))) {
-    if (!(await readWithdrawn(organizationId))) continue;
+    if (!(await readBlocked(organizationId))) continue;
     blocked.add(organizationId);
-    withdrawnCache.set(organizationId, true);
+    blockedCache.set(organizationId, true);
   }
   part = part.filter((pair) => !blocked.has(pair.organization_id));
   if (part.length === 0) return;
@@ -239,7 +237,7 @@ async function main() {
     if (error) throw new Error(`conversations read failed: ${error.code ?? "unknown"}`);
     const page = (data ?? []) as Conversation[];
     for (const conversation of page) {
-      if (await consentWithdrawn(conversation.organization_id)) continue;
+      if (await consentBlocked(conversation.organization_id)) continue;
       stats.conversations += 1;
       await processConversation(conversation);
     }

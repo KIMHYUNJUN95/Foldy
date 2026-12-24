@@ -237,6 +237,32 @@ describe("동의 거두기(51a §12-4)", () => {
     expect(mocks.log).not.toHaveBeenCalled();
   });
 
+  it("다시 켜기는 살아 있는 해외 처리 동의가 있어야 — 기록 없음 · 읽기 실패는 DB 를 부르지 않는다, 옛 판 동의는 된다, 멈추기는 동의와 상관없다", async () => {
+    mocks.setPaused.mockResolvedValue({ data: null, error: null });
+    fake.tables.ai_org_settings.push({ organization_id: ORG, enabled: true, paused_at: "2026-12-20T00:00:00Z", setup_step: 6, setup_completed_at: "2026-12-01T00:00:00Z" });
+    expect(await actions.setAiPaused(false)).toMatchObject({ ok: false, error: "consent_required", state: { consents: { overseas_processing: { signed: false, withdrawn: false } } } });
+    expect(mocks.setPaused).not.toHaveBeenCalled();
+    expect((await actions.setAiPaused(true)).ok).toBe(true);
+    mocks.setPaused.mockClear();
+
+    // 다른 회사의 동의는 세지 않는다.
+    const line = { id: "c-old", organization_id: ORG_B, kind: "overseas_processing", text_version: "2020-01-01", consented_by: USER, consented_at: "2026-12-01T00:00:00Z", revoked_at: null, revoked_by: null };
+    fake.tables.ai_consents.push(line);
+    expect(await actions.setAiPaused(false)).toMatchObject({ ok: false, error: "consent_required" });
+    expect(mocks.setPaused).not.toHaveBeenCalled();
+
+    line.organization_id = ORG;
+    expect((await actions.setAiPaused(false)).ok).toBe(true);
+    expect(mocks.setPaused).toHaveBeenCalledWith("ai_org_set_paused", { p_organization_id: ORG, p_paused: false });
+    mocks.setPaused.mockClear();
+
+    const real = fake.client;
+    const bad = { select: () => bad, eq: async () => ({ data: null, error: { code: "57014" } }) };
+    mocks.service = { ...real, from: (table: string) => (table === "ai_consents" ? bad : real.from(table)) } as never;
+    expect(await actions.setAiPaused(false)).toEqual({ ok: false, error: "failed" });
+    expect(mocks.setPaused).not.toHaveBeenCalled();
+  });
+
   it("세팅을 마친 회사는 지난 대화 동의 없이도 단계를 저장한다 — 처음 세팅은 둘 다", async () => {
     await finishSetup();
     fakeRevoke();
@@ -510,6 +536,7 @@ describe("단계 · 끝내기", () => {
     expect((await actions.setAiPaused(true)).ok).toBe(true);
     expect(mocks.setPaused).toHaveBeenCalledWith("ai_org_set_paused", { p_organization_id: ORG, p_paused: true });
     mocks.setPaused.mockResolvedValue({ data: null, error: { code: "42501" } });
+    await sign();
     expect(await actions.setAiPaused(false)).toEqual(forbidden);
     expect(await actions.setAiPaused("no" as never)).toEqual({ ok: false, error: "invalid" });
   });

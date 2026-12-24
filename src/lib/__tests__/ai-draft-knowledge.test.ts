@@ -31,6 +31,14 @@ import { embedTexts } from "@/lib/ai/providers/embeddings";
 import { callGuestJsonModel } from "@/lib/ai/providers/text-model";
 import { buildAssistDraft } from "@/lib/guest-messages/ai-assist-server";
 import { DRAFT_KNOWLEDGE_EMBED_BUDGET_MS, loadDraftKnowledge } from "@/lib/guest-messages/ai-draft-knowledge";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
+
+/** 살아 있는 동의 줄 — AI 로 보내려면 동의 기록이 있어야 한다(51a §12-4, 2026-12-24). */
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) =>
+    AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
+  );
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -56,7 +64,7 @@ async function draft(setup: Setup = {}) {
   const fake = createFakeSupabase(
     {
       ai_org_settings: [{ organization_id: ORG, enabled: true, paused_at: null }],
-      ai_consents: [],
+      ai_consents: liveConsents(ORG),
       organization_settings: [],
       organizations: [{ id: ORG, name: "Sunrise" }],
       properties: [{ id: "p1", organization_id: ORG, building_id: "b1" }, { id: "p2", organization_id: OTHER, building_id: "b-other" }],
@@ -469,7 +477,7 @@ describe("질문과 가까운 지식만 고른다", () => {
     const facts = words.map((word) => fact(word, 0.5));
     const fake = createFakeSupabase(
       {
-        ai_consents: [],
+        ai_consents: liveConsents(ORG),
         properties: [{ id: "p1", organization_id: ORG, building_id: "b1" }],
         reservations: [],
         guest_conversations: [{ id: "c1", organization_id: ORG, property_id: "p1", room_id: null, reservation_id: null }],

@@ -495,9 +495,13 @@ describe("runKbImport — AI 켜기 · 다시 하기 · 하트비트", () => {
     expect(service.tables.ai_import_jobs).toHaveLength(0);
   });
 
-  it("동의 기록이 없이 AI 를 쓰던 회사는 예전처럼 「지금 가져오기」가 돌고 지난 답장도 본다", async () => {
-    service.tables.ai_consents.splice(0, 2);
+  it("동의 기록이 없는 회사는 켜져 있어도 「지금 가져오기」가 막힌다 — 옛 판 동의는 돌고 지난 답장도 본다", async () => {
+    const own = service.tables.ai_consents.splice(0, 2);
     pastReply();
+    const blocked = deps({ ok: true, properties: [] });
+    expect(await run(blocked)).toEqual({ ok: false, error: "consent_required" });
+    expect(blocked.fetchProperties).not.toHaveBeenCalled();
+    service.tables.ai_consents.unshift(...own.map((row) => ({ ...row, text_version: "2020-01-01" })));
     expect(await run(deps({ ok: true, properties: [] }))).toMatchObject({ ok: true, status: "done" });
     expect(pastCandidates()).toHaveLength(1);
   });

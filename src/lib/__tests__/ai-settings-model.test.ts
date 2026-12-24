@@ -7,6 +7,7 @@ import {
   aiUsageRowLabel,
   aiUsagePercent,
   latestConsentEvent,
+  overseasConsentMissing,
   type AiSettingsStatusInput,
 } from "@/lib/ai/ai-settings-model";
 
@@ -61,6 +62,17 @@ describe("aiSettingsStatus — 상태 하나 고르기(설정 › AI 머리글 �
     expect(aiSettingsStatus(base({ consents: { overseas_processing: consent({ signed: false, outdated: true }), past_conversation_use: consent() } }))).toBe("consent");
   });
 
+  it("해외 처리 동의 기록이 없으면 consent — 멈춤 · 한도가 먼저", () => {
+    const none = { overseas_processing: consent({ signed: false }), past_conversation_use: consent() };
+    expect(aiSettingsStatus(base({ consents: none }))).toBe("consent");
+    // 멈춘 데다 기록도 없으면 다시 켤 수 없다 — 「다시 켜기」 대신 동의 길을 보인다.
+    expect(aiSettingsStatus(base({ paused: true, consents: none }))).toBe("pausedConsent");
+    expect(aiSettingsStatus(base({ paused: true, capBlocked: "reached", consents: none }))).toBe("pausedConsent");
+    expect(aiSettingsStatus(base({ capBlocked: "zero", consents: none }))).toBe("capZero");
+    expect(overseasConsentMissing(none.overseas_processing)).toBe(true);
+    expect([consent(), consent({ signed: false, outdated: true }), consent({ signed: false, withdrawn: true })].map(overseasConsentMissing)).toEqual([false, false, false]);
+  });
+
   it("지난 대화 동의만 없으면 on(51a §12-4 — 띠 없음과 같은 기준)", () => {
     expect(aiSettingsStatus(base({ consents: { overseas_processing: consent(), past_conversation_use: consent({ signed: false }) } }))).toBe("on");
   });
@@ -71,6 +83,7 @@ describe("aiUsageRowLabel — 「AI 를 쓰는 곳」 줄 오른쪽 상태 말",
     ["on", null],
     ["paused", "paused"],
     ["withdrawn", "paused"],
+    ["pausedConsent", "consent"],
     ["capReached", "cap"],
     ["capZero", "cap"],
     ["consent", "consent"],

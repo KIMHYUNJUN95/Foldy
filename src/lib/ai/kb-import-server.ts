@@ -625,9 +625,9 @@ async function importBlock(service: Service, input: KbImportInput): Promise<"ai_
   return consentAllows(overseas_processing, consentNeed(input.trigger)) ? null : "consent_required";
 }
 
-/** 매일 자동은 지금 판 서명이, 사람이 누른 실행은 거두지 않은 것이 조건 — 해외 처리 · 지난 답장에 같은 기준(51a §12-4). */
+/** 매일 자동은 지금 판 서명이, 사람이 누른 실행은 살아 있는 동의(옛 판도 됨)가 조건 — 해외 처리 · 지난 답장에 같은 기준(51a §12-4). */
 function consentNeed(trigger: KbImportTrigger): Parameters<typeof consentAllows>[1] {
-  return trigger === "daily" ? "signed" : "not_withdrawn";
+  return trigger === "daily" ? "signed" : "live";
 }
 
 /** 지난 직원 답장 부분만의 문 — 안 되면 그 부분만 건너뛰고 Beds24 글은 그대로 가져온다. */

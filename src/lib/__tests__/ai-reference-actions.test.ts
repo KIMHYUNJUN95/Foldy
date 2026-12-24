@@ -1,4 +1,5 @@
 import { embedTexts } from "@/lib/ai/providers/embeddings";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
 import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
@@ -62,6 +63,12 @@ import {
   setReferenceRefreshMode,
 } from "@/actions/knowledge-reference";
 
+/** 살아 있는 동의 줄 — AI 로 보내려면 동의 기록이 있어야 한다(51a §12-4, 2026-12-24). */
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) =>
+    AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
+  );
+
 function sourceRow(overrides: Record<string, unknown>) {
   return {
     organization_id: ORG,
@@ -101,6 +108,7 @@ beforeEach(() => {
   service = createFakeSupabase({
     organizations: [{ id: ORG, timezone: "Asia/Tokyo" }],
     ai_org_settings: [{ organization_id: ORG }],
+    ai_consents: liveConsents(ORG),
     knowledge_sources: [
       sourceRow({ id: SRC, storage_path: `${ORG}/${SRC}/guide.pdf`, mime: "application/pdf", bytes: 1000, pages: 2 }),
       sourceRow({ id: SRC_B, organization_id: ORG_B, storage_path: `${ORG_B}/${SRC_B}/b.pdf`, mime: "application/pdf", bytes: 10 }),

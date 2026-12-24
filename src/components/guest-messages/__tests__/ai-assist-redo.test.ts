@@ -21,6 +21,7 @@ describe("초안 → 다시 만들기 실패 → 보내기 막힘", () => {
     ["failed", { ok: false, errorKey: "failed" }, "fail"],
     ["unavailable", { ok: false, errorKey: "unavailable" }, "fail"],
     ["cap", { ok: false, errorKey: "cap" }, "cap"],
+    ["consent_required", { ok: false, errorKey: "consent_required" }, "consent"],
     ["direct", { ok: true, kind: "direct", draftId: "d-2", reason: null }, "direct"],
   ] as const) {
     it(`${name}: keeps the previous draft and its id, leaves the field alone`, () => {
@@ -57,5 +58,14 @@ describe("blockingSlots", () => {
       expect(blockingSlots(`hi ${label} bye`)).toEqual([label]);
     }
     expect(blockingSlots("Your door code is ready.")).toEqual([]);
+  });
+});
+
+describe("동의가 없어 초안을 못 만든 회사", () => {
+  it("앞 초안이 없으면 까닭을 말하는 상태로 간다 — 「다시 시도」로 풀리지 않으니 실패와 나눈다", () => {
+    const next = resolveDraftResult(null, { ok: false, errorKey: "consent_required" });
+    expect(next.state).toEqual({ kind: "consent" });
+    expect(next.text).toBeNull();
+    expect(next.noQuestion).toBe(false);
   });
 });

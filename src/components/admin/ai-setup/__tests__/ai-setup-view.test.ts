@@ -184,9 +184,12 @@ describe("동의 거두기(51a §12-4)", () => {
     expect(bandKind(state({ ...done, paused: true }))).toBe("paused");
     expect(bandKind(state({ ...done, paused: true, consents: pastWithdrawn }))).toBe("paused");
   });
-  it("켜 둔 회사만 멈추기가 보인다 — 동의 기록이 없는 회사도", () => {
+  it("AI 가 실제로 도는 회사만 「회사 AI 켜짐」이 보인다 — 동의 기록이 없거나 거둔 회사는 아니다(2026-12-24)", () => {
     expect(showsPause(state(done))).toBe(true);
-    expect(showsPause(state({ enabled: true, consents: overseasMissing }))).toBe(true);
+    expect(showsPause(state({ ...done, consents: outdated }))).toBe(true);
+    expect(showsPause(state({ ...done, consents: unsigned }))).toBe(true);
+    expect(showsPause(state({ enabled: true, consents: overseasMissing }))).toBe(false);
+    expect(showsPause(state({ ...done, consents: overseasWithdrawn }))).toBe(false);
     expect(showsPause(state({ ...done, paused: true }))).toBe(false);
     expect(showsPause(state({ setupStep: 3 }))).toBe(false);
     expect(showsPause(null)).toBe(false);
@@ -374,9 +377,11 @@ describe("작은 판정", () => {
 });
 
 describe("마지막 고치기 — 멈춤 · 한도 · 충돌 · 개수", () => {
-  it("멈춘 회사의 띠는 동의가 빠졌어도 멈춤을 먼저 말한다", () => {
+  it("멈춘 회사의 띠는 멈춤을 먼저 말한다 — 동의 기록이 없으면 다시 켤 수 없으니 동의부터 말한다(2026-12-24)", () => {
     expect(bandKind(state({ enabled: true, paused: true, setupStep: 6 }))).toBe("paused");
-    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: overseasMissing }))).toBe("paused");
+    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: outdated }))).toBe("paused");
+    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: overseasMissing }))).toBe("consent");
+    expect(bandKind(state({ enabled: true, paused: true, setupStep: 6, consents: overseasWithdrawn }))).toBe("withdrawn");
     expect(bandKind(state({ enabled: true, setupStep: 6, consents: overseasMissing }))).toBe("consent");
     expect(bandKind(state({ paused: true, setupStep: 3 }))).toBe("resume");
   });

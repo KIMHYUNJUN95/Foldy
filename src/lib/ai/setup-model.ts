@@ -45,7 +45,8 @@ export type ConsentStates = Record<AiSetupConsentKind, ConsentState>;
 /**
  * 사람이 누른 가져오기를 지금 하면 안 되는 이유 — **동의가 먼저, 그다음 멈춤 · 꺼짐**(동의를 거둔 회사에 「먼저 켜 주세요」라고 하지 않게).
  * - 지난 대화: 늘 지금 판의 동의 둘 다.
- * - Beds24: 세팅을 마친(또는 켜진 · 멈춘) 회사는 해외 처리 동의를 거두지만 않았으면(동의 기록 없이 쓰던 회사 포함), 세팅 중이면 둘 다.
+ * - Beds24: 세팅을 마친(또는 켜진 · 멈춘) 회사는 살아 있는 해외 처리 동의가 있으면(옛 판도 됨 — 기록이 없으면 막는다), 세팅 중이면 둘 다.
+ *   이 경우 동의 기록이 없는 채 멈춘 회사에는 멈춤을 먼저 말한다(거둔 회사만 동의가 먼저) — 띠 · `pastUseBlock` 과 같은 차례.
  * 마법사는 켜기 전에 가져오므로 꺼져 있다는 것만으로는 막지 않는다.
  */
 export function importBlocker(
@@ -55,8 +56,12 @@ export function importBlocker(
 ): "consent_required" | "ai_disabled" | null {
   const stopped = Boolean(settings?.paused_at || (settings?.setup_completed_at && !settings.enabled));
   const inUse = stopped || settings?.enabled === true;
-  const allowed = kind === "beds24" && inUse ? consentAllows(consents.overseas_processing, "not_withdrawn") : bothConsentsSigned(consents);
-  if (!allowed) return "consent_required";
+  if (kind === "beds24" && inUse) {
+    if (consents.overseas_processing.withdrawn) return "consent_required";
+    if (stopped) return "ai_disabled";
+    return consentAllows(consents.overseas_processing, "live") ? null : "consent_required";
+  }
+  if (!bothConsentsSigned(consents)) return "consent_required";
   return stopped ? "ai_disabled" : null;
 }
 
@@ -85,11 +90,16 @@ export function consentStates(rows: readonly ConsentRow[]): ConsentStates {
 
 /**
  * 동의로 막을지 정하는 판정은 이것 하나(51a §12-4). 부르는 쪽은 어느 기준인지만 고른다.
- * - `signed`: 지금 판 서명이 있어야 한다 — 매일 자동 가져오기 · 링크 새로 고침 · 시험 채팅.
- * - `not_withdrawn`: 거두지만 않았으면 된다 — 동의 화면이 생기기 전부터 AI 를 쓰던 회사(기록 없음)가 그대로 쓰게.
+ * - `signed`: 지금 판 서명이 있어야 한다 — 매일 자동 가져오기 · 링크 새로 고침 · 시험 채팅 · 세팅 단계.
+ * - `live`: 거두지 않은 동의가 있어야 한다(옛 판도 됨) — **AI(Claude · Voyage)로 보내는 모든 일과 켜기 · 다시 켜기**(2026-12-24).
+ *   기록이 없는 회사는 막는다. 판을 올려도 모든 회사의 AI 가 한꺼번에 꺼지지 않게 옛 판은 통과시킨다. DB `ai_setup_finish` 와 같은 조건.
+ * - `not_withdrawn`: 거두지만 않았으면 된다(기록이 없어도 통과) — **번역(DeepL)만** 쓴다. AI 호출에는 쓰지 않는다.
  */
-export function consentAllows(state: ConsentState, need: "signed" | "not_withdrawn"): boolean {
-  return need === "signed" ? state.signed : !state.withdrawn;
+export type ConsentRule = "signed" | "live" | "not_withdrawn";
+export function consentAllows(state: Pick<ConsentState, "signed" | "outdated" | "withdrawn">, need: ConsentRule): boolean {
+  if (need === "signed") return state.signed;
+  if (need === "live") return state.signed || state.outdated;
+  return !state.withdrawn;
 }
 
 export function bothConsentsSigned(states: ConsentStates): boolean {

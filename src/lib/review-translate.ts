@@ -17,7 +17,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { overseasBlock } from "@/lib/ai/org-settings-server";
+import { translationBlock } from "@/lib/ai/org-settings-server";
 import { orgMonthBounds, platformMonthBounds } from "@/lib/notifications/org-month";
 import { readOrgLocale } from "@/lib/org-locale";
 import { getOrgSettings } from "@/lib/org-settings";
@@ -237,7 +237,7 @@ export async function deeplTranslate(input: {
   const env = getDeepLEnv();
   if (!env) return { status: "unavailable", reason: "not_configured" };
   // 한도보다 먼저 — 거둔 회사에 「한도를 다 썼다」고 말하거나 한도 알림을 넣지 않는다.
-  const blocked = await overseasBlock(getSupabaseServiceClient(), input.organizationId);
+  const blocked = await translationBlock(getSupabaseServiceClient(), input.organizationId);
   if (blocked) return { status: "unavailable", reason: blocked };
 
   const chars = charCount(text);

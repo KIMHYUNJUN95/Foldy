@@ -7,8 +7,15 @@ const info = vi.hoisted(() => ({ buildings: [] as unknown[] }));
 vi.mock("@/lib/ai/providers/text-model", async (load) => ({ ...(await load<object>()), callGuestJsonModel: model.call }));
 vi.mock("@/lib/guest-messages/guest-info-server", async (load) => ({ ...(await load<object>()), loadBuildingGuestInfos: async () => info.buildings }));
 import { emptyGuestInfo } from "@/lib/guest-messages/guest-info-model";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
 import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 import { runCandidateExtraction, startCandidateRun } from "@/lib/guest-messages/reply-candidates-server";
+
+/** 살아 있는 동의 줄 — AI 로 보내려면 동의 기록이 있어야 한다(51a §12-4, 2026-12-24). */
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) =>
+    AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
+  );
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const BUILDINGS = Array.from({ length: 10 }, (_, index) => `B${index}`);
@@ -18,7 +25,7 @@ const localized = { ko: "로비에 맡겨 주세요", ja: "ロビーへどうぞ
 function make() {
   return createFakeSupabase({
     ai_org_settings: [{ organization_id: ORG, enabled: true, paused_at: null }],
-    ai_consents: [] as Record<string, unknown>[],
+    ai_consents: liveConsents(ORG) as Record<string, unknown>[],
     organization_settings: [],
     guest_message_saved_replies: [],
     guest_saved_reply_embeddings: [],
@@ -31,7 +38,11 @@ function make() {
   }, { guest_reply_candidate_run_start_v2: () => ({ data: [{ outcome: "started", run_id: "r2" }], error: null }) });
 }
 
-const revokedPast = { id: "p", organization_id: ORG, kind: "past_conversation_use", text_version: AI_CONSENT_VERSIONS.past_conversation_use, signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: "2026-12-16T03:00:01Z", revoked_by: null };
+/** 살아 있는 지난 대화 동의를 거둔다. */
+const revokePast = (rows: Record<string, unknown>[]) => {
+  const live = rows.find((row) => row.kind === "past_conversation_use" && !row.revoked_at);
+  if (live) live.revoked_at = "2026-12-16T03:00:01Z";
+};
 
 const answer = {
   ok: true, inputTokens: 10, outputTokens: 10, costMicroUsd: 100,
@@ -46,12 +57,14 @@ describe("밤 후보 찾기 — 도는 중 멈춤", () => {
     info.buildings = BUILDINGS.map((canonicalName) => ({ canonicalName, sharedAccess: [], guestInfo: emptyGuestInfo() }));
   });
 
-  it("지난 대화 동의를 거둔 회사는 시작하지 않는다 — 기록이 없는 회사는 예전처럼", async () => {
+  it("지난 대화 동의를 거둔 회사 · 동의 기록이 없는 회사는 시작하지 않는다", async () => {
     vi.stubEnv("VOYAGE_API_KEY", "test");
     const fake = make();
     expect(await startCandidateRun(fake.client as never, ORG, "u1", NOW)).toEqual({ ok: true, runId: "r2" });
     fake.rpcCalls.length = 0;
-    fake.tables.ai_consents.push(revokedPast);
+    revokePast(fake.tables.ai_consents);
+    expect(await startCandidateRun(fake.client as never, ORG, "u1", NOW)).toEqual({ ok: false, error: "consent_required" });
+    fake.tables.ai_consents.length = 0;
     expect(await startCandidateRun(fake.client as never, ORG, "u1", NOW)).toEqual({ ok: false, error: "consent_required" });
     expect(fake.rpcCalls).toEqual([]);
   });
@@ -64,7 +77,7 @@ describe("밤 후보 찾기 — 도는 중 멈춤", () => {
     const fake = make();
     model.call.mockImplementation(async () => {
       if (patch) Object.assign(fake.tables.ai_org_settings[0], patch);
-      else if (fake.tables.ai_consents.length === 0) fake.tables.ai_consents.push(revokedPast);
+      else revokePast(fake.tables.ai_consents);
       return answer;
     });
     await runCandidateExtraction(fake.client as never, ORG, "r1", NOW);

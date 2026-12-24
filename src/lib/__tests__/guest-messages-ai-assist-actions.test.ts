@@ -54,6 +54,14 @@ import { draftGuestReply, getReplyAssist, markAssistDiscarded, markAssistWrong }
 import { sendGuestReply } from "@/actions/guest-messages";
 import { ASSIST_PLACEHOLDER_LABELS } from "@/lib/guest-messages/ai-assist-model";
 import { GUEST_AI_CONFIG } from "@/lib/guest-messages/ai-config";
+import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
+
+/** 살아 있는 동의 줄 — AI 로 보내려면 동의 기록이 있어야 한다(51a §12-4, 2026-12-24). */
+const liveConsents = (...orgs: string[]) =>
+  orgs.flatMap((organization_id) =>
+    AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
+  );
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORG = uuid(900);
@@ -179,6 +187,7 @@ beforeEach(() => {
   fake = createFakeSupabase(
     {
       // 회사 AI 켜짐(51a §12) — 꺼진 회사는 ai-org-gate.test.ts 가 본다.
+      ai_consents: liveConsents(ORG, OTHER_ORG),
       ai_org_settings: [ORG, OTHER_ORG].map((organization_id) => ({ organization_id, enabled: true, paused_at: null, profile_saved_at: null })),
       guest_conversations: [
         conversation({}),

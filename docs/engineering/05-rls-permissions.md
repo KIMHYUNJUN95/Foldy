@@ -2573,6 +2573,13 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 시험: `src/lib/__tests__/staff-suggestions-lock-revoke.test.ts`(PGlite — 잠금 · 다른 작성자 · 참조 되돌림 · 권한 표).
 - 배포 순서: 앱 배포 직전에 적용. 새 앱이 먼저 나가면 13인자 함수가 없어 수정 저장이 `save_failed`, 마이그레이션이 먼저면 옛 앱의 수정 저장이 「저장 실패」 — 두 경우 모두 데이터는 바뀌지 않는다. 그래서 마이그레이션 적용 직후 바로 앱 배포.
 
+## 할 일 · 제안함 — 「선택한 회사」 제한 정책(2026-12-24) (`202702020101_selected_org_tasks_suggestions`, **운영 적용 완료 2026-12-24**)
+
+- 회사 칸이 있는 8표(`tasks` · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `staff_suggestions` · `staff_suggestion_comments` · `staff_suggestion_events` · `staff_suggestion_references`): `"org selected: <표>"` RESTRICTIVE · for all · to authenticated · `organization_id = any((select selected_organization_ids()))`.
+- 회사 칸이 없는 2표(`task_participants` · `task_updates`): 부모 `tasks` 의 회사로 같은 조건.
+- 머리말 `x-foldy-org` 가 없는 요청은 전과 같다. 사용자 역할은 이 10표에 SELECT 만 있다(쓰기는 서버 키). 비상 접근은 도우미가 처리하므로 운영자 예외 갈래를 두지 않는다.
+- 운영 확인: 정책 10개 · 기존 정책 수 그대로 · 적용 기록 있음. 가드 `selected-org-rls-tasks.test.ts`. 설계는 문서 17 §3-4. 아직 아님: `projects` 계열 3표.
+
 ## 회사별 설정 `organization_settings` · 한도 두 겹 함수(2026-12-02) (`202612020007` · `202612020008`, **운영 적용 완료 2026-12-02**, PMS 0-A-1)
 
 - `organization_settings`: RLS 켬. 정책은 **select 하나** — `organization_id = any ((select public.current_user_active_organization_ids())::uuid[])`(같은 회사 활성 멤버). insert · update · delete 정책 없음. **GRANT: authenticated = 없음(2026-12-02 검토 L6 — 정책은 남겨 둠), anon = 없음, service_role = 전부** → 지금은 서버가 service 클라이언트로만 읽는다. **설정 화면 생길 때 관리자 읽기로 다시 연다**(authenticated select grant 추가 · 필요하면 정책을 관리자 권한으로 좁힘). 지금 바꾸는 화면은 없다(운영 SQL 로만 — 한도 칸은 앞으로도 플랫폼 운영자만).

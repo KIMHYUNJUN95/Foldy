@@ -55,14 +55,19 @@ describe("지난 대화를 써도 되는 회사", () => {
   const past = (over: Record<string, unknown> = {}) => ({ id: "p", organization_id: ORG_A, kind: "past_conversation_use", text_version: AI_CONSENT_VERSIONS.past_conversation_use, signed_at: "2026-12-16T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null, ...over });
   const revoked = past({ revoked_at: "2026-12-17T00:00:00Z" });
 
-  it("동의 기록이 없는 켜진 회사는 예전처럼, 거둔 회사는 안 됨, 다시 동의하면 됨", async () => {
-    expect(await canUsePastConversations(db([on]), ORG_A)).toBe(true);
-    expect(await canUsePastConversations(db([on], [revoked]), ORG_A)).toBe(false);
-    expect(await canUsePastConversations(db([on], [revoked, past({ id: "p2" })]), ORG_A)).toBe(true);
+  const overseas = past({ id: "o", kind: "overseas_processing", text_version: AI_CONSENT_VERSIONS.overseas_processing });
+
+  it("동의 기록이 없는 켜진 회사는 안 됨(2026-12-24), 거둔 회사도 안 됨, 다시 동의하면 됨", async () => {
+    expect(await canUsePastConversations(db([on]), ORG_A)).toBe(false);
+    expect(await canUsePastConversations(db([on], [overseas]), ORG_A)).toBe(false);
+    expect(await canUsePastConversations(db([on], [overseas, past()]), ORG_A)).toBe(true);
+    expect(await canUsePastConversations(db([on], [overseas, revoked]), ORG_A)).toBe(false);
+    expect(await canUsePastConversations(db([on], [overseas, revoked, past({ id: "p2" })]), ORG_A)).toBe(true);
   });
-  it("다른 회사가 거둔 것은 상관없다 · 멈춘 회사는 안 됨", async () => {
-    expect(await canUsePastConversations(db([on], [{ ...revoked, organization_id: ORG_B }]), ORG_A)).toBe(true);
-    expect(await canUsePastConversations(db([{ ...on, paused_at: "2026-12-17T00:00:00Z" }], [past()]), ORG_A)).toBe(false);
+  it("다른 회사의 동의 · 거둠은 상관없다 · 멈춘 회사는 안 됨", async () => {
+    expect(await canUsePastConversations(db([on], [overseas, past(), { ...revoked, organization_id: ORG_B }]), ORG_A)).toBe(true);
+    expect(await canUsePastConversations(db([on], [overseas, { ...past(), organization_id: ORG_B }]), ORG_A)).toBe(false);
+    expect(await canUsePastConversations(db([{ ...on, paused_at: "2026-12-17T00:00:00Z" }], [overseas, past()]), ORG_A)).toBe(false);
   });
   it("동의를 읽지 못하면 안 쓴다", async () => {
     const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: { enabled: true, paused_at: null }, error: null }) };

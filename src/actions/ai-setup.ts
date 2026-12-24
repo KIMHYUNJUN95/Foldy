@@ -30,6 +30,7 @@ import {
   AI_SETUP_CONSENT_KINDS,
   bothConsentsSigned,
   canDoAiSetupAction,
+  consentAllows,
   finishBlocker,
   normalizeSetupProfile,
   resolvePastRange,
@@ -347,10 +348,14 @@ export async function finishAiSetup(): Promise<AiSetupStateResult> {
   });
 }
 
-/** 회사 전체 멈추기(답장 권한) · 다시 켜기(어드민). 해외 처리 동의를 거둔 회사의 다시 켜기는 DB 가 거부한다(다시 동의 먼저). */
+/**
+ * 회사 전체 멈추기(답장 권한) · 다시 켜기(어드민). 다시 켜기는 살아 있는 해외 처리 동의가 있어야 한다 — 기록이 없는 회사는 여기서,
+ * 거둔 회사는 DB 도 거부한다(동의 먼저). 동의를 읽지 못하면 켜지 않는다(`failed`).
+ */
 export async function setAiPaused(paused: boolean): Promise<AiSetupStateResult> {
   return guarded(paused === false ? "resume" : "pause", "pause", async (auth) => {
     if (typeof paused !== "boolean") return fail("invalid");
+    if (!paused && !consentAllows((await loadAiConsents(auth.service, auth.organizationId)).overseas_processing, "live")) return consentFailure(auth);
     const before = await readSettings(auth.service, auth.organizationId);
     const client = await getSessionSupabaseClient(auth.session);
     const { error } = await client.rpc("ai_org_set_paused", { p_organization_id: auth.organizationId, p_paused: paused });

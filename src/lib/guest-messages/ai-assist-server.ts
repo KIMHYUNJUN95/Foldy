@@ -14,7 +14,7 @@
 
 import "server-only";
 
-import { canSendOverseas, isOrgAiOn, loadDraftProfile } from "@/lib/ai/org-settings-server";
+import { canSendOverseas, isOrgAiOn, loadDraftProfile, overseasBlock } from "@/lib/ai/org-settings-server";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
@@ -887,6 +887,9 @@ export async function buildAssistDraft(
 ): Promise<AssistDraftResult> {
   if (assistBlocked(conversation)) return { ok: false, errorKey: "forbidden" };
   if (!hasAnthropicKey() || !(await isOrgAiOn(db, organizationId))) return { ok: false, errorKey: "unavailable" };
+  // 동의가 살아 있지 않으면 한도를 잡기 전에 끝낸다(0원 실패 줄을 쌓지 않는다). 읽기 실패는 동의가 없다고 말하지 않는다.
+  const consentBlock = await overseasBlock(db, organizationId);
+  if (consentBlock) return { ok: false, errorKey: consentBlock === "failed" ? "unavailable" : "consent_required" };
   const prepared = await prepare(db, organizationId, conversation, {
     actorId: viewer.userId,
     canSeeCodes: viewer.canSeeCodes,
@@ -950,9 +953,10 @@ export async function buildAssistDraft(
   const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(db, organizationId, orgSettings), loadDraftProfile(db, organizationId)]);
   const system = maskForModel(buildDraftSystemPrompt(phrase, profile), { source: "org" });
   // 준비하는 사이 해외 처리 동의를 거뒀으면 부르지 않는다 — 잡아 둔 비용은 0 으로 정산(51a §12-4).
-  if (!(await canSendOverseas(db, organizationId))) {
+  const lastBlock = await overseasBlock(db, organizationId);
+  if (lastBlock) {
     await settleReserved(db, organizationId, draftId, { input_tokens: 0, output_tokens: 0, cost_micro_usd: 0, kind: "failed" });
-    return { ok: false, errorKey: "unavailable" };
+    return { ok: false, errorKey: lastBlock === "failed" ? "unavailable" : "consent_required" };
   }
   const call = await callDraftModel(system, user, viewer.lang);
   const usage = {

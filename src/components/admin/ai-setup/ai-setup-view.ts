@@ -2,6 +2,7 @@ import type { AiAction, DecisionReason } from "@/lib/ai/decide";
 import { AI_SETUP_SKIPPABLE_STEPS, AI_SETUP_TOPIC_KEYS, type AiPastRange, type AiSetupConsentKind, type AiSetupProfile, type AiSetupState, type AiSetupStep } from "@/lib/ai/setup-types";
 import type { KbGrid, KbItemSummary } from "@/lib/ai/kb-types";
 import type { ReferenceStatus } from "@/lib/ai/reference-model";
+import { consentAllows } from "@/lib/ai/setup-model";
 import type { Dictionary, Locale } from "@/lib/i18n";
 
 /** AI 답장 세팅 마법사(묶음 F) 화면 판정 — 그리기와 떼어 시험한다. docs/product/51a §12. */
@@ -124,17 +125,24 @@ export function doneKind(state: Pick<AiSetupState, "paused" | "capBlocked">): Ai
 
 export type AiSetupBandKind = "off" | "resume" | "consent" | "withdrawn" | "paused" | null;
 
-/** 지식베이스 위 띠 — 꺼짐이 먼저, 켜졌으면 멈춤(초안이 안 생기는 까닭) → 동의 없음 순서로 하나만. 지난 대화 동의만 없으면 띠가 없다(51a §12-4). */
+/**
+ * 지식베이스 위 띠 — 꺼짐이 먼저, 켜졌으면 멈춤(초안이 안 생기는 까닭) → 동의 없음 순서로 하나만. 지난 대화 동의만 없으면 띠가 없다(51a §12-4).
+ * 멈춘 데다 해외 처리 동의 기록도 없으면 다시 켤 수 없으므로(2026-12-24) 「다시 켜기」가 아니라 동의 띠를 보인다.
+ */
 export function bandKind(state: AiSetupState | null): AiSetupBandKind {
   if (!state) return null;
-  if (state.enabled && state.paused) return state.consents.overseas_processing.withdrawn ? "withdrawn" : "paused";
+  if (state.enabled && state.paused) {
+    const overseas = state.consents.overseas_processing;
+    if (overseas.withdrawn) return "withdrawn";
+    return consentAllows(overseas, "live") ? "paused" : "consent";
+  }
   if (state.enabled) return consentValid(state, "overseas_processing") ? null : "consent";
   return state.setupStep > 0 ? "resume" : "off";
 }
 
-/** 지식베이스 요약 줄에 「켜져 있어요 · 멈추기」를 보이나 — 초안이 나가고 있는 회사. 동의 기록이 없어도 멈출 수 있다. */
-export function showsPause(state: Pick<AiSetupState, "enabled" | "paused"> | null): boolean {
-  return Boolean(state?.enabled && !state.paused);
+/** 지식베이스 요약 줄에 「회사 AI 켜짐」을 보이나 — AI 가 실제로 도는 회사만. 해외 처리 동의가 살아 있지 않으면(기록 없음 · 거둠) 켜졌다고 말하지 않는다. */
+export function showsPause(state: Pick<AiSetupState, "enabled" | "paused" | "consents"> | null): boolean {
+  return Boolean(state?.enabled && !state.paused && consentAllows(state.consents.overseas_processing, "live"));
 }
 
 /** 직접 확인해야 하는 질문 수 — 70%(올림). 질문이 없으면 0. */

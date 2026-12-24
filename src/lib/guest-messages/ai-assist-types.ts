@@ -63,7 +63,8 @@ export type AssistDraftResult =
     }
   /** 그 예약에만 해당하는 질문 — 초안 없이 「직접 확인이 필요해요」. */
   | { ok: true; kind: "direct"; draftId: string; reason: string | null }
-  | { ok: false; errorKey: "forbidden" | "invalid" | "not_found" | "cap" | "unavailable" | "failed" };
+  /** `consent_required`: 해외 처리 동의가 살아 있지 않은 회사 — 다시 눌러도 풀리지 않으니 실패와 나눠 화면이 까닭을 말한다. */
+  | { ok: false; errorKey: "forbidden" | "invalid" | "not_found" | "cap" | "consent_required" | "unavailable" | "failed" };
 
 export const ASSIST_WRONG_REASONS = ["fact", "tone", "missing", "other"] as const;
 export type AssistWrongReason = (typeof ASSIST_WRONG_REASONS)[number];

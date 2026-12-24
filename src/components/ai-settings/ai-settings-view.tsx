@@ -16,6 +16,7 @@ import {
   aiSettingsStatus,
   aiUsageRowLabel,
   latestConsentEvent,
+  overseasConsentMissing,
   type AiSettingsAccess,
   type AiSettingsStatus,
   type AiUsageRowLabel,
@@ -201,10 +202,15 @@ function Header({
         : status === "consent"
           ? {
               title: band.consentTitle,
+              // 동의 기록이 없으면 AI 가 돌지 않는다 — 「초안은 계속 만든다」고 말하지 않는다.
               body: state.consents.overseas_processing.outdated
                 ? band.consentOutdated
-                : band.consentBody,
+                : overseasConsentMissing(state.consents.overseas_processing)
+                  ? s.pausedBody
+                  : band.consentBody,
             }
+          : status === "pausedConsent"
+            ? { title: band.consentTitle, body: s.pausedBody }
           : status === "paused"
             ? { title: s.pausedTitle, body: s.pausedBody }
             : status === "withdrawn"
@@ -214,7 +220,7 @@ function Header({
                 : { title: s.newTitle, body: s.newBody };
 
   const pausedLine =
-    (status === "paused" || status === "withdrawn") && state.pausedAt
+    (status === "paused" || status === "withdrawn" || status === "pausedConsent") && state.pausedAt
       ? state.pausedByName
         ? s.pausedBy
             .replace("{name}", state.pausedByName)
@@ -241,7 +247,7 @@ function Header({
           href: status === "resume" ? resumeHref : AI_SETUP_PATH,
           label: status === "resume" ? band.go : s.start,
         }
-      : status === "withdrawn" || status === "consent"
+      : status === "withdrawn" || status === "consent" || status === "pausedConsent"
         ? {
             href: `${AI_SETUP_PATH}?step=1`,
             label: status === "withdrawn" ? s.agreeAgain : band.sign,
@@ -261,6 +267,10 @@ function Header({
         {pausedLine ? <p className="ais-head__by">{pausedLine}</p> : null}
         {setupLink && !pc && access.revoke ? (
           <p className="ais-head__by">{s.pcOnly}</p>
+        ) : null}
+        {/* 다시 켜려면 동의가 먼저인데 매니저는 동의할 수 없다 — 누구에게 말할지 알려 준다. */}
+        {status === "pausedConsent" && !access.revoke ? (
+          <p className="ais-head__by">{band.withdrawnAsk}</p>
         ) : null}
       </div>
       <div className="ais-head__acts">

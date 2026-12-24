@@ -3636,3 +3636,21 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `202702100101_apply_hourly_rate_change`: 시급 바꾸기를 한 거래로 저장하는 `apply_hourly_rate_change(…) → jsonb`. 시작일 이후 줄 지우기 → 걸친 줄을 전날로 닫기 → 새 줄 넣기. 결과 `ok` · `forbidden` · `invalid` · `stale`.
 - `202702100102_wage_history_no_overlap`: 두 이력 표에 `*_no_overlap` — 같은 회사 · 같은 사람의 기간(`effective_from` ~ `effective_to`, 양 끝 포함 · 끝이 비면 계속)이 겹치면 23P01. `apply_employment_type_change` 도 새 시작일 이후 닫힌 줄을 정리하고, 빈 날 채우기가 겹치면 `stale`.
 - 이력 표에 직접 쓰는 새 코드는 만들지 않는다. 권한은 05, 적용 순서 · 되돌리기는 07.
+
+## 2026-12-24 웹훅 채널 (0-I D) — `202702060101_notification_webhooks` (**운영 적용 전**)
+
+설계 [56b](../product/56b-webhooks.md), 권한은 [05](05-rls-permissions.md) 「웹훅 채널」. 채널 · 구독 · 조건 · 건물 범위는 위 「알림 채널」 표를 그대로 쓴다.
+
+- `notification_channels.provider` 는 `slack` · `webhook`. 웹훅 줄은 `external_id` 가 비어 있고 `provider_ref` 는 비밀이 아닌 자리 이름(`wh_` + 소문자 · 숫자 8~32자)이다. 예약 정보 포함은 같은 표의 `include_booking_details`.
+- URL 과 서명 키는 Vault 에만 있다. `organization_secret_refs.purpose` = `webhook.url.<자리>` · `webhook.secret.<자리>` · `webhook.secret_prev.<자리>`(재발급 뒤 24시간).
+- `auth_attempts.action` 에 `webhook_test` 추가 — 테스트 발송의 분당 제한(회사 단위).
+
+| 표 | 무엇 | 주요 칸 |
+| --- | --- | --- |
+| `notification_webhooks` | 웹훅 채널 하나의 상태(채널과 1 : 1) | `status`(`draft` · `active` · `paused` · `paused_auto`) · `url_host` · `url_last4` · `secret_last4` · `service`(`zapier` · `make` · null) · `paused_reason`(`manual` · `gone_410` · `failing_3d`) · `paused_at` · `failing_since` · `last_success_at` · `secret_rotated_at` · `activated_at`(처음 켜진 때) · `pause_notified_at`(자동 중지를 앱 알림으로 알린 때) |
+| `notification_webhook_deliveries` | 발송 대기열이자 기록 | `event_key` · `dedupe_key` · `webhook_id`(재시도 · 재발송에도 같음) · `payload`(20KB 까지) · `status`(`pending` · `retry_wait` · `sent` · `failed` · `not_sent`) · `attempts`(최대 10) · `next_attempt_at` · `last_attempt_at` · `last_response_code` · `last_error`(짧은 코드) · `sent_at` · `lease_token` · `lease_expires_at` · `is_resend` · `resend_of` |
+| `notification_webhook_daily_counts` | 회사 × 회사 시간대의 하루 | `local_day` · `delivery_count` · `rejected_count`(한도를 넘어 줄을 만들지 않은 수) |
+
+- **한도**: 회사당 웹훅 5개(`notification_webhook_max_per_org()` — `activated_at` 이 있는 것만 센다), 회사당 하루 10,000건(`notification_webhook_daily_limit()`).
+- **보관**: 받는 쪽 응답 본문은 저장하지 않는다. 기록은 30일, 하루 건수는 40일 뒤 지운다. 한 번도 켜지 않은 초안은 30분이 지나면 다음 정리 때 지운다.
+- 웹훅 채널이나 회사를 지우면 상태 · 기록 · 비밀값 참조 · Vault 줄이 같이 지워진다.

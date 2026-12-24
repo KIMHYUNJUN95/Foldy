@@ -122,4 +122,17 @@ describe("화면 연결", () => {
     expect(src).toContain('if (syncedEmp !== currentEmp) { setSyncedEmp(currentEmp); setEmpType(currentEmp === "salaried" ? "salaried" : "hourly"); }');
     expect(src).toContain('console.warn("[wages] setEmploymentType threw", error);');
   });
+
+  it("시급 화면 — 시급 바꾸기도 stale 이면 새로 읽기 → 같은 안내(패널은 그대로), 던지면 패널에 실패, 화면이 본 열린 줄을 넘긴다", () => {
+    const src = squash(read("src/components/admin/attendance/attendance-wages-client.tsx"));
+    const apply = src.slice(src.indexOf("function doApply() {"));
+    expect(apply).toContain("expectedOpenId: row.history.find((h) => h.to == null)?.id ?? null,");
+    expect(apply).toContain('console.warn("[wages] setHourlyRate threw", error); setErr(c.wageActionFailed); return;');
+    const branch = apply.slice(apply.indexOf('} else if (res.reason === "stale") {'));
+    const end = branch.indexOf("} else {");
+    const steps = ["router.refresh();", "onToast(staleText);"].map((step) => branch.indexOf(step));
+    expect(steps.every((at) => at > 0 && at < end)).toBe(true);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(branch.slice(0, end)).not.toContain("onClose(");
+  });
 });

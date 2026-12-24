@@ -2067,8 +2067,8 @@ export type AdminTransportDetailResult =
 
 // ── 시급 관리 (Slice 7) ─────────────────────────────────────────
 // 기존 `hourly_rate_history` 테이블을 쓰는 권한 있는(owner / attendance_payroll_admin)
-// 시급 수정 (스키마 변경 없음). 현재 열린 기간(effective_to=null)을
-// `effective_from - 1 day` 로 닫고 새 기간을 삽입한다.
+// 시급 수정. 현재 열린 기간(effective_to=null)을
+// `effective_from - 1 day` 로 닫고 새 기간을 삽입한다 — 한 거래(`apply_hourly_rate_change`, 2026-12-24).
 // 변경 사유 메모는 `audit_logs.metadata` 에 보존된다.
 
 export type SetHourlyRateResult =
@@ -2083,8 +2083,15 @@ export type SetHourlyRateResult =
         | "month_finalized"
         | "salaried_member"
         | "target_invalid"
+        /** 화면을 본 뒤 다른 사람이 이력을 바꿨다 — DB 가 아무것도 쓰지 않았다. 화면이 새로 읽고 다시 확인받는다. */
+        | "stale"
         | "error";
     };
+
+/** 이력 기간 겹침(23P01, 202702100102) · 열린 줄 둘(23505) — 같은 순간 다른 쓰기가 먼저 끝났다는 뜻이라 stale 로 알린다. */
+function isHistoryConflict(error: { code?: string } | null): boolean {
+  return error?.code === "23P01" || error?.code === "23505";
+}
 
 /**
  * 지난 날짜로 시급 · 고용형태를 넣는 요청 = **빈 날 채우기**만 허용(2026-10-21, 사용자 결정).
@@ -2139,6 +2146,11 @@ export async function setHourlyRate(input: {
   hourlyRate: number;
   effectiveFrom: string; // YYYY-MM-DD
   note?: string | null;
+  /**
+   * 화면이 본 「열린 줄」(effective_to 없음)의 id — 없었으면 null. 넘기면 DB 가 잠금 안에서 지금 열린 줄과 비교해
+   * 다르면(그사이 다른 사람이 바꿈) 쓰지 않고 `stale` 을 돌려준다. 안 넘기면(undefined) 비교하지 않는다.
+   */
+  expectedOpenId?: string | null;
 }): Promise<SetHourlyRateResult> {
   const session = await getCurrentAppSession();
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
@@ -2202,74 +2214,44 @@ export async function setHourlyRate(input: {
   const empType = (emp.data as { employment_type: string } | null)?.employment_type ?? null;
   if (empType === "salaried") return { ok: false, reason: "salaried_member" };
 
-  // 종료일 계산 = effective_from - 1 day
-  const fromDate = new Date(`${input.effectiveFrom}T00:00:00Z`);
-  const closeDate = new Date(fromDate.getTime() - 86400000);
-  const closeIso = closeDate.toISOString().slice(0, 10);
-
-  // 기존 열린 기간(effective_to = null)은 다음 둘 중 하나다:
-  // - 이미 적용 중 (effective_from 이 새 변경보다 앞) → 이전처럼
-  //   새 기간이 시작되기 전날 닫는다, 또는
-  // - 효력이 생기기 전에 수정되는, 아직 미래인 예약 변경 →
-  //   effective_from 이 새 effective_from 이상이라 closeIso 가
-  //   그 행 자신의 effective_from 보다 앞서게 되어 `effective_to >= effective_from`
-  //   체크 제약을 어긴다. 이 경우 대기 행은 잘못된 날짜로 "닫는" 대신
-  //   아예 대체(삭제)된다.
-  const openRes = await service
-    .from("hourly_rate_history")
-    .select("id, effective_from")
-    .eq("organization_id", organizationId)
-    .eq("user_id", input.userId)
-    .is("effective_to", null);
-  if (openRes.error) return { ok: false, reason: "error" };
-  // 빈 날 채우기는 기존 행을 닫거나 지우지 않는다 — 앞쪽 빈 구간에 닫힌 행 하나만 넣는다.
-  const openRows = gapFill ? [] : ((openRes.data ?? []) as { id: string; effective_from: string }[]);
-
-  const pendingIds = openRows
-    .filter((r) => r.effective_from >= input.effectiveFrom)
-    .map((r) => r.id);
-  const activeIds = openRows
-    .filter((r) => r.effective_from < input.effectiveFrom)
-    .map((r) => r.id);
-
-  // 새 행을 **먼저** 넣는다 — 넣기가 실패하면 옛 행은 그대로라 시급이 비는 날이 생기지 않는다(2026-10-26).
-  // 닫기 · 지우기가 실패하면 방금 넣은 행을 지워 원래대로 돌린다.
-  const ins = (await service
-    .from("hourly_rate_history")
-    .insert({
-      organization_id: organizationId,
-      user_id: input.userId,
-      hourly_rate: input.hourlyRate,
-      effective_from: input.effectiveFrom,
-      effective_to: gapFill?.effectiveTo ?? null,
-      created_by_user_id: actorId,
-    })
-    .select("id")
-    .single()) as { data: { id: string } | null; error: { message: string } | null };
-  if (ins.error || !ins.data) return { ok: false, reason: "error" };
-  const insertedId = ins.data.id;
-
-  if (pendingIds.length > 0) {
-    const delRes = await service
-      .from("hourly_rate_history")
-      .delete()
-      .in("id", pendingIds);
-    if (delRes.error) {
-      await service.from("hourly_rate_history").delete().eq("id", insertedId);
-      return { ok: false, reason: "error" };
-    }
-  }
-  if (activeIds.length > 0) {
-    const closeRes = await service
-      .from("hourly_rate_history")
-      .update({ effective_to: closeIso })
-      .in("id", activeIds);
-    if (closeRes.error) {
-      await service.from("hourly_rate_history").delete().eq("id", insertedId);
-      return { ok: false, reason: "error" };
-    }
+  if (input.expectedOpenId != null && !/^[0-9a-f-]{36}$/i.test(input.expectedOpenId)) {
+    return { ok: false, reason: "invalid" };
   }
 
+  // 지우기 · 닫기 · 넣기를 **한 거래**로(`apply_hourly_rate_change`, 202702100101 — 서비스 키 전용). 예전 세 번 요청 +
+  // 수동 되돌리기는 없앴다: 두 사람이 동시에 바꾸면 열린 줄이 둘 남을 수 있었다. 지울 줄 · 닫을 줄은 함수가 사람별 잠금
+  // 아래에서 직접 읽는다(이 회사 · 이 사람 줄만):
+  // - 보통 바꾸기: 새 시작일 이후에 시작하는 줄(아직 오지 않은 예정 값)은 지우고, 시작일에 걸친 줄은 전날로 닫고, 열린 새 줄.
+  // - 빈 날 채우기: 기존 줄은 그대로, [시작일, 가장 이른 이력 전날] 줄 하나만. 그사이 겹치는 줄이 생겼으면 stale.
+  const rpc = (await (service as unknown as {
+    rpc(
+      fn: string,
+      args: Record<string, unknown>,
+    ): Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
+  }).rpc("apply_hourly_rate_change", {
+    p_actor_user_id: actorId,
+    p_organization_id: organizationId,
+    p_user_id: input.userId,
+    p_hourly_rate: input.hourlyRate,
+    p_effective_from: input.effectiveFrom,
+    p_gap_fill: gapFill !== null,
+    p_effective_to: gapFill?.effectiveTo ?? null,
+    p_check_open: input.expectedOpenId !== undefined,
+    p_expected_open_id: input.expectedOpenId ?? null,
+  })) as {
+    data: { result?: string; id?: string | null } | null;
+    error: { message: string; code?: string } | null;
+  };
+  if (rpc.error || !rpc.data) {
+    if (isHistoryConflict(rpc.error)) return { ok: false, reason: "stale" };
+    if (rpc.error) console.error("[attendance] apply_hourly_rate_change failed", rpc.error.message);
+    return { ok: false, reason: "error" };
+  }
+  if (rpc.data.result === "forbidden") return { ok: false, reason: "forbidden" };
+  if (rpc.data.result === "stale") return { ok: false, reason: "stale" };
+  if (rpc.data.result === "invalid") return { ok: false, reason: "invalid" };
+  if (rpc.data.result !== "ok" || !rpc.data.id) return { ok: false, reason: "error" };
+  const insertedId = rpc.data.id;
 
   await logActivity({
     organizationId: organizationId,
@@ -2277,7 +2259,7 @@ export async function setHourlyRate(input: {
     feature: "wages",
     action: "hourly_rate_set",
     targetType: "hourly_rate_history",
-    targetId: ins.data.id,
+    targetId: insertedId,
     metadata: {
       user_id: input.userId,
       hourly_rate: input.hourlyRate,
@@ -2287,7 +2269,7 @@ export async function setHourlyRate(input: {
   });
 
   revalidatePath("/mobile/attendance/pay");
-  return { ok: true, id: ins.data.id };
+  return { ok: true, id: insertedId };
 }
 
 // ── Employment-type management (시급 ↔ 정규직) ────────────────────────────────
@@ -2398,7 +2380,10 @@ export async function setEmploymentType(input: {
   // DB 트리거가 모든 쓰기를 「행위자 = 이 회사 어드민」으로 확인한다 — 행위자는 이 RPC 가 같은 거래 안에서 넘긴다
   // (supabase-js 호출은 호출마다 따로 거래라 앱에서 set_config 로는 넘길 수 없다). 예전 세 번 요청 + 수동 되돌리기는 없앴다.
   const rpc = (await (service as unknown as {
-    rpc(fn: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message: string } | null }>;
+    rpc(
+      fn: string,
+      args: Record<string, unknown>,
+    ): Promise<{ data: unknown; error: { message: string; code?: string } | null }>;
   }).rpc("apply_employment_type_change", {
     p_actor_user_id: actorId,
     p_organization_id: organizationId,
@@ -2409,8 +2394,13 @@ export async function setEmploymentType(input: {
     p_delete_ids: pendingIds,
     p_close_ids: activeIds,
     p_close_to: activeIds.length > 0 ? closeIso : null,
-  })) as { data: { result?: string; id?: string | null } | null; error: { message: string } | null };
+  })) as {
+    data: { result?: string; id?: string | null } | null;
+    error: { message: string; code?: string } | null;
+  };
   if (rpc.error || !rpc.data) {
+    // 이력 겹침 제약(202702100102) · 열린 줄 하나 인덱스에 걸렸다 = 다른 쓰기가 먼저 끝났다 → 새로 읽게 한다.
+    if (isHistoryConflict(rpc.error)) return { ok: false, reason: "stale" };
     if (rpc.error) console.error("[attendance] apply_employment_type_change failed", rpc.error.message);
     return { ok: false, reason: "error" };
   }

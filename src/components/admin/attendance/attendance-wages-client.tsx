@@ -524,12 +524,22 @@ function WagePanel({
   function doApply() {
     setErr(null);
     startTransition(async () => {
-      const res = await setHourlyRate({
-        userId: row.userId,
-        hourlyRate: Math.round(parsedRate),
-        effectiveFrom: date,
-        note: reason.trim() ? reason.trim() : null,
-      });
+      let res: Awaited<ReturnType<typeof setHourlyRate>>;
+      try {
+        res = await setHourlyRate({
+          userId: row.userId,
+          hourlyRate: Math.round(parsedRate),
+          effectiveFrom: date,
+          note: reason.trim() ? reason.trim() : null,
+          // 화면이 본 열린 줄 — 그사이 다른 사람이 바꿨으면 서버가 쓰지 않고 stale 을 돌려준다.
+          expectedOpenId: row.history.find((h) => h.to == null)?.id ?? null,
+        });
+      } catch (error) {
+        // 요청이 끊겨 던지면 오류 화면으로 넘어가지 않고 패널에 실패를 보인다(고용 형태와 같은 모양 — 대상 · 값은 적지 않는다).
+        console.warn("[wages] setHourlyRate threw", error);
+        setErr(c.wageActionFailed);
+        return;
+      }
       if (res.ok && date < minEffectiveFrom && earliestRateFrom) {
         // 앞쪽 빈 날 채우기 — 기존 이력은 그대로, 가장 이른 이력 전날까지 닫힌 행 하나가 맨 뒤(가장 오래된 쪽)에 붙는다.
         onApplied({
@@ -555,9 +565,10 @@ function WagePanel({
           locked: false,
           note: reason.trim() ? reason.trim() : null,
         };
+        // 서버(`apply_hourly_rate_change`)와 같은 정리: 새 시작일 이후에 시작하는 줄은 없어지고, 시작일에 걸친 줄은 전날로 닫힌다.
         const reconciledHistory = row.history.flatMap((h) => {
-          if (h.to != null) return [h];
           if (h.from >= date) return [];
+          if (h.to != null && h.to < date) return [h];
           return [
             {
               ...h,
@@ -585,6 +596,10 @@ function WagePanel({
         setErr(c.wageActionSalaried);
       } else if (res.reason === "invalid") {
         setErr(c.wageActionInvalid);
+      } else if (res.reason === "stale") {
+        // 다른 사람이 먼저 바꿨다 — 새로 읽고 사람 화면과 같은 문구로 알린다. 패널은 열어 둔다(새 이력이 내려온다).
+        router.refresh();
+        onToast(staleText);
       } else {
         setErr(c.wageActionFailed);
       }

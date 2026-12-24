@@ -139,6 +139,7 @@ import {
   createAttendanceAllowance,
   updateAttendanceSessionAdmin,
   setEmploymentType,
+  setHourlyRate,
 } from "@/app/admin/attendance/actions";
 import { tokyoToday } from "@/lib/tokyo-date";
 import { isPayrollMonthLocked } from "@/lib/payroll-approval-server";
@@ -576,5 +577,130 @@ describe("고용 형태 미정인 사람의 첫 저장 (0-J J3d)", () => {
     rpcReplies.apply_employment_type_change = { data: { result: "stale" }, error: null };
     const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
     expect(res).toEqual({ ok: false, reason: "stale" });
+  });
+});
+
+describe("고용 형태 — DB 제약 위반은 stale (이력 겹침 금지, 2026-12-24)", () => {
+  it.each(["23P01", "23505"])("RPC 오류 코드 %s 는 stale 로 돌려준다(다른 쓰기가 먼저 끝남)", async (code) => {
+    tables.employment_type_history = [];
+    rpcReplies.apply_employment_type_change = { data: null, error: { message: "conflict", code } };
+    const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
+    expect(res).toEqual({ ok: false, reason: "stale" });
+    expect(writes.filter((w) => w.table === "audit_logs")).toHaveLength(0);
+  });
+
+  it("다른 RPC 오류는 그대로 error", async () => {
+    tables.employment_type_history = [];
+    rpcReplies.apply_employment_type_change = { data: null, error: { message: "boom", code: "XX000" } };
+    const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
+    expect(res).toEqual({ ok: false, reason: "error" });
+  });
+});
+
+describe("시급 바꾸기 — 한 거래 RPC (apply_hourly_rate_change, 2026-12-24)", () => {
+  const OPEN = "11111111-1111-4111-8111-111111111111";
+  const NEW = "22222222-2222-4222-8222-222222222222";
+  const rateWrites = () => writes.filter((w) => w.table === "hourly_rate_history");
+  const logs = () => writes.filter((w) => w.table === "audit_logs");
+  const call = () => rpcCalls.find((c) => c.fn === "apply_hourly_rate_change");
+  const shift = (ymd: string, days: number) =>
+    new Date(new Date(`${ymd}T00:00:00Z`).getTime() + days * 86400000).toISOString().slice(0, 10);
+
+  it("보통 바꾸기: 표에 직접 쓰지 않고 RPC 하나 — 화면이 본 열린 줄 id 를 넘긴다, 기록은 한 번", async () => {
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok", id: NEW, deleted: 0, closed: 1 }, error: null };
+    const today = tokyoToday();
+    const res = await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today, note: " 인상 ", expectedOpenId: OPEN });
+    expect(res).toEqual({ ok: true, id: NEW });
+    expect(rateWrites()).toHaveLength(0);
+    expect(rpcCalls.filter((c) => c.fn === "apply_hourly_rate_change")).toHaveLength(1);
+    expect(call()?.args).toEqual({
+      p_actor_user_id: "u-admin",
+      p_organization_id: ORG,
+      p_user_id: A,
+      p_hourly_rate: 1300,
+      p_effective_from: today,
+      p_gap_fill: false,
+      p_effective_to: null,
+      p_check_open: true,
+      p_expected_open_id: OPEN,
+    });
+    expect(logs()).toHaveLength(1);
+    expect(logs()[0].values).toMatchObject({ target_id: NEW, target_type: "hourly_rate_history" });
+  });
+
+  it("화면이 「열린 줄 없음」을 봤으면 null 로 비교하고, 값을 안 넘기면 비교하지 않는다", async () => {
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok", id: NEW }, error: null };
+    await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: tokyoToday(), expectedOpenId: null });
+    expect(call()?.args).toMatchObject({ p_check_open: true, p_expected_open_id: null });
+    rpcCalls.length = 0;
+    await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: tokyoToday() });
+    expect(call()?.args).toMatchObject({ p_check_open: false, p_expected_open_id: null });
+  });
+
+  it("빈 날 채우기: 가장 이른 이력 전날까지의 닫힌 줄로 부른다(p_gap_fill)", async () => {
+    const today = tokyoToday();
+    tables.hourly_rate_history = [{ organization_id: ORG, user_id: A, hourly_rate: 1200, effective_from: today, effective_to: null }];
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok", id: "hr-gap", deleted: 0, closed: 0 }, error: null };
+    const from = shift(today, -2);
+    const res = await setHourlyRate({ userId: A, hourlyRate: 1100, effectiveFrom: from, expectedOpenId: OPEN });
+    expect(res).toEqual({ ok: true, id: "hr-gap" });
+    expect(call()?.args).toMatchObject({ p_effective_from: from, p_gap_fill: true, p_effective_to: shift(today, -1) });
+    expect(rateWrites()).toHaveLength(0);
+  });
+
+  it("RPC 가 stale 이면 stale — 기록을 남기지 않는다", async () => {
+    rpcReplies.apply_hourly_rate_change = { data: { result: "stale" }, error: null };
+    const res = await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: tokyoToday(), expectedOpenId: OPEN });
+    expect(res).toEqual({ ok: false, reason: "stale" });
+    expect(logs()).toHaveLength(0);
+    expect(rateWrites()).toHaveLength(0);
+  });
+
+  it.each(["23P01", "23505"])("DB 제약 위반(%s)은 stale — 기록을 남기지 않는다", async (code) => {
+    rpcReplies.apply_hourly_rate_change = { data: null, error: { message: "conflict", code } };
+    const res = await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: tokyoToday(), expectedOpenId: OPEN });
+    expect(res).toEqual({ ok: false, reason: "stale" });
+    expect(logs()).toHaveLength(0);
+  });
+
+  it("실패(함수 없음 · forbidden · invalid)는 각각의 결과로 — 기록 없음, 되돌릴 쓰기도 없다", async () => {
+    const today = tokyoToday();
+    // 0101 전에 새 앱이 나간 경우: 함수가 없다
+    rpcReplies.apply_hourly_rate_change = { data: null, error: { message: "function not found", code: "PGRST202" } };
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "error" });
+    rpcReplies.apply_hourly_rate_change = { data: { result: "forbidden" }, error: null };
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "forbidden" });
+    rpcReplies.apply_hourly_rate_change = { data: { result: "invalid" }, error: null };
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "invalid" });
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok" }, error: null }; // id 없음
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "error" });
+    expect(logs()).toHaveLength(0);
+    expect(rateWrites()).toHaveLength(0);
+  });
+
+  it("기존 확인은 그대로 — 권한 · 금액 · 날짜 모양 · 대상 · 열린 줄 id 모양이 틀리면 RPC 를 부르지 않는다", async () => {
+    const today = tokyoToday();
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok", id: "x" }, error: null };
+    deniedCaps.add("wages.manage");
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "forbidden" });
+    deniedCaps.clear();
+    expect(await setHourlyRate({ userId: A, hourlyRate: 0, effectiveFrom: today })).toEqual({ ok: false, reason: "rate_required" });
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: "2026/01/01" })).toEqual({ ok: false, reason: "invalid" });
+    expect(await setHourlyRate({ userId: "u-none", hourlyRate: 1300, effectiveFrom: today })).toEqual({ ok: false, reason: "target_invalid" });
+    expect(await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: today, expectedOpenId: "nope" })).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("월급제인 사람은 막는다(RPC 를 부르지 않는다)", async () => {
+    tables.employment_type_history = [
+      { organization_id: ORG, user_id: A, employment_type: "salaried", effective_from: "2026-01-01", effective_to: null },
+    ];
+    rpcReplies.apply_hourly_rate_change = { data: { result: "ok", id: "x" }, error: null };
+    const res = await setHourlyRate({ userId: A, hourlyRate: 1300, effectiveFrom: tokyoToday() });
+    expect(res).toEqual({ ok: false, reason: "salaried_member" });
+    expect(rpcCalls).toHaveLength(0);
   });
 });

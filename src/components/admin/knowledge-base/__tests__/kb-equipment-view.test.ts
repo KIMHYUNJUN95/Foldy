@@ -35,9 +35,9 @@ const human = (value: "present" | "absent") => cell({ value, origin: "human" });
 const ai = (value: "present" | "absent") => cell({ value, origin: "ai", evidence });
 
 const kinds: EquipmentKind[] = [
-  { key: "elevator", level: "building", name: "엘리베이터", custom: false },
-  { key: "safe", level: "room", name: "금고", custom: false },
-  { key: "washer", level: "room", name: "세탁기", custom: false },
+  { key: "elevator", level: "building", name: "엘리베이터", custom: false, group: "building" },
+  { key: "safe", level: "room", name: "금고", custom: false, group: "room" },
+  { key: "washer", level: "room", name: "세탁기", custom: false, group: "laundry" },
 ];
 const room = (key: string, label: string, cells: Record<string, EquipmentCell>, roomIds = [`id-${key}`]): EquipmentRoom => ({ key, label, roomIds, cells });
 const buildings: EquipmentBuilding[] = [

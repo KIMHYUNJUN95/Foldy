@@ -3591,3 +3591,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 새 함수 **`ai_kb_approve_rooms(…)`** → `(status, item_ids, conflict_item_id)` — 후보 잡기 · 겹침 검사 · 객실마다 항목 + 글을 한 트랜잭션으로. 하나라도 안 되면 아무것도 안 바뀐다.
 - 승인 여러 객실(51a §10-18 결정 9): 새 표 없음. `knowledge_items` 가 객실마다 한 줄, 같은 `source_ref`(`candidate:<ids>`)를 갖는다. 후보의 `item_id` 는 첫 항목.
 - `src/types/database.ts`: 표 4개 · `p_layered?` · 함수 4개 반영.
+
+## 2026-12-24 편의시설 — Beds24 설정 · 기본 항목 숨기기 (`202702010101_equipment_beds24_amenities`, 51a §10-18, **로컬만 적용 · 운영 적용 전**)
+
+배포 순서: **마이그레이션 먼저, 코드 나중.** 표 · 칸 · RLS · 권한은 그대로이고 제약만 넓힌다.
+
+- `equipment_findings` · `equipment_fill_runs`: `source_kind` 에 `beds24` 추가(`source_id` · `listing_id` 둘 다 없음). 실행 줄은 회사에 하나(부분 유일 색인 `equipment_fill_runs_beds24_key`).
+- `equipment_kinds_custom`: `key` 가 기본 항목 키이고 `name` 이 `{}` 인 줄 = **회사가 숨긴 기본 항목**. 회사가 추가한 항목(`custom_…`)은 그대로. 기본 항목은 이제 38개이고 코드(`equipment-model.ts`)에 있다.
+- `ai_equipment_store_findings`: `beds24` 를 받으면 그 회사의 Beds24 자료를 통째로 바꾼다. 서명 · 실행 권한(service_role)은 그대로.
+- `equipment_fill_runs.fill_key`: 리스팅 줄은 `l3:` 로 시작한다. 그 앞머리가 없으면 다시 읽을 리스팅으로 센다.
+- `src/types/database.ts` 변경 없음(`source_kind` 의 `beds24` 는 다음 타입 갱신 때).

@@ -15,9 +15,12 @@ import { after } from "next/server";
 import { addReferenceLink } from "@/actions/knowledge-reference";
 import { canDoKbAction, type KbAction } from "@/config/ai-guest-policy";
 import {
+  DEFAULT_EQUIPMENT_KINDS,
   EQUIPMENT_LIMITS,
   expandToPhysicalRooms,
   isCustomKindKey,
+  isDefaultKindKey,
+  nameKey,
   newCustomKindKey,
   normalizeKindInput,
   parseListingUrl,
@@ -25,13 +28,19 @@ import {
 import {
   claimListingFill,
   defaultEquipmentDeps,
+  fillEquipmentFromBeds24,
   fillEquipmentFromListing,
+  hasLinkedListings,
+  isListingMismatched,
   listingRoomIds,
   loadEquipmentContext,
   loadEquipmentGrid,
   releaseListingFill,
   fillEquipmentFromListings,
   runEquipmentFills,
+  syncedListingLinksRecently,
+  syncListingLinks,
+  type ListingLinkSync,
 } from "@/lib/ai/equipment-server";
 import type {
   EquipmentFailure,
@@ -43,6 +52,7 @@ import type {
 } from "@/lib/ai/equipment-types";
 import { isUuid } from "@/lib/ai/kb-model";
 import { isOrgAiOn, overseasBlock } from "@/lib/ai/org-settings-server";
+import { revalidateRoomLinks } from "@/lib/room-links-write";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Json } from "@/types/database";
@@ -56,6 +66,8 @@ const failed = fail("failed");
 
 /** 「다시 채우기」 한 번이 쓸 수 있는 시간 — 넘으면 남은 자료는 다음 누르기 · 매일 다시 읽기 때. */
 const FILL_BUDGET_MS = 240_000;
+/** 화면이 기다리는 동안 Beds24 에서 객실 연결을 읽는 시간. */
+const LINK_SYNC_BUDGET_MS = 45_000;
 
 async function gate(action: KbAction): Promise<Gate> {
   const session = await getCurrentAppSession().catch(() => null);
@@ -101,7 +113,7 @@ export async function setEquipment(input: EquipmentSetInput): Promise<EquipmentS
   try {
     const service = getSupabaseServiceClient();
     const context = await loadEquipmentContext(service, auth.organizationId);
-    const kind = context.kinds.find((entry) => entry.key === input.kindKey);
+    const kind = context.kinds.find((entry) => entry.key === input.kindKey && !entry.hidden);
     if (!kind) return fail("not_found");
     const buildingIds = new Set<string>();
     const roomIds = new Set<string>();
@@ -137,12 +149,21 @@ export async function setEquipment(input: EquipmentSetInput): Promise<EquipmentS
   }
 }
 
-const nameKey = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-
-/** 회사가 설비를 더한다 — 이름은 회사가 적은 언어 그대로(언어 → 이름). 같은 이름이 이미 있으면 `duplicate`. */
+/** 회사가 설비를 더한다 — 이름은 회사가 적은 언어 그대로(언어 → 이름). 같은 이름이 이미 있으면 `duplicate`. `restoreKey` = 숨긴 기본 항목 다시 표시. */
 export async function createEquipmentKind(input: EquipmentKindInput): Promise<EquipmentSimpleResult> {
   const auth = await gate("referenceAdd");
   if (!auth.ok) return auth;
+  if (input && "restoreKey" in input) {
+    if (!isDefaultKindKey(input.restoreKey)) return invalid;
+    try {
+      const { error } = await getSupabaseServiceClient().from("equipment_kinds_custom").delete().eq("organization_id", auth.organizationId).eq("key", input.restoreKey);
+      if (error) throw new Error(`kind restore: ${error.code ?? "unknown"}`);
+      return { ok: true };
+    } catch (error) {
+      logFailure("kind restore", error);
+      return failed;
+    }
+  }
   const clean = normalizeKindInput(input);
   if (!clean) return invalid;
   try {
@@ -166,13 +187,21 @@ export async function createEquipmentKind(input: EquipmentKindInput): Promise<Eq
   }
 }
 
-/** 회사가 더한 설비만 지운다 — 그 설비의 값 · 자료가 말한 값도 같이. 기본 설비는 지울 수 없다. */
+/** 회사가 더한 항목은 값과 함께 지운다. 기본 항목은 지우지 않고 **숨긴다**(값은 남고 `restoreKey` 로 다시 표시한다). */
 export async function deleteEquipmentKind(key: string): Promise<EquipmentSimpleResult> {
   const auth = await gate("referenceAdd");
   if (!auth.ok) return auth;
-  if (!isCustomKindKey(key)) return invalid;
+  const preset = isDefaultKindKey(key) ? DEFAULT_EQUIPMENT_KINDS.find((kind) => kind.key === key) : undefined;
+  if (!preset && !isCustomKindKey(key)) return invalid;
   try {
     const service = getSupabaseServiceClient();
+    if (preset) {
+      const { error } = await service
+        .from("equipment_kinds_custom")
+        .upsert({ organization_id: auth.organizationId, key, level: preset.level, name: {}, created_by: auth.userId }, { onConflict: "organization_id,key", ignoreDuplicates: true });
+      if (error) throw new Error(`kind hide: ${error.code ?? "unknown"}`);
+      return { ok: true };
+    }
     const removed = await service.from("equipment_kinds_custom").delete().eq("organization_id", auth.organizationId).eq("key", key).select("id");
     if (removed.error) throw new Error(`kind delete: ${removed.error.code ?? "unknown"}`);
     if ((removed.data ?? []).length === 0) return fail("not_found");
@@ -236,7 +265,16 @@ export async function addEquipmentLink(input: { url: string }): Promise<Equipmen
     if (blocked) return blocked === "consent_required" ? fail("consent_required") : failed;
     // AI 를 끈 회사는 자동 채우기를 시작하지 않는다(§10-18) — Beds24 도 읽지 않는다.
     if (!(await isOrgAiOn(service, organizationId))) return fail("ai_disabled");
-    if ((await listingRoomIds(service, organizationId, listingId)).length === 0) return { ok: false, error: "listing_not_linked" };
+    const mismatchedBefore = await isListingMismatched(service, organizationId, listingId);
+    if (mismatchedBefore || (await listingRoomIds(service, organizationId, listingId)).length === 0) {
+      // 방금 확인했으면 Beds24 를 다시 부르지 않는다.
+      if (await syncedListingLinksRecently(service, organizationId, new Date())) return { ok: false, error: mismatchedBefore ? "listing_mismatch" : "listing_not_linked" };
+      // 룸 링크에 없어도 Beds24 가 우리 객실에 이어 둔 리스팅이면 받는다.
+      const synced = await syncListingLinks(defaultEquipmentDeps(service), organizationId, { deadline: Date.now() + LINK_SYNC_BUDGET_MS });
+      if (synced.added.size > 0) revalidateRoomLinks();
+      if (synced.mismatched.has(listingId) || (mismatchedBefore && !synced.complete && !synced.matched.has(listingId))) return { ok: false, error: "listing_mismatch" };
+      if ((await listingRoomIds(service, organizationId, listingId)).length === 0) return { ok: false, error: "listing_not_linked" };
+    }
     // 같은 리스팅을 연달아 누르면 Beds24 를 그만큼 부른다 — 먼저 자리를 잡고(진행 중 · 직전 실행이 있으면 busy) 읽는다.
     const deps = defaultEquipmentDeps(service);
     if (!(await claimListingFill(deps, organizationId, listingId))) return fail("busy");
@@ -269,6 +307,8 @@ export async function addEquipmentLink(input: { url: string }): Promise<Equipmen
  */
 export async function runEquipmentFill(input?: { from?: "sources" | "listings" }): Promise<EquipmentSimpleResult> {
   const from = input?.from ?? "sources";
+  // 이 액션과 뒤에서 도는 일이 페이지 시간 한도(300초) 하나를 나눠 쓴다.
+  const deadline = Date.now() + FILL_BUDGET_MS;
   if (from !== "sources" && from !== "listings") return invalid;
   const auth = await gate("referenceAdd");
   if (!auth.ok) return auth;
@@ -288,11 +328,26 @@ export async function runEquipmentFill(input?: { from?: "sources" | "listings" }
       .limit(1);
     if (running.error) throw new Error(`runs read: ${running.error.code ?? "unknown"}`);
     if ((running.data ?? []).length > 0) return fail("busy");
+    let synced: ListingLinkSync | undefined;
+    if (from === "listings") {
+      if (!(await hasLinkedListings(service, organizationId))) {
+        // 룸 링크가 비어 있는 회사 — 가져올 것이 있는지 여기서 확인해 바로 알려 준다.
+        synced = await syncListingLinks(defaultEquipmentDeps(service), organizationId, { deadline: Date.now() + LINK_SYNC_BUDGET_MS });
+        if (synced.added.size > 0) revalidateRoomLinks();
+        else {
+          // 리스팅이 없어도 Beds24 숙소 · 객실 설정에 적힌 편의시설은 넣는다.
+          const settings = await fillEquipmentFromBeds24(defaultEquipmentDeps(service), organizationId, { deadline });
+          if (settings.ok && (settings.filled > 0 || settings.skipped)) return { ok: true };
+          return fail(settings.ok && synced.read && synced.complete ? "no_listings" : "beds24_unavailable");
+        }
+      }
+    }
     after(async () => {
       const deps = defaultEquipmentDeps(getSupabaseServiceClient());
-      const deadline = Date.now() + FILL_BUDGET_MS;
-      if (from === "listings") await fillEquipmentFromListings(deps, organizationId, { mode: "remaining", deadline });
-      else await runEquipmentFills(deps, organizationId, { deadline });
+      if (from === "listings") {
+        await fillEquipmentFromBeds24(deps, organizationId, { deadline });
+        await fillEquipmentFromListings(deps, organizationId, { mode: "remaining", deadline, synced });
+      } else await runEquipmentFills(deps, organizationId, { deadline });
     });
     return { ok: true };
   } catch (error) {

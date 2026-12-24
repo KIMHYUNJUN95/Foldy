@@ -26,7 +26,7 @@ import {
 
 const B1 = "b1000000-0000-4000-8000-000000000001";
 const B2 = "b2000000-0000-4000-8000-000000000002";
-const kinds = equipmentKindDefs([{ key: "custom_abc123", level: "room", name: { en: "Rice cooker", ko: "밥솥" } }]);
+const kinds = equipmentKindDefs([{ key: "custom_abc123", level: "room", name: { en: "Rice steamer", ko: "밥솥" } }]);
 
 const buildings: EquipmentPlaceBuilding[] = [
   { id: B1, names: ["Maple House"], rooms: [{ key: "k101", label: "101", roomIds: ["r101a", "r101b"] }, { key: "k102", label: "102", roomIds: ["r102"] }] },
@@ -40,15 +40,29 @@ const raw = (over: Partial<RawFinding>): RawFinding => {
 };
 
 describe("설비 종류", () => {
-  it("기본 5종은 사전 이름, 회사 설비는 회사가 붙인 이름", () => {
-    expect(kinds.map((kind) => kind.key)).toEqual(["elevator", "safe", "washer", "dryer", "netflix", "custom_abc123"]);
+  it("기본 항목은 사전 이름, 회사 설비는 회사가 붙인 이름", () => {
+    expect(kinds).toHaveLength(39);
+    expect(new Set(kinds.map((kind) => kind.key)).size).toBe(39);
+    expect(kinds.filter((kind) => kind.level === "building").map((kind) => kind.key)).toEqual(["elevator", "parking", "luggage_storage", "pool", "bbq"]);
+    expect(kinds.filter((kind) => kind.core).map((kind) => kind.key).sort()).toEqual(["custom_abc123", "dryer", "elevator", "netflix", "safe", "washer"]);
+    const custom = kinds.at(-1)!;
     expect(kinds[0].level).toBe("building");
     expect(equipmentKindName(kinds[0], "ko")).toBeTruthy();
-    expect(equipmentKindName(kinds[5], "ko")).toBe("밥솥");
-    expect(equipmentKindName(kinds[5], "ja")).toBe("Rice cooker");
+    expect(equipmentKindName(custom, "ko")).toBe("밥솥");
+    expect(equipmentKindName(custom, "ja")).toBe("Rice steamer");
   });
   it("꼴이 잘못된 회사 설비 줄은 버린다", () => {
-    expect(equipmentKindDefs([{ key: "elevator", level: "room", name: { en: "x" } }, { key: "custom_abc123", level: "floor", name: { en: "x" } }]).length).toBe(5);
+    expect(equipmentKindDefs([{ key: "elevator", level: "room", name: { en: "x" } }, { key: "custom_abc123", level: "floor", name: { en: "x" } }]).length).toBe(38);
+  });
+  it("이름 없는 기본 키 줄은 숨김 — 다른 항목은 그대로", () => {
+    const defs = equipmentKindDefs([{ key: "bidet", level: "room", name: {} }]);
+    expect(defs.filter((kind) => kind.hidden).map((kind) => kind.key)).toEqual(["bidet"]);
+    expect(defs).toHaveLength(38);
+  });
+  it("회사가 이미 같은 이름으로 추가한 항목이 있으면 새 기본 항목은 두 번 보이지 않는다 — 처음부터 있던 항목은 빼지 않는다", () => {
+    const defs = equipmentKindDefs([{ key: "custom_abc123", level: "room", name: { en: " rice  COOKER " } }, { key: "custom_abc124", level: "room", name: { en: "Safe" } }]);
+    expect(defs.some((kind) => kind.key === "rice_cooker")).toBe(false);
+    expect(defs.some((kind) => kind.key === "safe")).toBe(true);
   });
   it("새 설비 입력 — 단위 · 이름 검사", () => {
     expect(normalizeKindInput({ level: "room", name: { ko: "  밥솥  " } })).toEqual({ level: "room", name: { ko: "밥솥" } });

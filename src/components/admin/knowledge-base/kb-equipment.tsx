@@ -1,6 +1,6 @@
 "use client";
 
-// AI 답장 › 지식베이스 › 「설비」 — 건물 · 객실별 설비 체크표(docs/product/51a §10-18).
+// 설정 › 숙소 정보 › 「편의시설」 — 건물 · 객실별 편의시설 표(docs/product/51a §10-18).
 // 값은 서버가 권한 · 회사 격리를 다시 본다(화면의 canEdit · canManage 는 버튼을 감추는 용도일 뿐).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import {
@@ -21,13 +21,13 @@ import type {
   EquipmentEvidence,
   EquipmentFailure,
   EquipmentGridResult,
+  EquipmentGroup,
   EquipmentKind,
   EquipmentLevel,
   EquipmentLinkResult,
   EquipmentSimpleResult,
   EquipmentValue,
 } from "@/lib/ai/equipment-types";
-import type { KbBuilding } from "@/lib/ai/kb-types";
 import type { ReferenceLimits, ReferenceUsage } from "@/lib/ai/reference-model";
 import { haptic } from "@/lib/haptics";
 import type { Locale } from "@/lib/i18n";
@@ -44,6 +44,8 @@ import {
   eqCounts,
   eqErrorKey,
   eqFillBlock,
+  eqGroupKinds,
+  eqGroups,
   eqKindsOf,
   eqRevert,
   eqRoomKey,
@@ -83,7 +85,6 @@ export function KbEquipmentView({
   locale,
   baseLang,
   languages,
-  kbBuildings,
   loadingLabel,
   toasts,
 }: {
@@ -91,8 +92,6 @@ export function KbEquipmentView({
   /** 회사 기준 언어 · 쓰는 언어 — 설비 이름을 받는 칸. 답 표를 못 받았으면 화면 언어 하나. */
   baseLang: string;
   languages: readonly string[];
-  /** 답 표의 건물(기준 이름) — 건물 이름을 화면 언어로 바꾸는 데 쓴다. */
-  kbBuildings: readonly KbBuilding[];
   loadingLabel: string;
   toasts: KbEquipmentToasts;
 }) {
@@ -100,6 +99,7 @@ export function KbEquipmentView({
   const [grid, setGrid] = useState<GridOk | null>(null);
   const [load, setLoad] = useState<"loading" | "ready" | "error" | "forbidden">("loading");
   const [filter, setFilter] = useState<EqFilter>(EQ_FILTER_ALL);
+  const [wantedGroup, setGroup] = useState<EquipmentGroup | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [adding, setAdding] = useState<Anchor | null>(null);
@@ -182,13 +182,17 @@ export function KbEquipmentView({
   }, [polling, fetchGrid]);
 
   const nameOf = useCallback(
-    (building: EquipmentBuilding) => localize(kbBuildings.find((b) => b.id === building.id)?.canonicalName ?? building.name),
-    [kbBuildings, localize],
+    (building: EquipmentBuilding) => localize(building.name),
+    [localize],
   );
 
-  const kinds = useMemo(() => eqKindsOf(grid?.kinds ?? []), [grid?.kinds]);
-  const counts = useMemo(() => eqCounts(grid?.kinds ?? [], grid?.buildings ?? []), [grid?.kinds, grid?.buildings]);
-  const visible = useMemo(() => eqVisible(grid?.buildings ?? [], grid?.kinds ?? [], filter, nameOf), [grid?.buildings, grid?.kinds, filter, nameOf]);
+  const groups = useMemo(() => eqGroups(grid?.kinds ?? []), [grid?.kinds]);
+  // 고른 묶음이 사라졌으면(항목을 모두 숨기거나 지움) 첫 묶음으로.
+  const group = wantedGroup && groups.includes(wantedGroup) ? wantedGroup : (groups[0] ?? null);
+  const shownKinds = useMemo(() => eqGroupKinds(grid?.kinds ?? [], group), [grid?.kinds, group]);
+  const kinds = useMemo(() => eqKindsOf(shownKinds), [shownKinds]);
+  const counts = useMemo(() => eqCounts(shownKinds, grid?.buildings ?? []), [shownKinds, grid?.buildings]);
+  const visible = useMemo(() => eqVisible(grid?.buildings ?? [], shownKinds, filter, nameOf), [grid?.buildings, shownKinds, filter, nameOf]);
   // 묶음 대상은 화면에 보이는 줄만 — 필터 · 검색으로 가려진 객실에는 저장하지 않는다.
   const bulk = useMemo(() => eqBulkTargets(grid?.buildings ?? [], visible, selected), [grid?.buildings, visible, selected]);
   const picked = bulk.picked;
@@ -276,6 +280,19 @@ export function KbEquipmentView({
     void fetchGrid(true);
   };
 
+  /** 기본 항목 표시 / 숨김 — 값은 지우지 않아 되돌릴 수 있으므로 확인 창 없이 바로. */
+  const toggleKind = async (kind: EquipmentKind, show: boolean): Promise<boolean> => {
+    const res = await (show ? createEquipmentKind({ restoreKey: kind.key }) : deleteEquipmentKind(kind.key)).catch((): EquipmentSimpleResult => FAILED);
+    if (!res.ok) {
+      toasts.show(errorText(res.error), "error");
+      return false;
+    }
+    haptic("success");
+    toasts.show(show ? t.shownDone : t.hiddenDone);
+    await fetchGrid(true);
+    return true;
+  };
+
   if (load === "loading" && !grid) {
     return (
       <div className="kb-skel" role="status" aria-live="polite">
@@ -329,8 +346,8 @@ export function KbEquipmentView({
 
   const block = eqFillBlock(blockError, Boolean(meta?.consentWithdrawn));
   const bulkKey = kinds.room.some((kind) => kind.key === bulkKind) ? bulkKind : (kinds.room[0]?.key ?? "");
-  const cols = (canEdit ? 1 : 0) + 1 + kinds.room.length + (canManage ? 1 : 0);
-  const tableMin = (canEdit ? 40 : 0) + 220 + kinds.room.length * 136 + (canManage ? 132 : 0);
+  const cols = (canEdit ? 1 : 0) + 1 + Math.max(1, kinds.room.length);
+  const tableMin = (canEdit ? 40 : 0) + 220 + kinds.room.length * 136;
   const menuKind = menu ? grid.kinds.find((kind) => kind.key === menu.kindKey) : null;
   const menuCell = menu ? cellAt(grid.buildings, menu.kindKey, menu.target) : null;
   const valueLabel = (value: EquipmentValue | null) => (value === "present" ? t.present : value === "absent" ? t.absent : t.unknown);
@@ -392,6 +409,43 @@ export function KbEquipmentView({
         <p className="kb-sec__line">{t.fillViewOnly}</p>
       )}
 
+      {groups.length > 1 || canManage ? (
+        <div className="eq-head">
+        <div className="kb-views eq-groups" role="group" aria-label={t.groupAria}>
+          {groups.map((key) => (
+            <button
+              key={key}
+              type="button"
+              className="kb-view"
+              aria-pressed={key === group}
+              onClick={() => {
+                closeMenu(false);
+                setGroup(key);
+              }}
+            >
+              {t.groups[key]}
+            </button>
+          ))}
+        </div>
+          {canManage ? (
+            <button
+              ref={addButton}
+              type="button"
+              className="eq-add"
+              aria-haspopup="dialog"
+              aria-expanded={Boolean(adding)}
+              onClick={(event) => {
+                const el = event.currentTarget;
+                setMenu(null);
+                setAdding((now) => (now ? null : { rect: el.getBoundingClientRect(), el, kbd: event.detail === 0 }));
+              }}
+            >
+              {t.addKind}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div ref={toolsRef} className="kb-tools eq-tools">
         <AdmDropdown
           size="sm"
@@ -446,11 +500,10 @@ export function KbEquipmentView({
           <table className="eq-tbl" aria-label={t.tableAria} style={{ minWidth: tableMin }} data-check={canEdit ? "" : undefined}>
             <colgroup>
               {canEdit ? <col style={{ width: 40 }} /> : null}
-              <col style={{ width: "22%" }} />
+              <col style={{ width: 220 }} />
               {kinds.room.map((kind) => (
                 <col key={kind.key} />
               ))}
-              {canManage ? <col style={{ width: 132 }} /> : null}
             </colgroup>
             <thead>
               <tr>
@@ -463,24 +516,6 @@ export function KbEquipmentView({
                     {kind.name}
                   </th>
                 ))}
-                {canManage ? (
-                  <th scope="col">
-                    <button
-                      ref={addButton}
-                      type="button"
-                      className="eq-add"
-                      aria-haspopup="dialog"
-                      aria-expanded={Boolean(adding)}
-                      onClick={(event) => {
-                        const el = event.currentTarget;
-                        setMenu(null);
-                        setAdding((now) => (now ? null : { rect: el.getBoundingClientRect(), el, kbd: event.detail === 0 }));
-                      }}
-                    >
-                      {t.addKind}
-                    </button>
-                  </th>
-                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -555,7 +590,6 @@ export function KbEquipmentView({
                               {cellButton(eqCell(room.cells, kind.key), kind, { buildingId: building.id, roomKey: room.key }, `${name} ${room.label}`)}
                             </td>
                           ))}
-                          {canManage ? <td /> : null}
                         </tr>
                       );
                     })}
@@ -627,19 +661,22 @@ export function KbEquipmentView({
       ) : null}
 
       {adding ? (
-        <EqPopover anchor={adding} width={300} align="end" onClose={closeAdd}>
+        <EqPopover anchor={adding} width={440} align="end" onClose={closeAdd}>
           <EqAdd
             t={t}
             locale={locale}
             baseLang={baseLang}
             languages={languages}
             custom={grid.kinds.filter((kind) => kind.custom)}
+            presets={[...grid.kinds.filter((kind) => !kind.custom).map((kind) => ({ kind, shown: true })), ...grid.hiddenKinds.map((kind) => ({ kind, shown: false }))]}
+            onToggle={toggleKind}
             onDelete={(kind) => {
               closeAdd(false);
               setDeleting(kind);
             }}
-            onDone={(ok, message) => {
+            onDone={(ok, message, level) => {
               if (!ok) return toasts.show(message, "error");
+              if (level === "room") setGroup("custom");
               closeAdd(true);
               haptic("success");
               toasts.show(message);
@@ -871,7 +908,7 @@ function EvidenceLines({ t, evidence }: { t: Copy; evidence: EquipmentEvidence }
   return (
     <>
       <p className="eq-pop__src">
-        {evidence.source === "listing" ? t.menuSourceListing : t.menuSourceReference} · {evidence.title}
+        {evidence.source === "listing" ? t.menuSourceListing : evidence.source === "beds24" ? t.menuSourceBeds24 : t.menuSourceReference} · {evidence.title}
       </p>
       {evidence.quote ? <p className="eq-pop__quote">{evidence.quote}</p> : null}
     </>
@@ -973,7 +1010,7 @@ function EqFill({
 }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"link" | "uploading" | "saving" | "run" | null>(null);
-  const [notice, setNotice] = useState<"listing_unreadable" | "listing_not_linked" | "invalid_url" | null>(null);
+  const [notice, setNotice] = useState<"listing_unreadable" | "listing_not_linked" | "listing_mismatch" | "invalid_url" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const disabled = block !== null || busy !== null;
   const status = grid.fill;
@@ -996,7 +1033,7 @@ function EqFill({
       return onChanged();
     }
     // 주소 칸에서 고칠 수 있는 문제는 칸 아래에 앱 문구로(브라우저 기본 말풍선은 쓰지 않는다).
-    if (res.error === "listing_unreadable" || res.error === "listing_not_linked" || res.error === "invalid_url") return setNotice(res.error);
+    if (res.error === "listing_unreadable" || res.error === "listing_not_linked" || res.error === "listing_mismatch" || res.error === "invalid_url") return setNotice(res.error);
     failed(res.error);
   };
 
@@ -1032,11 +1069,12 @@ function EqFill({
   };
 
   const listings = grid.listings;
-  const left = listings ? listings.total - listings.done : 0;
+  const left = listings ? listings.total - listings.done - listings.mismatched : 0;
   const results = [
     status.filled > 0 ? fill(t.fillDone, { n: status.filled }) : "",
     status.conflicts > 0 ? fill(t.fillDoneConflicts, { n: status.conflicts }) : "",
     listings && listings.failed > 0 ? fill(t.fillListingsFailed, { n: listings.failed }) : "",
+    listings && listings.mismatched > 0 ? fill(t.fillListingsMismatch, { n: listings.mismatched }) : "",
   ].filter(Boolean);
   const state =
     busy === "uploading" ? t.fillUploading
@@ -1105,9 +1143,9 @@ function EqFill({
             if (file) void upload(file);
           }}
         />
-        {listings && left > 0 && !runningNow ? (
+        {listings && (left > 0 || listings.total === 0) && !runningNow ? (
           <button type="button" className="gm-btn" disabled={disabled} onClick={() => void run("listings")}>
-            {fill(listings.done > 0 ? t.fillListingsRest : t.fillListings, { n: left })}
+            {listings.total === 0 ? t.fillListingsBeds24 : fill(listings.done > 0 ? t.fillListingsRest : t.fillListings, { n: left })}
           </button>
         ) : null}
         <span className="eq-fill__state" role="status" data-busy={runningNow || busy === "uploading" || busy === "saving" ? "" : undefined}>
@@ -1121,7 +1159,7 @@ function EqFill({
       </div>
       {notice ? (
         <p id="eq-fill-notice" className="kb-sec__info" role="alert">
-          {notice === "invalid_url" ? t.errors.invalid_url : notice === "listing_unreadable" ? t.fillListingUnreadable : t.fillListingNotLinked}
+          {notice === "invalid_url" ? t.errors.invalid_url : notice === "listing_unreadable" ? t.fillListingUnreadable : (notice === "listing_mismatch" ? t.fillListingMismatch : t.fillListingNotLinked)}
         </p>
       ) : null}
     </section>
@@ -1135,6 +1173,8 @@ function EqAdd({
   baseLang,
   languages,
   custom,
+  presets,
+  onToggle,
   onDone,
   onDelete,
 }: {
@@ -1143,7 +1183,9 @@ function EqAdd({
   baseLang: string;
   languages: readonly string[];
   custom: EquipmentKind[];
-  onDone: (ok: boolean, message: string) => void;
+  presets: Array<{ kind: EquipmentKind; shown: boolean }>;
+  onToggle: (kind: EquipmentKind, show: boolean) => Promise<boolean>;
+  onDone: (ok: boolean, message: string, level: EquipmentLevel) => void;
   onDelete: (kind: EquipmentKind) => void;
 }) {
   const langs = useMemo(() => orderedLanguages(baseLang, languages), [baseLang, languages]);
@@ -1174,14 +1216,25 @@ function EqAdd({
     setSaving(true);
     const res = await createEquipmentKind({ level, name }).catch((): EquipmentSimpleResult => FAILED);
     setSaving(false);
-    onDone(res.ok, res.ok ? t.added : t.errors[eqErrorKey(res.error)]);
+    onDone(res.ok, res.ok ? t.added : t.errors[eqErrorKey(res.error)], level);
   };
+  // 서버가 받을 때까지 그 줄만 잠근다 — 연달아 다른 항목을 눌러도 된다.
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = async (kind: EquipmentKind, show: boolean) => {
+    setPending((now) => new Set(now).add(kind.key));
+    await onToggle(kind, show);
+    setPending((now) => new Set([...now].filter((key) => key !== kind.key)));
+  };
+  const byGroup = useMemo(() => {
+    const order: EquipmentGroup[] = ["building", ...eqGroups(presets.map((entry) => entry.kind))];
+    return order.map((group) => ({ group, rows: presets.filter((entry) => entry.kind.group === group) })).filter((entry) => entry.rows.length > 0);
+  }, [presets]);
 
   return (
     <form
       className="eq-addform"
       role="dialog"
-      aria-label={t.addTitle}
+      aria-label={t.addKind}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -1245,6 +1298,21 @@ function EqAdd({
           </ul>
         </div>
       ) : null}
+      <div className="eq-custom eq-presets">
+        <p className="kb-sec__label">{t.presetTitle}</p>
+        <p className="eq-pop__note">{t.presetNote}</p>
+        {byGroup.map(({ group, rows }) => (
+          <fieldset key={group}>
+            <legend>{t.groups[group]}</legend>
+            {rows.map(({ kind, shown }) => (
+              <label key={kind.key}>
+                <input type="checkbox" checked={pending.has(kind.key) ? !shown : shown} disabled={pending.has(kind.key)} onChange={() => void toggle(kind, !shown)} />
+                {kind.name}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
     </form>
   );
 }

@@ -457,7 +457,8 @@ export const knowledgeLoaders: YuraKnowledgeLoaders = {
     const masked = await queue.run();
     const evidenceOf = (source: EquipmentEvidence, slot: EvidenceSlot): YuraEquipmentEvidence => ({
       quote: masked[slot.quote] || null,
-      source: source.source,
+      // Beds24 숙소 · 객실 설정도 바깥 서비스 이름 없이 채널 쪽 자료로 넘긴다.
+      source: source.source === "reference" ? "reference" : "listing",
       // 리스팅 근거의 제목은 바깥 번호뿐이라 넘기지 않는다.
       title: slot.title === null ? null : masked[slot.title] || null,
     });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
 import { AiOnLine } from "@/components/admin/ai-setup/ai-pause";
@@ -49,6 +50,8 @@ export default async function AdminAiRepliesPage({
   const copy = dict.knowledgeBase;
   // 메시지 근거 칩(참고 자료) → `?view=reference&source=<id>` — 그 자료 패널을 연다(권한 · 회사는 목록 액션이 다시 거른다).
   const query = await searchParams;
+  // 옛 「설비」 보기 주소 — 표는 설정 › 숙소 정보 › 편의시설로 옮겼다.
+  if (query.view === "equipment") redirect("/admin/settings/properties/amenities");
   const source = query.view === "reference" && typeof query.source === "string" && UUID_RE.test(query.source) ? query.source : null;
   const view = query.view === "queue" || query.view === "import" ? query.view : null;
   const [grid, candidates, orgLocale, setup] = await Promise.all([

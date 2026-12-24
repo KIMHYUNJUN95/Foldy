@@ -390,7 +390,7 @@
 .kb-rv__all { align-self: flex-start; margin-left: -4px; }
 @media (prefers-reduced-motion: reduce) { .kb-rv__row, .kb-rv__choice { transition: none; } }
 
-/* ── 설비 체크표(51a §10-18) ─────────────────────────────────────────────── */
+/* ── 편의시설 표(51a §10-18 · 설정 › 숙소 정보) ─────────────────────────────────────────────── */
 /* 아래 여백 — 오른쪽 아래에 떠 있는 유라가 마지막 줄을 가리면 스크롤로 비켜 볼 수 있게. */
 .eq { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-bottom: 112px; }
 /* 필터 줄 + 표 머리 — 내려도 어느 설비 열인지 보이게 화면 위에 붙는다(줄 높이는 화면이 --eq-tools-h 로 알린다). */
@@ -412,7 +412,7 @@
 .eq-scrollwrap[data-more-end]::after { opacity: 1; }
 .eq-tbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
 .eq-tbl th, .eq-tbl td { text-align: left; background: #fff; box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
-.eq-tbl thead th { padding: 10px 12px; font-size: 12px; font-weight: 600; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eq-tbl thead th { padding: 10px 12px; font-size: 12px; font-weight: 600; color: var(--gm-muted); line-height: 1.35; vertical-align: middle; overflow: hidden; overflow-wrap: break-word; }
 .eq-tbl tbody th, .eq-tbl td { padding: 0 12px; height: 44px; font-weight: 400; color: var(--gm-ink); }
 .eq-tbl thead th { position: sticky; top: var(--eq-tools-h, 50px); z-index: 6; }
 .eq-scrollwrap[data-wide] .eq-tbl thead th { top: 0; }
@@ -520,6 +520,20 @@ button.eq-v:focus-visible { outline: 2px solid var(--gm-primary); outline-offset
 .eq-custom li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eq-custom small { margin-left: 8px; font-size: 12px; color: var(--gm-muted); }
 .eq-custom .eq-text { margin: 0; }
+.eq-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: -6px; }
+.eq-groups { flex-wrap: wrap; }
+.eq-head .eq-add { flex: none; margin-left: auto; min-height: 32px; }
+/* 항목 관리 — 기본 항목 표시 / 숨김. 묶음마다 두 줄 칸, 선 없이 이름만. */
+.eq-presets { gap: 6px; }
+.eq-presets fieldset { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; margin: 0; padding: 4px 0 0; border: 0; min-width: 0; }
+.eq-presets legend { padding: 0; font-size: 12px; font-weight: 600; color: var(--gm-muted); }
+.eq-presets label { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; font-size: 13px; line-height: 1.3; cursor: pointer; }
+.eq-presets input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--gm-primary); cursor: pointer; }
+.eq-presets input:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
+.eq-presets input:disabled { cursor: default; opacity: 0.6; }
+/* 설정 › 숙소 정보 안에서는 바깥 여백을 설정 화면이 준다. */
+.eq-page { min-width: 0; background: none; }
+.kb-views__link { margin-left: auto; text-decoration: none; }
 
 /* 검토 패널 — 건물 전체 / 객실 선택 */
 .eq-mode { display: flex; gap: 4px; }

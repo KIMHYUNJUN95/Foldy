@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   approveKnowledgeCandidates,
   createDefaultKnowledgeTopics,
@@ -14,14 +15,13 @@ import {
 import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
-import type { KbBuilding, KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
+import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
 import { reviewBuckets, reviewCount } from "@/lib/ai/kb-review-model";
 import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
 import { kbEquipmentDictionary } from "@/lib/kb-equipment-i18n";
 import type { Dictionary, Locale } from "@/lib/i18n";
-import { KbEquipmentView } from "./kb-equipment";
 import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from "./kb-import";
 import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
@@ -60,13 +60,10 @@ type PanelTarget = KbPanelTarget | { kind: "review"; key: string; edit: boolean 
 /** 「정리하기」 — 남은 답장이 없을 때까지 이어 부르는 상한(한 번에 최대 45초). */
 const ORGANIZE_ROUNDS = 12;
 
-type KbView = "table" | "equipment" | "queue" | "import" | "reference";
+type KbView = "table" | "queue" | "import" | "reference";
 
 /** 줄 접힘 시간 — globals.css `.row-collapse` 와 같은 길이. */
 const KB_ROW_LEAVE_MS = 260;
-
-const EMPTY_LANGS: readonly string[] = [];
-const EMPTY_BUILDINGS: readonly KbBuilding[] = [];
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
@@ -109,9 +106,7 @@ export function KbConsole({
   const [organizing, setOrganizing] = useState(false);
   const [showOriginals, setShowOriginals] = useState(false);
   const [load, setLoad] = useState<LoadState>(initialGrid ? "ready" : "error");
-  // 「설비」 보기는 `?view=equipment` 로 바로 열 수 있다(다른 보기와 같은 주소 규칙 — 권한은 설비 액션이 다시 본다).
-  const wantsEquipment = useSearchParams().get("view") === "equipment";
-  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? (wantsEquipment ? "equipment" : "table")));
+  const [view, setView] = useState<KbView>(initialReferenceId ? "reference" : (initialView ?? "table"));
   const [buildingFilter, setBuildingFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<KbRowFilter>("all");
   const [query, setQuery] = useState("");
@@ -406,7 +401,7 @@ export function KbConsole({
   const switchView = (next: KbView) => {
     setJobPanel(null);
     // 참고 자료 보기는 자기 패널을 쓴다 — 답 · 후보 패널이 위에 남지 않게.
-    if (next === "reference" || next === "equipment") setPanelState(null);
+    if (next === "reference") setPanelState(null);
     setView(next);
   };
   // 직접 실행 지켜보기는 콘솔이 들고 있다 — 다른 보기로 가도 끝나면 토스트 · 다시 받기.
@@ -434,11 +429,6 @@ export function KbConsole({
     [grid, topicNames, copy.unknownTopic],
   );
 
-  const eqToasts = {
-    show: (message: string, tone?: "ok" | "error") => (tone === "error" ? showToast(message, false, ADMIN_TOAST_ERROR_MS) : showToast(message)),
-    action: (message: string, label: string, onAction: () => void, ms: number) => showActionToast(message, { label, onAction }, ms),
-  };
-
   const onSaved = (message: string) => {
     haptic("success");
     showToast(message);
@@ -453,9 +443,6 @@ export function KbConsole({
         <button type="button" className="kb-view" aria-pressed={view === "table"} onClick={() => switchView("table")}>
           {copy.viewTable}
         </button>
-        <button type="button" className="kb-view" aria-pressed={view === "equipment"} onClick={() => switchView("equipment")}>
-          {eqCopy.view}
-        </button>
         <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => switchView("queue")}>
           {review.view}
           {pendingCount > 0 ? <span className="kb-view__n">{pendingCount}</span> : null}
@@ -466,18 +453,13 @@ export function KbConsole({
         <button type="button" className="kb-view" aria-pressed={view === "reference"} onClick={() => switchView("reference")}>
           {copy.ref.view}
         </button>
+        {/* 편의시설은 숙소 정보다 — 표는 설정 › 숙소 정보에 있고, AI 는 그 표를 읽는다. */}
+        <Link href="/admin/settings/properties/amenities" className="eq-text kb-views__link">
+          {eqCopy.movedLink}
+        </Link>
       </div>
 
-      {view === "equipment" ? (
-        <KbEquipmentView
-          locale={locale}
-          baseLang={grid?.baseLang ?? locale}
-          languages={grid?.languages ?? EMPTY_LANGS}
-          kbBuildings={grid?.buildings ?? EMPTY_BUILDINGS}
-          loadingLabel={copy.loading}
-          toasts={eqToasts}
-        />
-      ) : view === "reference" ? (
+      {view === "reference" ? (
         <KbReferenceView
           copy={copy}
           locale={locale}

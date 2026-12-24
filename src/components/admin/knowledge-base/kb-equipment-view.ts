@@ -2,6 +2,7 @@
 import type {
   EquipmentBuilding,
   EquipmentCell,
+  EquipmentGroup,
   EquipmentKind,
   EquipmentRoom,
   EquipmentSetInput,
@@ -36,6 +37,17 @@ export function eqRoomKey(buildingId: string, room: Pick<EquipmentRoom, "key">):
 
 export function eqKindsOf(kinds: readonly EquipmentKind[]): { building: EquipmentKind[]; room: EquipmentKind[] } {
   return { building: kinds.filter((kind) => kind.level === "building"), room: kinds.filter((kind) => kind.level === "room") };
+}
+
+/** 화면 순서의 객실 항목 묶음 — 항목이 하나라도 있는 것만. */
+const EQ_GROUPS: readonly EquipmentGroup[] = ["kitchen", "bath", "laundry", "room", "safety", "kids", "custom"];
+export function eqGroups(kinds: readonly EquipmentKind[]): EquipmentGroup[] {
+  return EQ_GROUPS.filter((group) => kinds.some((kind) => kind.level === "room" && kind.group === group));
+}
+
+/** 고른 묶음의 객실 항목 + 건물 항목(건물 줄에는 늘 보인다). 표 · 세기 · 상태 필터가 모두 이 목록만 본다. */
+export function eqGroupKinds(kinds: readonly EquipmentKind[], group: EquipmentGroup | null): EquipmentKind[] {
+  return kinds.filter((kind) => kind.level === "building" || kind.group === group);
 }
 
 function cellMatches(cell: EquipmentCell, status: EqStatusFilter): boolean {
@@ -290,6 +302,8 @@ const KNOWN_ERRORS: ReadonlySet<string> = new Set<KbEquipmentErrorKey>([
   "consent_required",
   "ai_disabled",
   "busy",
+  "no_listings",
+  "beds24_unavailable",
   "invalid_url",
   "link_exists",
   "links_full",

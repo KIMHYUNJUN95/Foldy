@@ -2309,6 +2309,8 @@ export type SetEmploymentTypeResult =
         | "month_finalized"
         | "target_invalid"
         | "no_change"
+        /** 읽고 쓰는 사이 다른 사람이 이력을 바꿨다 — DB 가 아무것도 쓰지 않았다. 화면이 새로 읽고 다시 확인받는다. */
+        | "stale"
         | "error";
     };
 
@@ -2413,6 +2415,7 @@ export async function setEmploymentType(input: {
     return { ok: false, reason: "error" };
   }
   if (rpc.data.result === "forbidden") return { ok: false, reason: "forbidden" };
+  if (rpc.data.result === "stale") return { ok: false, reason: "stale" };
   if (rpc.data.result !== "ok" || !rpc.data.id) return { ok: false, reason: "error" };
   const insertedId = rpc.data.id;
 

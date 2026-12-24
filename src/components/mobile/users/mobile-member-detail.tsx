@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useRef, useState, useTransition } from "react";
 import { IdDocumentPanel } from "@/components/identity/id-document-panel";
 import { useRouter } from "next/navigation";
 import { Check, ChevronRight, CircleAlert, Lock, Phone } from "lucide-react";
@@ -22,7 +22,7 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { resolveTeamName } from "@/lib/team-name";
 import { ORG_TIERS } from "@/config/capabilities";
 import { isOrgTier } from "@/lib/member-tier";
-import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
+import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, usePendingOptimistic, useTierChange } from "@/components/shared/member-tier-ui";
 import { MobileUsersToast, type UsersToast } from "./mobile-users-toast";
 import "./mobile-users.css";
 
@@ -101,7 +101,6 @@ export function MobileMemberDetail({
   const [pending, startTransition] = useTransition();
   const [sheet, setSheet] = useState<"deactivate" | "delete" | null>(null);
   const [toast, setToast] = useState<UsersToast | null>(null);
-  const [optStatus, setOptStatus] = useState<string | null>(null);
   const readOnly = m.isSelf || panel.lock !== null;
   // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
   // 표시 이름 — 활성 운영자면 「개발자」(J-D7). 단계 고르기 · 권한 보기는 실제 단계(`tierLabel`) 그대로.
@@ -111,15 +110,9 @@ export function MobileMemberDetail({
   const teamName = team ? resolveTeamName(team, c) : c.teamUnassigned;
   const empType = m.employment ? (m.employment.type === "salaried" ? c.empSalaried : c.empHourly) : null;
   const empText = m.employment && empType ? (m.employment.since ? c.empSince.replace("{type}", empType).replace("{date}", dotDateKey(m.employment.since)) : empType) : "—";
-  const dataKey = JSON.stringify([m.tier, m.status]);
-  const lastKey = useRef(dataKey);
-  useEffect(() => {
-    if (lastKey.current === dataKey) return;
-    lastKey.current = dataKey;
-    setOptStatus(null);
-  }, [dataKey]);
-
-  const status = optStatus ?? (m.status === "active" ? "active" : "suspended");
+  // 상태의 낙관적 값은 저장 중에만 — 끝나면 늘 서버 값(`usePendingOptimistic`). 예전 「단계 · 상태가 바뀌면 비우기」 키는
+  // 같은 값으로 되돌아오면 안 바뀌어 고른 값이 남았다. 팀 · 고용 형태 · 단계는 화면이 서버 값을 그대로 그려 따로 맞출 것이 없다.
+  const [status, setOptStatus] = usePendingOptimistic<string>(pending, m.status === "active" ? "active" : "suspended");
 
   const show = (next: Omit<UsersToast, "id">) => {
     setToast((prev) => ({ ...next, id: (prev?.id ?? 0) + 1 }));

@@ -350,6 +350,21 @@ describe("setMemberStatus", () => {
     expect(state.order).toEqual(["auth:updateUserById", "rpc:apply_membership_change", "auth:updateUserById"]);
     expect(state.authCalls.map((call) => (call.args[1] as { ban_duration: string }).ban_duration)).toEqual(["none", "876000h"]);
   });
+
+  // DB `apply_membership_change` 가 forbidden 을 내는 조건(스태프 아닌 대상 + 행위자 순서가 어드민 아님)은 앱이 먼저 거른다 —
+  // 활성화가 로그인 잠금을 풀고 나서 DB 에 거절당하는 일이 없게(잠금 · 거래 둘 다 부르지 않는다).
+  it.each(["manager", "admin", null])("활성화: 매니저가 %s 단계 대상을 켜려 하면 잠금을 풀기 전에 protected_member", async (targetTier) => {
+    const { setMemberStatus } = await import("@/actions/users");
+    db.tables.memberships.push({ id: "m-fm", organization_id: ORG, user_id: "fm", role: "field_manager", tier: "manager", status: "active" });
+    db.tables.memberships.push({ id: "m-target", organization_id: ORG, user_id: "target1", role: "staff", tier: targetTier ?? "bogus", status: "suspended" });
+    state.actor = "fm";
+    expect(await setMemberStatus("m-target", "active")).toEqual({ ok: false, error: "protected_member" });
+    expect(state.authCalls).toHaveLength(0);
+    expect(state.rpcCalls).toHaveLength(0);
+    // 스태프 단계 대상은 매니저도 켠다(DB 도 허용).
+    membership("m-target").tier = "staff";
+    expect(await setMemberStatus("m-target", "active")).toEqual({ ok: true });
+  });
 });
 
 describe("unlockMemberLogin", () => {

@@ -570,4 +570,11 @@ describe("고용 형태 미정인 사람의 첫 저장 (0-J J3d)", () => {
     const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
     expect(res).toMatchObject({ ok: false, reason: "forbidden" });
   });
+
+  it("RPC 가 stale 이면 stale 로 돌려준다(그사이 다른 사람이 바꿈 — 일반 오류로 뭉개지 않는다)", async () => {
+    tables.employment_type_history = [];
+    rpcReplies.apply_employment_type_change = { data: { result: "stale" }, error: null };
+    const res = await setEmploymentType({ userId: A, employmentType: "hourly", effectiveFrom: tokyoToday() });
+    expect(res).toEqual({ ok: false, reason: "stale" });
+  });
 });

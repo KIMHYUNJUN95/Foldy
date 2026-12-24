@@ -370,6 +370,7 @@ export function AttendanceWagesClient({
           locale={locale}
           canViewBank={canViewBank}
           onToast={showToast}
+          staleText={dictionary.admin.users.console.errStale}
           defaultEffectiveFrom={defaultEffectiveFrom}
           minEffectiveFrom={minEffectiveFrom}
           gapFillMinFrom={gapFillMinFrom}
@@ -405,6 +406,7 @@ function WagePanel({
   locale,
   canViewBank,
   onToast,
+  staleText,
   defaultEffectiveFrom,
   minEffectiveFrom,
   gapFillMinFrom,
@@ -420,6 +422,8 @@ function WagePanel({
   locale: Locale;
   canViewBank: boolean;
   onToast: (msg: string) => void;
+  /** 「다른 사람이 먼저 바꿨어요…」 — 사람 화면과 같은 문구(`admin.users.console.errStale`)를 다시 쓴다. */
+  staleText: string;
   defaultEffectiveFrom: string;
   minEffectiveFrom: string;
   gapFillMinFrom: string;
@@ -442,6 +446,13 @@ function WagePanel({
   const [empConfirm, setEmpConfirm] = useState(false);
   const [empPending, startEmpTransition] = useTransition();
   const [empErr, setEmpErr] = useState<string | null>(null);
+  // 패널이 열린 채 서버 값이 바뀌면(다른 사람이 먼저 바꿈 → 새로 읽음) 고른 값을 새 값으로 되돌린다 —
+  // 옛 화면에서 고른 값이 그대로 남아 다시 확인 없이 적용되지 않게(렌더 중 조정).
+  const [syncedEmp, setSyncedEmp] = useState(currentEmp);
+  if (syncedEmp !== currentEmp) {
+    setSyncedEmp(currentEmp);
+    setEmpType(currentEmp === "salaried" ? "salaried" : "hourly");
+  }
   // 선택한 형태가 현재 활성 형태와 다르고 (알 수 없음 = 설정된 적
   // 없음이라 어떤 선택이든 해당) 날짜가 유효하면 변경을 적용할 수 있다.
   const empChanged = currentEmp === "unknown" ? true : empType !== currentEmp;
@@ -453,12 +464,20 @@ function WagePanel({
   function doApplyEmp(reason: string) {
     setEmpErr(null);
     startEmpTransition(async () => {
-      const res = await setEmploymentType({
-        userId: row.userId,
-        employmentType: empType,
-        effectiveFrom: empDate,
-        note: reason.trim() ? reason.trim() : null,
-      });
+      let res: Awaited<ReturnType<typeof setEmploymentType>>;
+      try {
+        res = await setEmploymentType({
+          userId: row.userId,
+          employmentType: empType,
+          effectiveFrom: empDate,
+          note: reason.trim() ? reason.trim() : null,
+        });
+      } catch (error) {
+        // 요청이 끊겨 던지면 오류 화면으로 넘어가지 않고 확인 창에 실패를 보인다(로그는 `settleAction` 과 같은 모양 — 대상 · 값은 적지 않는다).
+        console.warn("[wages] setEmploymentType threw", error);
+        setEmpErr(c.wageActionFailed);
+        return;
+      }
       if (res.ok) {
         setEmpConfirm(false);
         router.refresh();
@@ -473,6 +492,12 @@ function WagePanel({
         setEmpErr(c.wageActionMonthFinalized);
       } else if (res.reason === "no_change") {
         setEmpErr(c.wagePanelEmpSame);
+      } else if (res.reason === "stale") {
+        // 다른 사람이 먼저 바꿨다 — 확인 창을 닫고(옛 값으로 쓴 확인 문구가 안내를 가리지 않게) 새로 읽는다.
+        // 패널은 열어 둔다: 새 줄이 내려오면 위 조정이 고른 값을 새 값에 맞춘다.
+        setEmpConfirm(false);
+        router.refresh();
+        onToast(staleText);
       } else {
         setEmpErr(c.wageActionFailed);
       }

@@ -42,6 +42,26 @@ export function tierConfirmCopy(c: Console, name: string, from: OrgTier, to: Org
   };
 }
 
+/**
+ * 낙관적 값은 **저장이 진행 중일 때만** 보인다 — 끝나면 늘 서버 값(판정 한 곳, 단계 · 상태 공용).
+ * 예전에는 서버 값이 「바뀔 때」만 비워서, 새로 읽은 값이 그대로면(남이 되돌림 · 서버가 다른 값을 돌려줌) 고른 값이 계속 남았다.
+ * 정상 저장은 깜빡이지 않는다: 액션의 `revalidatePath` · `router.refresh()` 는 같은 전환에 묶여, 새 값이 그려질 때 `pending` 이 같이 풀린다.
+ */
+export function optimisticWhilePending<T>(pending: boolean, optimistic: T | null, server: T): T {
+  return pending && optimistic !== null ? optimistic : server;
+}
+
+/** 위 규칙의 상태판 — `[보일 값, 낙관적 값 정하기(null = 되돌림)]`. 저장이 끝나면 고른 값을 버려 다음 저장에 섞이지 않게 한다(렌더 중 조정). */
+export function usePendingOptimistic<T>(pending: boolean, server: T): [T, (next: T | null) => void] {
+  const [optimistic, setOptimistic] = useState<T | null>(null);
+  const [wasPending, setWasPending] = useState(pending);
+  if (wasPending !== pending) {
+    setWasPending(pending);
+    if (!pending) setOptimistic(null);
+  }
+  return [optimisticWhilePending(pending, optimistic, server), setOptimistic];
+}
+
 export function useTierChange(input: {
   membershipId: string;
   currentTier: OrgTier | null;
@@ -54,14 +74,9 @@ export function useTierChange(input: {
   const [pending, startTransition] = useTransition();
   // 확인 중인 단계(확인 창 · 시트가 열려 있다).
   const [target, setTarget] = useState<OrgTier | null>(null);
-  // 확인 뒤 서버가 답할 때까지 보여 줄 값 — 서버 값이 바뀌면 비운다.
-  const [optTier, setOptTier] = useState<OrgTier | null>(null);
+  // 확인 뒤 저장 · 새로 읽기가 끝날 때까지만 보여 줄 값 — 끝나면 서버 값(`optimisticWhilePending`).
+  const [value, setOptTier] = usePendingOptimistic<OrgTier | null>(pending, currentTier);
   const [staleText, setStaleText] = useState<string | null>(null);
-  const [seenTier, setSeenTier] = useState(currentTier);
-  if (seenTier !== currentTier) {
-    setSeenTier(currentTier);
-    setOptTier(null);
-  }
 
   function request(next: OrgTier) {
     setStaleText(null);
@@ -115,7 +130,7 @@ export function useTierChange(input: {
   return {
     pending,
     target,
-    value: optTier ?? currentTier,
+    value,
     staleText,
     clearStale: () => setStaleText(null),
     request,

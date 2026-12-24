@@ -13,7 +13,8 @@ import { useAdminPanelA11y } from "../shared/use-admin-panel-a11y";
 import { UsersSectionTabs } from "./users-section-tabs";
 import { memberSearch } from "./member-search";
 import { formatMemberHistory } from "./member-history";
-import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, useTierChange } from "@/components/shared/member-tier-ui";
+import { panelEscape } from "./panel-escape";
+import { TierLockNote, memberTierDisplay, tierConfirmCopy, tierLabel, usePendingOptimistic, useTierChange } from "@/components/shared/member-tier-ui";
 import { AdminConfirmDialog, TierChangeConfirm } from "./tier-change-confirm";
 import {
   deleteMember,
@@ -417,40 +418,25 @@ function MemberPanel({
     else if (permViewShown.current) permEntryRef.current?.focus();
     permViewShown.current = permView;
   }, [permView]);
-  // 하위 보기에서 Esc = 사람 정보로 돌아가기(패널 전체를 닫지 않는다). 패널 훅(document 버블)보다 먼저 받도록 window 캡처에서 가로챈다.
-  useEffect(() => {
-    if (!permView) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setPermView(false);
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [permView]);
-  const [optStatus, setOptStatus] = useState<string | null>(null);
   // 단계 바꾸기(J5 ③) — 고르면 확인 창부터, 되돌리기 토스트 없음(결정 7). 판정은 서버(`panel.tierControl` · RPC).
   const tierCtl = panel.tierControl;
   const memberTier = isOrgTier(m.tier) ? m.tier : null;
   const tierChange = useTierChange({ membershipId: m.membershipId, currentTier: memberTier, c, onDone: onToast, onError: onToast });
   const shownTier = tierChange.value;
 
-  const panelRef = useAdminPanelA11y<HTMLElement>(onClose, { disabled: confirm !== null || pending || tierChange.target !== null || tierChange.pending });
+  // Esc 순서 = 안쪽부터: 열린 드롭다운 등(window 캡처에서 받고 전파를 끊는다) → 권한 보기 → 패널. 권한 보기는 따로 듣지 않고
+  // 패널 훅(document 버블) 하나로 받는다 — 예전 window 캡처 리스너는 먼저 등록돼 안쪽 드롭다운보다 먼저 가로챘다.
+  // 판정은 `panelEscape` 한 곳 — 권한 보기에서 나가기는 저장 중에도 되고, 패널 닫기는 저장 중 · 확인 창이 열린 동안 막는다.
+  const esc = panelEscape({ permView, confirmOpen: confirm !== null || tierChange.target !== null, saving: pending || tierChange.pending });
+  const panelRef = useAdminPanelA11y<HTMLElement>(esc === "perm" ? () => setPermView(false) : onClose, { disabled: esc === null });
   const readOnly = m.isSelf || panel.lock !== null;
   // 권한은 단계로 정해진다(0-J J3) — 권한 줄 · 안내 글이 쓰는 단계 이름.
   // 표시 이름 — 활성 운영자면 「개발자」(J-D7). 단계 고르기 · 권한 보기는 실제 단계(`tierLabel`) 그대로.
   const tierName = memberTierDisplay(c, isOrgTier(m.tier) ? m.tier : "staff", m.isDeveloper);
   // 소속(현장 · 사무실)은 화면에서 뺐다(2026-10-28 사용자 — 역할로 이미 정해진다). DB `memberships.team_id` 는 그대로 둔다.
-  const dataKey = JSON.stringify([m.tier, m.status]);
-  const lastKey = useRef(dataKey);
-  useEffect(() => {
-    if (lastKey.current === dataKey) return;
-    lastKey.current = dataKey;
-    setOptStatus(null);
-  }, [dataKey]);
-
-  const status = optStatus ?? (m.status === "active" ? "active" : "suspended");
+  // 상태의 낙관적 값은 저장 중에만 — 끝나면 늘 서버 값(`usePendingOptimistic`). 예전 「단계 · 상태가 바뀌면 비우기」 키는
+  // 같은 값으로 되돌아오면 안 바뀌어 고른 값이 남았다. 팀 · 고용 형태 · 단계는 화면이 서버 값을 그대로 그려 따로 맞출 것이 없다.
+  const [status, setOptStatus] = usePendingOptimistic<string>(pending, m.status === "active" ? "active" : "suspended");
 
   // 날짜는 사용자 관리 전체가 한 모양 — 「2026.11.19」(src/lib/users-display.ts).
   const longDate = (iso: string | null) => dotDateOfIso(iso) || "—";

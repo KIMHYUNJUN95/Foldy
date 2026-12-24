@@ -2,6 +2,14 @@
 
 This file records important project decisions.
 
+## 2026-12-24 — 정식 직원 앱 id `app.foldy.staff` · 이름 「Foldy」
+
+- **결정(사용자)**: React Native 직원 앱의 iOS 번들 id 와 Android 패키지 이름은 `app.foldy.staff`, 이름은 「Foldy」. 스토어에 등록한 뒤에는 바꿀 수 없다. 회사 이름이 든 예전 id `com.harutokyo.foldy` 는 새 앱에 쓰지 않는다(22 Q8).
+- **예전 앱과의 관계**: id 가 달라 스토어에서는 새 앱이다 — 예전 앱(Capacitor)을 업데이트할 수 없고 새로 설치한다.
+- **개발용 앱**은 `app.foldy.staff.pilot` 그대로. 정식은 `FOLDY_APP_VARIANT=store` 로 만든다(`apps/staff/README.md` 「정식 앱 만들기」).
+- **다른 세션의 작업 규칙(사용자 확정)**: 웹 작업은 그대로 하고 앱은 따로 빌드하지 않는다. 모바일 손님 메시지는 웹에서 버그 · 보안만, 새 기능은 새 앱에. 앱 빌드 · 업로드는 담당 세션만 — CLAUDE.md · 21.
+- **제품 영향**: 회사 이름이 없어 모든 고객 회사가 같은 앱을 쓴다.
+
 ## 2026-12-24 — 입력기 변환 중 Esc 는 한 곳에서 막는다 (`src/lib/ime-escape-guard.ts`)
 
 - **왜**: 한국어 · 일본어 입력기에서 변환 중 Esc 는 「변환 취소」인데, Esc 를 듣는 창 · 패널 · 시트 대부분이 변환 상태를 보지 않아 창이 닫히고 쓰던 내용이 사라질 수 있었다. Chrome 에서 재현했다(언어 메뉴 · 약관 창 · 공용 패널 훅 · 바텀시트 · 설정 확인 창).

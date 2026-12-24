@@ -20,6 +20,15 @@ See `docs/planning/05-ai-collaboration-rules.md` for the shared roles and Codex 
 Keep the current web shell through the PMS stage 0 completion check. The approved staff app transition to
 React Native (Expo) follows `docs/planning/23-mobile-native-rn-decision.md`.
 
+### 새 직원 앱(`apps/staff`, `app.foldy.staff`)과 함께 일하기 (2026-12-24 — 모든 세션 공통)
+
+새 앱은 메뉴 대부분을 운영 웹 화면으로 보여 준다 — **평소대로 웹에서 작업하고 배포하면 새 앱에도 반영된다.** 앱을 따로 빌드하지 않는다. 예외:
+
+- **모바일 손님 메시지**(`/mobile/messages` · `src/components/guest-messages` 의 모바일 화면)는 새 앱에 네이티브 화면이 따로 있다.
+  웹에는 버그 · 보안만 고치고 새 기능은 새 앱에 만든다. 꼭 바꿔야 하면 보고에 「새 앱 반영 필요」를 적고 직원 앱 담당 세션(`rn-cs-pilot`)에 알린다. PC 관리자 화면은 해당 없음.
+- **로그인 · 하단 탭 · 메뉴 틀 · `src/lib/app-api`** 를 바꿀 때도 같다. 웹 문구를 바꿔 CI `staff` 가 실패하면 `apps/staff` 에서 `npm run gen:copy`.
+- **앱 빌드 · 스토어 업로드는 직원 앱 담당 세션만** 한다(빌드 번호가 겹치지 않게).
+
 ## Highest Priority Rules
 
 1. Reply to the user in Korean by default.

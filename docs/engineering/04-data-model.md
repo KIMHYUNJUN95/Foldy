@@ -3518,7 +3518,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - **트리거** `ai_past_material_guard_insert()` · `ai_past_material_guard_reopen()`(위 세 표): 거둔 회사의 새 지난 대화 줄은 말없이 버린다(예외가 없어 옛 앱의 묶음 쓰기가 통째로 실패하지 않는다). 승인 · 추가를 되돌리는 것은 `55000 consent_required` 로 거절해 승인한 답을 지킨다.
 - **`ai_setup_finish(p_organization_id)`** → boolean: 동의 확인과 켜기를 거두기와 같은 advisory 잠금(shared) 안에서 한 번에.
 - **`ai_reference_remask_due_organizations`** 다시 정의: 해외 처리를 거둔 회사는 뺀다.
-- **`ai_org_set_paused`** 다시 정의: 해외 처리를 거둔 채면 다시 켜기를 `55000 consent_required` 로 거절.
+- **`ai_org_set_paused`** 다시 정의: 해외 처리를 거둔 채면 다시 켜기를 `55000 consent_required` 로 거절. → 2026-12-24 `202702050102`(운영 적용 끝): 거둔 채뿐 아니라 동의 기록이 없는 회사도 거절 — 살아 있는 해외 처리 동의(`revoked_at is null`, 옛 판도 됨)가 있어야 켠다.
 - **`ai_kb_import_due_organizations`** 다시 정의: 매일 가져오기는 해외 처리 동의만 본다(위 묶음 F 의 「동의 둘 다」를 대신함).
 
 ## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101_j6c_trainer_employment_data` · `202701180201_j6c_role_free_functions`, **운영 반영 끝 `dff0cf26` · 2026-12-18**)
@@ -3602,7 +3602,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `equipment_fill_runs.fill_key`: 리스팅 줄은 `l3:` 로 시작한다. 그 앞머리가 없으면 다시 읽을 리스팅으로 센다.
 - `src/types/database.ts` 변경 없음(`source_kind` 의 `beds24` 는 다음 타입 갱신 때).
 
-## 2026-12-24 할 일 · 제안함 — 「선택한 회사」 정책 (`202702020101_selected_org_tasks_suggestions`, PMS 0-F 안 C 2차, **로컬 확인만 · 운영 적용 전**)
+## 2026-12-24 할 일 · 제안함 — 「선택한 회사」 정책 (`202702020101_selected_org_tasks_suggestions`, PMS 0-F 안 C 2차, **운영 적용 끝 2026-12-24**)
 
 - 표 · 칸 · 권한 · 함수 변화 없음. RESTRICTIVE 정책 `"org selected: <표>"` 10개를 더한다(기존 정책은 그대로 — 좁히기만 한다).
 - 회사 칸이 있는 표 8개: `tasks` · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `staff_suggestions` · `staff_suggestion_comments` · `staff_suggestion_events` · `staff_suggestion_references` — `organization_id = any((select selected_organization_ids()))`.
@@ -3616,3 +3616,10 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 함수 `equipment_live_signal()`(SECURITY DEFINER, 실행 권한 모두 회수) + 문장 단위 트리거 12개: `equipment_kinds_custom` · `equipment_values` · `equipment_findings` · `equipment_fill_runs` × INSERT / UPDATE / DELETE.
 - 신호는 회사마다 하나 `{ table: <바뀐 표>, eventType: "UPDATE", organization_id }`, private 토픽 `guest-messages:<회사 id>`. 받기 정책은 `202612100102` 의 것을 그대로 쓴다(볼 권한이 `guest_messages.view` 로 같음). publication 에는 넣지 않는다 — 「미확인」으로 되돌리기가 줄 삭제인데 DELETE 는 배달되지 않기 때문.
 - 표 · 칸 · RLS · 권한은 그대로. 앱과 적용 순서는 상관없다. 신호가 실패해도 쓰기는 끝난다.
+
+## 2026-12-24 프로젝트 3표 정책 · AI 다시 켜기 · 표 권한 정리 (`202702050101` · `202702050102` · `202702070101`, **운영 적용 끝 2026-12-24**)
+
+- 표 · 칸 변화 없음, `src/types/database.ts` 변경 없음.
+- `202702050101_selected_org_projects`: `projects` · `project_participants` · `project_sections` 에 「선택한 회사」 RESTRICTIVE 정책 `"org selected: <표>"`. 자식 2표는 부모 프로젝트의 회사로. 자세히 문서 17 §3-4.
+- `202702050102_ai_unpause_requires_consent`: `ai_org_set_paused(…, false)` 는 살아 있는 해외 처리 동의가 있어야 켠다. 멈추기 · 권한 · 반환은 그대로.
+- `202702070101_revoke_unused_table_grants`: 브라우저 역할의 쓰지 않는 표 권한 회수 + `postgres` 기본 권한 정리. 새 표는 `revoke all` 먼저 → 필요한 권한만 직접 grant(05 「쓰지 않는 표 권한 정리(2026-12-24)」).

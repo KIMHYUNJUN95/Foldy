@@ -131,7 +131,9 @@ describe("실을 수 있는 묶음 — 거르기", () => {
   });
   it("지금 등록부: 판매 권한이 있는 사람에게만 판매 묶음이 있다 — 매출 묶음은 매출 권한이 있어야 한다. 리넨 묶음(Y5-3)은 회사 사람이면 누구에게나 있다", () => {
     // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5) · 내 근무 묶음(Y5-6a) · 내 소식(Y5-6b-1)도 회사 사람이면 누구에게나 있다. 업무 관리(Y5-6b-2)는 이 세션의 회사가 켰다 — 꺼진 회사는 아래에서.
-    const open = ["maintenance", "lost_found", "orders", "complaints", "my_work", "news", "tasks"];
+    // 내 하루(Y5-6b-3)는 모으는 묶음이 하나라도 열려 있으면 있고, 회사 스위치를 못 읽으면(ok: false) 없다.
+    const base = ["maintenance", "lost_found", "orders", "complaints", "my_work", "news", "tasks"];
+    const open = [...base, "my_day"];
     const openOff = { maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off", news: "off", tasks: "off" } as const;
     const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
       keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
@@ -142,12 +144,12 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     expect(now([], { linen: "off" })).toEqual(open);
     // 기능 스위치가 꺼진 회사(새 회사 기본)에는 업무 관리 · 업무일지 · 업무 개선 제안 묶음이 없다.
     const fresh = keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [], enabledFeatures: undefined }), surface: "admin" }));
-    expect(fresh).toEqual(["linen", ...open.filter((key) => key !== "tasks")]);
+    expect(fresh).toEqual(["linen", ...base.filter((key) => key !== "tasks")]);
     expect(now([], { linen: "off", ...openOff })).toEqual([]);
     expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open]);
     // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
     expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual(["linen", ...open]);
-    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen", ...open].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));
+    expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen", ...base].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));
     expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map<string, YuraBundleLevel>([["linen", "off"], ...Object.entries(openOff)]), ok: true }), session: session({ capabilities: [] }), surface: "admin" }))).toEqual([]);
   });
 });

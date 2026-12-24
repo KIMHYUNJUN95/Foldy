@@ -70,12 +70,15 @@ export type YuraTaskRow = {
   completedByMe: boolean;
 };
 
-export type YuraTasksMineArgs = { view: YuraTaskView; date: string | null; limit: number };
+/** `projectLimit` 을 주면 `projectToday` 도 읽는다(`my_day` 만 쓴다 — 화면의 「오늘」 에는 프로젝트 할 일이 없어 `my_tasks` 는 싣지 않는다). */
+export type YuraTasksMineArgs = { view: YuraTaskView; date: string | null; limit: number; projectLimit?: number };
 export type YuraTasksMine = {
   /** 화면과 같은 순서의 앞 `limit` 줄. */
   rows: YuraTaskRow[];
   /** 그 보기에 있는 줄 수(`rows` 는 그중 앞의 `limit` 개). */
   matched: number;
+  /** 내가 **직접 참여한** 프로젝트 할 일 가운데 밀린 것 · 오늘 것(「오늘」 보기와 같은 판정 · 순서, `rows` 는 앞의 `projectLimit` 줄). 보낸 지시와 구성원이라서만 보이는 것은 뺀다. */
+  projectToday?: { rows: YuraTaskRow[]; matched: number };
   /** 화면의 탭 숫자. `doneToday` = 오늘 끝낸 수(오늘 보기의 줄에는 없다 · 화면처럼 프로젝트 할 일은 뺀다), `doneTodayInProjectsByMe` = 내가 오늘 끝낸 프로젝트 할 일 수(화면에는 없는 수). `receivedUnconfirmed` = 받은 지시 중 아직 확인 안 한 것, `sentOpen` = 보낸 지시 중 안 끝난 것. */
   counts: { today: number; doneToday: number; doneTodayInProjectsByMe: number; tomorrow: number; inbox: number; receivedUnconfirmed: number; sentOpen: number };
   /** 그 보기의 반복 줄 가운데 이미 끝낸 · 옮긴 · 건너뛴 회차 수(`matched` 에 들어 있다 — 날짜 보기에만 0 이 아닐 수 있다). */

@@ -168,6 +168,41 @@ describe("실제 등록부(Y5-2) — 판매 묶음 2개", () => {
   });
 });
 
+describe("내 하루(Y5-6b-3) — 회사가 끈 묶음의 자료가 모으는 도구로 새지 않는다", () => {
+  const ASK = "오늘 나 뭐 해야 해?";
+  const readers = () => ({
+    myAttendanceToday: vi.fn(async () => ({ missedClockOut: [], missedClockOutMore: 0, open: null, operatingDate: "2026-12-22", state: "idle", today: { breakTotalSec: 0, date: "2026-12-22", hasOpenSession: false, sessionCount: 0, workedSec: 0 } })),
+    myShift: vi.fn(async () => ({ days: [], details: [], summary: { applied: 0, assigned: 0 }, today: "2026-12-22", upcoming: [] })),
+    newsAnnouncements: vi.fn(async () => ({ matched: 0, readCapped: false, rows: [], unread: 0, visible: 0 })),
+    newsNotifications: vi.fn(async () => ({ groupRows: 0, moreOlder: false, rows: [], unreadTotal: 0 })),
+    tasksMine: vi.fn(async () => ({ counts: {}, matched: 0, readCapped: false, resolvedOccurrences: {}, rows: [], today: "2026-12-22" })),
+  });
+  const session = { capabilities: ["cleaning.work"], enabledFeatures: ["tasks"] };
+  const called = (loaders: ReturnType<typeof readers>) => Object.entries(loaders).filter(([, fn]) => fn.mock.calls.length > 0).map(([name]) => name);
+
+  it("한 번의 도구 호출로 다섯 조각을 읽는다", async () => {
+    const loaders = readers();
+    const h = harness([calls([{ name: "my_day" }]), text("오늘은 일정이 없어요.")], { over: { bundles: undefined, loaders: loaders as unknown as YuraToolLoaders }, session });
+    expect((await h.run(ASK, { surface: "mobile" })).ok).toBe(true);
+    expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle", "my_day"]);
+    expect(called(loaders)).toEqual(Object.keys(loaders));
+  });
+  it("업무 관리 · 내 소식을 끈 회사 — 그 읽기는 불리지 않고 결과에 해당 없음으로 남는다", async () => {
+    const loaders = readers();
+    const h = harness([calls([{ name: "my_day" }]), text("네.")], { over: { bundles: undefined, loaders: loaders as unknown as YuraToolLoaders }, rows: { news: "off", tasks: "off" }, session });
+    await h.run(ASK, { surface: "mobile" });
+    expect(called(loaders)).toEqual(["myAttendanceToday", "myShift"]);
+    expect(JSON.stringify(h.requests[1].messages)).toContain('sectionsNotIncluded\\":[\\"tasks\\",\\"announcements\\",\\"notifications\\"]');
+  });
+  it("회사 스위치를 읽지 못했으면 도구가 실리지 않고, 이름을 알아도 부를 수 없다", async () => {
+    const loaders = readers();
+    const h = harness([calls([{ name: "my_day" }]), text("네.")], { over: { bundles: undefined, loadBundleLevels: async () => ({ ok: false }), loaders: loaders as unknown as YuraToolLoaders }, session });
+    await h.run(ASK, { surface: "mobile" });
+    expect(h.names(0)).not.toContain("my_day");
+    expect(called(loaders)).toEqual([]);
+  });
+});
+
 describe("첫 고르기", () => {
   it("맞는 낱말이 없으면 핵심 + load_bundle 만, 지시문 뒤에 묶음 목록이 붙는다", async () => {
     const h = harness([text("3건이에요.")]);

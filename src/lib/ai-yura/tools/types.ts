@@ -31,6 +31,11 @@ export type YuraToolContext = {
   context: YuraMessageContext | null;
   /** 회사 달력의 오늘(YYYY-MM-DD). */
   today: string;
+  /**
+   * 이 사람 · 이 화면 쪽에서 지금 열려 있는 묶음의 열쇠 — `loadableYuraBundles` 의 결과 그대로(회사의 유라 스위치까지 본 값).
+   * 다른 묶음의 자료를 모으는 도구(`combines`)만 본다. 없으면 모두 닫힌 것으로 본다.
+   */
+  openBundles?: ReadonlySet<string>;
 };
 
 export type YuraToolError = "no_permission" | "invalid_input" | "not_found" | "failed";
@@ -391,6 +396,13 @@ export type YuraBundle = {
   excludeKeywordsYieldToSelf?: boolean;
   /** `excludeKeywords` 에 걸리면 화면 점수도 낱말 한 개보다 낮춘다 — 그 화면에서 다른 묶음의 일을 물을 때 자리를 뺏지 않게(남는 자리에는 실린다). 없으면 화면 점수 그대로. */
   excludeKeywordsWeakenScreen?: boolean;
+  /** 묻는 사람 본인을 가리키는 말이 있을 때만 세는 낱말 — 낱말만으로는 누구의 일인지 모르는 말용(「오늘 뭐 해?」). */
+  keywordsWhenSelf?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
+  /**
+   * 다른 묶음의 도구를 불러 모으는 묶음이면 그 묶음들의 열쇠. 그중 하나도 열려 있지 않으면 이 묶음도 없고,
+   * 회사 스위치를 읽지 못했으면 닫힌다(끈 묶음의 자료가 이 묶음으로 새지 않게 — `resolveYuraBundleLevels`).
+   */
+  combines?: readonly string[];
   surfaces: readonly YuraSurface[];
   /** 모델에게 보이는 한 줄 설명(「쓸 수 있는 묶음」 목록). */
   summary: string;

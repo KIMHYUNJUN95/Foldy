@@ -15,8 +15,8 @@ import { isUuid, type YuraEvidenceRef } from "../chat/chat-model";
 import { isDateKey, refuse } from "./core-bundle";
 import { YURA_MATERIAL_NOTE } from "./guest-messages-bundle";
 import { cleanLabel, cutText } from "./outside-text";
-import type { YuraProjectRow, YuraTaskRow, YuraTaskView } from "./tasks-types";
-import type { YuraBundle, YuraTool, YuraToolContext, YuraToolResult } from "./types";
+import type { YuraProjectRow, YuraTaskRow, YuraTasksMine, YuraTaskView } from "./tasks-types";
+import type { YuraBundle, YuraTool, YuraToolContext, YuraToolLoaders, YuraToolResult } from "./types";
 
 /** 목록 도구가 넘기는 줄 수(나머지는 수만). */
 export const TASKS_LIST_MAX = 20;
@@ -138,6 +138,28 @@ const projectEvidence = (ctx: YuraToolContext, row: YuraProjectRow): YuraEvidenc
   ...(ctx.surface === "mobile" ? { href: `${HREF.project}/${row.id}` } : {}),
 });
 
+/**
+ * `my_day` 의 할 일 조각 — `my_tasks` 의 「오늘」 과 같은 문 · 줄 · 수에 프로젝트 할 일(`projectTasks`)을 더한다.
+ * 화면의 「오늘」 은 프로젝트를 빼므로 `my_tasks` 에는 없다. 한 번의 읽기에서 나온다.
+ */
+export async function readMyTasksToday(ctx: YuraToolContext, loaders: YuraToolLoaders, projectLimit: number): Promise<YuraToolResult> {
+  let inProjects: YuraTasksMine["projectToday"];
+  const tasksMine: YuraToolLoaders["tasksMine"] = async (session, args) => {
+    const found = await loaders.tasksMine(session, { ...args, projectLimit });
+    inProjects = found.projectToday;
+    return found;
+  };
+  const result = await RUN.my_tasks({ view: "today" }, ctx, { ...loaders, tasksMine });
+  if (!result.ok) return result;
+  if (!inProjects) return refuse("failed");
+  const { matched, rows } = inProjects;
+  return {
+    data: { ...result.data, projectTasks: { items: rows.map((row) => taskLine(row, false)), matched, omitted: Math.max(0, matched - rows.length) } },
+    evidence: [...result.evidence, ...rows.map((row) => taskEvidence(ctx, row))],
+    ok: true,
+  };
+}
+
 const RUN = {
   my_tasks: async (input, ctx, loaders) => {
     const denied = gate(input, ctx, ["tasks"], ["view", "date"]);
@@ -255,13 +277,14 @@ const RUN = {
   },
 } satisfies Record<string, YuraTool["run"]>;
 
-const ROW = "dateKind says what date is: due (deadline), scheduled (planned day without a deadline, never overdue) or occurrence (repeating). A repeating task has occurrence, the state of that date's occurrence (open, completed, skipped, moved); its status is given only when it is not open (in_progress = started) and is about the whole task, not that date; startDate = when a repeating task began, not a deadline; overdue = past its due day; overdueOccurrences = missed occurrences of a repeating task; recurrence custom:1,3 = weekdays, 0 Sunday to 6 Saturday; projectHidden = belongs to a project the asker cannot open; linkedUnknown = linked to a place or booking that could not be read.";
+/** 할 일 한 줄의 칸 뜻 — `my_day` 도 같은 줄을 실어 같이 쓴다. */
+export const TASK_ROW_NOTE = "dateKind says what date is: due (deadline), scheduled (planned day without a deadline, never overdue) or occurrence (repeating). A repeating task has occurrence, the state of that date's occurrence (open, completed, skipped, moved); its status is given only when it is not open (in_progress = started) and is about the whole task, not that date; startDate = when a repeating task began, not a deadline; overdue = past its due day; overdueOccurrences = missed occurrences of a repeating task; recurrence custom:1,3 = weekdays, 0 Sunday to 6 Saturday; projectHidden = belongs to a project the asker cannot open; linkedUnknown = linked to a place or booking that could not be read.";
 const SCREEN = "Numbers and order follow the mobile Task Management screen;";
 const PARTIAL = "readCapped = some rows were not read, so numbers may be low.";
 
 const TOOLS: readonly YuraTool[] = [
   {
-    description: `The asker's own tasks, by view. view: today (default; overdue first, then today; finished ones are only counted), tomorrow, inbox (every unfinished own task), received / sent (work directives), date (one day of the calendar, needs date; finished one-off tasks are not in it, resolvedOccurrences = rows whose occurrence is already completed, skipped or moved), completed (latest finished first, last 120 days; excludes cleaning, repair, linen and order activity). matched = rows in this view; counts = the tab numbers whatever the view (receivedUnconfirmed = received directives not yet started; sentOpen = sent ones not finished, cancelled included). doneToday leaves out project tasks and includes shared ones finished by others; how many were finished today = doneToday + doneTodayInProjectsByMe. ${SCREEN} the PC console counts directives and sorts overdue tasks differently. Project tasks appear only in completed; use project for the rest. ${ROW} ${PARTIAL} Up to ${TASKS_LIST_MAX} rows; omitted = the rest.`,
+    description: `The asker's own tasks, by view. view: today (default; overdue first, then today; finished ones are only counted), tomorrow, inbox (every unfinished own task), received / sent (work directives), date (one day of the calendar, needs date; finished one-off tasks are not in it, resolvedOccurrences = rows whose occurrence is already completed, skipped or moved), completed (latest finished first, last 120 days; excludes cleaning, repair, linen and order activity). matched = rows in this view; counts = the tab numbers whatever the view (receivedUnconfirmed = received directives not yet started; sentOpen = sent ones not finished, cancelled included). doneToday leaves out project tasks and includes shared ones finished by others; how many were finished today = doneToday + doneTodayInProjectsByMe. ${SCREEN} the PC console counts directives and sorts overdue tasks differently. Project tasks appear only in completed; use project for the rest. ${TASK_ROW_NOTE} ${PARTIAL} Up to ${TASKS_LIST_MAX} rows; omitted = the rest.`,
     input_schema: {
       additionalProperties: false,
       properties: { date: { description: "YYYY-MM-DD, only with view date.", type: "string" }, view: { enum: VIEWS, type: "string" } },

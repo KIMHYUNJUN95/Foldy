@@ -366,7 +366,7 @@ export async function answerYuraQuestion(
     let messages = firstMessages();
     const cache = { priorMessages: history.length, systemFixedChars: YURA_SYSTEM_PROMPT.length };
     const evidence = new Map<string, YuraEvidenceRef>();
-    const toolCtx = { context, session: deps.session, surface, today: deps.today };
+    const toolCtx = { context, openBundles: loadableKeys, session: deps.session, surface, today: deps.today };
     let toolSucceeded = false;
     let answer: string | null = null;
     let bundleLoads = 0;

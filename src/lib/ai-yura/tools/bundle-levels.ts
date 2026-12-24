@@ -7,6 +7,7 @@ import type { YuraBundle, YuraBundleLevel, YuraRisk } from "./types";
  * - **줄이 없으면 등록부의 기본값**(`defaultLevel`). 새 회사는 표가 비어 있어도 바로 동작한다.
  * - **읽지 못하면: 읽기는 기본값으로, 쓰기는 닫는다.** 스위치를 못 읽었다고 손님에게 글이 나가면 안 된다
  *   (D11 기능 스위치의 「못 읽으면 켬」과 반대다 — 쓰기는 보안에 가깝다).
+ * - 다른 묶음의 자료를 모으는 묶음(`combines`)은 읽지 못하면 닫는다 — 어느 묶음을 껐는지 모르는 채로 모으지 않는다. 원래 묶음들은 위 규칙 그대로다.
  * - 핵심 묶음은 끌 수 없다(유라 전체를 끄는 것은 회사 AI 스위치가 한다) — 줄이 `off` 여도 읽기로 본다.
  */
 
@@ -33,6 +34,7 @@ export function resolveYuraBundleLevels(bundles: readonly YuraBundle[], read: Yu
   const out = new Map<string, YuraBundleLevel>();
   for (const bundle of bundles) {
     let level = read.ok ? (read.levels.get(bundle.key) ?? bundle.defaultLevel) : lower(bundle.defaultLevel, "read");
+    if (bundle.combines && !read.ok) level = "off";
     if (bundle.key === YURA_CORE_BUNDLE_KEY && level === "off") level = "read";
     out.set(bundle.key, level);
   }

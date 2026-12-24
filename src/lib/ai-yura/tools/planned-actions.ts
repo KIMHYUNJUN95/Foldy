@@ -204,7 +204,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/notifications.ts
   "src/actions/notifications.ts#deleteNotifications": { bundle: "notifications", risk: "medium", stage: "Y6" },
-  "src/actions/notifications.ts#getNotificationIncident": { bundle: "notifications", risk: "read", stage: "Y5-6" },
   "src/actions/notifications.ts#markAllNotificationsRead": { bundle: "notifications", risk: "low", stage: "Y6" },
   "src/actions/notifications.ts#markAllNotificationsReadWithUndo": { bundle: "notifications", risk: "low", stage: "Y6" },
   "src/actions/notifications.ts#markNotificationAsRead": { bundle: "notifications", risk: "low", stage: "Y6" },
@@ -264,7 +263,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/payroll-settings.ts#saveOrgPayrollSettings": { bundle: "payroll", outside: "money", risk: "high", stage: "Y7" },
 
   // src/actions/push-subscriptions.ts
-  "src/actions/push-subscriptions.ts#listPushDevices": { bundle: "notifications", risk: "read", stage: "Y5-6" },
 
   // src/actions/reservation-messages.ts
   "src/actions/reservation-messages.ts#sendReservationMessage": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },

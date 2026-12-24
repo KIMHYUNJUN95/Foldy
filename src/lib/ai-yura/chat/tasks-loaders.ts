@@ -324,10 +324,11 @@ function screenViews(board: Board, me: string) {
     [...oneOff.sort(orderSort), ...recurring.sort(orderSort)].sort(byManualOrder((task) => (isStandardRecurrence(task.recurrenceRule) ? orderOf(task.id, date) : task.sortOrder), prioSort));
 
   const tomorrow = ymdShift(today, 1);
-  const todayRows = [
-    ...mine.filter((task) => isOverdueOneOff(task, today)).sort(orderSort),
-    ...merge(mine.filter((task) => isTodayOneOff(task, today)), mine.filter((task) => showsOnTodayList(task, today, stateOf, resolved(task.id))), today),
+  const todayOf = (list: TaskRecord[]) => [
+    ...list.filter((task) => isOverdueOneOff(task, today)).sort(orderSort),
+    ...merge(list.filter((task) => isTodayOneOff(task, today)), list.filter((task) => showsOnTodayList(task, today, stateOf, resolved(task.id))), today),
   ];
+  const todayRows = todayOf(mine);
   const tomorrowRows = merge(mine.filter((task) => isTomorrowOneOff(task, today)), mine.filter((task) => isOpenOccurrenceOn(task, tomorrow, stateOf)), tomorrow);
   const inboxRows = mine.filter(isActiveTask).sort(inboxSort);
   const received = personal.filter((task) => recvInstr(task, me));
@@ -370,6 +371,8 @@ function screenViews(board: Board, me: string) {
       today: todayRows.length,
       tomorrow: tomorrowRows.length,
     },
+    // 참여자 줄로만 가른다 — `task.manage_any` 가 있으면 줄의 `notParticipant` 가 꺼져 있어 그것으로는 남의 일을 못 거른다.
+    projectToday: () => plain(todayOf(board.tasks.filter((task) => task.projectId && myOwn(task, me) && task.participants.some((person) => person.userId === me)))),
     rowsOf(view: YuraTaskView, date: string | null): Picked[] {
       switch (view) {
         case "today":
@@ -508,13 +511,19 @@ async function projectRows(session: AppSession, projects: readonly ProjectSource
 }
 
 const loaders: YuraTasksLoaders = {
-  async tasksMine(session, { date, limit, view }) {
+  async tasksMine(session, { date, limit, projectLimit, view }) {
     const board = await loadBoard(session);
     const screen = screenViews(board, session.user.id);
     const rows = screen.rowsOf(view, date);
     const resolved = (state: OccurrenceState) => rows.filter(({ date: day, task }) => day && isStandardRecurrence(task.recurrenceRule) && board.occurrences.stateOf(task.id, day) === state).length;
     const resolvedOccurrences = { completed: resolved("completed"), moved: resolved("moved"), skipped: resolved("skipped") };
-    return { counts: screen.counts, matched: rows.length, readCapped: board.capped, resolvedOccurrences, rows: await taskRows(session, rows.slice(0, limit), board), today: board.today };
+    const base = { counts: screen.counts, matched: rows.length, readCapped: board.capped, resolvedOccurrences, today: board.today };
+    const shown = rows.slice(0, limit);
+    if (projectLimit === undefined) return { ...base, rows: await taskRows(session, shown, board) };
+    // 이름 · 가리기를 한 번에 하려고 두 목록을 붙여 줄로 만든 뒤 나눈다(늘어나는 읽기는 프로젝트 제목 하나).
+    const inProjects = screen.projectToday();
+    const lines = await taskRows(session, [...shown, ...inProjects.slice(0, projectLimit)], board);
+    return { ...base, projectToday: { matched: inProjects.length, rows: lines.slice(shown.length) }, rows: lines.slice(0, shown.length) };
   },
 
   async tasksTask(session, { id, updatesLimit }) {

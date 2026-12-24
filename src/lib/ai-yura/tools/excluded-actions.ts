@@ -113,6 +113,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/notifications.ts
   "src/actions/notifications.ts#getNotificationBadge": { note: "my_notifications 가 같은 본체(countUnreadNotifications)로 안 읽은 수를 준다", reason: "replaced" },
   "src/actions/notifications.ts#getNotificationFollowId": { note: "「따라가기」 되돌리기용 줄 id — 화면 보조", reason: "screen_only" },
+  "src/actions/notifications.ts#getNotificationIncident": { note: "입력이 급한 알림 한 줄의 사건 id — 그 줄을 연 화면이 맡기 단추를 다시 그리는 보조다(my_notifications 는 이 id 를 주지 않는다). 읽기 실패를 「사건 없음」(null)으로 돌려줘 답에 쓸 수도 없다", reason: "screen_only" },
   "src/actions/notifications.ts#loadOlderNotifications": { note: "my_notifications 가 같은 본체(listNotificationsForUser)를 쓴다 — 화면의 「더 보기」", reason: "replaced" },
 
   // src/actions/ops-calendar-search.ts
@@ -148,6 +149,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
 
   // src/actions/push-subscriptions.ts
   "src/actions/push-subscriptions.ts#getPushSubscriptionState": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
+  "src/actions/push-subscriptions.ts#listPushDevices": { note: "「이 기기」 판정에 브라우저의 받는 주소가 입력으로 든다. 결과에 주소 · 토큰은 없지만 기기 id · 브라우저 정보가 있고, 브라우저 구독만 있어 앱 기기가 빠진다 — 「내 기기 목록」 으로 답하면 틀린다. 기기 관리는 알림 설정 화면에서", reason: "screen_only" },
   "src/actions/push-subscriptions.ts#removePushDevice": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
   "src/actions/push-subscriptions.ts#removePushSubscription": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },
   "src/actions/push-subscriptions.ts#savePushSubscription": { note: "브라우저 · 기기 값이 입력", reason: "screen_only" },

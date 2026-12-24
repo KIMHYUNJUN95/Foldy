@@ -70,7 +70,11 @@ export function fakeClient(rls: boolean) {
           }
         },
         order: (col: string, opts?: { ascending?: boolean }) => void orders.push({ col, dir: (opts?.ascending ?? true) ? 1 : -1 }),
+        returns: () => undefined,
         or: (filter: string) => {
+          // 꺼진 기능의 알림을 빼는 조건(알림 목록 · 안 읽은 수).
+          const hidden = /^source_type\.is\.null,source_type\.not\.in\.\(([a-z_,]+)\)$/.exec(filter)?.[1]?.split(",");
+          if (hidden) return void (rows = rows.filter((row) => row.source_type == null || !hidden.includes(String(row.source_type))));
           const tests = filter.split(",").map((part) => {
             const [, col, op, value] = /^([a-z_]+)\.(eq|gte)\.(.+)$/.exec(part) ?? [];
             if (!col || !value) throw new Error(`fake or(): ${filter}`);

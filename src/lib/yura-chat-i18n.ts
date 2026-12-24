@@ -108,6 +108,7 @@ export const YURA_CHAT_TOOL_NAMES = [
   "my_report_schedule",
   "my_suggestions",
   "suggestion",
+  "my_day",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -307,6 +308,7 @@ export const yuraChatDictionary = {
       my_report_schedule: "내 업무일지 예약을 보는 중",
       my_suggestions: "업무 개선 제안을 보는 중",
       suggestion: "제안 내용을 보는 중",
+      my_day: "오늘 내 일정과 할 일을 모아 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -524,6 +526,7 @@ export const yuraChatDictionary = {
       my_report_schedule: "自分の業務日報の予約を確認中",
       my_suggestions: "業務改善提案を確認中",
       suggestion: "提案の内容を確認中",
+      my_day: "今日の自分の予定とタスクを確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -741,6 +744,7 @@ export const yuraChatDictionary = {
       my_report_schedule: "Checking your daily report schedule",
       my_suggestions: "Checking improvement suggestions",
       suggestion: "Reading the suggestion",
+      my_day: "Checking your day",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",

@@ -39,9 +39,9 @@ beforeEach(() => {
 });
 
 describe("묶음 모양 · 회사 스위치", () => {
-  it("도구 2개 · 읽기 · 본인 범위 · 등록부 맨 뒤", () => {
+  it("도구 2개 · 읽기 · 본인 범위 · 업무일지 다음", () => {
     expect(TOOLS.map((tool) => tool.name)).toEqual(["my_suggestions", "suggestion"]);
-    expect(YURA_BUNDLES.at(-1)).toBe(YURA_SUGGESTIONS_BUNDLE);
+    expect(YURA_BUNDLES[YURA_BUNDLES.findIndex((bundle) => bundle.key === "work_report") + 1]).toBe(YURA_SUGGESTIONS_BUNDLE);
     expect(YURA_SUGGESTIONS_BUNDLE).toMatchObject({ anyCapability: [], defaultLevel: "read", featureKey: "suggestions", key: "suggestions" });
     for (const tool of TOOLS) expect(tool).toMatchObject({ capability: "own", risk: "read", secretOutput: false });
   });

@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) 구현(2026-12-24, 커밋 전) · Y5-6b-3 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) main 반영(2026-12-24, 1f783e33) · Y5-6b-3(오늘 할 일 한 번에 답하기) 구현(2026-12-24, 커밋 전) · Y5-7 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -58,6 +58,8 @@ Y5-0 전: `YURA_TOOL_DEFINITIONS`(도구 설명) + `HANDLERS`(순수 함수) + �
 | `featureKey` | D11 기능 스위치에 묶인 묶음이면 그 키(`tasks` 등). 꺼진 회사에는 없다. |
 | `anyCapability` | 이 중 하나도 없으면 묶음을 아예 싣지 않는다(도구 설명도 모델에 안 보임). 본인 것 묶음은 비워 둔다. |
 | `allCapability` | (선택) 이 중 하나라도 없으면 묶음을 싣지 않는다 — `anyCapability` 에 더해 「모두 필요」한 조건. 화면에 들어가는 문이 따로 있는 묶음용(판매 두 묶음 = `admin_web.access`). 이 칸이 없는 묶음은 예전 그대로다. |
+| `combines` | (선택) 다른 묶음의 도구를 불러 모으는 묶음이면 그 묶음들의 열쇠(지금은 `my_day` 만). 그중 하나도 안 열려 있으면 이 묶음도 없고, 회사 스위치를 못 읽으면 닫힌다(§6-2). |
+| `keywordsWhenSelf` | (선택) 본인을 가리키는 말이 있을 때만 세는 낱말(「나 오늘 뭐 해?」). |
 | `keywords` | ko · ja · en 낱말 — 묶음 고르기의 첫 단계(§2-3). 회사 고유 낱말은 넣지 않는다. |
 | `surfaces` | `admin` · `mobile` 중 어디서 쓰는가. |
 | `summary` | 모델에 보이는 한 줄 설명(「쓸 수 있는 묶음」 목록). |
@@ -100,7 +102,7 @@ Y5-0 전: `YURA_TOOL_DEFINITIONS`(도구 설명) + `HANDLERS`(순수 함수) + �
 2. **첫 고르기는 공짜로**: 질문의 낱말 + 지금 보고 있는 화면(`YuraToolContext.context`) + 이 대화에서 이미 실은 묶음. 최대 2개.
 3. **모자라면 모델이 부른다**: 핵심 묶음의 `load_bundle(key)`. 시스템 지시문에 「이 사람이 쓸 수 있는 묶음 목록」을 한 줄씩(이름 + 한 줄 설명) 적어 둔다. 모델이 부르면 다음 단계부터 그 묶음의 도구가 실린다.
 4. **한 번 실은 묶음은 그 대화가 끝날 때까지 뺀다 하지 않는다**(더하기만). 캐시가 깨지지 않게 하려는 것이다(§2-5). 지금 구현은 낱말 · 화면으로 고른 묶음만 이렇게 남고, 모델이 `load_bundle` 로 실은 묶음은 그 질문 안에서만 남는다(§8-1 「Y5-0 에서 정한 세부」).
-5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 지원 보기 세션. **권한 없는 묶음은 이름도 모델에 보이지 않는다.**
+5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 지원 보기 세션 · 모으는 묶음(`combines`)인데 모을 묶음이 하나도 안 열림. **권한 없는 묶음은 이름도 모델에 보이지 않는다.**
 
 `load_bundle` 은 도구 호출 6번에 **세지 않는다**(2026-12-22 확정 — §9 질문 13). 데이터 찾기 6번이 그대로 남는다. 6번이 맞는지는 Y5-0 에서 실제 질문으로 재서 정한다.
 
@@ -230,6 +232,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
 > - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
 > - **Y5-6b-2(2026-12-24)** — 예정에서 7개가 빠졌다. 도구로 1: `listReportSchedules`(`my_report_schedule`). 제외로 6: 대체 4(`getConsoleTaskDetail` · `getConsoleProjectDetail` — 사진 주소와 사람 id 를 돌려주고 읽기 실패를 삼킨다, `getReportSchedule` — 하루치만, `generateConsoleReport` — `generateDailyReport` 의 얇은 감싸기), 화면에서만 2(`fetchPickerBuildings` · `fetchPickerRooms` — 만들기 창의 고르개). `generateDailyReport` 는 끝까지 읽어 **쓰기 · AI 호출 · 비용이 없는 틀 채우기**임을 확인했고 예정(Y5-6)에 남긴다 — 일지 글은 Y6 의 Slack 보내기 확인 카드와 함께 여는 것이 맞다. 그래서 수는 **도구 78 + 예정 352 + 제외 251**(서버 액션 651개 = 도구의 액션 48 + 예정 352 + 제외 251). 그 뒤 웹훅 채널 액션 11개와 AI 자동 응답 액션 13개가 예정에 더해져 지금은 **예정 376**(읽기 46 · 낮음 157 · 중간 124 · 높음 49), 서버 액션 675개다. 위험별 예정 수: 읽기 41 · 낮음 157 · 중간 117 · 높음 37.
+> - **Y5-6b-3(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외(화면에서만)로 갔다: `getNotificationIncident`(급한 알림 줄의 사건 id 가 입력이고, 읽기 실패를 「사건 없음」으로 돌려준다) · `listPushDevices`(「이 기기」 판정에 브라우저의 받는 주소가 입력으로 들고, 앱 기기가 빠진 목록이다). `getNativeNotificationSettings` 는 예정(Y5-6)에 남긴다. 새 도구 `my_day` 는 서버 액션이 아니라 `src/lib/ai-yura/tools/my-day-bundle.ts` 를 가리킨다. 그래서 **지금 수는 도구 79 + 예정 374 + 제외 253**(서버 액션 675개 = 도구의 액션 48 + 예정 374 + 제외 253). 위험별 예정 수: 읽기 44 · 낮음 157 · 중간 124 · 높음 49.
 > - **Y5-6b-1(2026-12-24)** — 예정에서 8개가 빠져 모두 제외로 갔다: 대체 4(`getNotificationBadge` · `loadOlderNotifications` · `getAdminNotifications` · `loadMoreBoardPosts` — 새 도구가 같은 본체를 직접 부른다), 화면에서만 4(`getNotificationFollowId` · `countAnnouncementRecipients` · `searchMentions` · `getCorrectionStartReference`). `getAnnouncementReadStatusConsole`(공지별 누가 읽었나)는 예정에 남기고 단계를 Y5-7 로 옮겼다. `getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices` 는 예정(Y5-6)에 남는다(Y5-6b-3 에서 판정). 새 도구 6개(`news` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/announcements.ts` · `notifications/queries.ts` · `board-queries.ts` · `board-moderation.ts`)를 가리킨다. 그래서 수는 **도구 71 + 예정 359 + 제외 245**(서버 액션 651개 가운데 도구의 액션은 그대로 47). 아래 표의 메모는 조사 때 값이고, 판정은 등록부(`planned-actions.ts` · `excluded-actions.ts`)가 기준이다.
 > - **Y5-5(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외로 갔다: `getGuestMessageLinkForTarget` = 대체(한 건 도구가 이어진 대화를 직접 읽는다 — 이 액션은 읽기 실패를 「없음」으로 돌려준다), `canCurrentUserProcessOrders` = 화면에서만(처리 단추를 보일지 정하는 보조). 새 도구 11개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/maintenance-reports.ts` · `lost-found.ts` · `order-requests.ts` · `complaints.ts` · `external-reviews.ts`)를 가리킨다. 그래서 수는 **도구 58 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47 · 예정 367 · 제외 237). 위험별 예정 수: 읽기 56 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 66 · 대체 49 · 나머지는 아래 줄과 같다.
 > - **Y5-4b 까지의 수(2026-12-24, 목록을 직접 셈)** — 서버 액션 **651개** = 도구 47 + 예정 369 + 제외 235. 626 에서 늘어난 것은 그 뒤 다른 작업이 더한 액션(설비 체크표 `knowledge-equipment.ts` 6개 등)이다. 위험별 예정 수: 읽기 58 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 65 · 대체 48 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
@@ -648,17 +651,17 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| loadOlderNotifications (37) · getNotificationIncident (69) · getNotificationFollowId (74) · getNotificationBadge (79) | src/actions/notifications.ts | 본인 | 읽기 | 「내 알림 뭐 왔어」 — Y5-6b-1: `my_notifications` 도구가 같은 본체로 답한다. 더 보기 · 배지 = 제외(대체), 따라가기 id = 제외(화면에서만), 사건 한 건은 예정에 남김 |
+| loadOlderNotifications (37) · getNotificationIncident (69) · getNotificationFollowId (74) · getNotificationBadge (79) | src/actions/notifications.ts | 본인 | 읽기 | 「내 알림 뭐 왔어」 — Y5-6b-1: `my_notifications` 도구가 같은 본체로 답한다. 더 보기 · 배지 = 제외(대체), 따라가기 id = 제외(화면에서만). Y5-6b-3: 사건 한 건도 제외(화면에서만) |
 | markNotificationAsRead (41) · markNotificationsAsRead (46) · markNotificationsAsUnread (51) · markAllNotificationsRead (59) · markAllNotificationsReadWithUndo (64) | 〃 | 본인 | 낮음 | |
 | deleteNotifications (55) | 〃 | 본인 | 중간 | 되돌리기 없음 |
 | getAdminNotifications (65) | src/app/admin/notification-actions.ts | 세션 | 읽기 | Y5-6b-1: 제외(대체) — `my_notifications` |
 | markAllAdminNotificationsRead (138) | 〃 | 세션 | 낮음 | |
-| getNativeNotificationSettings (101) | src/actions/notification-settings.ts | 본인 | 읽기 | |
+| getNativeNotificationSettings (101) | src/actions/notification-settings.ts | 본인 | 읽기 | 예정에 남김(Y5-6b-3) — Y6 의 「알림 잠깐 끄기」 카드와 함께 |
 | saveNotificationPreference (43) · saveNotificationReservationFilter (49) · saveNotificationQuietHours (53) · saveNotificationDeliveryStyle (59) · saveNotificationMute (106) · saveNotificationAlertStyle (110) · followNotificationTarget (65) · unfollowNotificationTarget (71) | 〃 | 본인(추정) | 낮음 | 내 알림만 바뀜 |
 | saveNotificationOrgWideSettings (75) · saveNotificationCompanySettings (81) | 〃 | `automation.manage` | 중간 | 모든 직원의 알림 |
 | saveNotificationOffHoursRecipients (88) | 〃 | `automation.manage` | 높음 | 밤에 체크인 급한 호출이 누구에게 가는가 |
 | acknowledgeNotificationIncident (94) | 〃 | 세션(추정) | 안 함(금지) | 「내가 봤다」는 사람이 실제로 본 것이어야 함 |
-| listPushDevices (54) | src/actions/push-subscriptions.ts | 본인 | 읽기 | |
+| listPushDevices (54) | src/actions/push-subscriptions.ts | 본인 | 안 함(화면) | Y5-6b-3 판정 — 입력이 브라우저의 받는 주소, 앱 기기는 빠진 목록 |
 | savePushSubscription (33) · removePushSubscription (40) · getPushSubscriptionState (47) · updatePushDevice (58) · removePushDevice (68) | 〃 | 본인 | 안 함(화면) | 브라우저 · 기기 값이 입력 |
 | loadNotificationChannelSettings (187) | src/actions/notification-channels.ts | B + `integrations.read` | 읽기 | |
 | registerNotificationChannel (275) · removeNotificationChannel (342) · discardChannelSlot (376) · setChannelEvent (410) · saveChannelEventOptions (456) · enableChannelEvent (546) · saveChannelOptions (587) · applyChannelBundle (625) | 〃 | `integrations.manage` | 중간 | 바깥으로 나가는 범위가 바뀜 |
@@ -831,7 +834,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 - 권한: 읽기 · 쓰기 모두 **서버가 서비스 키로만**(쓰기는 서버 액션의 권한 판정 뒤). 로그인한 사용자에게 표 권한을 주지 않는다 — D11 `organization_features` 와 같다(2026-12-22 사용자 결정). RLS 의 「활성 구성원 · 자기 회사」 select 정책은 이중 잠금으로만 남긴다. `TRUNCATE` 등 넓은 권한은 서비스 키에도 없다. `organization_id` 는 바꿀 수 없다.
 - 묶음 키 목록은 앱 등록부가 기준이고 DB 는 키 모양과 `level` 값만 본다 — 묶음이 늘 때 마이그레이션이 필요 없다.
 - **배포 순서**: 핵심 말고 다른 묶음을 처음 등록하는 배포 전에 운영 DB 에 표를 먼저 적용한다. **Y5-1(빈방)은 해당하지 않는다** — 도구 2개가 핵심 묶음에 들어가 이 표를 읽지 않는다(2026-12-22 고침. 예전 글은 「Y5-1 전」이었다). 표가 없어도 멈추지는 않지만(읽기 기본값 · 쓰기 닫힘) 질문마다 오류 로그가 남는다. **Y5-2 배포가 바로 그 배포다** — 핵심 밖의 묶음(`sales_calendar` · `sales_reports`)을 처음 등록해, 이때부터 실을 묶음이 하나라도 있는 사람의 질문마다 이 표를 한 번 읽는다. 그래서 **`202701290101` 을 Y5-2 배포 전에 운영 DB 에 적용한다(운영 적용은 사용자의 따로 승인).** 먼저 적용하지 못한 채 배포되면 읽기 도구는 기본값으로 동작하고(테스트 `yura-chat/yura-chat-bundles.test.ts` 「실제 등록부」), 그 질문마다 서버 로그에 `[yura-chat] bundle settings read failed` 한 줄이 남는다.
-- 읽기 실패 때: **쓰기는 닫고, 읽기는 기본값으로**(스위치를 못 읽었다고 손님에게 글이 나가면 안 된다). D11 은 「못 읽으면 켬」이지만 여기는 반대다 — 쓰기는 보안에 가깝다.
+- 읽기 실패 때: **쓰기는 닫고, 읽기는 기본값으로**(스위치를 못 읽었다고 손님에게 글이 나가면 안 된다). D11 은 「못 읽으면 켬」이지만 여기는 반대다 — 쓰기는 보안에 가깝다. 예외 하나: 다른 묶음의 자료를 모으는 묶음(`combines` — `my_day`)은 읽기뿐이어도 닫는다.
 - 판정 자리: 묶음 고르기(§2-3) · 제안 만들기 · 「실행」 — 세 곳 모두.
 - 대안: `ai_org_settings` 에 JSON 칸 하나. 표를 안 늘리지만 묶음별 바꾼 사람 · 시각을 남기기 어렵다 → 새 표를 추천.
 - 한도: 지금 있는 것(회사 보호선 80% · 사람당 하루 50번)을 그대로 쓴다. 높음 쓰기에 「하루 몇 번」을 따로 둘지는 §9 질문 7.
@@ -924,8 +927,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건, 리뷰 점수 집계 | **구현(2026-12-24)** — 묶음 4개(`maintenance` · `lost_found` · `orders` · `complaints`), 도구 11개. 리뷰는 `complaints` 묶음 안. 린넨은 넣지 않았다. 세부는 §8-1 「Y5-5 에서 정한 세부」 |
 | **Y5-6a 내 근무** | 내 출퇴근(오늘 상태 · 기간 기록과 합계) · 정정 요청 · 연차 남은 날 · 연차 신청 · 교통비 · 내 재류카드 남은 날 | **구현(2026-12-24)** — 묶음 1개(`my_work`), 도구 7개. 스태프 세션으로 전부 되고 남의 것은 하나도 안 나온다. 「근무 신청」은 `my_work_schedule`(Y5-3)과 같은 본체라 새 도구가 없다. 급여 금액은 Y5-8. 세부는 §8-1 「Y5-6a 에서 정한 세부」 |
 | **Y5-6b-1 내 소식** | 공지 목록(안 읽음 · 중요 · 날짜) · 공지 한 건, 내 알림(안 읽은 수 포함), 게시판 목록(안 읽음 · 태그) · 글 한 건(댓글 포함), 내가 신고한 것 | **main 반영(2026-12-24, 442e1242)** — 묶음 1개(`news`), 도구 6개. 스태프 세션으로 전부 되고, 읽어 줘도 읽음으로 바뀌지 않는다. 세부는 §8-1 「Y5-6b-1 에서 정한 세부」 |
-| **Y5-6b-2 내 할 일 · 프로젝트 · 업무일지 예약 · 제안** | 내 할 일(화면 탭과 같은 보기 7개) · 할 일 한 건 · 프로젝트 목록과 한 건 · 내 업무일지 보내기 예약 · 제안 목록과 한 건 | **구현(2026-12-24, 커밋 전)** — 묶음 3개(`tasks` · `work_report` · `suggestions`), 도구 7개. **새 회사에서 기본 꺼짐(D11)** 이라 꺼진 회사에는 묶음 이름도 실리지 않고, 직접 불러도 실행 전에 거절한다. 세부는 §8-1 「Y5-6b-2 에서 정한 세부」 |
-| **Y5-6b-3 오늘 할 일 한 번에 답하기** | 「오늘 뭐 해야 해?」에 내 근무 · 내 소식 · 내 할 일을 한 번에(묶음 2개 상한 안에서), 남은 알림 읽기(`getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices`) 판정 | 스태프 입구는 §9 질문 2 |
+| **Y5-6b-2 내 할 일 · 프로젝트 · 업무일지 예약 · 제안** | 내 할 일(화면 탭과 같은 보기 7개) · 할 일 한 건 · 프로젝트 목록과 한 건 · 내 업무일지 보내기 예약 · 제안 목록과 한 건 | **main 반영(2026-12-24, 1f783e33)** — 묶음 3개(`tasks` · `work_report` · `suggestions`), 도구 7개. **새 회사에서 기본 꺼짐(D11)** 이라 꺼진 회사에는 묶음 이름도 실리지 않고, 직접 불러도 실행 전에 거절한다. 세부는 §8-1 「Y5-6b-2 에서 정한 세부」 |
+| **Y5-6b-3 오늘 할 일 한 번에 답하기** | 「오늘 나 뭐 해야 해?」에 본인의 근무 · 오늘 청소 배정 · 할 일 · 안 읽은 소식을 도구 한 번으로. 남은 알림 읽기 3개 판정 | **구현(2026-12-24, 커밋 전)** — 묶음 1개(`my_day`), 도구 1개. 원래 묶음의 도구를 다시 부르고 새 읽기는 없다. 꺼진 묶음 · 권한 없는 조각은 읽지도 않는다. 알림 읽기: 제외 2 · 예정 유지 1. 세부는 §8-1 「Y5-6b-3 에서 정한 세부」. 스태프 입구는 §9 질문 2 |
 | **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
 | **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
@@ -1342,6 +1345,32 @@ Y5-6b-2 에서 정한 세부(2026-12-24):
 - **화면 쪽에 남긴 문제(고치지 않음 — 보고만).** `src/lib/tasks.ts` 의 `loadTaskScope`(읽기 실패 3곳을 무시 · 1,000줄에서 잘려 할 일이 조용히 사라진다) · `hydrate`(참여자 · 이름 · 숙소 실패를 삼킴) · `getVisibleTasks`(회사 전체를 줄 상한 없이 읽는다) · `hydrate` 와 `getVisibleTasks` 가 id 수백 개를 한 주소에 싣는 것과 한 질문의 읽기 횟수(큰 회사에서 주소 길이 · 속도) · 회차와 완료 기록(실패하면 빈 목록 → 반복이 모두 밀린 것처럼 보인다), `src/lib/projects.ts`(구성원 · 섹션 · 수 실패를 삼키고 수는 1,000줄에서 잘린다), `src/lib/suggestions-queries.ts`(모든 실패를 「없음」 으로), `src/actions/task-report-schedule.ts` 의 두 읽기(실패 = 예약 없음).
 - **확인한 것 · 못 한 것.** 로컬 DB 를 실제 역할로 360번 불러 누출 0 · 쓰기 0 · 화면과 줄 · 순서 · 수 일치 · 꺼진 회사 거절을 확인했다(2026-12-24). 고친 판으로 다시 620번 — 참여자 1,800줄인 회사, 구성원이지만 참여자가 아닌 할 일까지 — 누출 0 · 실패 0. 실제 모델의 답은 아직이다(배포 뒤 점검표로 본다).
 - **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
+
+Y5-6b-3 에서 정한 세부(2026-12-24):
+
+- **묶음 1개(`my_day`) · 도구 1개(`my_day`) · 읽기만.** 입력이 없다(사람 · 날짜를 고를 수 없다). 핵심 묶음에는 넣지 않는다 — 매 질문의 비용이 된다. 등록부 맨 뒤라 점수가 같으면 먼저 있던 묶음이 이긴다.
+- **새 읽기를 만들지 않는다.** 조각마다 원래 묶음의 도구를 그대로 부르고 결과를 줄이기만 한다. 그래서 수 · 순서 · 가리기 · 실패 구분이 원래 도구와 같다. 다섯 조각을 동시에 읽는다. 예외는 프로젝트 할 일 하나(아래).
+
+  | 조각 | 원래 도구(묶음) | 싣는 것 |
+  | --- | --- | --- |
+  | `attendance` | `my_attendance_today`(`my_work`) | 출근 상태 · 오늘 근무 시간 · 퇴근을 안 찍은 지난 날 |
+  | `cleaning` | `my_work_schedule`(`cleaning`, `cleaning.work` 가 있을 때만) | 배정 화면의 「오늘」 하루만: 시작 시각 · 상태 · 방(20). 달력 · 다른 날 · 같이 일하는 사람은 뺀다 |
+  | `tasks` | `my_tasks` 오늘 보기(`tasks`) | 밀린 것 먼저, 오늘 것(8) · 프로젝트 할 일은 따로 `projectTasks`(4) · 확인 안 한 받은 지시 **수** · 오늘 끝낸 수 |
+  | `announcements` | `announcements` 안 읽음 + 중요(`news`) | 제목만(5) · 안 읽은 중요 공지 수 · 안 읽은 공지 수 |
+  | `notifications` | `my_notifications`(`news`) | 안 읽은 알림 수만 |
+- **프로젝트 할 일(`tasks.projectTasks`).** 화면의 「오늘」 은 프로젝트 할 일을 빼서 `my_tasks` 만 옮기면 프로젝트에 밀린 일이 있어도 「할 일 없음」 이 됐다. 그래서 같은 판정 · 순서로 밀린 것 · 오늘 것을 따로 싣는다. **본인이 직접 참여한 것만**(참여자 줄로 판정 — `task.manage_any` 가 있어도 넓어지지 않는다), 보낸 지시는 뺀다. 이미 읽은 자료로 가르므로 더 읽는 것은 프로젝트 제목뿐이다. `my_tasks` 의 값 · 수 · 인자는 그대로고, `matched` 에 넣지 않는다 — 설명에 「`matched` 가 0 이어도 `projectTasks` 가 있으면 할 일이 없다고 하지 말 것」 을 적었다.
+- **조각마다 10초.** 하나가 멈춰도 답 전체의 한도(45초)까지 기다리지 않고 그 조각만 `sectionsFailed` 로 둔다. 멈춘 읽기를 취소하지는 않는다 — 늦게 온 결과는 버린다.
+- **조각의 날짜.** 근태(`operatingDate`) · 청소(`cleaning.date`) · 할 일(`tasks.today`)은 저마다 자기 화면의 「오늘」 이라 맨 위 `date` 와 다를 수 있다(시간대가 다른 회사). 다르면 그 조각의 날짜로 말하라고 설명에 적었다.
+- **회사 스위치를 넘기는 방법.** 답 만들기(`chat-answer.ts`)가 이미 계산한 「이 사람이 쓸 수 있는 묶음」(`loadableYuraBundles` 의 결과)의 열쇠를 도구 문맥의 `openBundles` 로 넘긴다. 조각은 자기 묶음이 거기 있을 때만 부른다. 회사의 유라 스위치 · 기능 스위치 · 권한 · 화면 쪽 · 지원 보기를 한 곳에서 판정하고 규칙을 복사하지 않는다. 값(`levels`)을 통째로 넘기면 도구가 판정을 다시 짜야 해서 고르지 않았다. 그 뒤 원래 도구가 자기 문(권한 · 기능)을 한 번 더 본다.
+- **모르면 닫는다.** `openBundles` 가 없으면 모든 조각이 닫힌다. 회사 스위치를 읽지 못한 질문에는 `my_day` 가 아예 실리지 않는다 — 원래 묶음들은 예전 규칙(읽기는 기본값) 그대로라 답은 그쪽 도구로 할 수 있다.
+- **없음 · 못 읽음 · 해당 없음을 가른다.** 못 읽은 조각은 `sectionsFailed`, 꺼졌거나 권한이 없는 조각은 `sectionsNotIncluded` 에 이름만 있고 칸이 없다. 설명에 앞의 것은 「읽지 못했다」 로 말하고, 뒤의 것은 먼저 꺼내지 말고 「없다」 고도 하지 말라고 적었다. 모두 실패면(꺼진 조각이 섞여도) `failed`, 모두 닫혔으면 `no_permission`. 배정이 정말 없으면 `cleaning.nothingToday`.
+- **근거 칩.** 줄에 실린 것만 — 많아야 20개(근태 1 · 근무 일정 1 · 할 일 8 · 프로젝트 할 일 4 · 공지 5 · 알림 1)로 저장 상한 20 과 같다. 링크는 원래 도구의 규칙 그대로다(PC 에 모바일 주소가 없다).
+- **묶음 낱말.** 「오늘」 과 묻는 말이 붙은 구절만 센다(「오늘 나 뭐 해야」 「오늘 일정」 「금일 일정」 「오늘 할 거 있어」 「今日のタスク」 「出勤したけど何すれ」 「i need to do today」). 「오늘」 없는 「뭐 해야 해」 는 방법을 묻는 말일 수 있어 세지 않는다. 직원 · 손님 · 체크인 · 팀 · 누가 · 미배정 · 승인 · 매출 · 예약 · 내일이 있으면 고르지 않고, 본인 말이 있어도 풀지 않는다. 「전체」 는 「회사 전체」 「전체 현황」 처럼 붙은 말만, 일본어 「さん」 은 뒤에 조사나 「、今日」 가 붙은 것만 본다(「할 일 전체」 「たくさん」 이 걸리지 않게). 영어 「do I have today」 만으로는 세지 않는다(「how many rooms do I have today」). 낱말로 못 고르면 모델이 `load_bundle` 로 싣는다.
+- **「오늘 할 일 뭐야」 는 `tasks` 와 `my_day` 를 둘 다 싣는다.** 현장 직원의 「할 일」 에는 청소 배정도 들고, 업무 관리가 꺼진 회사(새 회사 기본)에서는 전에 아무 묶음도 실리지 않았다. 업무 관리만 자세히 물은 것일 수도 있어 `tasks` 를 빼지 않는다.
+- **고르기 전후 비교.** 기존 유라 시험 파일에 적힌 글 11,844개(중복 포함)를 `my_day` 가 있을 때와 없을 때로 골라 견줬다. 자리를 잃은 묶음은 0, 빈 자리에 `my_day` 가 더해진 글은 7가지다.
+- **알림 읽기 3개 판정.** `getNotificationIncident` · `listPushDevices` 는 제외(위 §4 머리의 Y5-6b-3 줄). `listPushDevices` 의 결과에는 받는 주소 · 토큰이 없지만 앱 기기가 빠져 「내 기기 목록」 으로 답하면 틀린다. `getNativeNotificationSettings`(잠깐 끄기 · 소리 · 배지 · 미리보기)는 비밀이 없고 쓰기도 없지만, 종류별 켬 · 끔은 들어 있지 않아 「알림이 왜 안 와」 에 반쪽 답이 된다 — 예정에 남기고 Y6 의 「알림 잠깐 끄기」 카드와 함께 연다.
+- **한계.** 이름을 부르며 물으면(「안나 오늘 일정」) 낱말만으로는 남의 일인지 가를 수 없어 묶음이 실릴 수 있다 — 결과의 `whose` · `whoseNote` 가 본인 것임을 알린다. 배정된 방을 이미 끝냈는지는 모른다(근무 일정 본체에 없다). 구성원이라서만 보이는 프로젝트 할 일(아무도 안 맡은 것 포함)은 싣지 않는다. 원래 도구를 그대로 불러 할 일 · 공지 줄을 보여 줄 것보다 조금 더 읽는다. 관리자의 회사 전체 일(미배정 방 · 승인 대기)은 이번 범위가 아니다.
+- **확인한 것 · 못 한 것.** 로컬 DB 를 실제 역할 6명 · 회사 3곳 · 두 화면으로 불러 원래 도구와 값 일치 · 누출 0 · 회사 스위치 4종 · 읽음 변화 0 을 확인했다(2026-12-24). 프로젝트 할 일 · 시간 제한을 넣은 판도 같은 역할 · 회사 · 화면으로 다시 확인했다 — 프로젝트 할 일은 참여자에게만 보이고, 구성원뿐인 사람과 `task.manage_any` 가 있는 사람에게 남의 일이 섞이지 않으며, 회사 스위치 4종이 맞고 쓰기는 0 이다. 시간 제한 자체는 가짜 타이머 시험으로만 봤다. 실제 모델의 답은 아직이다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

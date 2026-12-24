@@ -12,7 +12,8 @@ import type { YuraBundle, YuraBundleLevel, YuraSurface, YuraTool, YuraToolDefini
  * 2. 첫 고르기는 공짜로: 질문의 낱말 + 보고 있는 화면. 질문 하나에 최대 2개.
  * 3. 모자라면 모델이 `load_bundle(key)` 로 더 싣는다 — 지시문에 「이 사람이 쓸 수 있는 묶음」이 한 줄씩 있다.
  * 4. 대화 안에서는 **더하기만** 한다. 순서는 등록부 순서로 고정(캐시가 깨지지 않게).
- * 5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 이 화면 쪽이 아님 · 지원 보기.
+ * 5. 목록에 올리기 전에 거른다: 회사 스위치 꺼짐 · 기능 스위치 꺼짐 · `anyCapability` 하나도 없음 · `allCapability` 중 하나라도 없음 · 이 화면 쪽이 아님 · 지원 보기 ·
+ *    모으는 묶음(`combines`)인데 모을 묶음이 하나도 안 열림.
  *    **걸러진 묶음은 이름도 모델에 보이지 않는다.**
  */
 
@@ -31,7 +32,7 @@ export function loadableYuraBundles(
   // 지원 보기(운영자가 고객 회사를 들여다보는 세션)에는 묶음이 없다.
   if (input.session.supportMode) return [];
   const capabilities: readonly string[] = input.session.capabilities;
-  return bundles.filter((bundle) => {
+  const open = bundles.filter((bundle) => {
     if (bundle.key === YURA_CORE_BUNDLE_KEY) return false;
     if ((input.levels.get(bundle.key) ?? "off") === "off") return false;
     if (bundle.featureKey && !sessionHasFeature(input.session, bundle.featureKey)) return false;
@@ -39,6 +40,8 @@ export function loadableYuraBundles(
     if (bundle.allCapability && !bundle.allCapability.every((key) => capabilities.includes(key))) return false;
     return bundle.surfaces.includes(input.surface);
   });
+  // 모으는 묶음은 모을 묶음이 하나라도 열려 있어야 있다.
+  return open.filter((bundle) => !bundle.combines || open.some((item) => bundle.combines?.includes(item.key)));
 }
 
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
@@ -69,7 +72,8 @@ function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageC
     words.en.filter((word) => new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalize(word))}`).test(question)).length;
   // 빼는 낱말이 있으면 낱말로는 고르지 않는다(화면 점수는 남는다). 본인 것만 읽는 묶음은 본인을 가리키는 말이 있으면 빼는 낱말을 보지 않는다.
   const excluded = bundle.excludeKeywords !== undefined && hits(bundle.excludeKeywords) > 0 && !(bundle.excludeKeywordsYieldToSelf && yuraQuestionRefersToSelf(question));
-  let score = excluded ? 0 : hits(bundle.keywords);
+  const selfHits = bundle.keywordsWhenSelf && yuraQuestionRefersToSelf(question) ? hits(bundle.keywordsWhenSelf) : 0;
+  let score = excluded ? 0 : hits(bundle.keywords) + selfHits;
   if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += excluded && bundle.excludeKeywordsWeakenScreen ? WEAK_SCREEN_SCORE : SCREEN_SCORE;
   return score;
 }

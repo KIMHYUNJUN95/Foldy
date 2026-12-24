@@ -346,6 +346,9 @@ export function authorLeftProjectOf(
 export async function getProjectMembership(projectIds: string[]): Promise<ProjectMembershipMap> {
   const unique = [...new Set(projectIds.filter(Boolean))];
   if (unique.length === 0) return new Map();
+  // project_participants 에는 「선택한 회사」 정책 "org selected: project_participants"(202702050101)가 있지만 머리말이 없어
+  // 여기서는 좁혀지지 않는다(소속 회사 전부). 일부러 그대로 둔다: 넘어오는 프로젝트 id 가 이미 세션 회사의 tasks 에서 나온
+  // 것이라 다른 회사 줄을 읽을 길이 없다(2026-12-24 결정). 아래 표시 줄은 가드 시험이 찾으므로 글자 그대로 둔다.
   // selected-org: 1차 표를 읽지 않는 도우미 — 머리말 없는 클라이언트 그대로(문서 17 §3-4)
   const supabase = await getSupabaseServerClient();
   const { data } = await supabase

@@ -2578,7 +2578,20 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 회사 칸이 있는 8표(`tasks` · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `staff_suggestions` · `staff_suggestion_comments` · `staff_suggestion_events` · `staff_suggestion_references`): `"org selected: <표>"` RESTRICTIVE · for all · to authenticated · `organization_id = any((select selected_organization_ids()))`.
 - 회사 칸이 없는 2표(`task_participants` · `task_updates`): 부모 `tasks` 의 회사로 같은 조건.
 - 머리말 `x-foldy-org` 가 없는 요청은 전과 같다. 사용자 역할은 이 10표에 SELECT 만 있다(쓰기는 서버 키). 비상 접근은 도우미가 처리하므로 운영자 예외 갈래를 두지 않는다.
-- 운영 확인: 정책 10개 · 기존 정책 수 그대로 · 적용 기록 있음. 가드 `selected-org-rls-tasks.test.ts`. 설계는 문서 17 §3-4. 아직 아님: `projects` 계열 3표.
+- 운영 확인: 정책 10개 · 기존 정책 수 그대로 · 적용 기록 있음. 가드 `selected-org-rls-tasks.test.ts`. 설계는 문서 17 §3-4. `projects` 계열 3표는 바로 아래 절.
+
+## 프로젝트 3표 — 「선택한 회사」 제한 정책(2026-12-24) (`202702050101_selected_org_projects`, **로컬 확인 끝 · 운영 적용 전**)
+
+- `projects`: `"org selected: projects"` RESTRICTIVE · for all · to authenticated · using = with check = `organization_id = any((select selected_organization_ids()))`.
+- 회사 칸이 없는 2표(`project_participants` · `project_sections`): 부모 `projects` 의 회사로 같은 조건(`exists (select 1 from projects p where p.id = <표>.project_id and p.organization_id = any(…))`).
+  지금은 부모 정책만으로도 자식 줄이 함께 좁혀지지만(기존 자식 정책의 `exists` 가 `projects` 의 RLS 를 탄다), 그 정책이 바뀌어도 남도록 자식 표에 따로 둔다.
+- 기존 정책 · 권한 · 함수는 그대로. 머리말 `x-foldy-org` 가 없는 요청 · 회사 1곳 사용자는 한 줄도 달라지지 않는다. 소속이 아닌 회사 · 형식이 틀린 값은 0줄. 비상 접근은 도우미가 처리한다.
+- 사용자 역할은 이 3표에 SELECT 만 있다(쓰기는 서버 키) — `with check` 는 지금 닿지 않는다. 실시간 발행에는 이 3표가 없다.
+- 되풀이 없음: `projects` 정책은 자기 칸과 SECURITY DEFINER 도우미만 보고, `tasks` 는 `is_project_participant` 로만 프로젝트를 본다(PGlite 에서 네 표를 엮어 읽어 확인).
+- 읽는 곳: `src/lib/projects.ts` 2곳 · `src/lib/tasks.ts` `loadTaskScope` 는 머리말을 싣는다. 모바일 할 일 상세 · 프로젝트 액션 · 관리자 할 일 액션은 서비스 롤(코드가 `organization_id` 조건).
+  **남은 한 곳**: `src/lib/tasks.ts` `getProjectMembership` 은 머리말 없는 사용자 클라이언트로 `project_participants` 를 읽는다 — 정책이 걸려도 지금과 같다(소속 전부). **그대로 둔다(2026-12-24 결정)** — 넘어오는 프로젝트 id 가 이미 세션 회사의 `tasks` 에서 나온 것이라 다른 회사 줄을 읽을 길이 없다. 가드가 이 한 곳을 이름으로 고정해, 머리말 없는 읽기가 새로 생기면 실패한다.
+- 가드 `selected-org-rls-projects.test.ts`(마이그레이션 모양 · 읽는 파일과 클라이언트 종류 고정 · PGlite 실제 역할 — A 선택 / B 선택 / 머리말 없음 / 회사 1곳 / 비참여자 / 업무 관리자 / 속하지 않은 회사 / 비상 접근 / 쓰기 거절 / 시험 안에서만 insert 권한을 주어 `with check` 가 고르지 않은 회사 줄을 실제로 막는지).
+- 적용 순서: 앱 배포와 무관(앱 변경 없음). 설계는 문서 17 §3-4.
 
 ## 회사별 설정 `organization_settings` · 한도 두 겹 함수(2026-12-02) (`202612020007` · `202612020008`, **운영 적용 완료 2026-12-02**, PMS 0-A-1)
 
@@ -3323,12 +3336,15 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 권한: 거두기 · 다시 동의 · 다시 켜기 = `guest_messages.manage`, 멈추기 = `guest_messages.reply`. 서버 액션(`AI_SETUP_ACTION_CAPABILITY`)과 RPC 가 각각 본다. 지원 보기(운영자)는 읽기만.
 - `ai_consent_revoke` = security definer · `search_path ''`, public · anon 실행 회수, authenticated · service_role 만. 본문에서 그 회사 멤버이고 manage 인지 확인(`42501`) — 다른 회사 어드민 · 매니저 · 스태프 거절. 액션은 세션 클라이언트로 불러 DB 가 한 번 더 막는다.
 - `ai_consent_withdrawn` 은 service_role 만. 트리거 함수는 사람이 직접 못 부른다.
-- `ai_org_set_paused(…, false)` 는 해외 처리를 거둔 채면 어드민이어도 `consent_required`. 동의 기록이 한 번도 없는 회사는 예전처럼 멈추고 다시 켠다.
+- `ai_org_set_paused(…, false)` 는 해외 처리를 거둔 채면 어드민이어도 `consent_required`. ~~동의 기록이 한 번도 없는 회사는 예전처럼 멈추고 다시 켠다.~~ → 2026-12-24 부터 동의 기록이 없는 회사도 다시 켜지 못한다(멈추기는 된다). `202702050102` 를 운영에 적용하기 전까지 DB 함수는 옛 규칙이고, 서버 액션이 먼저 막는다.
+  - **2026-12-24 바뀜(`202702050102_ai_unpause_requires_consent`, 로컬 확인 끝 · 운영 적용 전)**: 다시 켜기는 **살아 있는 해외 처리 동의**(`ai_consents` · `kind = 'overseas_processing'` · `revoked_at is null`, 옛 판도 됨)가 있어야 한다 — `ai_setup_finish` 와 같은 판정, 없으면 `consent_required`(`55000`).
+    동의 기록이 한 번도 없는 회사도 이제 거절된다(앱의 `consentAllows(…, "live")` · `setAiPaused` 와 같은 결과). 권한 검사 · 잠금 · 멈추기 갈래 · 반환 · `search_path` · 실행 권한은 그대로이고, 멈추기는 동의와 무관하게 된다. 데이터는 바꾸지 않는다(지금 멈춘 · 켜진 상태 그대로).
+    시험 `ai-unpause-consent-db.test.ts`(PGlite — 동의 없음 · 거둠 · 지금 판 · 옛 판 · 거둔 뒤 다시 서명 · 다른 종류만 · 다른 회사만 × 켜기 · 멈추기 · 권한 없는 사람, 바뀐 곳이 판정 한 군데뿐인지).
 - `ai_consents` 사람 쓰기 정책은 여전히 없음(새 칸 `revoked_by` 포함).
-- 동의 판정은 `consentAllows`(`src/lib/ai/setup-model.ts`) 한 곳: 매일 Beds24 가져오기 = 해외 처리(지금 판) · 지난 대화 가져오기 = 두 가지(지금 판) · 짝 · 후보 만들기 = 지난 대화를 거둔 채가 아님 · Claude · Voyage 로 보내는 모든 길 = 해외 처리를 거둔 채가 아님(`canSendOverseas`, 부르기 직전).
+- 동의 판정은 `consentAllows`(`src/lib/ai/setup-model.ts`) 한 곳: 매일 Beds24 가져오기 = 해외 처리(지금 판) · 지난 대화 가져오기 = 두 가지(지금 판) · 짝 · 후보 만들기 = 지난 대화를 거둔 채가 아님 · Claude · Voyage 로 보내는 모든 길 = ~~해외 처리를 거둔 채가 아님~~ → 2026-12-24 부터 살아 있는 해외 처리 동의가 있음(`live` — 옛 판도 됨, 기록이 없으면 안 보냄 · `canSendOverseas`, 부르기 직전). 번역(DeepL)만 「거둔 채가 아님」(`translationBlock`).
 - `ai_setup_finish` = security definer · `search_path ''`, authenticated · service_role 만, 본문에서 그 회사 manage 확인(`42501`). `ai_reference_remask_due_organizations` 는 여전히 service_role 만.
 - 지난 대화를 거둔 뒤의 승인 취소 · 되돌리기는 service_role 이어도 트리거가 거절한다(`55000`).
-- 시험 `scripts/dev/ai-consent-revoke-role-sim.sql`(로컬 · rollback, 63/0).
+- 시험 `scripts/dev/ai-consent-revoke-role-sim.sql`(로컬 · rollback, 63/0). 2026-12-24: 「기록 없음: 어드민 다시 켜기」 기대값을 `55000` 으로 바꿈 — `202702050102` 가 적용된 DB 에서 63/0, 적용 전 DB 에서는 그 두 줄이 FAIL 이다.
 
 ## 2026-12-18 0-J J6c 1단계 — 옛 역할 없이 동작 (`202701180101` · `202701180201`, 운영 반영 끝 `dff0cf26` · 2026-12-18)
 

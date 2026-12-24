@@ -261,7 +261,16 @@
       - 앱: 머리말 없이 읽던 다섯 곳을 옮김 — `tasks.ts` `loadTaskScope`(세션 회사 id 를 직접 실음) · `actions/task-report.ts` · `projects.ts` 2곳 · `suggestions-queries.ts` 2곳 · `api/request-images` 의 행 확인.
         효과가 없는 길은 1차와 같다(브라우저 · 실시간 구독 `live-sources.ts` · 저장소 · 서비스 롤).
       - 가드 `selected-org-rls-tasks.test.ts`: 마이그레이션 모양 · 이 표를 읽는 파일에 머리말 없는 사용자 클라이언트가 없는지 · PGlite 로 A 선택 / B 선택 / 머리말 없음(`FOLDY_PGLITE_DIR`).
-      - 아직 아님: `projects` · `project_participants` · `project_sections`(할 일과 같은 화면이 읽는다 — 다음 묶음 후보).
+      - `projects` · `project_participants` · `project_sections` 는 바로 아래 묶음.
+    - **2차 둘째 묶음 — 프로젝트 3표(2026-12-24, `202702050101_selected_org_projects`, 로컬 확인 끝 · 운영 적용 전).**
+      - `projects` 는 회사 칸으로 1차와 같은 정책 `"org selected: projects"`. 자식 2표(`project_participants` · `project_sections`)는 부모로:
+        `exists (select 1 from projects p where p.id = <표>.project_id and p.organization_id = any((select selected_organization_ids())))`.
+      - 부모 정책만으로도 자식 줄은 함께 좁혀진다(기존 자식 정책의 `exists` 가 `projects` 의 RLS 를 탄다). 그 정책이 바뀌어도 남도록 자식 표에 따로 두고, 가드가 부모 정책을 뗀 채로 자식 줄을 확인한다.
+      - 머리말 없는 요청 · 회사 1곳 사용자는 한 줄도 달라지지 않는다. 사용자 역할은 SELECT 만 있고 실시간 발행에는 이 3표가 없다. 앱 변경 없음 — 적용 순서 무관.
+      - 되풀이 없음: `projects` 정책은 자기 칸과 SECURITY DEFINER 도우미만, `tasks` 는 `is_project_participant` 로만 프로젝트를 본다.
+      - 읽는 곳: `projects.ts` 2곳 · `tasks.ts` `loadTaskScope` = 머리말 실음, 모바일 할 일 상세 · 프로젝트 액션 · 관리자 할 일 액션 = 서비스 롤.
+        `tasks.ts` `getProjectMembership` 만 머리말 없는 사용자 클라이언트다(정책 효과 없음, 지금과 같음). **그대로 둔다(2026-12-24 결정)** — 넘어오는 프로젝트 id 가 이미 세션 회사의 `tasks` 에서 나온 것이라 다른 회사 줄을 읽을 길이 없다. 가드가 이 한 곳을 이름으로 고정해 두어 새로 생기면 실패한다.
+      - 가드 `selected-org-rls-projects.test.ts`(`FOLDY_PGLITE_DIR`).
     - 넣을 때마다: 그 표를 사용자 권한으로 읽는 서버 파일을 `getSessionSupabaseClient` 로 옮기고 가드 표 목록 · (c) 검사에 더한다. `memberships` 는 소속 판정 자체에 쓰이니 마지막에 따로 검토.
 
 ### 3-5. 서비스 롤 길

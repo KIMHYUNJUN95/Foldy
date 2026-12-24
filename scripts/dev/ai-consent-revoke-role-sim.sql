@@ -217,13 +217,14 @@ set local role authenticated;
 select pg_temp.expect('다시 동의한 뒤 어드민이 켬', pg_temp.try(format('select public.ai_org_set_paused(%L, false)', pg_temp.v('orgC'))), 'ok');
 
 -- ── 동의 기록이 없는 이미 쓰던 회사 ─────────────────────────────────────────────────
+-- 202702050102 부터: 다시 켜기는 살아 있는 해외 처리 동의가 있어야 한다 — 기록이 없는 회사는 멈출 수는 있어도 다시 켜지 못한다.
 select pg_temp.sim_as(pg_temp.v('managerE'), pg_temp.v('orgE'));
 select pg_temp.expect('기록 없음: 매니저 멈추기', pg_temp.try(format('select public.ai_org_set_paused(%L, true)', pg_temp.v('orgE'))), 'ok');
 select pg_temp.sim_as(pg_temp.v('adminE'), pg_temp.v('orgE'));
-select pg_temp.expect('기록 없음: 어드민 다시 켜기', pg_temp.try(format('select public.ai_org_set_paused(%L, false)', pg_temp.v('orgE'))), 'ok');
+select pg_temp.expect('기록 없음: 어드민 다시 켜기 거절(동의가 먼저)', pg_temp.try(format('select public.ai_org_set_paused(%L, false)', pg_temp.v('orgE'))), '55000');
 select pg_temp.expect('기록 없음: 거둘 것이 없음', pg_temp.revoke(pg_temp.v('orgE'), 'overseas_processing'), 'false/0/0');
 reset role;
-select pg_temp.expect('기록 없음: 멈추지 않고 동의 줄도 안 생김', (select (paused_at is null)::text from public.ai_org_settings where organization_id = pg_temp.v('orgE')) || '/' || (select count(*) from public.ai_consents where organization_id = pg_temp.v('orgE')), 'true/0');
+select pg_temp.expect('기록 없음: 멈춘 채 그대로 · 동의 줄도 안 생김', (select (paused_at is null)::text from public.ai_org_settings where organization_id = pg_temp.v('orgE')) || '/' || (select count(*) from public.ai_consents where organization_id = pg_temp.v('orgE')), 'false/0');
 set local role service_role;
 select pg_temp.expect('기록 없음: 후보 저장', pg_temp.try(pg_temp.cand_sql('orgE', 'past_conversation', 'past:1')), 'ok');
 reset role;

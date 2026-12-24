@@ -64,6 +64,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/guest-message-candidates.ts#markGuestInfoCandidatesSaved": { note: "화면 흐름용", reason: "screen_only" },
 
   // src/actions/guest-message-tasks.ts
+  "src/actions/guest-message-tasks.ts#getGuestMessageLinkForTarget": { note: "수리 · 분실물 · 불만 한 건 도구가 이어진 대화를 직접 읽는다(Y5-5) — 이 액션은 읽기 실패를 「없음」으로 돌려줘서 쓰지 않는다", reason: "replaced" },
   "src/actions/guest-message-tasks.ts#getTaskFormContext": { note: "할 일 만들기 양식 채우기용 — 화면에서만", reason: "screen_only" },
 
   // src/actions/guest-messages-access-codes.ts
@@ -116,6 +117,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/ops-calendar.ts#loadOpsSalesSummary": { note: "핵심 묶음의 sales_summary 가 같은 본체(getOpsSalesSummary)를 읽는다", reason: "replaced" },
   "src/actions/ops-calendar.ts#loadReservationMoveMonth": { note: "모바일 옮기기 달력의 막힌 날 칠하기용 — 옮길 수 있는지는 reservation_move_targets 가 날짜를 받아 답한다", reason: "screen_only" },
   "src/actions/ops-calendar.ts#submitReservationCancel": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 되돌리기 없음. Y7 에서도 맨 마지막(§9 질문 4)", reason: "screen_only" },
+
+  // src/actions/orders.ts
+  "src/actions/orders.ts#canCurrentUserProcessOrders": { note: "주문 화면의 처리 단추를 보일지 정하는 화면 보조 — 주문 읽기는 회사 사람 누구나라 읽기 도구(Y5-5)의 문에는 쓰지 않는다. 처리 권한은 쓰기 도구(Y6)가 액션 안에서 다시 본다", reason: "screen_only" },
 
   // src/actions/organization-switch.ts
   "src/actions/organization-switch.ts#switchOrganization": { note: "대화 도중 회사가 바뀌면 다음 도구가 다른 회사로 감", reason: "forbidden" },

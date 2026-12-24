@@ -6,6 +6,7 @@ import type { AppSession } from "@/lib/session";
 import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
 import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
+import type { YuraRequestsLoaders } from "./requests-types";
 
 /**
  * 유라 도구 등록부의 틀(Y5-0) — 문서 51c §2-2.
@@ -222,7 +223,8 @@ export type YuraToolLoaders = {
   /** 리넨 반납 — 기간을 안 주면 화면 기본(이번 달). PC 는 회사 전체, 모바일 장부는 건물 하나. null = 읽기 실패. 메모 · 사진은 넘기지 않는다. */
   linenReturns(session: AppSession, args: { surface: YuraSurface; from?: string; to?: string; property?: string }): Promise<YuraLinenSnapshot | null>;
 } & YuraGuestMessageLoaders &
-  YuraKnowledgeLoaders;
+  YuraKnowledgeLoaders &
+  YuraRequestsLoaders;
 
 export type YuraCleaningRoom = {
   property: string;

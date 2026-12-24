@@ -99,7 +99,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/guest-message-tasks.ts
   "src/actions/guest-message-tasks.ts#createTaskFromGuestMessage": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
-  "src/actions/guest-message-tasks.ts#getGuestMessageLinkForTarget": { bundle: "maintenance", risk: "read", stage: "Y5-5" },
 
   // src/actions/guest-messages-assist.ts
   "src/actions/guest-messages-assist.ts#draftGuestReply": { bundle: "guest_messages", risk: "low", stage: "Y6" },
@@ -217,7 +216,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/ops-ota-links.ts#connectRoomOtaLink": { bundle: "ota_links", risk: "low", stage: "Y6" },
 
   // src/actions/orders.ts
-  "src/actions/orders.ts#canCurrentUserProcessOrders": { bundle: "orders", risk: "read", stage: "Y5-5" },
   "src/actions/orders.ts#updateOrderDeliveryDate": { bundle: "orders", risk: "low", stage: "Y6" },
   "src/actions/orders.ts#updateOrderRequestStatus": { bundle: "orders", risk: "medium", stage: "Y6" },
 

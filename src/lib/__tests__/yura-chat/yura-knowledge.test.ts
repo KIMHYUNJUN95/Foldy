@@ -823,8 +823,8 @@ describe("모바일 — PC 주소를 근거로 붙이지 않는다", () => {
 });
 
 describe("묶음 · 등록", () => {
-  it("등록부 맨 뒤에 세 묶음이 이 순서로 있고, 도구는 모두 읽기 · in-action · 권한 배열", () => {
-    expect(YURA_BUNDLES.map((bundle) => bundle.key).slice(-3)).toEqual(["knowledge", "knowledge_admin", "reply_ai"]);
+  it("등록부에 세 묶음이 이 순서로 이어져 있고(그 뒤는 Y5-5 묶음), 도구는 모두 읽기 · in-action · 권한 배열", () => {
+    expect(YURA_BUNDLES.map((bundle) => bundle.key).slice(8, 11)).toEqual(["knowledge", "knowledge_admin", "reply_ai"]);
     expect(TOOLS).toHaveLength(15);
     for (const tool of TOOLS) {
       expect(tool.risk, tool.name).toBe("read");

@@ -656,19 +656,22 @@ describe("낱말 고르기 — 실제 등록부에서 물을 만한 문장", () 
     expect(pick("Who is cleaning today?")).toEqual([]);
   });
 
+  // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5)도 회사 사람이면 누구에게나 있다 — 등록부 맨 뒤.
+  const REQUEST_KEYS = ["maintenance", "lost_found", "orders", "complaints"];
+
   it("매출 권한이 없는 사람에게는 무엇을 물어도 매출 묶음이 실리지 않는다", () => {
     for (const question of ["지난달 매출 얼마야?", "先月の売上はいくら？", "What was revenue last month?"]) {
       expect(pick(question, ["ops_calendar.view", "admin_web.access"])).not.toContain("sales_reports");
       expect(pick(question, [])).toEqual([]);
     }
     // 리넨 묶음(Y5-3)은 회사 사람이면 누구에게나 있다.
-    expect(loadable(["ops_calendar.view", "admin_web.access"], "mobile").map((bundle) => bundle.key)).toEqual(["sales_calendar", "linen"]);
+    expect(loadable(["ops_calendar.view", "admin_web.access"], "mobile").map((bundle) => bundle.key)).toEqual(["sales_calendar", "linen", ...REQUEST_KEYS]);
   });
 
   it("관리자 웹 접근이 없으면 권한이 있어도 두 판매 묶음은 이름도 실리지 않는다 — 화면의 문과 같은 판정", () => {
     for (const surface of ["admin", "mobile"] as const) {
-      expect(loadable(["ops_calendar.view", "ops_admin.access", "room_links.access"], surface).map((bundle) => bundle.key)).toEqual(["linen"]);
-      expect(loadable(["ops_calendar.view", "ops_admin.access", "admin_web.access"], surface).map((bundle) => bundle.key)).toEqual(["sales_calendar", "sales_reports", "linen"]);
+      expect(loadable(["ops_calendar.view", "ops_admin.access", "room_links.access"], surface).map((bundle) => bundle.key)).toEqual(["linen", ...REQUEST_KEYS]);
+      expect(loadable(["ops_calendar.view", "ops_admin.access", "admin_web.access"], surface).map((bundle) => bundle.key)).toEqual(["sales_calendar", "sales_reports", "linen", ...REQUEST_KEYS]);
     }
     expect(pick("지난달 매출 얼마야?", ["ops_admin.access"])).toEqual([]);
     // 「모두 필요」 칸은 hasAdminWebAccess 가 보는 그 권한 하나다.

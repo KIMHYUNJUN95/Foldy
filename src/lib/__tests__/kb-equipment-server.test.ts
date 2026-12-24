@@ -31,6 +31,7 @@ import {
   fillEquipmentFromReference,
   LISTING_COOLDOWN_MS,
   loadEquipmentFacts,
+  readAirbnbUserIds,
   runEquipmentFills,
   type EquipmentContext,
   type EquipmentDeps,
@@ -282,6 +283,14 @@ describe("자료에서 설비 채우기", () => {
     await fillEquipmentFromReference(deps(), ORG, SOURCE, { context });
     // 1,000줄 뒤에 있는 사람 값과의 다름도 센다.
     expect((stored[0] as unknown as { p_conflicts: number }).p_conflicts).toBe(2);
+  });
+});
+
+describe("Beds24 에어비앤비 사용자 번호", () => {
+  it("실제 응답(`data[].airbnbUser.airbnbUserId`)과 납작한 꼴에서 번호만 꺼낸다", () => {
+    expect(readAirbnbUserIds({ data: [{ airbnbUser: { airbnbUserId: "1234", firstName: "x", picture: "y" } }, { airbnbUser: { airbnbUserId: "1234" } }] })).toEqual(["1234"]);
+    expect(readAirbnbUserIds({ data: [{ airbnbUserId: 55 }, "66", { airbnbUser: null }, { airbnbUser: { airbnbUserId: "a/b" } }] })).toEqual(["55", "66"]);
+    expect(readAirbnbUserIds(null)).toEqual([]);
   });
 });
 

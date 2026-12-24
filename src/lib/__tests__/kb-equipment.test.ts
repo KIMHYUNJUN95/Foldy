@@ -319,6 +319,48 @@ describe("리스팅 편의시설", () => {
   });
 });
 
+describe("리스팅 편의시설 — 실제 응답 꼴(2026-12-24 운영 읽기 시험, 값은 지어냄)", () => {
+  const real = (amenities: Record<string, unknown>) => ({ success: true, type: "airbnbListing", count: 1, data: [{ roomId: 1, name: "x", enabled: true, airbnbListing: { id: "1", wifi_password: "do-not-read", amenities } }] });
+  const laundry = (location: string | undefined, price: string) => ({ instruction: "", is_present: true, metadata: { laundry: { ...(location ? { location } : {}), amenity_price: { price_category: price } } } });
+
+  it("이름별 묶음(객체)에서도 꺼내고, TV 의 스트리밍 서비스를 따로 된 이름으로 더한다", () => {
+    const out = readListingAmenities(real({
+      ELEVATOR: { instruction: "", is_present: true },
+      WASHER: laundry("IN_UNIT", "FREE"),
+      TV: { instruction: "", is_present: true, metadata: { tv: { quality: "HD", services: ["NETFLIX", 3] } } },
+    }));
+    expect(out).toEqual([
+      { name: "ELEVATOR", present: true },
+      { name: "WASHER", present: true },
+      { name: "TV", present: true },
+      { name: "TV_NETFLIX", present: true },
+    ]);
+    expect(JSON.stringify(out)).not.toContain("do-not-read");
+    // TV 가 없다는 줄의 서비스는 근거가 아니다.
+    expect(readListingAmenities(real({ TV: { is_present: false, metadata: { tv: { services: ["NETFLIX"] } } } }))).toEqual([{ name: "TV", present: false }]);
+  });
+
+  it("요청한 리스팅이 아닌 줄은 읽지 않는다", () => {
+    const json = { data: [{ airbnbListing: { id: "1", amenities: { WASHER: { is_present: true } } } }, { airbnbListing: { id: "2", amenities: { DRYER: { is_present: true } } } }] };
+    expect(readListingAmenities(json, "1")).toEqual([{ name: "WASHER", present: true }]);
+    expect(readListingAmenities(json, "9")).toEqual([]);
+  });
+
+  it("이름은 평범해도 객실 밖 · 유료 · 공용이라고 적힌 것은 객실 설비로 채우지 않는다", () => {
+    for (const detail of [laundry("IN_BUILDING", "FREE"), laundry("IN_UNIT", "PAID"), laundry(undefined, "PAID"), { is_present: true, metadata: { x: { privacy: "SHARED" } } }, { is_present: true, metadata: { x: { privacy: "PUBLIC" } } }]) {
+      const amenities = readListingAmenities(real({ WASHER: detail }));
+      expect(amenities).toEqual([{ name: "WASHER", present: true, restricted: true }]);
+      expect(acceptListingMatches({ matches: [{ name: "WASHER", kind: "washer" }], amenities, kinds })).toEqual([]);
+    }
+    // 건물 설비는 공용이어도 있는 것이다.
+    const lift = readListingAmenities(real({ ELEVATOR: { is_present: true, metadata: { x: { privacy: "SHARED" } } } }));
+    expect(acceptListingMatches({ matches: [{ name: "ELEVATOR", kind: "elevator" }], amenities: lift, kinds })).toHaveLength(1);
+    expect(readListingAmenities(real({ DESK: { is_present: true, metadata: { x: { privacy: "PRIVATE_SPACE" } } } }))).toEqual([{ name: "DESK", present: true }]);
+    // 위치를 안 적은 무료 세탁기는 있음.
+    expect(readListingAmenities(real({ WASHER: laundry(undefined, "FREE") }))).toEqual([{ name: "WASHER", present: true }]);
+  });
+});
+
 describe("손님 답장 · 자동 보내기", () => {
   const fact = (kindKey: string, name: string, value: EquipmentFact["value"], origin: EquipmentFact["origin"], names = [name]): EquipmentFact => ({ kindKey, name, names, value, origin });
   const facts = [

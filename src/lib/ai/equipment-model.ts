@@ -445,32 +445,59 @@ export function parseListingUrl(raw: unknown): ListingUrl {
   return { kind: "other", url: url.toString() };
 }
 
-export type ListingAmenity = { name: string; present: boolean };
+/** `restricted` = 객실 밖 · 유료 · 공용이라고 적힌 편의시설 — 객실 설비의 근거로 쓰지 않는다. */
+export type ListingAmenity = { name: string; present: boolean; restricted?: true };
 
 function amenityName(raw: string): string | null {
   const name = raw.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim();
   return name && name.length <= 80 ? name : null;
 }
 
+const amenityMetadata = (detail: object): Array<Record<string, unknown>> =>
+  Object.values((detail as { metadata?: unknown }).metadata ?? {}).filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object" && !Array.isArray(entry));
+
+/** 덧붙은 정보(`metadata.<묶음>`)가 객실 밖(`location`) · 유료(`amenity_price`) · 공용(`privacy`)이라고 말하나. 안 적힌 것은 막지 않는다. */
+function amenityRestricted(detail: object): boolean {
+  return amenityMetadata(detail).some((entry) => {
+    const price = (entry.amenity_price as { price_category?: unknown } | null | undefined)?.price_category;
+    return (
+      (typeof entry.location === "string" && entry.location !== "IN_UNIT") ||
+      (typeof price === "string" && price !== "FREE") ||
+      (typeof entry.privacy === "string" && !entry.privacy.startsWith("PRIVATE"))
+    );
+  });
+}
+
 /**
  * Beds24 `GET /channels/airbnb/listings` 응답에서 편의시설 이름과 있음 / 없음만 꺼낸다. 이름 목록은 공개 문서에 없어
- * 이름을 코드에 적지 않는다 — 꼴만 본다: `data[].airbnbListing.amenities` = `[{ NAME: { is_present, instruction } }]`.
+ * 이름을 코드에 적지 않는다 — 꼴만 본다: `data[].airbnbListing.amenities` = `{ NAME: { is_present, metadata } }`
+ * (2026-12-24 실제 응답으로 확인. 문서의 목록 꼴 `[{ NAME: … }]` 도 받는다). 같은 응답의 와이파이 비밀번호 · 주소 등은 읽지 않는다.
+ * `listingId` 를 주면 다른 리스팅 번호가 적힌 줄은 건너뛴다(다른 객실의 설비가 섞이지 않게).
  * `is_present` 가 참 / 거짓이 아닌 줄은 모르는 것으로 보고 버린다. 같은 이름이 엇갈리면 그 이름도 버린다.
+ * 편의시설에 딸린 서비스(`metadata.*.services` — 예: TV 의 스트리밍)는 `이름_서비스` 로 더한다.
  */
-export function readListingAmenities(json: unknown): ListingAmenity[] {
-  const found = new Map<string, boolean | null>();
-  const put = (rawName: string, present: unknown) => {
+export function readListingAmenities(json: unknown, listingId?: string): ListingAmenity[] {
+  const found = new Map<string, { present: boolean | null; restricted: boolean }>();
+  const put = (rawName: string, present: unknown, restricted: boolean) => {
     const name = amenityName(rawName);
     if (!name || typeof present !== "boolean" || found.size >= EQUIPMENT_LIMITS.amenities) return;
     const before = found.get(name);
-    found.set(name, before === undefined ? present : before === present ? present : null);
+    found.set(name, before ? { present: before.present === present ? present : null, restricted: before.restricted || restricted } : { present, restricted });
   };
-  const readList = (list: unknown) => {
-    if (!Array.isArray(list)) return;
-    for (const entry of list) {
+  const readAmenities = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    for (const entry of Array.isArray(value) ? value : [value]) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       for (const [name, detail] of Object.entries(entry as Record<string, unknown>)) {
-        if (detail && typeof detail === "object" && !Array.isArray(detail)) put(name, (detail as { is_present?: unknown }).is_present);
+        if (!detail || typeof detail !== "object" || Array.isArray(detail)) continue;
+        const present = (detail as { is_present?: unknown }).is_present;
+        const restricted = amenityRestricted(detail);
+        put(name, present, restricted);
+        if (present !== true) continue;
+        for (const { services } of amenityMetadata(detail)) {
+          if (!Array.isArray(services)) continue;
+          for (const service of services) if (typeof service === "string" && service.trim()) put(`${name}_${service}`, true, restricted);
+        }
       }
     }
   };
@@ -478,11 +505,12 @@ export function readListingAmenities(json: unknown): ListingAmenity[] {
   const rows = Array.isArray(root?.data) ? root.data : Array.isArray(json) ? json : [];
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
-    const listing = (row as { airbnbListing?: unknown }).airbnbListing;
-    readList((listing as { amenities?: unknown } | null | undefined)?.amenities);
-    readList((row as { amenities?: unknown }).amenities);
+    const listing = (row as { airbnbListing?: { id?: unknown; amenities?: unknown } | null }).airbnbListing;
+    if (listingId !== undefined && listing?.id !== undefined && String(listing.id) !== listingId) continue;
+    readAmenities(listing?.amenities);
+    readAmenities((row as { amenities?: unknown }).amenities);
   }
-  return [...found.entries()].flatMap(([name, present]) => (present === null ? [] : [{ name, present }]));
+  return [...found.entries()].flatMap(([name, { present, restricted }]) => (present === null ? [] : [{ name, present, ...(restricted ? { restricted: true as const } : {}) }]));
 }
 
 /**
@@ -502,7 +530,7 @@ export function acceptListingMatches(input: {
     const amenity = amenityOf.get(match.name);
     const kind = kindOf.get(match.kind);
     if (!amenity || !kind) continue;
-    if (kind.level === "room" && saysNotInRoom(amenity.name)) continue;
+    if (kind.level === "room" && (amenity.restricted || saysNotInRoom(amenity.name))) continue;
     const before = out.get(kind.key);
     if (before?.value === "present") continue;
     if (!before || amenity.present) out.set(kind.key, { kindKey: kind.key, level: kind.level, value: amenity.present ? "present" : "absent", quote: amenity.name });

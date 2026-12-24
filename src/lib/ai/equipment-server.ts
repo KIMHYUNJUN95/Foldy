@@ -836,7 +836,7 @@ export async function fillEquipmentFromListing(
 
     const fetched = await deps.fetchListing(organizationId, listingId);
     if (!fetched.ok) return await stop("listing_unreadable");
-    const amenities = readListingAmenities(fetched.json);
+    const amenities = readListingAmenities(fetched.json, listingId);
     if (amenities.length === 0) return await stop("listing_unreadable");
 
     const reachable = context.buildings.filter((building) => homes.some((home) => home.building.id === building.id));
@@ -978,7 +978,7 @@ export async function runEquipmentFills(deps: EquipmentDeps, organizationId: str
 
 // ── Beds24 읽기(실제 경로) ───────────────────────────────────────────────────────
 
-/** `GET /channels/airbnb/users` 응답에서 사용자 id 만. 꼴이 문서와 달라도 id 처럼 보이는 값만 꺼낸다. */
+/** `GET /channels/airbnb/users` 응답에서 사용자 id 만 — 실제 꼴은 `data[].airbnbUser.airbnbUserId`(2026-12-24 확인). 이름 · 사진은 읽지 않는다. */
 export function readAirbnbUserIds(json: unknown): string[] {
   const rows = Array.isArray((json as { data?: unknown } | null)?.data) ? ((json as { data: unknown[] }).data) : Array.isArray(json) ? json : [];
   const ids = new Set<string>();
@@ -988,8 +988,10 @@ export function readAirbnbUserIds(json: unknown): string[] {
       continue;
     }
     if (!row || typeof row !== "object") continue;
+    const nested = (row as { airbnbUser?: unknown }).airbnbUser;
+    const user = (nested && typeof nested === "object" ? nested : row) as Record<string, unknown>;
     for (const key of ["airbnbUserId", "userId", "id"]) {
-      const value = (row as Record<string, unknown>)[key];
+      const value = user[key];
       if ((typeof value === "number" || typeof value === "string") && /^\d{1,24}$/.test(String(value))) {
         ids.add(String(value));
         break;

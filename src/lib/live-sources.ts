@@ -237,3 +237,11 @@ export function guestThreadLiveSources(organizationId: string, conversationId: s
 export function autoRunLiveSources(organizationId: string): LiveSource[] {
   return [byOrgTopic("auto_message_runs", organizationId)];
 }
+
+/**
+ * 편의시설 표(설정 › 숙소 정보, 2026-12-24) — 값 · 자료 · 입력 실행 · 항목 중 무엇이 바뀌어도 문장마다 회사에 신호 하나.
+ * 볼 권한이 손님 메시지와 같아(`guest_messages.view`) 같은 private 토픽을 쓴다(`202702030101_equipment_live_signal.sql`).
+ */
+export function equipmentLiveSources(organizationId: string): LiveSource[] {
+  return ["equipment_values", "equipment_findings", "equipment_fill_runs", "equipment_kinds_custom"].map((table) => byOrgTopic(table, organizationId));
+}

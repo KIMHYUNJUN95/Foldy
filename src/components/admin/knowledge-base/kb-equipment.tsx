@@ -14,6 +14,7 @@ import {
 import { listReferenceSources } from "@/actions/knowledge-reference";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { useBuildingName } from "@/components/shared/building-names";
+import { useLiveChanges } from "@/components/shared/live-refresh";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import type {
   EquipmentBuilding,
@@ -32,6 +33,7 @@ import type { ReferenceLimits, ReferenceUsage } from "@/lib/ai/reference-model";
 import { haptic } from "@/lib/haptics";
 import type { Locale } from "@/lib/i18n";
 import { kbEquipmentDictionary, type KbEquipmentDictionary } from "@/lib/kb-equipment-i18n";
+import { equipmentLiveSources } from "@/lib/live-sources";
 import {
   EQ_FILTER_ALL,
   EQ_POLL_AFTER_ADD,
@@ -72,6 +74,8 @@ import { refCheckFile, refMimeOf } from "./kb-reference-view";
 import { KB_UNDO_MS, kbLatestGate, orderedLanguages } from "./kb-view";
 
 type GridOk = Extract<EquipmentGridResult, { ok: true }>;
+/** 어떤 신호든 표 전체를 한 번 다시 읽는다 — 몰려 온 신호는 공용 묶음이 하나로 합친다. */
+const LIVE_KEYS = ["grid"];
 type Copy = KbEquipmentDictionary;
 type Anchor = { rect: DOMRect; el: HTMLElement; kbd: boolean };
 type MenuTarget = { anchor: Anchor; kindKey: string; target: EqTarget; place: string };
@@ -134,6 +138,8 @@ export function KbEquipmentView({
           if (!gate.isLatest(n) || (quiet && saving.current > 0)) return;
           if (res.ok) {
             setGrid(res);
+            // 메뉴를 연 사이 그 항목 · 객실이 없어졌으면 메뉴도 닫는다(나중에 옛 자리에 다시 뜨지 않게).
+            setMenu((now) => (now && res.kinds.some((kind) => kind.key === now.kindKey) && cellAt(res.buildings, now.kindKey, now.target) ? now : null));
             // 묶음 사이에는 도는 줄이 잠깐 없다 — 멈춘 것처럼 보여도 몇 번 더 읽는다.
             if (res.fill.status === "running") setPollLeft((now) => Math.max(now, 3));
             setLoad("ready");
@@ -187,6 +193,25 @@ export function KbEquipmentView({
       window.clearTimeout(timer);
     };
   }, [polling, fetchGrid]);
+
+  // 다른 사람이 고치거나 자동 입력이 값을 바꾸면 새로고침 없이 다시 읽는다. 신호에는 값이 없고 서버가 권한을 다시 본다.
+  // 자동 입력이 도는 동안은 위의 다시 읽기가 맡고(끝난 뒤에도 몇 번 더 읽는다), 읽는 중에 온 신호는 끝난 뒤 한 번으로 모은다.
+  const organizationId = grid?.organizationId;
+  const liveSources = useMemo(() => (organizationId ? equipmentLiveSources(organizationId) : []), [organizationId]);
+  const liveRead = useRef({ busy: false, again: false });
+  const refetch = async () => {
+    const state = liveRead.current;
+    if (running) return;
+    state.again = true;
+    if (state.busy) return;
+    state.busy = true;
+    while (state.again) {
+      state.again = false;
+      await fetchGrid(true);
+    }
+    state.busy = false;
+  };
+  useLiveChanges(liveSources, { toKeys: () => LIVE_KEYS, onFlush: () => void refetch(), onCatchUp: () => void refetch() });
 
   const nameOf = useCallback(
     (building: EquipmentBuilding) => localize(building.name),
@@ -664,7 +689,7 @@ export function KbEquipmentView({
       ) : null}
 
       {menu && menuKind && menuCell ? (
-        <EqPopover anchor={menu.anchor} width={264} onClose={closeMenu}>
+        <EqPopover anchor={menu.anchor} width={264} rows={visible} onClose={closeMenu}>
           <EqMenu
             t={t}
             cell={menuCell}
@@ -878,12 +903,15 @@ function EqPopover({
   anchor,
   width,
   align = "start",
+  rows,
   onClose,
   children,
 }: {
   anchor: Anchor;
   width: number;
   align?: "start" | "end";
+  /** 지금 보이는 줄 — 실시간으로 바뀌면 누른 칸을 따라 자리를 다시 잡고, 그 칸이 사라졌으면 닫는다. */
+  rows?: unknown;
   onClose: (refocus: boolean) => void;
   children: ReactNode;
 }) {
@@ -891,7 +919,8 @@ function EqPopover({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { rect } = anchor;
+    if (!anchor.el.isConnected) return onClose(false);
+    const rect = anchor.el.getBoundingClientRect();
     const wanted = align === "end" ? rect.right - width : rect.left - 12;
     const left = Math.max(12, Math.min(wanted, window.innerWidth - width - 12));
     const height = el.offsetHeight;
@@ -901,7 +930,7 @@ function EqPopover({
     el.style.top = `${up ? rect.top - 4 - height : Math.max(12, Math.min(below, window.innerHeight - height - 12))}px`;
     el.style.transformOrigin = `${Math.round(rect.left + Math.min(rect.width, 48) / 2 - left)}px ${up ? "100%" : "0"}`;
     el.dataset.ready = "";
-  }, [anchor, align, width]);
+  }, [anchor, align, width, rows, onClose]);
 
   useEffect(() => {
     const el = ref.current;

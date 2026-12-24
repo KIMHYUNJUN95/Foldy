@@ -57,6 +57,8 @@ export type EquipmentFailure = {
 export type EquipmentGridResult =
   | {
       ok: true;
+      /** 이 표의 회사 — 실시간 신호를 받을 토픽을 정한다. */
+      organizationId: string;
       kinds: EquipmentKind[];
       /** 회사가 숨긴 기본 항목 — 다시 표시할 때 쓴다(표에는 없다). */
       hiddenKinds: EquipmentKind[];

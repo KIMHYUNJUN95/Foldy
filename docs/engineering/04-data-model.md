@@ -3610,3 +3610,9 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 머리말 `x-foldy-org` 가 없는 요청은 지금과 같다. 설계 · 확인한 것 · 남은 표는 문서 17 §3-4.
 - 적용 · 되돌리기 · 읽기 전용 확인 SQL 은 마이그레이션 머리말에 있다. 앱 배포와 순서 무관.
 - `src/types/database.ts` 변경 없음.
+
+## 2026-12-24 편의시설 실시간 신호 (`202702030101_equipment_live_signal`, 51a §10-18, **운영 적용 전**)
+
+- 함수 `equipment_live_signal()`(SECURITY DEFINER, 실행 권한 모두 회수) + 문장 단위 트리거 12개: `equipment_kinds_custom` · `equipment_values` · `equipment_findings` · `equipment_fill_runs` × INSERT / UPDATE / DELETE.
+- 신호는 회사마다 하나 `{ table: <바뀐 표>, eventType: "UPDATE", organization_id }`, private 토픽 `guest-messages:<회사 id>`. 받기 정책은 `202612100102` 의 것을 그대로 쓴다(볼 권한이 `guest_messages.view` 로 같음). publication 에는 넣지 않는다 — 「미확인」으로 되돌리기가 줄 삭제인데 DELETE 는 배달되지 않기 때문.
+- 표 · 칸 · RLS · 권한은 그대로. 앱과 적용 순서는 상관없다. 신호가 실패해도 쓰기는 끝난다.

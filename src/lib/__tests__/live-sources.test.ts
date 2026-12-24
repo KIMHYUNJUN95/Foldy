@@ -6,6 +6,7 @@ import {
   attendanceQueueLiveSources,
   attendanceWagesLiveSources as wagesSources,
   autoRunLiveSources,
+  equipmentLiveSources,
   guestInboxLiveSources,
   guestThreadLiveSources,
   liveChangeInOrganization,
@@ -106,6 +107,7 @@ describe("실시간 구독 회사 거르기 (PMS 0-F 4단계)", () => {
     guestInboxLiveSources: () => guestInboxLiveSources(ORG),
     guestThreadLiveSources: () => guestThreadLiveSources(ORG, TASK),
     autoRunLiveSources: () => autoRunLiveSources(ORG),
+    equipmentLiveSources: () => equipmentLiveSources(ORG),
   };
   const all = Object.values(CALLS).flatMap((call) => call());
 

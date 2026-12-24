@@ -358,6 +358,7 @@ export async function loadEquipmentGrid(
   const finished = runRows.filter((run) => run.finished_at).sort((a, b) => String(b.finished_at).localeCompare(String(a.finished_at)));
   return {
     ok: true,
+    organizationId,
     kinds: shown.map(toKind),
     hiddenKinds: context.kinds.filter((kind) => kind.hidden).map(toKind),
     buildings,

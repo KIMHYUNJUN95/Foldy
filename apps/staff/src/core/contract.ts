@@ -1,5 +1,11 @@
 // 서버와 같이 쓰는 계약(src/lib/app-api/contract). 앱은 이 파일로만 가져온다 — 계약 폴더 밖 서버 코드는 읽지 않는다.
-export type { AppLoginSuccess, AppLoginTokenStatus, AppSessionTokens } from '../../../../src/lib/app-api/contract/auth';
+export { GOOGLE_NONCE_RE } from '../../../../src/lib/app-api/contract/auth';
+export type {
+  AppGoogleLoginRequest,
+  AppLoginSuccess,
+  AppLoginTokenStatus,
+  AppSessionTokens,
+} from '../../../../src/lib/app-api/contract/auth';
 export { APP_API_ERROR_STATUS, isAppApiErrorKey } from '../../../../src/lib/app-api/contract/errors';
 export type { AppApiErrorKey } from '../../../../src/lib/app-api/contract/errors';
 export {

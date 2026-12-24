@@ -2418,6 +2418,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 위 2026-11-26 제한을 넓혔다. 판정 · 기록은 DB 함수가 한 거래 안에서(같은 키는 advisory lock), 앱은 `src/lib/auth-attempt-limit.ts` 하나로만 부른다.
 
+- **직원 앱 Google 로그인(2026-12-24, `202702090201_app_google_login_limit`)** — 종류 `app_google_login`, **IP 당 10분 30번**(비밀번호 로그인의 IP 한도와 같음 · 성공도 셈 · 계정 키 없음). `POST /api/app/v1/auth/google` 이 인증 서버를 부르기 **전에** `take_rate_limit` 으로 센다. 권한은 그대로(`take_rate_limit` 은 service_role 만). 아래 「앱 Bearer API」.
+
 - **로그인(계정 = 이메일 기준)** — `signInWithEmailPassword`(`src/app/auth/actions.ts`)가 Supabase 를 부르기 **전에** `auth_login_begin` 으로 판정:
   1. 잠긴 계정 → **맞는 비밀번호라도** Supabase 를 부르지 않고 `/auth/login?view=locked`. 시간이 지나도 저절로 안 풀린다.
   2. 같은 IP 가 10분 안 30번(계정 상관없이) → `error=login_ip_limited&retry=분`.
@@ -3435,12 +3437,19 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 **응답 약속** — 오류는 `{ok:false, errorKey}`(문장 없음), 모든 응답 `Cache-Control: no-store`. 401 로그인 · 403 권한/상태 · 409 · 429 한도 · 503 점검/확인 실패. 표는 `src/lib/app-api/contract/errors.ts`.
 
-**로그인** (`POST /auth/login`) — Google(`POST /auth/google`)은 R2-1 에 없다. IP 한도(새 한도 종류 = DB 변경)와 함께 R2-2 에서 넣는다.
+**로그인** (`POST /auth/login` · Google 은 `POST /auth/google`, 아래)
 - 비밀번호 로그인은 웹과 같은 본체 `runPasswordLogin`(보안 문자 · 잠금 · IP 한도 · 잠금 안내 메일 · 시도 한 번)을 쓴다. 세션만 두 개(앱용 · 앱 안 웹 화면용) 연다. 둘 다 평소 로그인이라 Access Token 훅(`202612020005`)이 그대로 걸린다.
 - 토큰은 `ready` · `needs_profile` · `needs_membership` 에만 준다. 정지 · 탈퇴 · 계정 정지 · 운영자 전용은 방금 연 두 세션을 닫고 상태만 돌려준다.
 - 세션을 연 뒤 잠금 표(사용자 id · 이메일)를 다시 본다(훅은 확인에 실패하면 통과시키므로). 잠겼으면 연 세션을 모두 닫고 `locked`, 확인하지 못하면 닫고 503. 두 번째 로그인이 실패해도 모두 닫고 토큰을 주지 않는다.
 - 없는 계정 · 틀린 비밀번호 · 비밀번호 확인 전에 거절된 정지 계정은 모두 같은 답(`invalid`)이다.
 - 인증 서버 장애 · 모르는 오류는 `invalid` 가 아니라 503 `unavailable`. 로그인 호출이 예외로 끝나면 그 시도는 실패 횟수에 세지 않는다(웹 로그인도 같은 본체).
+
+**Google 로그인** (`POST /auth/google`, 2026-12-24) — 몸통 `{ idToken, nonce }`, 응답은 비밀번호 로그인과 같다. 설계 · 오류 표: `23a` §4-2.
+- 순서: 모양 확인 → IP 한도(`app_google_login`, IP 당 10분 30번 — 넘으면 인증 서버를 부르지 않고 429 `ip_limited` + `Retry-After`) → Supabase `signInWithIdToken` 두 번(세션 두 개) → 비밀번호 로그인과 같은 `finishAppLogin`(잠금 표 다시 보기 · 상태 판정 · 정지/탈퇴/운영자 전용이면 두 세션 닫기 · 로그인 기록 `method: "google"`).
+- `nonce` 는 앱이 만든 원본이다(Google 에는 SHA-256 을 넘김). 인증 서버가 맞춰 보므로 가로챈 id 토큰은 다시 쓸 수 없다. Supabase 의 「Skip nonce check」는 켜지 않는다.
+- 이메일 잠금 세기 · 보안 문자는 없다(틀릴 비밀번호가 없음). 잠긴 계정은 Access Token 훅과 잠금 표 확인이 막는다(`locked`).
+- 정지 계정은 `disabled`(Google 이 본인임을 확인했으므로 숨기지 않음), 거절된 토큰은 `invalid`, 제공자 설정 · 인증 서버 장애는 503 `unavailable`.
+- 토큰 · nonce · 이메일 · 인증 서버 오류 원문은 기록하지 않는다. IP 를 알 수 없는 환경(Vercel 밖)에서는 비밀번호 로그인처럼 IP 한도가 세지지 않는다.
 
 **로그아웃** — 그 토큰의 세션만 닫는다(`scope: local`). 같이 보낸 웹 화면용 토큰은 같은 사람 것일 때만 닫는다. 이미 끝났거나 이미 닫힌 세션이면 성공으로 답한다(두 번 불러도 200). 앱 토큰이 끝났어도 웹 화면용 토큰이 진짜이면 그 세션은 닫는다. 로그아웃 기록(`account.logout`)은 이번 요청이 앱 세션을 실제로 닫았을 때만 남긴다.
 

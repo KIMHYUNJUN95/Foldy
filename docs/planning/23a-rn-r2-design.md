@@ -62,7 +62,29 @@
 5. `needs_profile` · `needs_membership` 은 앱 안의 지금 웹 가입 화면으로 보낸다.
 
 ### 4-2. Google
-**R2-1 에는 없다 — R2-2 에서 만든다(2026-12-23).** id 토큰 로그인에는 IP 한도가 꼭 필요한데 지금 한도 표는 새 종류를 받지 않아 DB 변경이 있어야 한다. 한도 없이 열면 누구나 인증 서버 한도를 다 써서 모든 회사의 로그인을 막을 수 있다. 그래서 주소와 한도를 R2-2 에서 같이 넣는다. 설계는 그대로다: 네이티브 Google 로그인으로 받은 id 토큰을 **우리 서버**(`POST /auth/google`)로 보내고, 서버가 Supabase `signInWithIdToken` 을 불러 §4-1 의 상태와 로그인 기록을 만든다. 앱이 Supabase 로그인을 직접 부르지 않는다. 지금 Google 로 가입한 계정과 같은 계정으로 이어지는지 먼저 시험한다(추정).
+**서버 구현 2026-12-24(§7-9).** 네이티브 Google 로그인으로 받은 id 토큰을 **우리 서버**(`POST /api/app/v1/auth/google`)로 보내고, 서버가 Supabase `signInWithIdToken` 을 불러 §4-1 과 같은 상태 · 로그인 기록을 만든다. 앱이 Supabase 로그인을 직접 부르지 않는다. (R2-1 에서 미룬 이유: IP 한도 없이 열면 누구나 인증 서버 한도를 다 써서 모든 회사의 로그인을 막을 수 있다 — 주소와 한도를 같이 넣었다.)
+
+- **몸통** `{ idToken, nonce }` → 응답은 비밀번호 로그인과 같은 `AppLoginResponse`. 모양: `idToken` 은 JWT 모양 · 4096자 이하, `nonce` 는 영문 · 숫자 · `-` · `_` 32~128자(`parseGoogleLoginRequest`, `src/lib/app-api/contract/auth.ts`).
+- **nonce**: 앱이 로그인할 때마다 무작위 **원본**을 새로 만든다. Google 에는 그 **SHA-256(소문자 16진수)** 을 넘기고(id 토큰의 `nonce` 칸에 그대로 실린다), 우리 서버에는 **원본**을 보낸다. 인증 서버가 원본을 다시 해시해 토큰 안의 값과 맞춰 본다 — 다른 곳에서 가로챈 id 토큰은 원본을 몰라 쓸 수 없다. 원본은 저장하지 않고 기록에도 남기지 않는다.
+- **라이브러리**: `react-native-nitro-google-signin` 2.3.1(무료 · MIT). iOS · Android 모두 nonce 를 직접 넘길 수 있어 골랐다 — nonce 를 넘길 수 없는 라이브러리는 Supabase 의 「Skip nonce check」를 켜야만 쓸 수 있다.
+- **「Skip nonce check」는 켜지 않는다.** 켜면 인증 서버가 nonce 를 아예 보지 않아, 우리 클라이언트 id 로 발급된 id 토큰을 손에 넣은 사람이 수명(약 1시간) 안에 그대로 다시 써서 로그인할 수 있다. 이 설정은 제공자 전체에 걸리므로 웹 Google 로그인까지 약해진다.
+- **순서**: 모양 확인 → IP 한도(`app_google_login`, **IP 당 10분 30번** — 한 숙소 직원들이 같은 IP 를 쓰므로 비밀번호 로그인의 IP 한도와 같다. 성공도 센다) → id 토큰 로그인 **두 번**(따로 만든 클라이언트, `openTwoSessions`) → `finishAppLogin`(잠금 표 다시 보기 · 상태 판정 · 로그인 기록 `method: "google"`). 한도를 넘으면 인증 서버를 부르지 않고 429 `ip_limited` + `Retry-After`.
+- **비밀번호 로그인과 다른 점**: 이메일 잠금 세기(`auth_login_begin`) · 보안 문자는 쓰지 않는다(틀릴 비밀번호가 없다). 잠긴 계정은 Access Token 훅과 잠금 표 확인이 막는다.
+- **오류**(새 키 없음):
+
+  | 상황 | 답 |
+  | --- | --- |
+  | 한도 초과 | 429 `ip_limited` |
+  | 잠금(훅 거절 · 잠금 표) | 403 `locked` — 두 번째에서 거절되면 첫 세션을 닫는다 |
+  | 정지 계정(인증 서버 거절) | 403 `disabled` — Google 이 이미 본인임을 확인했으므로 비밀번호 로그인처럼 숨기지 않는다 |
+  | 토큰 거절(위조 · 만료 · nonce 가 다름) | 401 `invalid` — 앱은 Google 로그인을 처음부터 다시 한다(`unauthorized` 는 앱이 토큰 갱신을 시도하는 키라 쓰지 않는다) |
+  | 가입이 막힌 인스턴스에서 계정이 없는 사람 | 403 `forbidden` |
+  | Google 계정의 이메일이 미확인(인증 서버 `provider_email_needs_verification`) | 403 `email_not_confirmed` — 다시 해도 같으므로 503 으로 답하지 않는다 |
+  | 인증 서버의 횟수 제한 | 429 `rate_limited` |
+  | 제공자가 꺼져 있음 · 앱 클라이언트 id 미등록 · 인증 서버 장애 · 처음 보는 오류 · 예외 | 503 `unavailable` |
+
+- **기록**: 토큰 · nonce · 이메일 · 인증 서버 오류 원문은 남기지 않는다(원문에 클라이언트 id · 이메일이 섞일 수 있다). 설정 문제와 모르는 오류만 종류(`provider_config` · `unknown`)와 오류 코드를 남긴다.
+- **처음 로그인하는 Google 계정**: 웹과 같다 — 같은 이메일의 기존 계정이 있으면 그 계정으로 이어지고(§7-0), 없으면 계정이 생겨 `needs_profile` → 앱 안의 웹 가입 화면.
 
 ### 4-3. 토큰 보관 · 갱신
 - iOS Keychain · Android Keystore(`expo-secure-store`)에만 둔다. 로그에 남기지 않는다.
@@ -174,7 +196,7 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
   4. `/me` 의 메뉴는 id · 주소 · 보이는 탭만 준다. 서랍에서 「메시지 · 불만」을 나누는 일은 웹에서도 화면 쪽 코드라, 앱이 `tabs` 를 보고 나눈다.
   5. `src/lib/supabase/server.ts` 는 바꾸지 않았다. 앱용 클라이언트는 `src/lib/app-api/supabase.ts` 에 따로 두었다(쿠키 클라이언트와 섞지 않게).
   6. 최소 앱 버전은 아직 `0.0.0` 고정이다(환경 변수 없음). 강제할 판이 생기면 값을 올린다.
-  7. **Google 주소는 만들지 않았다**(§4-2). 세션 두 개를 여는 공용 함수(`openTwoSessions`)만 남겼다.
+  7. **Google 주소는 만들지 않았다**(§4-2). 세션 두 개를 여는 공용 함수(`openTwoSessions`)만 남겼다. → 2026-12-24 만듦(§7-9).
 - **검토 뒤 고친 것(2026-12-23)**
   - 만료된 토큰은 401 `unauthorized`(전에는 503 이라 앱이 갱신하지 못했다). 인증 서버에 닿지 못한 것만 503.
   - 로그아웃을 두 번 불러도 성공이다(이미 닫힌 세션). 로그아웃 기록은 이번 요청이 앱 세션을 실제로 닫았을 때만 남긴다. 앱 토큰이 끝났어도 같이 보낸 웹 화면용 토큰이 살아 있으면 그 세션은 닫는다.
@@ -247,6 +269,16 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 - **업무 만들기**: 결과를 모르는 동안 내용과 종류를 잠근다. 10분이 지났거나 `task_conflict` 면 업무 목록 확인을 안내하고, 직원이 「새 양식으로」를 눌렀을 때만 새 `submissionId` 를 만든다. 양식도 대화별 저장소에 있어 나갔다 와도 남는다. 서버 500 은 저장됐을 수 있어 답장 · 메모 · 업무 모두 「결과 모름」으로 다룬다.
 - **정식 기본을 네이티브로 바꾸는 때**: R2-5 에서 실제 휴대폰과 실제 번역 · AI 응답을 확인한 뒤. 그때까지 스위치는 꺼 둔다.
 - **제품 기준으로 남은 것**: 「나중에」 시각과 AI 한도가 다시 열리는 날이 웹과 같이 도쿄 고정 — 회사 시간대로 바꿀 때 웹과 앱을 함께.
+
+### 7-9. R2-2 Google 로그인 — 서버 (2026-12-24, 운영 마이그레이션 적용 전)
+
+- **만든 것**: `src/app/api/app/v1/auth/google/route.ts` · 계약 `AppGoogleLoginRequest` · `parseGoogleLoginRequest`(`contract/auth.ts`) · `googleIdTokenSignInOnce` · `googleSignInErrorKey`(`login-flow.ts`) · 한도 종류 `app_google_login`(`auth-attempt-limit.ts`) · 마이그레이션 `202702090201_app_google_login_limit.sql`(check 제약에 종류 하나 추가 — 표 · 함수 · 권한 그대로, `database.ts` 변화 없음).
+- **공용으로 옮긴 것**: 오류 키 표(`APP_LOGIN_ERROR_KEYS`) · 정지 계정 원문 판정(`isBannedMessage`)을 login route 에서 `login-flow.ts` 로. `mapSupabaseError` 에서 기록하지 않는 판정(`knownSupabaseErrorCode`)을 나눴다 — Google 길은 모르는 원문을 기록하지 않는다. 비밀번호 로그인 동작은 그대로다.
+- **로그인 기록**: `account.login` 의 `metadata.method` 에 `google` 이 생겼다(`password` · `callback` 에 더해). 이 값은 화면에 그리지 않아 새 문구는 없다.
+- **배포 순서**: 마이그레이션이 늦어도 로그인은 된다 — 제약에 걸려 `take_rate_limit` 이 오류를 내면 서버가 통과시킨다(그동안 한도만 없다). 그래서 **마이그레이션 먼저**가 원칙이다. 절차 · 다른 마이그레이션과의 순서는 [07](../engineering/07-environment-setup.md) 「직원 앱 Google 로그인」.
+- **시험**: `src/lib/__tests__/app-api-google-login.test.ts`(모양 · 한도 먼저 · nonce 전달 · 두 번째 실패 시 첫 세션 닫기 · 잠금 · 정지 · 오류 표 · 기록에 토큰 없음). 로컬 DB: service_role 로 30번 통과 → 31번째 600초, anon · authenticated 는 실행 거절.
+- **실제 Google 확인(2026-12-24, iPhone 시뮬레이터 · 로컬 서버)**: Google Cloud 에 iOS · Android(개발 키) 시험판 클라이언트를 만들고, Google 제공자를 켠 로컬 인증 서버(「Skip nonce check」 끔)로 확인 — 계정 고르기 → id 토큰 + nonce 통과 → 계정 생성 · 세션 두 개 → 앱 안의 웹 가입 화면 → 앱을 껐다 켜도 유지 → 로그아웃 뒤 서버 세션 0개. 계정 창 취소는 안내 없이 돌아오고, 서명이 가짜인 토큰은 401 `invalid`.
+- **아직 확인 못 한 것**: Android 의 실제 Google 로그인(빌드까지만), 실제 휴대폰, 운영 Supabase 에 앱 클라이언트 id 등록, 같은 이메일의 기존 직원 계정으로 실제 Google 이 이어지는지. Google Cloud 의 앱 상태가 「테스트 중」이라 등록되지 않은 사용자가 막히는지도 확인이 필요하다. 인증 서버의 nonce 불일치 · 대상(aud) 불일치 원문은 인증 서버 소스 기준으로 맞췄다 — 원문이 달라도 답은 503 `unavailable` 로 안전한 쪽이다(틀린 사람이 들어오지는 않는다).
 
 ## 8. 사용자 결정 (2026-12-23 모두 추천대로 확정)
 

@@ -7,14 +7,14 @@ export const APP_API_ERROR_STATUS = {
   invalid_request: 400,
   /** 토큰 없음 · 만료 · 위조 — 앱은 한 번 갱신해 보고 안 되면 로그인 화면으로. */
   unauthorized: 401,
-  /** 이메일 · 비밀번호가 맞지 않음. */
+  /** 이메일 · 비밀번호가 맞지 않음. Google 로그인에서는 id 토큰이 거절됨(위조 · 만료 · nonce 가 다름) — Google 로그인을 다시 한다. */
   invalid: 401,
   email_not_confirmed: 403,
   captcha_required: 403,
   captcha_failed: 403,
   /** 계정 잠금 — 비밀번호 재설정 메일로만 풀린다. */
   locked: 403,
-  /** 계정 정지. */
+  /** 계정 정지. 비밀번호 로그인은 비밀번호가 맞은 뒤에만, Google 로그인은 늘 이 키로 알린다. */
   disabled: 403,
   /** 소속 정지 · 탈퇴. */
   suspended: 403,

@@ -22,6 +22,14 @@ export function loginMessageText(t: Copy, message: LoginMessage): string {
       return t.errNetwork;
     case 'storage':
       return t.errStorage;
+    case 'google_failed':
+      return t.errGoogleFailed;
+    case 'google_unavailable':
+      return t.errGoogleUnavailable;
+    case 'google_email_unverified':
+      return t.errGoogleEmailUnverified;
+    case 'google_signup_closed':
+      return t.errSignupDisabled;
     default:
       return t.errGeneric;
   }

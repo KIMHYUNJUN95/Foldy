@@ -11,8 +11,8 @@ import { verifyTurnstileToken } from "@/lib/turnstile";
  * 설계: docs/planning/23a-rn-r2-design.md §4-1 · docs/engineering/05-rls-permissions.md 「로그인 계정 잠금」.
  */
 
-/** Supabase Auth 오류 원문 → 우리 오류 키. 처음 보는 원문(영어)은 화면에 넘기지 않고 로그에만 남긴다. */
-export function mapSupabaseError(message: string): string {
+/** Supabase Auth 오류 원문 → 우리 오류 키. 아는 원문이 아니면 null — 기록하지 않는다(부르는 쪽이 정한다). */
+export function knownSupabaseErrorCode(message: string): string | null {
   const m = message.toLowerCase();
   // Access Token 훅(202612020005 ⑥)이 잠긴 계정에 돌려주는 메시지.
   if (m.includes("account_locked")) {
@@ -42,15 +42,24 @@ export function mapSupabaseError(message: string): string {
   if (m.includes("signups not allowed") || m.includes("signup is disabled") || m.includes("signups are disabled")) {
     return "signup_disabled";
   }
-  // 처음 보는 Supabase 오류 원문(영어)은 화면에 넘기지 않는다 — 로그에만.
+  return null;
+}
+
+/** Supabase Auth 오류 원문 → 우리 오류 키. 처음 보는 원문(영어)은 화면에 넘기지 않고 로그에만 남긴다. */
+export function mapSupabaseError(message: string): string {
+  const known = knownSupabaseErrorCode(message);
+  if (known) return known;
   console.error("[auth] supabase error", message);
   return "generic";
 }
 
 export type PasswordSignInResult<T> =
   | { ok: true; value: T }
-  /** `message` = Supabase 오류 원문. `countable: false` 면 비밀번호가 맞은 뒤의 실패라 틀린 횟수로 세지 않는다. */
-  | { ok: false; message: string; countable?: boolean };
+  /**
+   * `message` = Supabase 오류 원문. `countable: false` 면 비밀번호가 맞은 뒤의 실패라 틀린 횟수로 세지 않는다.
+   * `authCode` = 인증 서버가 준 오류 코드(있을 때만 — 정해진 낱말이라 기록해도 된다).
+   */
+  | { ok: false; message: string; countable?: boolean; authCode?: string | null };
 
 export type PasswordLoginOutcome<T> =
   | { kind: "signed_in"; value: T }

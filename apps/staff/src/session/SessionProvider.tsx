@@ -9,6 +9,7 @@ import { AppState, Platform } from 'react-native';
 import { createApi } from '../core/api';
 import { readConfig, type AppConfig } from '../core/config';
 import { formatAppClientHeader } from '../core/contract';
+import { createGoogleSignIn, readGoogleConfig } from '../core/google';
 import { HANDOFF_TIMEOUT_MS, type HandoffEvent } from '../core/handoff';
 import type { LoginOutcome } from '../core/login';
 import { createRefresher } from '../core/refresh';
@@ -27,6 +28,7 @@ import { createMessagesGate, type MessagesGate } from '../messages/gate';
 import { createPhotos, type Photos } from '../messages/photos';
 import { createLiveManager } from '../messages/realtime';
 import { createMessagesStore, type MessagesStore } from '../messages/store';
+import { createGooglePort } from '../native/googleSignIn';
 import { forgetPhotos } from '../native/photoCache';
 import { clearReplyPhotoTemp, discardFile, preparePhoto, uploadPhoto } from '../native/replyPhotos';
 import { createRealtimeClient } from '../native/realtimeClient';
@@ -41,6 +43,10 @@ type SessionValue = SessionState & {
   t: Copy;
   setLocale: (locale: Locale) => void;
   signIn: (email: string, password: string, captchaToken: string | null) => Promise<LoginOutcome>;
+  /** 빌드에 Google 클라이언트 id 가 들어 있다 — 아니면 로그인 화면은 Google 단추를 그리지 않는다. */
+  googleEnabled: boolean;
+  /** `onSending` — 계정 창이 끝나고 토큰을 서버에 보내기 직전에 한 번. 그 전에는 비밀번호 로그인을 막지 않는다. */
+  signInWithGoogle: (onSending?: () => void) => Promise<LoginOutcome>;
   /** `webSignOut` — 열려 있는 웹 화면에서 로그아웃 주소를 부르는 일(셸이 넘긴다). */
   logout: (webSignOut?: () => Promise<void>) => Promise<void>;
   switchOrganization: (organizationId: string) => Promise<SwitchResult>;
@@ -75,6 +81,18 @@ function deviceLocale(): Locale {
     return 'en';
   }
 }
+
+/**
+ * Google 클라이언트 id(빌드 설정). 비밀이 아니고 회사마다 다르지도 않다 — 이 앱을 내는 쪽의 Google Cloud 값이다.
+ * 없거나 모양이 다르면 null: Google 단추도, 네이티브 라이브러리를 부르는 일도 없다.
+ */
+const GOOGLE = readGoogleConfig(
+  {
+    webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  },
+  Platform.OS === 'android' ? 'android' : 'ios',
+);
 
 function isLocale(value: unknown): value is Locale {
   return (LOCALES as readonly unknown[]).includes(value);
@@ -162,6 +180,13 @@ function createController(
     api,
     // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지를 비운다.
     onLeave: () => messages.leave(),
+    google: GOOGLE
+      ? createGoogleSignIn({
+          port: createGooglePort(GOOGLE),
+          randomBytes: (count) => Crypto.getRandomBytes(count),
+          sha256Hex: (text) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text),
+        })
+      : undefined,
     ensureWebFresh: () => webRefresher.ensureFresh(Date.now(), 120),
     wipe: { everything: () => webData.clearAll(), storage: () => webData.clearStorage(config.origin) },
     now: () => Date.now(),
@@ -246,6 +271,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       signIn: async (email: string, password: string, captchaToken: string | null): Promise<LoginOutcome> =>
         controller.current?.signIn(email, password, captchaToken) ?? { kind: 'message', message: { key: 'generic' } },
+      signInWithGoogle: async (onSending?: () => void): Promise<LoginOutcome> =>
+        controller.current?.signInWithGoogle(onSending) ?? { kind: 'cancelled' },
       logout: async (webSignOut?: () => Promise<void>) => controller.current?.logout(webSignOut),
       switchOrganization: async (id: string): Promise<SwitchResult> => controller.current?.switchOrganization(id) ?? 'failed',
       reload: async () => controller.current?.reload(),
@@ -259,7 +286,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos }),
+    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos }),
     [actions, config, locale, messages, photos, setLocale, state],
   );
 

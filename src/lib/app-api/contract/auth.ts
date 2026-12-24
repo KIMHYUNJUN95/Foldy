@@ -54,6 +54,26 @@ export function parsePasswordLoginRequest(body: unknown): Parsed<AppPasswordLogi
   return { ok: true, value: { email: normalizedEmail, password, captchaToken: captcha || null } };
 }
 
+/**
+ * 앱 Google 로그인 — `POST /api/app/v1/auth/google`(docs/planning/23a §4-2). 응답은 비밀번호 로그인과 같은 `AppLoginResponse`.
+ * `nonce` 는 앱이 만든 **원본**이다: 앱은 그 SHA-256(소문자 16진수)을 Google 에 넘기고, 서버에는 원본을 보낸다 —
+ * 인증 서버가 원본을 다시 해시해 id 토큰 안의 값과 맞춰 본다(가로챈 토큰 재사용 막기).
+ */
+export type AppGoogleLoginRequest = { idToken: string; nonce: string };
+
+/** Google id 토큰은 보통 1~1.5KB 다. */
+export const GOOGLE_ID_TOKEN_MAX_LENGTH = 4096;
+/** 원본 nonce: URL-safe 글자(영문 · 숫자 · `-` · `_`) 32~128자. */
+export const GOOGLE_NONCE_RE = /^[A-Za-z0-9_-]{32,128}$/;
+
+export function parseGoogleLoginRequest(body: unknown): Parsed<AppGoogleLoginRequest> {
+  if (!isRecord(body)) return { ok: false };
+  const { idToken, nonce } = body;
+  if (!looksLikeJwt(idToken) || idToken.length > GOOGLE_ID_TOKEN_MAX_LENGTH) return { ok: false };
+  if (typeof nonce !== "string" || !GOOGLE_NONCE_RE.test(nonce)) return { ok: false };
+  return { ok: true, value: { idToken, nonce } };
+}
+
 export type AppLogoutRequest = { webAccessToken: string | null };
 
 /** 몸통이 없어도 된다(앱 세션만 닫기). 있으면 모양이 맞아야 한다. */

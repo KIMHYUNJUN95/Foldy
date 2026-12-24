@@ -17,8 +17,14 @@ async function orgActor(): Promise<{ organizationId: string; userId: string } | 
   }
 }
 
+/**
+ * 로그인 방법 — 활동 로그 `metadata.method`. `callback` = 웹의 메일 링크 · OAuth 돌아오기, `google` = 직원 앱의 Google id 토큰
+ * (`POST /api/app/v1/auth/google`). 화면에는 그리지 않는 값이다(문구 없음) — 그리게 되면 ko · ja · en 문구를 같이 넣는다.
+ */
+export type LoginMethod = "password" | "callback" | "google";
+
 /** 로그인 성공 한 줄. 틀린 비밀번호 같은 실패는 어느 회사 사람인지 안전하게 알 수 없어 남기지 않는다(시도 · 잠금은 auth-attempt-limit 이 따로 센다). */
-export async function logLoginSucceeded(method: "password" | "callback"): Promise<void> {
+export async function logLoginSucceeded(method: LoginMethod): Promise<void> {
   const actor = await orgActor();
   if (!actor) return;
   await logLoginSucceededFor(actor, method);
@@ -29,7 +35,7 @@ type AccountActor = { organizationId: string; userId: string };
 /**
  * 회사 · 사람을 이미 아는 곳(앱 Bearer API — 쿠키 세션이 없다)에서 쓰는 로그인 한 줄. 웹과 같은 줄을 남긴다.
  */
-export async function logLoginSucceededFor(actor: AccountActor, method: "password" | "callback"): Promise<void> {
+export async function logLoginSucceededFor(actor: AccountActor, method: LoginMethod): Promise<void> {
   await logActivityAfterResponse({
     organizationId: actor.organizationId,
     actorUserId: actor.userId,

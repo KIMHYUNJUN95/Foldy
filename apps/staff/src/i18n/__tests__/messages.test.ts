@@ -16,6 +16,10 @@ const MESSAGES: LoginMessage[] = [
   { key: 'network' },
   { key: 'storage' },
   { key: 'generic' },
+  { key: 'google_failed' },
+  { key: 'google_unavailable' },
+  { key: 'google_email_unverified' },
+  { key: 'google_signup_closed' },
 ];
 const REASONS: BlockReason[] = ['locked', 'suspended', 'removed', 'disabled', 'operator_only'];
 
@@ -50,5 +54,17 @@ test('막힘 안내는 까닭마다 제목 · 본문이 있다', () => {
       return copy.title;
     });
     assert.equal(new Set(titles).size, titles.length);
+  }
+});
+
+test('다시 해도 안 되는 Google 로그인 안내는 「다시 시도」 글과 다르고, 비밀번호 로그인용 메일 안내를 쓰지 않는다', () => {
+  for (const locale of LOCALES) {
+    const t = copyFor(locale);
+    const failed = loginMessageText(t, { key: 'google_failed' });
+    const unverified = loginMessageText(t, { key: 'google_email_unverified' });
+    const closed = loginMessageText(t, { key: 'google_signup_closed' });
+    assert.equal(new Set([failed, unverified, closed]).size, 3);
+    assert.notEqual(unverified, loginMessageText(t, { key: 'email_not_confirmed' }));
+    assert.match(unverified, /Google/);
   }
 });

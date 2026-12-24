@@ -1,5 +1,5 @@
-// 비밀번호 로그인 — 웹 로그인 화면(src/app/auth/login)과 같은 배치 · 같은 문장. 새 디자인이 아니다.
-// Google 로그인은 R2-2b 에서 넣는다(여기에는 단추가 없다).
+// 로그인 — 웹 로그인 화면(src/app/auth/login)과 같은 배치 · 같은 문장. 새 디자인이 아니다.
+// Google 단추는 빌드에 클라이언트 id 가 있을 때만 그린다(`googleEnabled`). 없으면 구분선도 없이 비밀번호 로그인만.
 import * as Linking from 'expo-linking';
 import { Eye, EyeOff } from 'lucide-react-native';
 import { useRef, useState } from 'react';
@@ -19,15 +19,21 @@ import { Press } from '../ui/Press';
 import { StateScreen } from '../ui/StateScreen';
 import { MAX_FONT_SCALE, metrics, ui } from '../ui/tokens';
 import { CaptchaModal } from './CaptchaModal';
+import { GoogleButton } from './GoogleButton';
 
 type View_ = { kind: 'form' } | { kind: 'blocked'; reason: BlockReason } | { kind: 'maintenance' };
 
 export function LoginScreen({ ended }: { ended: boolean }) {
-  const { t, locale, setLocale, signIn, config, version } = useSession();
+  const { t, locale, setLocale, signIn, signInWithGoogle, googleEnabled, config, version } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Google 은 두 구간이다. 계정 창을 기다리는 동안(`googleBusy`)은 사람 손에 달려 있어 길 수 있다 — Google 단추만 잠그고
+  // 이메일 · 비밀번호 로그인은 막지 않는다(비밀번호 로그인을 시작하면 기다리던 Google 시도는 무효가 된다).
+  // 토큰을 서버에 보내는 짧은 구간(`googleSending`)만 입력까지 잠근다.
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleSending, setGoogleSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(ended);
   const [captcha, setCaptcha] = useState(false);
@@ -40,6 +46,8 @@ export function LoginScreen({ ended }: { ended: boolean }) {
   const apply = (outcome: LoginOutcome) => {
     switch (outcome.kind) {
       case 'signed-in':
+      // Google 화면을 닫았다 — 오류가 아니다. 아무 안내 없이 그대로 둔다.
+      case 'cancelled':
         return;
       case 'captcha':
         setCaptcha(true);
@@ -58,7 +66,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
   };
 
   const submit = async (captchaToken: string | null) => {
-    if (busy) return;
+    if (busy || googleSending) return;
     const address = email.trim();
     if (!address) return setError(t.errMissingEmail);
     if (!password) return setError(t.errMissingPassword);
@@ -67,6 +75,17 @@ export function LoginScreen({ ended }: { ended: boolean }) {
     setBusy(true);
     const outcome = await signIn(address, password, captchaToken);
     setBusy(false);
+    apply(outcome);
+  };
+
+  const google = async () => {
+    if (busy || googleBusy) return;
+    setError(null);
+    setNotice(false);
+    setGoogleBusy(true);
+    const outcome = await signInWithGoogle(() => setGoogleSending(true));
+    setGoogleBusy(false);
+    setGoogleSending(false);
     apply(outcome);
   };
 
@@ -115,14 +134,27 @@ export function LoginScreen({ ended }: { ended: boolean }) {
               </View>
             ) : null}
 
-            <AppText style={styles.label}>{t.emailLabel}</AppText>
+            {googleEnabled ? (
+              <>
+                <View style={styles.google}>
+                  <GoogleButton busy={googleBusy} disabled={busy} label={t.continueGoogle} onPress={() => void google()} />
+                </View>
+                <View style={styles.divider}>
+                  <View style={styles.dividerLine} />
+                  <AppText style={styles.dividerText}>{t.loginDivider}</AppText>
+                  <View style={styles.dividerLine} />
+                </View>
+              </>
+            ) : null}
+
+            <AppText style={[styles.label, googleEnabled && styles.labelAfterDivider]}>{t.emailLabel}</AppText>
             <TextInput
               testID="login-email"
               accessibilityLabel={t.emailLabel}
               autoCapitalize="none"
               autoComplete="email"
               autoCorrect={false}
-              editable={!busy}
+              editable={!busy && !googleSending}
               inputMode="email"
               keyboardType="email-address"
               maxFontSizeMultiplier={MAX_FONT_SCALE}
@@ -147,7 +179,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
                 autoCapitalize="none"
                 autoComplete="current-password"
                 autoCorrect={false}
-                editable={!busy}
+                editable={!busy && !googleSending}
                 maxFontSizeMultiplier={MAX_FONT_SCALE}
                 onBlur={() => setFocused(null)}
                 onChangeText={setPassword}
@@ -177,7 +209,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
             </Press>
 
             <View style={styles.cta}>
-              <Button busy={busy} label={t.loginCta} onPress={() => void submit(null)} />
+              <Button busy={busy} disabled={googleSending} label={t.loginCta} onPress={() => void submit(null)} />
             </View>
 
             <View style={styles.signup}>
@@ -237,6 +269,11 @@ const styles = StyleSheet.create({
   bannerText: { fontSize: 13, lineHeight: 19, color: ui.danger, fontWeight: '600' },
   bannerQuiet: { backgroundColor: ui.pressFill },
   bannerQuietText: { color: ui.ink },
+  google: { marginTop: 24 },
+  divider: { marginTop: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: ui.line },
+  dividerText: { fontSize: 13, color: ui.muted },
+  labelAfterDivider: { marginTop: 16 },
   label: { marginTop: 20, marginBottom: 8, fontSize: 13, fontWeight: '600', color: ui.ink },
   input: {
     minHeight: 52,

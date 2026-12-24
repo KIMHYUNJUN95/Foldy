@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createApi } from '../api.ts';
+import { createGoogleSignIn, type GoogleNativeResult } from '../google.ts';
 import { createRefresher } from '../refresh.ts';
 import { createSessionController, type SessionState } from '../session.ts';
 import { createVault, jwtSubject } from '../vault.ts';
 import { meOf, memoryStorage, tick, tokens } from './helpers.ts';
 
 const ORIGIN = 'https://app.example.com';
-const LIMITS = { wipeMs: 6, closeMs: 12, webCloseMs: 6 };
+const LIMITS = { wipeMs: 6, closeMs: 12, webCloseMs: 6, googleMs: 6 };
 const WIPES = ['ok', 'ok', 'ok', 'fail', 'hang', 'late'] as const;
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -63,8 +64,9 @@ function world(seed: number) {
       const path = url.split('/v1/')[1];
       const body = init.body ? (JSON.parse(init.body) as Record<string, string>) : {};
       if (!calm && next(12) === 0) throw new Error('offline');
-      if (path === 'auth/login') {
-        return reply(200, { ok: true, status: 'ready', app: issue(body.email), web: issue(body.email), webPath: '/mobile' });
+      if (path === 'auth/login' || path === 'auth/google') {
+        const who = body.email ?? body.idToken;
+        return reply(200, { ok: true, status: 'ready', app: issue(who), web: issue(who), webPath: '/mobile' });
       }
       const token = init.headers.authorization.slice('Bearer '.length);
       const user = jwtSubject(token);
@@ -106,7 +108,28 @@ function world(seed: number) {
     const place = `${user.id}/${organization.id}`;
     if (jar.storage && jar.storage !== place) problems.push(`화면 ${place} · 저장소 ${jar.storage}`);
   }
+  /** 계정 창 — 고르기 · 닫기 · 끝내 답하지 않기 · 늦게 답하기. 로그인 화면이 아닌데 뜨면 잘못이다. */
+  const google = createGoogleSignIn({
+    port: {
+      signIn: async (): Promise<GoogleNativeResult> => {
+        if (controller.state().phase.kind !== 'signed-out') problems.push(`${controller.state().phase.kind} 화면에 계정 창`);
+        const kind = next(5);
+        for (let i = next(6); i > 0; i -= 1) await tick();
+        if (kind === 0) return { kind: 'cancelled' };
+        if (kind === 1) await new Promise(() => undefined);
+        if (kind === 2) await pause(20 + next(10));
+        return { kind: 'token', idToken: next(2) ? 'a' : 'b' };
+      },
+      signOut: async () => {
+        for (let i = next(4); i > 0; i -= 1) await tick();
+      },
+    },
+    randomBytes: (count) => new Uint8Array(count).fill(1 + next(200)),
+    sha256Hex: async () => 'a'.repeat(64),
+    limits: { askMs: 15, forgetWaitMs: 5 },
+  });
   const controller = createSessionController({
+    google,
     origin: ORIGIN,
     vault,
     api,
@@ -146,11 +169,15 @@ test('겹치는 순서 300가지 — 사람 · 회사가 섞이지 않고 멈추
     for (let step = 0; step < 14; step += 1) {
       if (w.next(2)) w.browse();
       const user = w.next(2) ? 'a' : 'b';
-      switch (w.next(5)) {
+      switch (w.next(7)) {
         case 0:
         case 1:
           // 로그인 화면은 로그아웃한 상태에서만 보인다.
           if (w.controller.state().phase.kind === 'signed-out') running.push(w.controller.signIn(user, 'pw', null));
+          break;
+        case 5:
+        case 6:
+          if (w.controller.state().phase.kind === 'signed-out') running.push(w.controller.signInWithGoogle());
           break;
         case 2:
           running.push(w.logout(w.next(2) ? () => new Promise(() => undefined) : undefined));

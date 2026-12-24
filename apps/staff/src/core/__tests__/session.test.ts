@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ApiRequest, ApiResult } from '../api.ts';
+import type { GoogleAsk } from '../google.ts';
 import { createSessionController, type SessionState } from '../session.ts';
 import { createVault } from '../vault.ts';
 import { deferred, jwt, memoryStorage, meOf, tick, tokens } from './helpers.ts';
@@ -17,12 +18,12 @@ const loginOf = (user: string) => ({
 });
 const meOk = (user: string, org: string) => ({ kind: 'ok' as const, data: meOf(user, org) });
 
-const LIMITS = { wipeMs: 15, closeMs: 40, webCloseMs: 20 };
+const LIMITS = { wipeMs: 15, closeMs: 40, webCloseMs: 20, googleMs: 15 };
 const never = () => new Promise<never>(() => undefined);
 
 function harness(memory = memoryStorage()) {
   const log: string[] = [];
-  const handlers: Record<string, Handler> = { 'auth/login': () => loginOf('a'), me: () => meOk('a', 'org1'), 'auth/logout': () => OK };
+  const handlers: Record<string, Handler> = { 'auth/login': () => loginOf('a'), 'auth/google': () => loginOf('a'), me: () => meOk('a', 'org1'), 'auth/logout': () => OK };
   const vault = createVault(memory.storage);
   const wipe = {
     everything: async (): Promise<void> => void log.push('wipe-all'),
@@ -30,7 +31,16 @@ function harness(memory = memoryStorage()) {
   };
   const states: SessionState[] = [];
   const leaves: string[] = [];
+  const google = {
+    ask: async (): Promise<GoogleAsk> => (log.push('google-ask'), { kind: 'token', idToken: 'g.id.token', nonce: 'n'.repeat(43) }),
+    /** 로그아웃 순서 시험의 `log` 와 섞지 않는다 — 지운 횟수만 센다. */
+    forgets: 0,
+    forget: async (): Promise<void> => void (google.forgets += 1),
+    abandons: 0,
+    abandon: (): void => void (google.abandons += 1),
+  };
   const controller = createSessionController({
+    google: { ask: () => google.ask(), forget: () => google.forget(), abandon: () => google.abandon() },
     onLeave: () => leaves.push(`${controller.state().phase.kind}:${vault.record() ? 'tokens' : 'none'}:${log.join(',')}`),
     origin: ORIGIN,
     vault,
@@ -49,7 +59,7 @@ function harness(memory = memoryStorage()) {
     controller.webEvent({ type: 'loaded', url: `${ORIGIN}/auth/app-session` });
     controller.webEvent({ type: 'loaded', url: `${ORIGIN}/mobile` });
   };
-  return { controller, handlers, log, memory, vault, wipe, states, leaves, enter, phase: () => controller.state().phase };
+  return { controller, handlers, log, memory, vault, wipe, google, states, leaves, enter, phase: () => controller.state().phase };
 }
 
 async function signedIn(memory = memoryStorage()) {
@@ -407,4 +417,362 @@ test('실시간 끊기(onLeave)가 가장 먼저 — 로그아웃은 토큰을 �
   assert.equal(h.leaves[0], 'ready:tokens:');
   assert.ok(h.leaves.every((leave) => leave.includes(':tokens:')));
   assert.deepEqual(h.phase(), { kind: 'signed-out', ended: false });
+});
+
+test('Google 로그인 — 원본 nonce 와 id 토큰을 보내고, 그 뒤는 비밀번호 로그인과 같은 길', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const sent: unknown[] = [];
+  h.handlers['auth/google'] = (request) => (sent.push([request.method, request.anonymous, request.body]), loginOf('a'));
+  assert.equal((await h.controller.signInWithGoogle()).kind, 'signed-in');
+  await tick();
+  assert.deepEqual(sent, [['POST', true, { idToken: 'g.id.token', nonce: 'n'.repeat(43) }]]);
+  // Google 쪽 상태는 토큰을 받은 뒤 바로 지운다. 저장소 지우기 → 저장 → `/me` 는 비밀번호 로그인과 같다.
+  assert.deepEqual(h.log, ['google-ask', 'auth/google', 'wipe-all', 'me']);
+  // 앱을 켤 때 한 번, 토큰을 받은 뒤 한 번.
+  assert.equal(h.google.forgets, 2);
+  assert.equal(h.phase().kind, 'ready');
+  assert.equal(h.vault.record()?.userId, 'a');
+});
+
+test('Google 로그인 — 취소는 조용히 돌아오고 서버를 부르지 않는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  h.google.ask = async () => ({ kind: 'cancelled' });
+  assert.deepEqual(await h.controller.signInWithGoogle(), { kind: 'cancelled' });
+  assert.deepEqual(h.log, []);
+  assert.equal(h.phase().kind, 'signed-out');
+});
+
+test('Google 로그인 — 진행 중(서버 답을 기다리는 동안 포함)에 또 누르면 한 번만 간다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const gate = deferred<ReturnType<typeof loginOf>>();
+  h.handlers['auth/google'] = () => gate.promise;
+  const first = h.controller.signInWithGoogle();
+  await tick();
+  assert.deepEqual(await h.controller.signInWithGoogle(), { kind: 'cancelled' });
+  gate.resolve(loginOf('a'));
+  assert.equal((await first).kind, 'signed-in');
+  assert.equal(h.log.filter((line) => line === 'google-ask').length, 1);
+  assert.equal(h.log.filter((line) => line === 'auth/google').length, 1);
+});
+
+test('Google 로그인 — 오류 갈래는 비밀번호 로그인과 같은 안내로', async () => {
+  const h = harness();
+  await h.controller.boot();
+  h.google.ask = async () => ({ kind: 'message', message: { key: 'google_unavailable' } });
+  assert.deepEqual(await h.controller.signInWithGoogle(), { kind: 'message', message: { key: 'google_unavailable' } });
+  assert.deepEqual(h.log, []);
+  h.google.ask = async () => ({ kind: 'token', idToken: 'g.id.token', nonce: 'n'.repeat(43) });
+  const answers: [ApiResult<unknown>, unknown][] = [
+    [NETWORK, { kind: 'message', message: { key: 'network' } }],
+    [{ kind: 'error', errorKey: 'ip_limited', retryAfterSeconds: 120 }, { kind: 'message', message: { key: 'ip_limited', minutes: 2 } }],
+    [{ kind: 'error', errorKey: 'locked', retryAfterSeconds: null }, { kind: 'blocked', reason: 'locked' }],
+    [{ kind: 'error', errorKey: 'disabled', retryAfterSeconds: null }, { kind: 'blocked', reason: 'disabled' }],
+    [{ kind: 'error', errorKey: 'invalid', retryAfterSeconds: null }, { kind: 'message', message: { key: 'google_failed' } }],
+    [{ kind: 'maintenance' }, { kind: 'maintenance' }],
+  ];
+  for (const [answer, expected] of answers) {
+    h.handlers['auth/google'] = () => answer;
+    assert.deepEqual(await h.controller.signInWithGoogle(), expected);
+    assert.equal(h.vault.record(), null);
+  }
+});
+
+test('Google 로그인 — 저장소를 지우지 못하면 들어가지 않고 새 세션도 닫는다(비밀번호 로그인과 같다)', async () => {
+  const h = harness();
+  await h.controller.boot();
+  h.wipe.everything = async () => {
+    throw new Error('wipe');
+  };
+  assert.deepEqual(await h.controller.signInWithGoogle(), { kind: 'message', message: { key: 'storage' } });
+  assert.equal(h.vault.record(), null);
+  assert.ok(h.log.includes('auth/logout'));
+});
+
+test('로그아웃 — Google 쪽 로그인 상태도 지운다', async () => {
+  const h = await signedIn();
+  const before = h.google.forgets;
+  await h.controller.logout();
+  assert.equal(h.google.forgets, before + 1);
+  assert.equal(h.phase().kind, 'signed-out');
+});
+
+test('로그아웃 — Google 쪽 지우기가 던지거나 답이 없어도 끝난다', async () => {
+  for (const forget of [
+    async () => {
+      throw new Error('google');
+    },
+    never,
+  ]) {
+    const h = await signedIn();
+    h.google.forget = forget;
+    await h.controller.logout();
+    assert.equal(h.phase().kind, 'signed-out');
+    assert.equal(h.vault.record(), null);
+    assert.ok(h.log.includes('wipe-all'));
+  }
+});
+
+test('Google 설정이 없으면 Google 로그인은 아무것도 하지 않는다', async () => {
+  const vault = createVault(memoryStorage().storage);
+  const controller = createSessionController({
+    origin: ORIGIN,
+    vault,
+    wipe: { everything: async () => undefined, storage: async () => undefined },
+    api: (async () => {
+      throw new Error('서버를 부르면 안 된다');
+    }) as never,
+    ensureWebFresh: async () => 'ok',
+    now: () => 0,
+    limits: LIMITS,
+    onLanguage: () => undefined,
+    onChange: () => undefined,
+  });
+  await controller.boot();
+  assert.deepEqual(await controller.signInWithGoogle(), { kind: 'cancelled' });
+  await controller.logout();
+  assert.equal(controller.state().phase.kind, 'signed-out');
+});
+
+const closed = (h: ReturnType<typeof harness>) => {
+  const seen: unknown[] = [];
+  h.handlers['auth/logout'] = (request) => (seen.push([request.token, request.body]), OK);
+  return seen;
+};
+const closeOf = (user: string) => [tokens(user, 'app').accessToken, { webAccessToken: tokens(user, 'web').accessToken }];
+
+test('Google 계정 창을 기다리는 동안 비밀번호 로그인을 시작하면 기다리던 시도는 무효 — 늦은 토큰을 서버에 보내지 않는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const gate = deferred<GoogleAsk>();
+  h.google.ask = () => gate.promise;
+  h.handlers['auth/google'] = () => loginOf('b');
+  const google = h.controller.signInWithGoogle();
+  await tick();
+  assert.equal((await h.controller.signIn('a@example.test', 'pw', null)).kind, 'signed-in');
+  assert.equal(h.google.abandons, 1, '기다리던 Google 요청을 버린다');
+  gate.resolve({ kind: 'token', idToken: 'g.id.token', nonce: 'n'.repeat(43) });
+  assert.deepEqual(await google, { kind: 'cancelled' });
+  await tick();
+  assert.ok(!h.log.includes('auth/google'));
+  assert.equal(h.vault.record()?.userId, 'a');
+  assert.equal(h.phase().kind, 'ready');
+});
+
+test('늦게 온 Google 응답 — 그 사이 비밀번호로 들어갔으면 덮지 않고, 서버가 연 세션은 닫는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const seen = closed(h);
+  const gate = deferred<ReturnType<typeof loginOf>>();
+  h.handlers['auth/google'] = () => gate.promise;
+  const google = h.controller.signInWithGoogle();
+  await tick();
+  assert.equal((await h.controller.signIn('a@example.test', 'pw', null)).kind, 'signed-in');
+  const wipes = h.log.filter((line) => line === 'wipe-all').length;
+  gate.resolve(loginOf('b'));
+  assert.deepEqual(await google, { kind: 'cancelled' });
+  await tick();
+  assert.equal(h.vault.record()?.userId, 'a');
+  assert.equal(h.phase().kind, 'ready');
+  assert.equal(h.log.filter((line) => line === 'wipe-all').length, wipes, '들어간 사람의 웹 저장소를 지우지 않는다');
+  assert.deepEqual(seen, [closeOf('b')]);
+});
+
+test('늦게 온 비밀번호 로그인 응답 — 그 사이 Google 로 들어갔다 로그아웃했어도 되살리지 않고 세션을 닫는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const gate = deferred<ReturnType<typeof loginOf>>();
+  h.handlers['auth/login'] = () => gate.promise;
+  h.handlers['auth/google'] = () => loginOf('b');
+  h.handlers.me = () => meOk('b', 'org1');
+  const password = h.controller.signIn('a@example.test', 'pw', null);
+  await tick();
+  assert.equal((await h.controller.signInWithGoogle()).kind, 'signed-in');
+  assert.equal(h.vault.record()?.userId, 'b');
+  await h.controller.logout();
+  const seen = closed(h);
+  gate.resolve(loginOf('a'));
+  assert.deepEqual(await password, { kind: 'cancelled' });
+  await tick();
+  assert.equal(h.vault.record(), null);
+  assert.deepEqual(h.phase(), { kind: 'signed-out', ended: false });
+  assert.deepEqual(seen, [closeOf('a')]);
+});
+
+test('로그인 응답을 기다리는 사이 끝내기(로그아웃)가 있었으면 그 응답으로 들어가지 않는다', async () => {
+  const h = await signedIn();
+  const gate = deferred<ReturnType<typeof loginOf>>();
+  h.handlers['auth/login'] = () => gate.promise;
+  // 로그아웃이 끝나기 전에 누른 로그인은 로그아웃 뒤에 이어진다 — 이것은 살아 있는 시도다.
+  const ending = h.controller.logout();
+  const next = h.controller.signIn('a@example.test', 'pw', null);
+  await ending;
+  gate.resolve(loginOf('a'));
+  assert.equal((await next).kind, 'signed-in');
+  // 응답을 기다리는 동안 다시 끝내기가 오면 그 응답은 버린다.
+  const slow = deferred<ReturnType<typeof loginOf>>();
+  h.handlers['auth/login'] = () => slow.promise;
+  const stale = h.controller.signIn('a@example.test', 'pw', null);
+  await tick();
+  await h.controller.logout();
+  const seen = closed(h);
+  slow.resolve(loginOf('a'));
+  assert.deepEqual(await stale, { kind: 'cancelled' });
+  assert.equal(h.vault.record(), null);
+  assert.deepEqual(seen, [closeOf('a')]);
+});
+
+test('Google 로그인 — 계정 창을 기다리는 동안은 알리지 않고, 토큰을 서버에 보내기 직전에만 알린다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const gate = deferred<GoogleAsk>();
+  h.google.ask = () => gate.promise;
+  const marks: string[] = [];
+  const google = h.controller.signInWithGoogle(() => marks.push(`sending:${h.log.join(',')}`));
+  await tick();
+  assert.deepEqual(marks, []);
+  gate.resolve({ kind: 'token', idToken: 'g.id.token', nonce: 'n'.repeat(43) });
+  assert.equal((await google).kind, 'signed-in');
+  assert.deepEqual(marks, ['sending:']);
+});
+
+test('Google 로그인 — 계정 창이 끝내 닫히지 않아도 비밀번호 로그인 뒤 다시 누를 수 있다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  h.google.ask = never;
+  // 진짜 `abandon` 은 기다리던 요청을 바로 끝낸다 — 여기서는 끝내 답이 없는 가장 나쁜 경우를 본다.
+  void h.controller.signInWithGoogle();
+  await tick();
+  h.handlers['auth/login'] = () => ({ kind: 'error', errorKey: 'invalid', retryAfterSeconds: null });
+  assert.equal((await h.controller.signIn('a@example.test', 'pw', null)).kind, 'message');
+  h.google.ask = async () => ({ kind: 'token', idToken: 'g.id.token', nonce: 'n'.repeat(43) });
+  assert.equal((await h.controller.signInWithGoogle()).kind, 'signed-in');
+});
+
+test('앱을 켤 때 기기에 남은 Google 로그인 상태를 지운다 — 기다리지 않아 시작이 늦어지지 않는다', async () => {
+  const h = harness();
+  h.google.forget = never;
+  let calls = 0;
+  const forget = h.google.forget;
+  h.google.forget = () => ((calls += 1), forget());
+  await h.controller.boot();
+  assert.deepEqual(h.phase(), { kind: 'signed-out', ended: false });
+  assert.equal(calls, 1);
+  // 지우기가 끝나지 않았어도 새 로그인은 시작된다.
+  assert.equal((await h.controller.signInWithGoogle()).kind, 'signed-in');
+});
+
+const settle = async () => {
+  for (let i = 0; i < 10; i += 1) await tick();
+};
+
+test('끝내는 중에 누른 Google 이 비밀번호 로그인으로 무효가 되면 계정 창을 뒤늦게 띄우지 않는다', async () => {
+  const h = await signedIn();
+  const gate = deferred<void>();
+  h.wipe.everything = () => gate.promise;
+  const ending = h.controller.logout();
+  await settle();
+  assert.equal(h.phase().kind, 'signed-out');
+  const google = h.controller.signInWithGoogle();
+  const password = h.controller.signIn('a@example.test', 'pw', null);
+  h.wipe.everything = async () => undefined;
+  gate.resolve();
+  await ending;
+  assert.equal((await password).kind, 'signed-in');
+  assert.deepEqual(await google, { kind: 'cancelled' });
+  assert.ok(!h.log.includes('google-ask'));
+});
+
+test('Google 로그인 직후 세션이 끝나 새 로그인 화면이 떠도 Google 단추가 바로 다시 듣는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  h.handlers.me = () => ({ kind: 'error', errorKey: 'unauthorized', retryAfterSeconds: null });
+  const gate = deferred<void>();
+  let wipes = 0;
+  h.wipe.everything = () => ((wipes += 1) === 1 ? Promise.resolve() : gate.promise);
+  const first = h.controller.signInWithGoogle();
+  await settle();
+  assert.deepEqual(h.phase(), { kind: 'signed-out', ended: true });
+  h.handlers.me = () => meOk('a', 'org1');
+  const second = h.controller.signInWithGoogle();
+  gate.resolve();
+  await first;
+  assert.equal((await second).kind, 'signed-in');
+  assert.equal(h.phase().kind, 'ready');
+});
+
+test('저장하는 사이 시작된 로그인은 받지 않는다 — 들어가기로 정한 사람의 세션이 서버에 남지 않게', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const { set } = h.memory.storage;
+  const gate = deferred<void>();
+  h.memory.storage.set = async (value) => {
+    await gate.promise;
+    return set(value);
+  };
+  const first = h.controller.signIn('a@example.test', 'pw', null);
+  await settle();
+  const second = h.controller.signInWithGoogle();
+  const third = h.controller.signIn('b@example.test', 'pw', null);
+  gate.resolve();
+  assert.equal((await first).kind, 'signed-in');
+  assert.deepEqual([await second, await third], [{ kind: 'cancelled' }, { kind: 'cancelled' }]);
+  assert.equal(h.vault.record()?.userId, 'a');
+  assert.ok(!h.log.includes('google-ask'));
+});
+
+test('저장하는 사이 로그아웃하면 들어가지 않는다 — 저장이 늦게 끝나도 「불러오는 중」에 남지 않는다', async () => {
+  for (const status of ['ready', 'needs_profile']) {
+    const h = harness();
+    await h.controller.boot();
+    h.handlers['auth/login'] = () => ({ kind: 'ok', data: { ...loginOf('a').data, status } });
+    const { set } = h.memory.storage;
+    const gate = deferred<void>();
+    h.memory.storage.set = async (value) => {
+      await gate.promise;
+      return set(value);
+    };
+    const login = h.controller.signIn('a@example.test', 'pw', null);
+    await settle();
+    const leaving = h.controller.logout();
+    await settle();
+    gate.resolve();
+    assert.deepEqual(await login, { kind: 'cancelled' });
+    await leaving;
+    assert.deepEqual(h.phase(), { kind: 'signed-out', ended: false });
+    assert.equal(h.vault.record(), null);
+    assert.equal(h.memory.state.value, null);
+    assert.ok(!h.log.includes('me'));
+  }
+});
+
+test('계정 창을 기다리는 중 로그아웃하면 그 시도를 버리고 Google 단추가 바로 다시 듣는다', async () => {
+  const h = harness();
+  await h.controller.boot();
+  const { ask } = h.google;
+  h.google.ask = never;
+  void h.controller.signInWithGoogle();
+  await settle();
+  await h.controller.logout();
+  assert.equal(h.google.abandons, 1);
+  h.google.ask = ask;
+  assert.equal((await h.controller.signInWithGoogle()).kind, 'signed-in');
+});
+
+test('들어가지 않은 로그인의 세션을 닫지 못했으면 한 번만 더 닫는다', async () => {
+  for (const failure of [NETWORK, { kind: 'error', errorKey: 'unavailable', retryAfterSeconds: null } as const]) {
+    const h = harness();
+    await h.controller.boot();
+    h.wipe.everything = async () => {
+      throw new Error('wipe');
+    };
+    const closed: unknown[] = [];
+    h.handlers['auth/logout'] = (request) => (closed.push(request.token), failure);
+    await h.controller.signIn('a', 'pw', null);
+    await settle();
+    const { accessToken } = tokens('a', 'app');
+    assert.deepEqual(closed, [accessToken, accessToken]);
+  }
 });

@@ -116,6 +116,18 @@ describe("takeRateLimit", () => {
     expect(db.rpcCalls[0].args.p_ip_hash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("직원 앱 Google 로그인 — IP 만, 비밀번호 로그인의 IP 한도와 같은 10분 30번", async () => {
+    expect(RATE_LIMITS.app_google_login).toMatchObject({ windowSeconds: 600, perIp: 30 });
+    await takeRateLimit("app_google_login", { ip: "203.0.113.7" });
+    expect(db.rpcCalls[0].args).toMatchObject({
+      p_action: "app_google_login",
+      p_key_hash: null,
+      p_window_seconds: 600,
+      p_ip_limit: 30,
+    });
+    expect(db.rpcCalls[0].args.p_ip_hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it("잠금 안내 메일은 같은 이메일에 하루 한 번", async () => {
     expect(RATE_LIMITS.lock_notice).toMatchObject({ windowSeconds: 86400, keyKind: "email", perKey: 1 });
     await takeRateLimit("lock_notice", { key: "a@b.c", ip: null });

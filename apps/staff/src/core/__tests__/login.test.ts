@@ -4,7 +4,7 @@ import { meOf, tokens as tokensOf } from './helpers.ts';
 
 import type { ApiResult } from '../api.ts';
 import { APP_API_ERROR_STATUS, type AppApiErrorKey, type AppLoginSuccess } from '../contract.ts';
-import { loginOutcome, meOutcome, retryMinutes } from '../login.ts';
+import { googleLoginOutcome, loginOutcome, meOutcome, retryMinutes } from '../login.ts';
 
 const tokens = tokensOf('a');
 const success = (status: AppLoginSuccess['status']): ApiResult<AppLoginSuccess> => ({
@@ -45,6 +45,7 @@ test('계약의 모든 오류 키가 어떤 결과로든 떨어진다(죽지 않
   for (const key of Object.keys(APP_API_ERROR_STATUS) as AppApiErrorKey[]) {
     assert.ok(loginOutcome(error(key)).kind);
     assert.ok(meOutcome(error(key)).kind);
+    assert.ok(googleLoginOutcome(error(key)).kind);
   }
 });
 
@@ -68,4 +69,23 @@ test('/me 결과 → 다음 화면', () => {
   assert.deepEqual(meOutcome({ kind: 'network' }), { kind: 'unreachable' });
   assert.deepEqual(meOutcome(error('unavailable')), { kind: 'unreachable' });
   assert.deepEqual(meOutcome(error('failed')), { kind: 'unreachable' });
+});
+
+test('Google 로그인 오류 — 비밀번호 안내로 떨어지지 않고, 나머지는 비밀번호 로그인과 같다', () => {
+  assert.equal(googleLoginOutcome(success('ready')).kind, 'signed-in');
+  // 토큰 거절 · 모양 오류 — 「이메일 또는 비밀번호」 글이 아니라 Google 로그인 실패로(다시 하면 될 수 있다).
+  for (const key of ['invalid', 'invalid_request', 'captcha_required', 'captcha_failed'] as const) {
+    assert.deepEqual(googleLoginOutcome(error(key)), { kind: 'message', message: { key: 'google_failed' } });
+  }
+  // 다시 해도 안 되는 두 가지 — 「다시 시도」가 아니라 무엇을 해야 하는지 알린다.
+  assert.deepEqual(googleLoginOutcome(error('email_not_confirmed')), { kind: 'message', message: { key: 'google_email_unverified' } });
+  assert.deepEqual(googleLoginOutcome(error('forbidden')), { kind: 'message', message: { key: 'google_signup_closed' } });
+  assert.deepEqual(googleLoginOutcome(error('ip_limited', 125)), { kind: 'message', message: { key: 'ip_limited', minutes: 3 } });
+  assert.deepEqual(googleLoginOutcome(error('rate_limited')), { kind: 'message', message: { key: 'rate_limited', minutes: 10 } });
+  assert.deepEqual(googleLoginOutcome(error('unavailable')), { kind: 'message', message: { key: 'unavailable' } });
+  for (const reason of ['locked', 'suspended', 'removed', 'disabled', 'operator_only'] as const) {
+    assert.deepEqual(googleLoginOutcome(error(reason)), { kind: 'blocked', reason });
+  }
+  assert.deepEqual(googleLoginOutcome({ kind: 'maintenance' }), { kind: 'maintenance' });
+  assert.deepEqual(googleLoginOutcome({ kind: 'network' }), { kind: 'message', message: { key: 'network' } });
 });

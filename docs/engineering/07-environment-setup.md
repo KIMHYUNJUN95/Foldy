@@ -1862,5 +1862,27 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
 ### 직원 앱 Bearer API — R2-1 (2026-12-23, **새 환경 변수 없음 · 마이그레이션 없음 · 커밋 전**)
 
 - `/api/app/v1/**` 와 `/auth/app-session` 은 지금 있는 값만 쓴다: `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY`(토큰 확인 · 로그인) · `SUPABASE_SERVICE_ROLE_KEY`(소속 · 잠금 표 읽기, 서버 전용) · 보안 문자 키(웹 로그인과 같은 것).
-- Supabase 쪽 설정도 그대로다. Google 로그인 주소는 R2-1 에 없다 — R2-2 에서 IP 한도(DB 변경)와 함께 넣고, 그때 대시보드의 Google 제공자에 앱용 클라이언트 id 를 더한다.
+- Supabase 쪽 설정도 그대로다. Google 로그인은 아래 「직원 앱 Google 로그인」(2026-12-24).
 - 로컬 확인: `curl -i -H "Cookie: x=1" http://localhost:3000/api/app/v1/me` → 401 `{"ok":false,"errorKey":"unauthorized"}`. 설계 · 약속은 `docs/planning/23a-rn-r2-design.md`, 권한 길은 `05-rls-permissions.md` 「앱 Bearer API」.
+
+### 직원 앱 Google 로그인 — R2-2 (2026-12-24, **새 환경 변수 없음 · 마이그레이션 1개 · 운영 적용 전**)
+
+`POST /api/app/v1/auth/google`(설계 `23a` §4-2). 서버에는 새 환경 변수가 없다 — 앱 클라이언트 id 는 **Supabase 대시보드**와 앱 설정에만 들어간다.
+
+- **Google Cloud**: 지금 웹 로그인에 쓰는 프로젝트에 OAuth 클라이언트를 더 만든다 — **iOS**(앱의 번들 id) · **Android**(패키지 이름 + 서명 인증서 SHA-1, 시험용 · 스토어 서명용 각각). 웹 클라이언트는 그대로 둔다.
+- **Supabase 대시보드 → Authentication → Sign In / Providers → Google**:
+  1. 「Client IDs」 칸에 **지금 웹 클라이언트 id 뒤에** iOS · Android 클라이언트 id 를 쉼표로 더한다(웹 id 가 맨 앞 — 웹 로그인이 그 값을 쓴다). 클라이언트 비밀값은 웹 것 그대로(앱 클라이언트에는 비밀값이 없다). Android 는 라이브러리 설정에 따라 id 토큰의 대상(aud)이 웹 클라이언트 id 로 나오기도 한다 — 그래도 Supabase 안내대로 셋 다 등록해 둔다.
+  2. **「Skip nonce check」는 끈 채로 둔다.** 켜면 가로챈 id 토큰을 다시 쓸 수 있고 웹 Google 로그인까지 약해진다(`23a` §4-2).
+  3. 등록하지 않은 클라이언트 id 로 온 토큰은 인증 서버가 거절한다 → 앱에는 503 `unavailable`, 서버 기록에 `google login rejected { reason: "provider_config" }`. 이 줄이 보이면 여기 목록부터 확인한다.
+- **앱 id(번들 id · 패키지 이름)나 서명 인증서를 바꾸면** Google Cloud 에서 클라이언트를 새로 만들고, 새 클라이언트 id 를 위 목록에 **다시 등록**한다(옛 id 는 옛 빌드가 다 사라진 뒤에 뺀다). 앱 id 값은 등록 직전에 확정한다.
+- **로컬**: 로컬 인증 서버(`local-sb`)에는 Google 제공자가 꺼져 있어 로컬에서는 이 주소가 503 `unavailable` 로 답한다(`provider_disabled`). 실제 Google 을 로컬에서 보려면 같은 DB · JWT 설정에 `GOTRUE_EXTERNAL_GOOGLE_*`(클라이언트 id 셋을 쉼표로)만 더한 인증 서버를 따로 띄우고 `/auth/v1` 만 그쪽으로 넘긴다(2026-12-24 이 방법으로 iPhone 확인).
+- **로컬 서버는 정식 빌드로**: 개발 서버(`next dev`)에서는 앱 안의 웹 가입 화면이 계속 새로 고쳐져 로고에서 멈췄다(2026-12-24). `npm run build` → `next start` 에서는 정상이다.
+- **마이그레이션 `202702090201_app_google_login_limit.sql`** — `auth_attempts.action` check 제약에 `app_google_login` 을 더한다(표 · 함수 · 권한 · `database.ts` 그대로).
+  - **로컬 적용:** `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < supabase/migrations/202702090201_app_google_login_limit.sql`(두 번 돌려도 같음 — 2026-12-24 확인).
+  - **적용 뒤 확인:** `select pg_get_constraintdef(oid) from pg_constraint where conname = 'auth_attempts_action_check';` 에 `app_google_login` 과 **적용 전에 있던 종류가 모두**(웹훅을 적용한 DB 면 `webhook_test` 포함) 있음 / `select has_function_privilege('authenticated', 'public.take_rate_limit(text,text,text,text,integer,integer,integer,boolean)', 'execute');` = false(anon 도).
+  - **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202702090201', 'app_google_login_limit') on conflict do nothing;`
+  - **순서:** **마이그레이션 먼저 → 앱 서버 푸시.** 코드가 먼저 나가도 로그인은 된다(제약에 걸려 한도 함수가 오류 → 서버가 통과시킴) — 다만 그동안 이 주소에 IP 한도가 없다.
+  - **다른 마이그레이션과의 순서(중요):** `202702060101_notification_webhooks.sql`(웹훅)은 같은 제약을 **고정 목록으로 다시 쓴다**(`app_google_login` 없음). **원칙: 웹훅 먼저 → 이 파일.** 이 파일은 지금 들어 있는 종류를 지우지 않으므로 마지막에 돌리면 맞는다. 순서가 뒤집혀 이 파일이 먼저 적용된 DB 에 웹훅을 적용(또는 다시 실행)해야 하면 두 경우로 나뉜다 — 먼저 `select count(*) from public.auth_attempts where action = 'app_google_login';` 으로 본다.
+    - **줄이 있을 때(앱에서 Google 로그인을 한 번이라도 한 뒤):** 웹훅 마이그레이션이 check 제약 위반(`auth_attempts_action_check`)으로 **실패하고 통째로 되돌아간다**(로컬에서 재현 2026-12-24). 한도가 꺼지지는 않지만 웹훅이 적용되지 않는다. 절차: ① 웹훅 적용 **직전에** `delete from public.auth_attempts where action = 'app_google_login';`(한도 세는 줄뿐이라 지워도 그 10분 창의 횟수만 0 이 된다 · 줄은 어차피 하루 뒤 지워짐) → ② 웹훅 적용 → ③ **이 파일을 다시 실행** → ④ 위 「적용 뒤 확인」. ①~③ 사이에 Google 로그인이 들어오면 ②가 다시 실패할 수 있으니 붙여서 한다(②~③ 사이의 로그인은 한도 없이 통과한다). **운영 DB 에서 줄을 지우는 것은 데이터 변경이라 사용자 허락을 따로 받는다.**
+    - **줄이 없을 때:** 웹훅은 오류 없이 적용되고 `app_google_login` 만 제약에서 빠진다 → 그 뒤 한도 함수가 제약 위반으로 오류 → 서버가 통과시켜 **한도가 조용히 꺼진다**(로그인은 됨, 서버 기록에 `[auth-attempt-limit]` 줄만 남음). 절차: 웹훅 적용 뒤 **이 파일을 한 번 더** 실행하고 「적용 뒤 확인」.
+  - **되돌리기:** 필요 없다(종류 하나가 더 허용될 뿐). 꼭 빼려면 새 마이그레이션으로 제약을 다시 만든다 — `app_google_login` 줄은 하루 뒤 정리 작업이 지운다.

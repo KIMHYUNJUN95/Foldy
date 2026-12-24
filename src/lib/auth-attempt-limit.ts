@@ -12,7 +12,8 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
  *
  * - 로그인: 같은 계정 1시간 안 3번 틀림 → 보안 문자. 24시간 안 10번 틀림 → 계정 잠금(맞는 비밀번호도 거절, 저절로 안 풀림).
  *   성공 · 잠금 풀기는 실패 세기를 처음부터. 같은 IP 는 계정과 상관없이 10분 30번 → 10분 기다림.
- * - 그 밖(창 안 횟수만): 가입 · 확인 메일 다시 보내기 · 비밀번호 재설정 · 초대 코드 · 채용 지원서 입구 · 화면 오류 수집.
+ * - 그 밖(창 안 횟수만): 가입 · 확인 메일 다시 보내기 · 비밀번호 재설정 · 초대 코드 · 채용 지원서 입구 · 화면 오류 수집 ·
+ *   직원 앱 Google 로그인(IP 10분 30번).
  * - 이메일 · IP · 사용자 id 원문은 DB 로 보내지 않는다 — 서버 비밀값(SUPABASE_SERVICE_ROLE_KEY 에서 고정 이름표로 파생)으로 HMAC-SHA256.
  * - DB 가 안 되면 fail open — 로그만 남기고 통과(제한기 장애로 로그인이 막히면 안 된다).
  */
@@ -24,7 +25,18 @@ export type RateLimitAction =
   | "invite"
   | "recruit"
   | "client_error"
-  | "lock_notice";
+  | "lock_notice"
+  | "app_google_login";
+
+export const LOGIN_RULES = {
+  captchaAfter: 3,
+  captchaWindowSeconds: 60 * 60,
+  lockAfter: 10,
+  // auth_attempts 를 하루 지나면 지우는 크론(202611260005 `auth-attempts-cleanup`)과 묶여 있다 — 하루보다 길게 하면 크론도 함께.
+  lockWindowSeconds: 24 * 60 * 60,
+  ipLimit: 30,
+  ipWindowSeconds: 10 * 60,
+} as const;
 
 type RateLimit = { windowSeconds: number; keyKind: "email" | "user"; perKey: number; perIp: number };
 
@@ -38,17 +50,10 @@ export const RATE_LIMITS: Record<RateLimitAction, RateLimit> = {
   client_error: { windowSeconds: 10 * 60, keyKind: "user", perKey: 1, perIp: 60 },
   // 잠금 안내 메일은 같은 이메일에 하루 한 번(풀고 다시 잠겨도). IP 는 보내지 않는다(perIp 는 쓰이지 않음).
   lock_notice: { windowSeconds: 24 * 60 * 60, keyKind: "email", perKey: 1, perIp: 1 },
+  // 직원 앱 Google 로그인(`POST /api/app/v1/auth/google`, 202702090201) — IP 만 센다(키를 보내지 않음, perKey 는 쓰이지 않음).
+  // 같은 숙소 직원들이 한 IP 를 쓰므로 비밀번호 로그인의 IP 한도와 같게 둔다. 성공한 로그인도 센다.
+  app_google_login: { windowSeconds: LOGIN_RULES.ipWindowSeconds, keyKind: "user", perKey: 1, perIp: LOGIN_RULES.ipLimit },
 };
-
-export const LOGIN_RULES = {
-  captchaAfter: 3,
-  captchaWindowSeconds: 60 * 60,
-  lockAfter: 10,
-  // auth_attempts 를 하루 지나면 지우는 크론(202611260005 `auth-attempts-cleanup`)과 묶여 있다 — 하루보다 길게 하면 크론도 함께.
-  lockWindowSeconds: 24 * 60 * 60,
-  ipLimit: 30,
-  ipWindowSeconds: 10 * 60,
-} as const;
 
 const HASH_LABEL = "foldy/auth-attempt-key/v1";
 let derivedKey: Buffer | null = null;

@@ -1,6 +1,6 @@
 # Foldy 직원 앱 (React Native · Expo)
 
-R2-2 「앱 틀」까지 들어 있다: 로그인 → 앱 메뉴 · 탭 → 화면은 웹 화면을 앱 안에 띄움. 설계 기준은 `docs/planning/23a-rn-r2-design.md`.
+R2-2 「앱 틀」까지 들어 있다: 로그인(비밀번호 · Google) → 앱 메뉴 · 탭 → 화면은 웹 화면을 앱 안에 띄움. 설계 기준은 `docs/planning/23a-rn-r2-design.md`.
 화면을 하나씩 네이티브로 바꿀 때 고칠 곳은 `src/shell/nativeScreens.ts` 한 곳이다(지금은 비어 있어 모든 메뉴가 웹 화면으로 열린다).
 
 ## 설정 (빌드 때 넣는 값)
@@ -10,11 +10,71 @@ R2-2 「앱 틀」까지 들어 있다: 로그인 → 앱 메뉴 · 탭 → 화�
 | `EXPO_PUBLIC_FOLDY_SERVER_URL` | Foldy 서버 주소. 출시 빌드는 `https://` 만 받는다(`http://` 는 개발 빌드에서만) |
 | `EXPO_PUBLIC_SUPABASE_URL` · `EXPO_PUBLIC_SUPABASE_KEY` | 토큰 갱신에 쓰는 Supabase 주소와 공개 키(서비스 키는 절대 넣지 않는다) |
 | `EXPO_PUBLIC_FOLDY_STORE_URL` | (선택) 「업데이트 필요」 화면의 스토어 버튼 주소. 없으면 버튼을 그리지 않는다 |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` · `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` | (선택) Google 로그인용 OAuth 클라이언트 id. 없거나 모양이 틀리면 Google 단추를 그리지 않는다 — 아래 「Google 로그인」 |
 
 값이 빠지거나 틀리면 앱은 설정 오류 화면만 보여 준다(어느 값이 틀렸는지는 개발 빌드에서만 보인다). 스토어 주소는 `https://` 만 받는다. 회사 이름 · 주소는 코드에 없다.
 
 로컬 서버로 볼 때는 `127.0.0.1` 이 아니라 **`localhost`** 를 쓴다(예: `http://localhost:3107`). `127.0.0.1` 이면 Next 개발 서버가 보는 주소와 달라 웹 로그아웃이
 403 으로 막힌다. Android 가상 기기는 `adb reverse tcp:<포트> tcp:<포트>` 를 서버 · Supabase · Metro 포트마다 해 둔다.
+
+## Google 로그인
+
+로그인 화면의 「Google로 계속하기」. 누를 때마다 새 nonce 를 만들고(32바이트 난수 → URL-safe 43자), 그 SHA-256 16진수를 Google 에 넘긴 뒤,
+받은 id 토큰과 **원본** nonce 를 `POST /api/app/v1/auth/google` 로 보낸다. 그 뒤는 비밀번호 로그인과 같은 코드다(`src/core/session.ts` `enter`).
+앱은 Supabase 를 직접 부르지 않는다. 라이브러리는 `react-native-nitro-google-signin` 2.3.1 + `react-native-nitro-modules` 0.37.2(버전 고정).
+
+- **값이 없으면 단추가 없다.** iOS 는 두 값이 모두, Android 는 웹 클라이언트 id 가 `<숫자>-<영숫자>.apps.googleusercontent.com` 모양이어야 한다(`src/core/google.ts` `readGoogleConfig`).
+- **값을 넣거나 바꾸면 네이티브부터 다시 빌드한다**(`npx expo prebuild` → `pod install` → 빌드). iOS 는 뒤집은 iOS 클라이언트 id 가 URL scheme 으로 들어가야 하고(`app.config.ts`),
+  JS 만 다시 묶으면 단추는 보이지만 누를 때 실패 안내가 나온다. Podfile 의 `modular_headers` 세 줄은 값이 없어도 `app.config.ts` 가 항상 넣는다(없으면 `pod install` 이 멈춘다).
+- 취소는 조용히 돌아온다. 로그아웃 · 기기 지우기 때 Google 쪽 로그인 상태도 지운다(3초 안에 안 끝나도 로그아웃은 끝난다).
+- **계정 창을 기다리는 동안에는 Google 단추만 잠긴다.** 이메일 · 비밀번호 로그인은 그대로 쓸 수 있고, 비밀번호 로그인을 시작하면 기다리던 Google 시도는 무효가 된다(`core/google` `abandon`).
+  계정 창이 5분 안에 답하지 않으면 실패 안내와 함께 단추가 풀리고, 그 뒤에 온 결과는 버린다. 입력칸까지 잠기는 것은 토큰을 서버에 보내는 구간뿐이고, 그 요청은 다른 API 와 같이 20초에 끊긴다(`core/api`).
+- **늦게 온 로그인 응답은 들어가지 않는다**(비밀번호 · Google 공통, `core/session` 시도 번호). 응답을 기다리는 사이 다른 로그인으로 들어갔거나 로그아웃했으면, 그 응답으로는 들어가지 않고 서버가 연 세션(앱 · 웹)만 로그아웃 API 로 닫는다(닿지 못하면 한 번 더).
+  응답 자체를 잃으면(20초 넘김 · 끊김) 앱이 토큰을 모르므로 닫을 수 없다 — 그 세션은 서버에 남는다.
+- 「다시 시도」로 풀리지 않는 두 경우는 따로 안내한다: Google 계정의 이메일 확인이 안 끝남(`email_not_confirmed`) · 새 가입을 받지 않음(`forbidden` — 웹 사전 `auth.errors.signup_disabled`).
+- 토큰 · 이메일은 로그에 남기지 않는다. Android 라이브러리는 계정 정보를 암호화한 앱 저장소에 두는데, 토큰을 받은 직후 · 로그아웃 때 · **앱을 켤 때** 마지막 계정의 id 토큰을 지운다.
+  라이브러리의 `signOut` 은 이메일 · 이름 · 사진 주소는 지우지 않는다(`revokeAccess` 만 지우는데, 그러면 Google 연결 자체가 끊겨 매번 다시 동의해야 한다) — 앱 데이터를 지우거나 앱을 삭제할 때까지 남는다.
+  켤 때 지우기는 기다리지 않아 시작이 늦어지지 않고, 지우는 중에 누른 Google 로그인은 지우기가 끝난 뒤(길어도 3초)에 계정 창을 띄운다.
+
+### Google Cloud 에 등록할 클라이언트
+
+세 종류를 한 Google Cloud 프로젝트 안에 만든다. 클라이언트 id 는 비밀값이 아니지만 코드 · 문서에 적지 않고 빌드 환경변수로만 넣는다.
+
+| 종류 | 개수 | 등록에 필요한 값 | 쓰는 곳 |
+| --- | --- | --- | --- |
+| 웹 애플리케이션 | 1 | (없음) | `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` — id 토큰의 대상(aud). 서버 · Supabase 가 이 id 를 받아들이도록 설정돼 있어야 한다 |
+| iOS | 1 | 번들 id `app.foldy.staff.pilot` | `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` |
+| Android | 서명 키마다 1 | 패키지 이름 `app.foldy.staff.pilot` + 그 키의 SHA-1 | 앱에 넣는 값은 없다(Google 이 패키지 · 서명으로 확인) |
+
+Android 는 **서명 키가 다르면 클라이언트도 따로**다: 개발 빌드 키, 스토어 올리기 키, Play 앱 서명 키(Play Console › 앱 무결성에서 SHA-1 확인). 번들 id · 패키지 이름은 `app.json` 값이고, 정식 앱 id 로 바뀌면 클라이언트도 다시 등록한다.
+
+개발 빌드가 쓰는 키의 SHA-1 뽑기(`android/app/build.gradle` `signingConfigs.debug` → `android/app/debug.keystore`. `android/` 는 prebuild 가 만드는 git 무시 폴더라, 지우고 다시 만들어도 Expo 틀의 같은 키가 들어간다):
+
+```sh
+keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -storepass android | grep SHA1
+```
+
+지금 `build.gradle` 은 release 빌드도 이 개발 키로 서명한다(Expo 기본 틀). 출시 전에 올리기 키를 따로 만들고 그 SHA-1 로 Android 클라이언트를 하나 더 등록한다.
+
+### Google 로그인 문제 해결
+
+**Android: 계정을 고른 뒤 아무 안내 없이 로그인 화면으로 돌아온다.** 서명 키(SHA-1)나 패키지 이름이 Google Cloud 의 Android 클라이언트와 맞지 않을 때 이렇게 된다.
+라이브러리(Credential Manager)가 이 경우를 사람이 창을 닫은 것과 같은 「취소」로 돌려주고 구분할 단서를 주지 않아, 앱은 추측하지 않고 조용히 돌아온다
+(오류 글이 설정 오류처럼 보일 때만 `DEVELOPER_ERROR` 로 와서 실패 안내가 나온다). 확인 순서:
+
+1. 지금 설치한 빌드의 서명 SHA-1 이 Android 클라이언트에 등록돼 있는지 — 개발 키는 위 `keytool` 명령, Play 로 받은 빌드는 Play Console › 앱 무결성의 앱 서명 키.
+2. Android 클라이언트의 패키지 이름이 `app.json` 의 `android.package` 와 같은지.
+3. `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` 가 **웹** 클라이언트 id 인지(Android 클라이언트 id 를 넣으면 안 된다), 세 클라이언트가 같은 프로젝트에 있는지.
+4. `adb logcat -s GoogleSignInController` — 라이브러리가 `Credential Manager cancellation after getCredential` 경고를 남긴다. 개발 빌드는 Metro 에도 확인할 곳을 알리는 경고가 한 줄 나온다(토큰 · 이메일 없음, `core/google` `googleCancelHint`).
+
+**iOS: 단추는 보이는데 누르면 실패 안내가 나온다.** 값을 넣은 뒤 네이티브를 다시 빌드하지 않았다(뒤집은 클라이언트 id 의 URL scheme 이 없다) — 위 「값을 넣거나 바꾸면」 참고.
+
+## 권한
+
+`app.json` 에서 쓰지 않는 권한 문구를 꺼 둔다. 기능을 새로 쓰게 되면 여기서 먼저 켠다.
+
+- 마이크: `expo-image-picker` `microphonePermission: false` — iOS `NSMicrophoneUsageDescription` 없음, Android `RECORD_AUDIO` 는 다른 패키지가 넣어도 빠지게 막힌다. 앱은 사진만 찍고 고른다(`mediaTypes: ['images']`), 앱 안 웹 화면의 카메라도 소리 없이 영상만 연다.
+- Face ID: `expo-secure-store` `faceIDPermission: false` — 보안 저장소를 생체 인증 없이 쓴다(`requireAuthentication` 안 씀).
 
 ## 구성
 

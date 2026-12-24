@@ -11,21 +11,13 @@ import { Hamburger } from '../../shell/Hamburger';
 import { AppText } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
-import {
-  bookingStateLabel,
-  channelDot,
-  channelFilterLabel,
-  channelName,
-  lastLineText,
-  outboxAlertText,
-  searchHitText,
-  waitBadge,
-} from '../format';
-import { liveRowState, statusIncludesDone, type InboxFilter } from '../model';
+import { bookingStateLabel, channelDot, channelFilterLabel, channelName, lastLineText, outboxAlertText, searchHitText, waitBadge } from '../format';
+import { emptyKind, liveRowState, statusIncludesDone, type InboxFilter } from '../model';
 import type { PlaceNamer } from '../places';
 import type { MessagesState, MessagesStore, SearchResult } from '../store';
 
 import { COLUMN_MAX, Empty, gm, Notice, Sheet } from './common';
+import { StallNotice } from './StallNotice';
 
 type Item = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
 
@@ -182,6 +174,9 @@ export function InboxPane({
             <FilterButton label={filter.building ? namer.building(filter.building) : copy.buildingAll} name={copy.filterBuilding} onPress={() => setPicker('building')} />
             <FilterButton label={channelFilterLabel(filter.channel, copy)} name={copy.filterChannel} onPress={() => setPicker('channel')} />
           </View>
+          {searching ? null : (
+            <StallNotice key={state.organizationId ?? 'none'} writer={store.writer} copy={copy} locale={locale} now={now} onChecked={() => void store.reload()} />
+          )}
           {state.stale && !searching ? (
             <Notice text={state.stale === 'offline' ? copy.offlineTitle : copy.loadFailed} style={styles.stale}>
               <AppText style={styles.staleText}>{state.stale === 'offline' ? copy.offlineTitle : copy.loadFailed}</AppText>
@@ -210,8 +205,10 @@ export function InboxPane({
     <Empty title={copy.loadFailed} body={copy.loadFailedBody} action={{ label: copy.retryLoad, onPress: () => void store.reload() }} />
   ) : !list ? (
     <ListSkeleton label={copy.loading} />
-  ) : filter.status === 'awaiting' ? (
+  ) : emptyKind(filter) === 'awaiting' ? (
     <Empty title={copy.emptyAwaitingTitle} body={copy.emptyAwaitingBody} />
+  ) : emptyKind(filter) === 'company' ? (
+    <Empty title={t.emptyCompanyTitle} body={t.emptyCompanyBody} />
   ) : (
     <Empty title={copy.emptyOtherTitle} body={copy.emptyOtherBody} />
   );

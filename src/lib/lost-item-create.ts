@@ -15,12 +15,19 @@ import {
 } from "@/lib/room-label-normalization";
 import { isLostItemCategory, type LostItemCategory } from "@/lib/lost-found-constants";
 import { scheduleLostItemRegistered } from "@/lib/notifications/sources/lost-items";
-import { getActiveRoomCatalogServer } from "@/lib/rooms";
+import { getActiveRoomCatalog, getActiveRoomCatalogServer } from "@/lib/rooms";
 import { isOwnResentRequest } from "@/lib/request-resend";
 import type { AppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * 사용자 권한(RLS) 클라이언트를 밖에서 받을 때 — 쿠키가 없는 직원 앱 API(Bearer 토큰, R2-4)가 넘긴다.
+ * 없으면 지금처럼 쿠키 세션 클라이언트. 권한 · 검사 · RLS 는 어느 쪽이든 같다(service_role 을 넘기지 않는다).
+ */
+export type RequestCreateDeps = { supabase?: SupabaseClient<Database> };
 
 const REQUEST_IMAGE_BUCKET = "request-images";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,7 +53,11 @@ export type LostItemCreateError =
 
 export type LostItemCreateResult = { ok: true; id: string } | { ok: false; error: LostItemCreateError };
 
-export async function createLostItemRecord(session: AppSession, input: LostItemCreateInput): Promise<LostItemCreateResult> {
+export async function createLostItemRecord(
+  session: AppSession,
+  input: LostItemCreateInput,
+  deps: RequestCreateDeps = {},
+): Promise<LostItemCreateResult> {
   const fail = (error: LostItemCreateError): LostItemCreateResult => ({ ok: false, error });
   const propertyName = input.propertyName.trim();
   const roomLabel = input.roomLabel.trim();
@@ -60,7 +71,7 @@ export async function createLostItemRecord(session: AppSession, input: LostItemC
   if (roomLabel.length === 0 || roomLabel.length > 100) return fail("invalid_room");
 
   // 못 읽으면(던짐) 저장하지 않고 save_failed — 수리 · 점검과 같게(예전엔 던져서 오류 화면).
-  const catalog = await getActiveRoomCatalogServer(session.organization.id).catch(() => null);
+  const catalog = await (deps.supabase ? getActiveRoomCatalog(session.organization.id, deps.supabase) : getActiveRoomCatalogServer(session.organization.id)).catch(() => null);
   if (!catalog) return fail("save_failed");
   // 폼은 합쳐진 displayRoomLabel("201_2" 가 아닌 "201")을 보낸다 — displayRoomLabel 로 대조한다.
   const isValidCombination = catalog.some((item) => item.propertyName === propertyName && item.displayRoomLabel === roomLabel);
@@ -74,7 +85,7 @@ export async function createLostItemRecord(session: AppSession, input: LostItemC
   const imagePrefix = `${session.organization.id}/lost-items/${requestId}/`;
   if (!imageUrls.every((url) => isOwnStoragePublicUrl(url, REQUEST_IMAGE_BUCKET, imagePrefix))) return fail("save_failed");
 
-  const supabase = await getSessionSupabaseClient(session);
+  const supabase = deps.supabase ?? (await getSessionSupabaseClient(session));
 
   let cleaningSessionId: string | null = null;
   const rawSessionId = input.cleaningSessionId?.trim() || "";

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { guestCopyFor } from '../../i18n/copy';
 import {
+  languageName,
   autoRunStatusText,
   bookingStateLabel,
   durationLabel,
@@ -113,4 +114,20 @@ test('예약 요약 글: 박 수 · 인원 · 검색에서 맞은 곳', () => {
   assert.equal(guestsText(reservationOf({ adults: null, totalGuests: 3 }), en), en.guestsTotal.replace('{n}', '3'));
   assert.equal(guestsText(reservationOf({ adults: null, totalGuests: null }), en), null);
   assert.equal(searchHitText(['name', 'message'], ko), ko.searchMatched.replace('{hits}', `${ko.searchHitName} · ${ko.searchHitMessage}`));
+});
+
+test('언어 이름 — 기기가 Intl.DisplayNames 를 몰라도 코드가 아니라 이름으로 보여 준다', () => {
+  const intl = Intl as unknown as { DisplayNames?: unknown };
+  const kept = intl.DisplayNames;
+  intl.DisplayNames = undefined;
+  try {
+    assert.equal(languageName('en', 'ko'), '영어');
+    assert.equal(languageName('ja', 'ko'), '일본어');
+    assert.equal(languageName('ko', 'ja'), '韓国語');
+    assert.equal(languageName('zh-hant', 'en'), 'Traditional Chinese');
+    assert.equal(languageName('xx', 'ko'), 'xx');
+    assert.equal(languageName(null, 'ko'), null);
+  } finally {
+    intl.DisplayNames = kept;
+  }
 });

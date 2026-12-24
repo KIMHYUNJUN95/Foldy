@@ -21,6 +21,13 @@ function hookWebAlias() {
           if (existsSync(candidate)) return { url: pathToFileURL(candidate).href, shortCircuit: true };
         }
       }
+      // 웹 소스 안의 확장자 없는 상대 길(`./place-label`).
+      if (specifier.startsWith('.') && context.parentURL?.startsWith(pathToFileURL(webSrc).href) && !/\.[a-z]+$/.test(specifier)) {
+        const base = fileURLToPath(new URL(specifier, context.parentURL));
+        for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+          if (existsSync(candidate)) return { url: pathToFileURL(candidate).href, shortCircuit: true };
+        }
+      }
       return nextResolve(specifier, context);
     },
   });
@@ -279,6 +286,128 @@ const GM_KEYS = [
   'queuedHint',
   'queuedHintDisabled',
   'photoOpenOriginal',
+  // 메시지 쓰기(R2-4)
+  'channelHint',
+  'channelHintTranslated',
+  'sendTo',
+  'replyLabelTranslate',
+  'copyEmail',
+  'photoAdd',
+  'photoRemove',
+  'photoUploading',
+  'photoRetryUpload',
+  'photoRetryShort',
+  'photoRetryAria',
+  'photoSeparateHint',
+  'photoMax',
+  'photoWaitUpload',
+  'photoUploadFailed',
+  'photoCancelled',
+  'photoNoteBlocked',
+  'photoTooLarge',
+  'photoUnreadable',
+  'photoDiscarded',
+  'photoAttached',
+  'snooze',
+  'done',
+  'reopen',
+  'unsnooze',
+  'viewOriginal',
+  'viewTranslation',
+  'translateOne',
+  'translating',
+  'translateFailed',
+  'translateBudget',
+  'translateConsent',
+  'retry',
+  'retryUncertainTitle',
+  'retryUncertainBody',
+  'retryUncertainConfirm',
+  'confirmCancel',
+  'errAssistPlaceholder',
+  'errTooManyPhotos',
+  'errPhotoMissing',
+  'errPhotoTooLarge',
+  'errPhotoType',
+  'errCancelledHint',
+  'replyLabel',
+  'noteLabel',
+  'replyPlaceholder',
+  'notePlaceholder',
+  'noteToggleShort',
+  'translateToggle',
+  'translateToggleGuest',
+  'translateNone',
+  'translateTargetLabel',
+  'noteHint',
+  'send',
+  'saveNote',
+  'sending',
+  'previewTitle',
+  'previewHint',
+  'previewYourText',
+  'sendTranslated',
+  'sendOriginalInstead',
+  'backToEdit',
+  'translateFailedAsk',
+  'previewTooLong',
+  'translateBudgetAsk',
+  'translateConsentAsk',
+  'queuedToast',
+  'queuedDisabledToast',
+  'noteSaved',
+  'tooLong',
+  'actionFailed',
+  'stale',
+  'directBlocked',
+  'unknownBlocked',
+  'noEmail',
+  'writeNote',
+  'snoozeTitle',
+  'snooze1h',
+  'snooze3h',
+  'snoozeTomorrow',
+  'snoozeCustom',
+  'snoozeDate',
+  'snoozeTime',
+  'snoozeApply',
+  'snoozeInvalid',
+  'snoozeTokyo',
+  'snoozedToast',
+  'doneToast',
+  'reopenToast',
+  'undo',
+  'retryToast',
+  'more',
+  'moreTitle',
+  'liveNewMessages',
+  // 메시지 쓰기 2차(R2-4) — 넣기 · 출입 번호 · 업무 만들기 · 받는 통로 멈춤
+  'autoMessageLabel','checkNow','checkingNow','checkNowDone','checkNowSkipped','checkNowTooSoon','checkNowFailed',
+  'stallLine','stallLineNever','stallLineChecked',
+  'reasonPaused','reasonCooldown','reasonLowCredit','reasonMissingEnv','reasonToken','reasonRateLimited','reasonHttp','reasonRequest',
+  'reasonMaxPages','reasonTimeBudget','reasonOther',
+  'insertSaved','insertBuildingShort','insertBuildingTitle','insertSavedTitle','insertInLang','insertEmpty','insertNoBuilding',
+  'insertStaffTitle','insertStaffNote','insertSavedEmpty','insertNoLang','insertMissingVars','insertLoadFailed',
+  'accessCodesTitle','accessCodesHint','accessCodesShow','accessCodesHide','accessCodesEmpty','accessCodesFailed',
+  'fieldWifi',
+  'taskMake','taskKindsLabel','taskOnlyAllowed','taskNoKinds','taskSelectHint','taskSelectedTag','taskPickedCount','taskPickedNone',
+  'taskPickMessages','taskSelectDone','taskSelectCancel','taskSelectAria','taskFieldPlace','taskFieldGuest','taskFromReservation',
+  'taskFieldBuilding','taskFieldRoom','taskBuildingOnly','taskPickBuilding','taskPickRoom','taskFieldTitle','taskFieldItemName',
+  'taskFieldBody','taskFieldMemo','taskFieldCategory','taskUrgent','taskUrgentStaying','taskPhotosInBeds24','taskSaveHint',
+  'taskCreate','taskCreating','taskCreated','taskOpen','taskLinkFailed','taskErrMissingTitle','taskErrMissingBuilding',
+  'taskErrInvalidRoom','taskClose','taskBack','taskGuestSaid','taskOriginal',
+];
+/**
+ * 묶음째 가져오는 문구 — 앱 키는 점으로 이은 길(`assist.draft` · `aiState.topics.wifi`). `skip` 은 앱에 없는 가지.
+ * `from` 이 없으면 `guestMessages` 아래.
+ */
+const GM_TREES = [
+  { prefix: 'assist', skip: ['yura'] },
+  { prefix: 'aiState', skip: ['refEvidenceOpen'] },
+  { prefix: 'taskKind' },
+  { prefix: 'taskKindHint' },
+  { prefix: 'maintenanceCategory', from: 'maintenance.form.categories' },
+  { prefix: 'lostCategory', from: 'lostFound.categoryLabels' },
 ];
 /** 손님 메시지 화면이 다른 묶음에서 가져오는 문구: 앱 키 → 웹 사전 경로. */
 const GM_EXTRA = { handoffMark: 'handoffs.inboxMark', offlineTitle: 'appShell.offlineTitle', offlineBody: 'appShell.offlineBody', back: 'auth.email.back' };
@@ -290,13 +419,28 @@ function at(tree, path) {
   return node;
 }
 
+function flatten(node, prefix, skip, out) {
+  for (const [key, value] of Object.entries(node ?? {})) {
+    if (skip.includes(key)) continue;
+    const path = `${prefix}.${key}`;
+    if (typeof value === 'string' && value) out[path] = value;
+    else if (value && typeof value === 'object') flatten(value, path, [], out);
+    else throw new Error(`웹 사전에 문구가 없다: ${path}`);
+  }
+}
+
 /** 웹 소스에서 앱용 문구를 뽑는다. 결과는 정렬된 순수 JSON. */
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries }, navigation, { sidebarLabels }] = await Promise.all([
+  const [{ dictionaries }, navigation, { sidebarLabels }, assist, handoffs, maintenance, lostFound, taskLink] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/guest-messages/ai-assist-model.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/ai-handoffs/types.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/maintenance-constants.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/lost-found-constants.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/guest-messages/task-link-model.ts`).href),
   ]);
   const items = new Map();
   for (const item of [...navigation.customizableBottomNavItems, navigation.mobileNavBugs, navigation.mobileNavComplaints]) {
@@ -320,8 +464,22 @@ export async function buildWebCopy() {
     const gm = {};
     for (const key of GM_KEYS) gm[key] = at(dictionaries[locale], `guestMessages.${key}`);
     for (const [key, path] of Object.entries(GM_EXTRA)) gm[key] = at(dictionaries[locale], path);
+    for (const tree of GM_TREES) {
+      let node = dictionaries[locale];
+      for (const key of (tree.from ?? `guestMessages.${tree.prefix}`).split('.')) node = node?.[key];
+      if (!node || typeof node !== 'object') throw new Error(`웹 사전에 묶음이 없다: ${tree.prefix}`);
+      flatten(node, tree.prefix, tree.skip ?? [], gm);
+    }
     out[locale] = { text, nav, groups, gm };
   }
+  // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).
+  out.shared = {
+    assistPlaceholders: [...new Set(Object.values(assist.ASSIST_PLACEHOLDER_LABELS).flatMap((labels) => Object.values(labels)))],
+    noEvidenceReason: handoffs.HANDOFF_NO_EVIDENCE_REASON,
+    maintenanceCategories: [...maintenance.maintenanceCategories],
+    lostItemCategories: [...lostFound.lostItemCategories],
+    prefillLimits: { ...taskLink.PREFILL_LIMITS },
+  };
   return out;
 }
 

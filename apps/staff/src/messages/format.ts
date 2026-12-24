@@ -64,12 +64,7 @@ export function channelFilterLabel(filter: AppGuestChannelFilter, copy: GuestCop
   }
 }
 
-export function bookingStateLabel(
-  row: Pick<AppGuestConversationRow, 'bookingStatus' | 'checkInDate' | 'checkOutDate'>,
-  copy: GuestCopy,
-  now: Date,
-  long = false,
-): string {
+export function bookingStateLabel(row: Pick<AppGuestConversationRow, 'bookingStatus' | 'checkInDate' | 'checkOutDate'>, copy: GuestCopy, now: Date, long = false): string {
   const status = row.bookingStatus?.trim().toLowerCase() ?? '';
   if (status === 'cancelled') return copy.statusCancelled;
   const category = bookingStateCategory(row, now);
@@ -105,9 +100,7 @@ export function formatWhen(iso: string, locale: string, now: Date): string {
   const sameDay = tokyoDateKey(iso) === tokyoDateKey(now);
   return format(
     locale,
-    sameDay
-      ? { hour: 'numeric', minute: '2-digit', timeZone: TZ }
-      : { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ },
+    sameDay ? { hour: 'numeric', minute: '2-digit', timeZone: TZ } : { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ },
     new Date(iso),
   );
 }
@@ -122,10 +115,7 @@ export function formatDay(ymd: string, locale: string, now: Date, copy: GuestCop
 export function formatStayParts(checkIn: string | null, checkOut: string | null, locale: string): { from: string; to: string } | null {
   if (!checkIn || !checkOut) return null;
   const options: Intl.DateTimeFormatOptions = { month: 'numeric', day: 'numeric', weekday: 'short', timeZone: 'UTC' };
-  return {
-    from: format(locale, options, new Date(`${checkIn}T00:00:00Z`)),
-    to: format(locale, options, new Date(`${checkOut}T00:00:00Z`)),
-  };
+  return { from: format(locale, options, new Date(`${checkIn}T00:00:00Z`)), to: format(locale, options, new Date(`${checkOut}T00:00:00Z`)) };
 }
 
 export function formatShortRange(checkIn: string | null, checkOut: string | null): string | null {
@@ -133,16 +123,84 @@ export function formatShortRange(checkIn: string | null, checkOut: string | null
   return `${checkIn.slice(5).replace('-', '/')}–${checkOut.slice(5).replace('-', '/')}`;
 }
 
-/** 언어 이름 — 기기가 `Intl.DisplayNames` 를 모르면 코드 그대로. */
+/** Hermes 에는 `Intl.DisplayNames` 가 없다 — 그때 쓰는 이름표(화면 언어 · 언어 코드). 없는 코드는 코드 그대로. */
+const LANGUAGE_NAMES: Record<'ko' | 'ja' | 'en', Record<string, string>> = {
+  ko: {
+    ko: '한국어',
+    ja: '일본어',
+    en: '영어',
+    zh: '중국어',
+    'zh-hant': '중국어(번체)',
+    fr: '프랑스어',
+    de: '독일어',
+    es: '스페인어',
+    it: '이탈리아어',
+    pt: '포르투갈어',
+    ru: '러시아어',
+    th: '태국어',
+    vi: '베트남어',
+    id: '인도네시아어',
+    nl: '네덜란드어',
+    ar: '아랍어',
+    tr: '터키어',
+    pl: '폴란드어',
+    sv: '스웨덴어',
+  },
+  ja: {
+    ko: '韓国語',
+    ja: '日本語',
+    en: '英語',
+    zh: '中国語',
+    'zh-hant': '中国語（繁体字）',
+    fr: 'フランス語',
+    de: 'ドイツ語',
+    es: 'スペイン語',
+    it: 'イタリア語',
+    pt: 'ポルトガル語',
+    ru: 'ロシア語',
+    th: 'タイ語',
+    vi: 'ベトナム語',
+    id: 'インドネシア語',
+    nl: 'オランダ語',
+    ar: 'アラビア語',
+    tr: 'トルコ語',
+    pl: 'ポーランド語',
+    sv: 'スウェーデン語',
+  },
+  en: {
+    ko: 'Korean',
+    ja: 'Japanese',
+    en: 'English',
+    zh: 'Chinese',
+    'zh-hant': 'Traditional Chinese',
+    fr: 'French',
+    de: 'German',
+    es: 'Spanish',
+    it: 'Italian',
+    pt: 'Portuguese',
+    ru: 'Russian',
+    th: 'Thai',
+    vi: 'Vietnamese',
+    id: 'Indonesian',
+    nl: 'Dutch',
+    ar: 'Arabic',
+    tr: 'Turkish',
+    pl: 'Polish',
+    sv: 'Swedish',
+  },
+};
+
+/** 언어 이름 — 기기가 `Intl.DisplayNames` 를 모르면 이름표에서, 거기도 없으면 코드 그대로. */
 export function languageName(code: string | null, locale: string): string | null {
   if (!code) return null;
+  const table = LANGUAGE_NAMES[locale === 'ja' || locale === 'en' ? locale : 'ko'];
+  const fallback = table[code.toLowerCase()] ?? code;
   try {
-    const Names = (Intl as unknown as { DisplayNames?: new (l: string[], o: { type: string }) => { of(c: string): string | undefined } })
-      .DisplayNames;
-    if (!Names) return code;
-    return new Names([localeTag(locale)], { type: 'language' }).of(code === 'zh-hant' ? 'zh-Hant' : code) ?? code;
+    const Names = (Intl as unknown as { DisplayNames?: new (l: string[], o: { type: string }) => { of(c: string): string | undefined } }).DisplayNames;
+    if (!Names) return fallback;
+    return new Names([localeTag(locale)], { type: 'language' }).of(code === 'zh-hant' ? 'zh-Hant' : code) ?? fallback;
   } catch {
-    return code;
+    return fallback;
   }
 }
 
@@ -152,12 +210,7 @@ export function waitingText(minutes: number, copy: GuestCopy): string {
 }
 
 /** 줄 오른쪽 위 기다린 시간 · 상태 글자 + 색(1시간 이상이면 빨강 하나). */
-export function waitBadge(
-  row: AppGuestConversationRow,
-  copy: GuestCopy,
-  locale: string,
-  now: Date,
-): { text: string; tone: 'urgent' | 'muted' } {
+export function waitBadge(row: AppGuestConversationRow, copy: GuestCopy, locale: string, now: Date): { text: string; tone: 'urgent' | 'muted' } {
   const state = liveRowState(row, now);
   if (state === 'done') return { text: copy.stateDone, tone: 'muted' };
   if (state === 'snoozed' && row.snoozeUntil) {
@@ -293,11 +346,7 @@ export function hostFoot(
     case 'cancelled':
       return { text: copy.cancelledLabel, urgent: false, icon: null };
     default:
-      return {
-        text: `${copy.failedLabel} · ${outboxErrorText(outboxErrorKey(message.outbox?.errorCode), copy, channel)}`,
-        urgent: true,
-        icon: 'alert',
-      };
+      return { text: `${copy.failedLabel} · ${outboxErrorText(outboxErrorKey(message.outbox?.errorCode), copy, channel)}`, urgent: true, icon: 'alert' };
   }
 }
 
@@ -307,11 +356,7 @@ export function noteFoot(message: Pick<AppGuestMessage, 'sentAt' | 'authorName'>
 
 /** 「11/13 18:00」 꼴(언어별 월 · 일, 24시간, 도쿄). */
 export function formatAutoAt(iso: string, locale: string): string {
-  return format(
-    locale,
-    { month: locale === 'en' ? 'short' : 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ },
-    new Date(iso),
-  );
+  return format(locale, { month: locale === 'en' ? 'short' : 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ }, new Date(iso));
 }
 
 const VAR_LABEL: Record<string, keyof GuestCopy> = {
@@ -395,9 +440,7 @@ export function nightsText(reservation: Pick<AppGuestReservationSummary, 'nights
 
 export function guestsText(reservation: Pick<AppGuestReservationSummary, 'adults' | 'children' | 'totalGuests'>, copy: GuestCopy): string | null {
   if (reservation.adults !== null) {
-    return [fill(copy.adults, { n: reservation.adults }), reservation.children ? fill(copy.children, { n: reservation.children }) : null]
-      .filter(Boolean)
-      .join(' · ');
+    return [fill(copy.adults, { n: reservation.adults }), reservation.children ? fill(copy.children, { n: reservation.children }) : null].filter(Boolean).join(' · ');
   }
   return reservation.totalGuests !== null ? fill(copy.guestsTotal, { n: reservation.totalGuests }) : null;
 }

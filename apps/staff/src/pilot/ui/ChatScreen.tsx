@@ -2,6 +2,7 @@ import type { FlashListRef } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -21,7 +22,7 @@ import { dictionary, type Locale } from '../i18n/dictionary';
 import { detectDeviceLocale } from '../i18n/locale';
 import { BusyProbe } from '../selfDrive/BusyProbe';
 import { useSelfDrive } from '../selfDrive/useSelfDrive';
-import { isAtLatest, jumpTimingAfterSend, latestOffset } from '../scroll/atEnd';
+import { isAtLatest, jumpTimingAfterSend, latestOffset, offsetInset } from '../scroll/atEnd';
 import { colors, composerMetrics, layoutModeOf } from '../theme';
 
 import { AppText } from '../../ui/AppText';
@@ -70,6 +71,8 @@ export function ChatScreen() {
   // 「맨 끝」 판정 재료: 스크롤 위치(onScroll)와 위쪽 inset(onContentInsetChange). 판정은 scroll/atEnd.ts.
   const scrollYRef = useRef(0);
   const insetTopRef = useRef(0);
+  // 라이브러리가 알려 준 그대로의 값(커졌는지 비교용). 판정에는 insetTopRef 를 쓴다.
+  const rawInsetTopRef = useRef(0);
   // 보낸 뒤 끝으로 가야 하는데 아직 못 간 상태. 'now' = 새 줄이 그려진 직후, 'afterInsetChange' = 입력 바가 줄어 inset 이 바뀐 뒤.
   const pendingJumpRef = useRef<'now' | 'afterInsetChange' | null>(null);
 
@@ -119,8 +122,9 @@ export function ChatScreen() {
     () => ({
       extraContentPadding,
       onContentInsetChange: (next) => {
-        const grew = next.top > insetTopRef.current;
-        insetTopRef.current = next.top;
+        const grew = next.top > rawInsetTopRef.current;
+        rawInsetTopRef.current = next.top;
+        insetTopRef.current = offsetInset(next.top, Platform.OS);
         // 여러 줄 초안을 보낸 뒤: 입력 바가 줄어 inset 이 바뀌었다는 이 신호를 받고 나서 새 inset 기준 끝으로 간다.
         if (pendingJumpRef.current === 'afterInsetChange') {
           pendingJumpRef.current = null;

@@ -12,53 +12,13 @@
  *   지원 보기는 꺼내지 않는다. 못 꺼내면 공용 번호만 보이고 실패는 로그로 남긴다.
  */
 
-import {
-  accessLabel,
-  canSeeStaffCodes,
-  conversationAccessCodes,
-  type ConversationAccessCodesResult,
-} from "@/lib/guest-messages/access-codes";
-import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
-import { UUID_RE } from "@/lib/guest-messages/inbox-model";
-import { loadConversationRow } from "@/lib/guest-messages/inbox-server";
-import { getDictionary } from "@/lib/i18n";
-import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { getSessionBuildingNames } from "@/lib/buildings/catalog";
-import { conversationRoomCodes } from "@/lib/ai/access-codes-server";
+// 몸통은 `src/lib/guest-messages/access-codes-core.ts`(직원 앱 API 와 한 벌 — R2-4). 여기는 쿠키 세션을 얻어 넘기는 껍데기다.
+import type { ConversationAccessCodesResult } from "@/lib/guest-messages/access-codes";
+import { getConversationAccessCodesCore } from "@/lib/guest-messages/access-codes-core";
+import { getCurrentAppSession } from "@/lib/session";
 
+const viewer = () => getCurrentAppSession().catch(() => null);
 
 export async function getConversationAccessCodes(conversationId: string): Promise<ConversationAccessCodesResult> {
-  const session = await getCurrentAppSession().catch(() => null);
-  if (!session || !hasOrganizationContext(session)) return { ok: false, errorKey: "forbidden" };
-  if (!session.capabilities.includes("guest_messages.view") || !canSeeStaffCodes(session.capabilities)) {
-    return { ok: false, errorKey: "forbidden" };
-  }
-  if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, errorKey: "invalid" };
-  const organizationId = session.organization.id;
-  const db = getSupabaseServiceClient();
-  try {
-    const conversation = await loadConversationRow(db, organizationId, conversationId);
-    if (!conversation) return { ok: false, errorKey: "not_found" };
-    const building = await loadBuildingGuestInfo(db, organizationId, conversation.property_name);
-    const dict = getDictionary(session.user.preferredLanguage);
-    const [buildingNames, roomCodes] = await Promise.all([
-      getSessionBuildingNames(session, session.user.preferredLanguage),
-      building && !session.supportMode
-        ? conversationRoomCodes(db, organizationId, session.user.id, conversation, building.canonicalName)
-        : Promise.resolve([]),
-    ]);
-    return {
-      ok: true,
-      codes: conversationAccessCodes(building, roomCodes, {
-        shared: (access) => accessLabel(access, dict.mobile),
-        room: (roomLabel) => dict.guestMessages.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, buildingNames)),
-      }),
-    };
-  } catch (error) {
-    // 읽기 오류 글에는 번호가 없다(건물 정보 읽기는 오류 코드만 싣는다) — 그래도 이름 · 글만 남긴다.
-    console.error("[guest-messages] access codes failed", error instanceof Error ? error.message : "unknown");
-    return { ok: false, errorKey: "failed" };
-  }
+  return getConversationAccessCodesCore(await viewer(), conversationId);
 }

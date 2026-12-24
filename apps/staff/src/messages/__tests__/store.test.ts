@@ -5,7 +5,7 @@ import type { ApiRequest, ApiResult } from '../../core/api';
 import { deferred, tick } from '../../core/__tests__/helpers';
 import { GUEST_MESSAGES_LIMITS, type AppGuestLive } from '../../core/contract';
 import type { LiveHandlers } from '../realtime';
-import { createMessagesStore } from '../store';
+import { createMessagesStore, type MessagesStoreDeps } from '../store';
 import { ID, ORG, messageOf, reservationOf, rowOf, threadOf } from './fixtures';
 
 const LIVE: AppGuestLive = { topic: `guest-messages:${ORG}`, event: 'changed', organizationId: ORG };
@@ -19,11 +19,9 @@ function conversationOf(n: number, patch: Record<string, unknown> = {}, mediaExp
 }
 const ok = (data: unknown): ApiResult<unknown> => ({ kind: 'ok', data });
 const fail = (errorKey: string): ApiResult<unknown> => ({ kind: 'error', errorKey, retryAfterSeconds: null }) as ApiResult<unknown>;
-const signal = (table: string, patch: Record<string, unknown> = {}) => ({
-  payload: { table, eventType: 'INSERT', id: ID(900), organization_id: ORG, ...patch },
-});
+const signal = (table: string, patch: Record<string, unknown> = {}) => ({ payload: { table, eventType: 'INSERT', id: ID(900), organization_id: ORG, ...patch } });
 
-function harness() {
+function harness(extra: Partial<MessagesStoreDeps> = {}) {
   const calls: (ApiRequest & { answer: (result: ApiResult<unknown>) => void })[] = [];
   const events: string[] = [];
   let clock = NOW;
@@ -31,7 +29,7 @@ function harness() {
   const timers = new Map<number, { fn: () => void; at: number }>();
   let handlers: LiveHandlers | null = null;
   const store = createMessagesStore({
-    call: <T,>(request: ApiRequest) => {
+    call: <T>(request: ApiRequest) => {
       const waiting = deferred<ApiResult<unknown>>();
       calls.push({ ...request, answer: waiting.resolve });
       return waiting.promise as Promise<ApiResult<T>>;
@@ -58,6 +56,7 @@ function harness() {
     },
     onSessionDoubt: () => events.push('doubt'),
     forgetMedia: () => events.push('media.forget'),
+    ...extra,
   });
   store.subscribe(() => {
     const state = store.getState();
@@ -104,9 +103,15 @@ test('들어오면 지금 필터로 목록을 읽고, 응답의 live 로만 실�
   await h.answer(0, ok(listOf([rowOf(1)], { navAwaitingCount: 4 })));
   const state = h.store.getState();
   assert.equal(state.listPhase, 'ready');
-  assert.deepEqual(state.list?.rows.map((row) => row.id), [ID(1)]);
+  assert.deepEqual(
+    state.list?.rows.map((row) => row.id),
+    [ID(1)],
+  );
   assert.equal(state.navAwaitingCount, 4);
-  assert.deepEqual(h.events.filter((event) => event.startsWith('live.start')), [`live.start:${LIVE.topic}`]);
+  assert.deepEqual(
+    h.events.filter((event) => event.startsWith('live.start')),
+    [`live.start:${LIVE.topic}`],
+  );
 });
 
 test('필터를 바꾼 뒤 늦게 온 옛 필터 응답은 버린다', async () => {
@@ -117,7 +122,10 @@ test('필터를 바꾼 뒤 늦게 온 옛 필터 응답은 버린다', async () 
   assert.match(h.calls[1].path, /status=done/);
   await h.answer(1, ok(listOf([rowOf(5, { state: 'done', status: 'done' })])));
   await h.answer(0, ok(listOf([rowOf(1)])));
-  assert.deepEqual(h.store.getState().list?.rows.map((row) => row.id), [ID(5)]);
+  assert.deepEqual(
+    h.store.getState().list?.rows.map((row) => row.id),
+    [ID(5)],
+  );
 });
 
 test('당겨서 다시 읽기: 먼저 보낸 읽기가 늦게 와도 나중 읽기를 덮지 않는다', async () => {
@@ -149,7 +157,10 @@ test('검색: 300ms 모아 POST 몸통으로 보내고 검색어를 주소에 �
   await h.answer(1, ok({ ok: true, query: 'kim', results: [hit(8), hit(9)], truncated: false, bodyRecentOnly: false }));
   const { search } = h.store.getState();
   assert.equal(search.phase, 'ready');
-  assert.deepEqual(search.results.map((result) => result.row.id), [ID(7)]);
+  assert.deepEqual(
+    search.results.map((result) => result.row.id),
+    [ID(7)],
+  );
 });
 
 test('검색어가 2자보다 짧으면 부르지 않고 검색을 끈다', async () => {
@@ -201,9 +212,24 @@ test('신호 묶기: 잇달아 온 대화 신호는 줄 읽기 한 번으로, �
   assert.equal(h.calls.length, 2);
   assert.equal(h.calls[1].path, 'guest-messages/rows');
   assert.deepEqual(h.calls[1].body, { ids: [ID(1), ID(2)], status: 'all', building: null, channel: 'all', doneCursor: null, doneHasMore: false });
-  await h.answer(1, ok({ ok: true, updates: [{ row: rowOf(1, { guestName: 'Renamed' }), matches: true }, { row: rowOf(2), matches: false }], missing: [], awaitingCount: 1, navAwaitingCount: 9 }));
+  await h.answer(
+    1,
+    ok({
+      ok: true,
+      updates: [
+        { row: rowOf(1, { guestName: 'Renamed' }), matches: true },
+        { row: rowOf(2), matches: false },
+      ],
+      missing: [],
+      awaitingCount: 1,
+      navAwaitingCount: 9,
+    }),
+  );
   const state = h.store.getState();
-  assert.deepEqual(state.list?.rows.map((row) => row.guestName), ['Renamed']);
+  assert.deepEqual(
+    state.list?.rows.map((row) => row.guestName),
+    ['Renamed'],
+  );
   assert.equal(state.list?.awaitingCount, 1);
   assert.equal(state.navAwaitingCount, 9);
 });
@@ -240,7 +266,13 @@ test('다시 붙으면(놓친 신호) 목록과 열린 대화를 다시 읽는�
   await h.answer(1, ok(conversationOf(1)));
   h.catchUp();
   await tick();
-  assert.deepEqual(h.calls.slice(2).map((call) => call.path.split('?')[0]).sort(), ['guest-messages/conversations', `guest-messages/conversations/${ID(1)}`]);
+  assert.deepEqual(
+    h.calls
+      .slice(2)
+      .map((call) => call.path.split('?')[0])
+      .sort(),
+    ['guest-messages/conversations', `guest-messages/conversations/${ID(1)}`],
+  );
   await h.answer(2, ok(listOf()));
   await h.answer(3, ok(conversationOf(1)));
   h.store.resumed();
@@ -298,7 +330,10 @@ test('401 이면 구독을 끊고 비운 뒤 세션 확인을 맡긴다(앱 틀�
   h.events.length = 0;
   void h.store.reload();
   await h.answer(1, fail('unauthorized'));
-  assert.deepEqual(h.events.filter((event) => event !== 'empty'), ['live.stop', 'media.forget', 'doubt']);
+  assert.deepEqual(
+    h.events.filter((event) => event !== 'empty'),
+    ['live.stop', 'media.forget', 'doubt'],
+  );
   assert.equal(h.store.getState().list, null);
   assert.equal(h.store.getState().organizationId, null);
 });
@@ -356,7 +391,10 @@ test('대화 열기: 없는 대화는 「찾을 수 없음」, 다른 대화로 
   assert.equal(h.calls[1].signal?.aborted, true);
   await h.answer(2, fail('not_found'));
   await h.answer(1, ok(conversationOf(1)));
-  assert.deepEqual({ id: h.store.getState().thread.id, phase: h.store.getState().thread.phase, data: h.store.getState().thread.data }, { id: ID(2), phase: 'missing', data: null });
+  assert.deepEqual(
+    { id: h.store.getState().thread.id, phase: h.store.getState().thread.phase, data: h.store.getState().thread.data },
+    { id: ID(2), phase: 'missing', data: null },
+  );
   h.store.closeThread();
   assert.equal(h.store.getState().thread.id, null);
 });
@@ -478,7 +516,13 @@ test('연결이 끊겨 못 읽었으면 신호 · 다시 붙기를 기다리지 
 
   // 2초 뒤 목록과 열린 대화를 다시 읽는다. 또 실패하면 4초 뒤.
   await h.advance(2_000);
-  assert.deepEqual(h.calls.slice(failed).map((call) => call.method).sort(), ['GET', 'GET']);
+  assert.deepEqual(
+    h.calls
+      .slice(failed)
+      .map((call) => call.method)
+      .sort(),
+    ['GET', 'GET'],
+  );
   const second = h.calls.length;
   for (let i = failed; i < second; i += 1) await h.answer(i, { kind: 'network' });
   await h.advance(2_000);
@@ -511,4 +555,158 @@ test('스스로 다시 읽기는 앱이 뒤에 있는 동안 · 나간 뒤에는
   h.store.leave();
   await h.advance(60_000);
   assert.equal(h.calls.length, 3);
+});
+
+test('화면이 안 보이는 사이 끊겨서 못 읽은 것은 스스로 되풀이하지 않고, 다시 보일 때 한 번 읽는다', async () => {
+  const h = await entered();
+  h.store.shown(false);
+  void h.store.reload();
+  await h.answer(1, { kind: 'network' });
+  await h.advance(60_000);
+  await h.advance(60_000);
+  assert.equal(h.calls.length, 2, '안 보이는 동안에는 타이머로 다시 읽지 않는다');
+  h.store.shown(true);
+  assert.equal(h.calls.length, 3, '다시 보이면 바로 읽는다');
+});
+
+// ── 쓰기(R2-4) ─────────────────────────────────────────────────────────────────────────────────
+
+const REPLY = (text: string) => ({ text, body: text, original: null, bodyLang: null, photos: [] });
+
+test('보내는 중 회사 바꾸기 · 로그아웃 — 요청을 끊고 결과를 말하지 않으며 쓰던 글을 버린다', async () => {
+  const h = await entered();
+  h.store.openThread(ID(1));
+  await h.answer(1, ok(conversationOf(1)));
+  h.store.writer.setDraft(ID(1), 'hello');
+  const sending = h.store.writer.send(ID(1), REPLY('hello'));
+  assert.equal(h.last().method, 'POST');
+  assert.equal(h.last().path, `guest-messages/conversations/${ID(1)}/replies`);
+  assert.equal(h.last().signal?.aborted, false);
+  h.store.leave();
+  assert.equal(h.last().signal?.aborted, true);
+  // 늦게 온 성공 응답도 새 화면을 건드리지 않는다.
+  await h.answer(h.calls.length - 1, ok({ ok: true, outboxId: ID(900), duplicate: false, sendEnabled: true, closedHandoffId: null }));
+  assert.deepEqual(await sending, { kind: 'dropped' });
+  assert.equal(h.store.writer.draft(ID(1)), '');
+  const n = h.calls.length;
+  await tick();
+  assert.equal(h.calls.length, n, '떠난 뒤 대화를 다시 읽지 않는다');
+});
+
+test('회사에 들어오기 전에는 쓰지 않는다', async () => {
+  const h = harness();
+  assert.deepEqual(await h.store.writer.send(ID(1), REPLY('hello')), { kind: 'dropped' });
+  assert.equal(h.calls.length, 0);
+});
+
+test('보낸 뒤 · 결과를 모를 때 열린 대화를 다시 읽는다', async () => {
+  const h = await entered();
+  h.store.openThread(ID(1));
+  await h.answer(1, ok(conversationOf(1)));
+  const sending = h.store.writer.send(ID(1), REPLY('hello'));
+  await h.answer(2, { kind: 'network' });
+  assert.equal(h.last().method, 'GET');
+  assert.equal(h.last().path, `guest-messages/conversations/${ID(1)}`);
+  await h.answer(3, ok(conversationOf(1)));
+  assert.deepEqual(await sending, { kind: 'unknown' });
+});
+
+test('다른 대화를 보고 있을 때 끝난 보내기는 지금 열린 대화를 다시 읽지 않는다', async () => {
+  const h = await entered();
+  h.store.openThread(ID(1));
+  await h.answer(1, ok(conversationOf(1)));
+  const sending = h.store.writer.send(ID(1), REPLY('hello'));
+  const post = h.calls.length - 1;
+  h.store.openThread(ID(2));
+  const n = h.calls.length;
+  await h.answer(post, { kind: 'network' });
+  assert.deepEqual(await sending, { kind: 'unknown' });
+  assert.equal(h.calls.length, n, '열려 있지 않은 대화는 다시 읽지 않는다 — 돌아올 때 읽는다');
+  // 결과를 모르는 대화는 글과 안내를 지킨다. 돌아오면 그 대화를 다시 읽는다.
+  assert.equal(h.store.writer.desk(ID(1)).unknown, true);
+  h.store.openThread(ID(1));
+  assert.equal(h.last().path, `guest-messages/conversations/${ID(1)}`);
+});
+
+test('보낸 사진은 대화 id 와 함께 알린다 — 그 대화를 떠나 있어도', async () => {
+  const sent: [string, readonly string[]][] = [];
+  const h = harness({ onPhotosSent: (id, ids) => sent.push([id, ids]) });
+  h.store.enter(ORG);
+  await h.answer(0, ok(listOf([rowOf(1), rowOf(2)])));
+  h.store.openThread(ID(1));
+  await h.answer(1, ok(conversationOf(1)));
+  const photo = { id: 'p1', path: `${ORG}/${ID(1)}/a.jpg` };
+  const sending = h.store.writer.send(ID(1), { ...REPLY(''), photos: [photo] });
+  const post = h.calls.length - 1;
+  h.store.openThread(ID(2));
+  await h.answer(post, ok({ ok: true, outboxId: ID(900), duplicate: false, sendEnabled: false, closedHandoffId: null }));
+  assert.equal((await sending).kind, 'ok');
+  assert.deepEqual(sent, [[ID(1), ['p1']]]);
+});
+
+test('쓰기의 401 은 메모리를 비우고 앱 틀에 맡긴다 · 403 은 권한만 다시 확인하고 읽던 화면은 둔다', async () => {
+  const h = await entered();
+  const denied = h.store.writer.note(ID(1), 'memo');
+  await h.answer(1, fail('forbidden'));
+  assert.deepEqual(await denied, { kind: 'failed', code: 'forbidden', retryAfterSeconds: null });
+  assert.deepEqual(
+    h.events.filter((event) => event === 'doubt'),
+    ['doubt'],
+  );
+  assert.equal(h.store.getState().listPhase, 'ready');
+  h.store.writer.setDraft(ID(1), 'hello');
+  const expired = h.store.writer.send(ID(1), REPLY('hello'));
+  await h.answer(2, fail('unauthorized'));
+  assert.deepEqual(await expired, { kind: 'dropped' });
+  assert.equal(h.store.getState().list, null);
+  assert.equal(h.store.writer.draft(ID(1)), '');
+});
+
+test('정지 · 잠금(403 disabled)은 쓰기에서도 메모리를 비운다', async () => {
+  const h = await entered();
+  const sending = h.store.writer.send(ID(1), REPLY('hello'));
+  await h.answer(1, fail('disabled'));
+  assert.deepEqual(await sending, { kind: 'dropped' });
+  assert.equal(h.store.getState().listPhase, 'denied');
+});
+
+// ── 화면이 안 보일 때(R2-3 남은 것 ②) ──────────────────────────────────────────────────────────
+
+test('화면이 안 보이면 끊김 다시 읽기를 멈추고, 다시 보이면 바로 한 번 읽는다', async () => {
+  const h = await entered();
+  void h.store.reload();
+  await h.answer(1, { kind: 'network' });
+  h.store.shown(false);
+  await h.advance(60_000);
+  assert.equal(h.calls.length, 2, '안 보이는 동안은 읽지 않는다');
+  h.store.shown(true);
+  assert.equal(h.calls.length, 3, '보이면 바로 한 번');
+  await h.answer(2, ok(listOf([rowOf(1)])));
+  h.store.shown(false);
+  h.store.shown(true);
+  assert.equal(h.calls.length, 3, '못 읽은 것이 없으면 다시 읽지 않는다');
+});
+
+test('안 보이는 동안 실패한 읽기도 스스로 되풀이하지 않는다', async () => {
+  const h = await entered();
+  h.store.shown(false);
+  h.emit(signal('guest_messages', { conversation_id: ID(1) }));
+  await h.advance(250);
+  await h.answer(h.calls.length - 1, { kind: 'network' });
+  const n = h.calls.length;
+  await h.advance(60_000);
+  assert.equal(h.calls.length, n);
+});
+
+test('「사진 없음」 거절은 대화 id 와 함께 알린다', async () => {
+  const missing: [string, readonly string[]][] = [];
+  const h = harness({ onPhotosMissing: (id, ids) => missing.push([id, ids]) });
+  h.store.enter(ORG);
+  await h.answer(0, ok(listOf([rowOf(1)])));
+  h.store.openThread(ID(1));
+  await h.answer(1, ok(conversationOf(1)));
+  const sending = h.store.writer.send(ID(1), { ...REPLY(''), photos: [{ id: 'p1', path: `${ORG}/${ID(1)}/a.jpg` }] });
+  await h.answer(h.calls.length - 1, { kind: 'error', errorKey: 'invalid_request', retryAfterSeconds: null, reason: 'photo_missing' });
+  assert.equal((await sending).kind, 'failed');
+  assert.deepEqual(missing, [[ID(1), ['p1']]]);
 });

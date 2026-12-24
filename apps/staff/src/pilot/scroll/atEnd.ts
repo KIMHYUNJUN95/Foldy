@@ -28,3 +28,11 @@ export function latestOffset(insetTop: number): number {
 export function jumpTimingAfterSend(extraPadding: number): 'now' | 'afterInsetChange' {
   return extraPadding > 0.5 ? 'afterInsetChange' : 'now';
 }
+
+/**
+ * 판정에 쓸 inset. iOS 는 contentInset 이라 맨 끝의 스크롤 위치가 -inset 이지만, Android 에는 contentInset 이 없어
+ * 라이브러리가 안쪽 여백으로 대신한다 — 자판이 열려도 맨 끝은 0 이다(에뮬레이터에서 잰 값: inset 312, 스크롤 0).
+ */
+export function offsetInset(insetTop: number, platform: string): number {
+  return platform === 'ios' ? insetTop : 0;
+}

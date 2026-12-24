@@ -10,61 +10,19 @@
  *   확인 + 기록은 DB 함수 `guest_message_claim_manual_check` 한 번(줄 잠금) — 동시에 눌러도 조회는 한 번.
  */
 
-import { revalidatePath } from "next/cache";
-import { type ReconcileSkip, type ReconcileStop } from "@/lib/guest-messages/reconcile";
-import { reconcileGuestMessagesByTarget } from "@/lib/guest-messages/reconcile-targets";
-import { RECONCILE_NOW_INTERVAL_MS } from "@/lib/guest-messages/settings-model";
-import { userCreditActor, withBeds24CreditScope } from "@/lib/beds24/credit-ledger";
-import type { Beds24CreditActor } from "@/lib/beds24/credit-usage-types";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
+// 몸통은 `src/lib/guest-messages/manual-check-core.ts`(직원 앱 API 와 한 벌 — R2-4). 여기는 쿠키 세션을 얻어 넘기는 껍데기다.
+import {
+  checkGuestMessagesNowCore,
+  type CheckNowErrorKey as CoreCheckNowErrorKey,
+  type CheckNowResult as CoreCheckNowResult,
+} from "@/lib/guest-messages/manual-check-core";
+import { getCurrentAppSession } from "@/lib/session";
 
-export type CheckNowErrorKey = "forbidden" | "too_soon" | "failed";
+const viewer = () => getCurrentAppSession().catch(() => null);
 
-export type CheckNowResult =
-  | { ok: true; pages: number; fetched: number; added: number; skipped: ReconcileSkip | null; stoppedEarly: ReconcileStop | null }
-  | { ok: false; errorKey: CheckNowErrorKey };
-
-async function manageGate(): Promise<
-  { ok: true; organizationId: string; actor: Beds24CreditActor } | { ok: false; errorKey: "forbidden" }
-> {
-  const session = await getCurrentAppSession().catch(() => null);
-  if (!session || !hasOrganizationContext(session)) return { ok: false, errorKey: "forbidden" };
-  if (!session.capabilities.includes("guest_messages.manage")) return { ok: false, errorKey: "forbidden" };
-  return { ok: true, organizationId: session.organization.id, actor: userCreditActor(session.user) };
-}
+export type CheckNowErrorKey = CoreCheckNowErrorKey;
+export type CheckNowResult = CoreCheckNowResult;
 
 export async function checkGuestMessagesNow(): Promise<CheckNowResult> {
-  const access = await manageGate();
-  if (!access.ok) return access;
-  const db = getSupabaseServiceClient();
-  const now = new Date();
-  try {
-    // 확인 + 기록을 DB 함수 한 번에(줄 잠금) — 두 사람이 동시에 눌러도 한 번만 조회한다.
-    const claimed = await db.rpc("guest_message_claim_manual_check", {
-      p_organization_id: access.organizationId,
-      p_now: now.toISOString(),
-      p_interval_seconds: Math.round(RECONCILE_NOW_INTERVAL_MS / 1000),
-    });
-    if (claimed.error) throw new Error(claimed.error.message);
-    if (claimed.data !== true) return { ok: false, errorKey: "too_soon" };
-
-    const { result } = await withBeds24CreditScope({ actor: access.actor, organizationId: access.organizationId }, () =>
-      reconcileGuestMessagesByTarget([access.organizationId], { supabase: db, trigger: "manual" }),
-    );
-    const counts = result.organizations[access.organizationId] ?? { inserted: 0, merged: 0 };
-    revalidatePath("/admin/messages");
-    revalidatePath("/mobile/messages");
-    return {
-      ok: true,
-      pages: result.pages,
-      fetched: result.fetched,
-      added: counts.inserted,
-      skipped: result.skipped,
-      stoppedEarly: result.stoppedEarly,
-    };
-  } catch (error) {
-    console.error("[guest-messages] check now failed", error instanceof Error ? error.message : "unknown");
-    return { ok: false, errorKey: "failed" };
-  }
+  return checkGuestMessagesNowCore(await viewer());
 }

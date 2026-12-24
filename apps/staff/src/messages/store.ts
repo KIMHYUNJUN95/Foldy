@@ -16,6 +16,7 @@ import {
   guestConversationMorePath,
   guestConversationPath,
   guestLiveEffect,
+  newGuestIdempotencyKey,
   parseGuestLiveSignal,
   type AppGuestConversationListSuccess,
   type AppGuestConversationMoreSuccess,
@@ -33,6 +34,7 @@ import { createLiveBatcher } from './live';
 import { DEFAULT_FILTER, filterKeyOf, normalizeSearchQuery, statusIncludesDone, type InboxFilter } from './model';
 import type { LiveManager } from './realtime';
 import { MEDIA_EXPIRY_MARGIN_MS, createKeyedSingleFlight, mediaExpired, mergeThread } from './thread';
+import { createWriter } from './write';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 export const SEARCH_LIVE_GAP_MS = 5_000;
@@ -106,6 +108,12 @@ export type MessagesStoreDeps = {
   onSessionDoubt: () => void;
   /** 메모리를 비울 때마다 — 화면 쪽이 받아 둔 손님 사진(메모리 캐시)도 버린다. */
   forgetMedia?: () => void;
+  /** 답장의 중복 방지 키 — 없으면 계약의 `newGuestIdempotencyKey`. */
+  newKey?: () => string;
+  /** 답장에 실려 간 사진 — 그 대화를 떠나 있어도 알린다(사진 쪽이 임시 파일을 치운다). */
+  onPhotosSent?: (conversationId: string, photoIds: readonly string[]) => void;
+  /** 서버가 사진이 없다고 답장을 거절했다 — 사진 쪽이 그 장들을 다시 올릴 수 있게 돌린다. */
+  onPhotosMissing?: (conversationId: string, photoIds: readonly string[]) => void;
 };
 
 const API_PREFIX = '/api/app/v1/';
@@ -140,6 +148,8 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
   let healTimer: unknown = null;
   let healAttempt = 0;
   let background = false;
+  /** 손님 메시지 화면이 안 보인다(다른 탭 · 다른 화면) — 끊김 다시 읽기를 멈춘다. 실시간 신호는 그대로 받는다. */
+  let hidden = false;
   let liveTopic: string | null = null;
   /** 401 을 받은 뒤 아직 성공한 응답이 없다 — 한 번은 다시 들어가 보고, 또 401 이면 오류 화면에 선다(되풀이 없음). */
   let doubted = false;
@@ -169,13 +179,13 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
       healAttempt = 0;
       return;
     }
-    if (healTimer !== null || background || !state.organizationId) return;
+    if (healTimer !== null || background || hidden || !state.organizationId) return;
     const mine = gen;
     const ms = Math.min(HEAL_MAX_MS, HEAL_BASE_MS * 2 ** healAttempt);
     healAttempt += 1;
     healTimer = deps.setTimer(() => {
       healTimer = null;
-      if (mine !== gen || background) return;
+      if (mine !== gen || background || hidden) return;
       if (listOffline()) void loadList(false);
       if (threadOffline()) void refreshThread();
     }, ms);
@@ -240,6 +250,7 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
     mediaRetrying = false;
     searchLiveAt = 0;
     deps.forgetMedia?.();
+    writer.drop();
     state = next;
     for (const listener of [...listeners]) listener();
   }
@@ -268,6 +279,35 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
     }
     return false;
   }
+
+  /**
+   * 쓰기 — 같은 세대 규칙을 탄다: `drop` 이 세대를 올리고 진행 중인 쓰기를 끊으며 쓰던 글 · 키를 버린다.
+   * 쓰기의 403 `forbidden` 은 「답장 권한이 없다」일 수 있어 읽던 화면은 두고 권한만 다시 확인한다.
+   */
+  const writer = createWriter({
+    call: (request, signal) => {
+      const controller = control();
+      if (signal.aborted) controller.abort();
+      else signal.addEventListener('abort', () => controller.abort());
+      return call(request, controller);
+    },
+    epoch: () => gen,
+    ready: () => state.organizationId !== null,
+    newKey: deps.newKey ?? newGuestIdempotencyKey,
+    sessionFailure: (result) => {
+      if (result.kind !== 'error') return false;
+      if (result.errorKey === 'forbidden') {
+        deps.onSessionDoubt();
+        return false;
+      }
+      const failure = failureOf(result);
+      return failure === 'unauthorized' || failure === 'denied' ? sessionFailure(failure) : false;
+    },
+    reread: (conversationId) => (state.thread.id === conversationId ? refreshThread() : Promise.resolve()),
+    thread: () => state.thread.data,
+    photosSent: (conversationId, photoIds) => deps.onPhotosSent?.(conversationId, photoIds),
+    photosMissing: (conversationId, photoIds) => deps.onPhotosMissing?.(conversationId, photoIds),
+  });
 
   function nav(count: number | undefined): Partial<MessagesState> {
     return typeof count === 'number' ? { navAwaitingCount: count } : {};
@@ -316,15 +356,9 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
     latestList = mySeq;
     listControl?.abort();
     const controller = (listControl = control());
-    set({
-      listPhase: inbox.list ? state.listPhase : 'loading',
-      refreshing: byUser && !!inbox.list ? true : state.refreshing,
-    });
+    set({ listPhase: inbox.list ? state.listPhase : 'loading', refreshing: byUser && !!inbox.list ? true : state.refreshing });
     const result = await call<AppGuestConversationListSuccess>(
-      {
-        method: 'GET',
-        path: rel(guestConversationListPath({ ...filter, doneUntil: inbox.list && inbox.paged ? inbox.list.doneCursor : null })),
-      },
+      { method: 'GET', path: rel(guestConversationListPath({ ...filter, doneUntil: inbox.list && inbox.paged ? inbox.list.doneCursor : null })) },
       controller,
     );
     if (mine !== gen || key !== filterKeyOf(state.filter)) return;
@@ -383,10 +417,7 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
     const from = list.doneCursor;
     const sinceReplace = inbox.replaceSeq;
     set({ more: 'loading' });
-    const result = await call<AppGuestConversationMoreSuccess>(
-      { method: 'GET', path: rel(guestConversationMorePath({ ...filter, cursor: from })) },
-      control(),
-    );
+    const result = await call<AppGuestConversationMoreSuccess>({ method: 'GET', path: rel(guestConversationMorePath({ ...filter, cursor: from })) }, control());
     if (mine !== gen || key !== filterKeyOf(state.filter) || result.kind === 'aborted') return;
     if (result.kind === 'ok') {
       dispatch({ type: 'appendDone', seq: mySeq, sinceReplace, from, page: result.data }, { more: 'idle' });
@@ -623,6 +654,23 @@ export function createMessagesStore(deps: MessagesStoreDeps) {
       healTimer = null;
       deps.live.paused();
     },
+
+    /** 손님 메시지 화면이 보이는가 — 안 보이면 끊김 다시 읽기를 멈추고, 다시 보이면 못 읽은 것을 바로 한 번 읽는다. */
+    shown(visible: boolean) {
+      if (hidden === !visible) return;
+      hidden = !visible;
+      if (hidden) {
+        if (healTimer !== null) deps.clearTimer(healTimer);
+        healTimer = null;
+        return;
+      }
+      if (background || !state.organizationId) return;
+      healAttempt = 0;
+      if (listOffline()) void loadList(false);
+      if (threadOffline()) void refreshThread();
+    },
+
+    writer,
 
     /** 접근 토큰이 바뀌었다 — 실시간에 새 토큰을 넣는다. */
     tokenChanged: () => deps.live.tokenChanged(),

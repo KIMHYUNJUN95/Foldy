@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { navMarkerScript, navModeOf, sheetCentredAt } from '../layout.ts';
+import { navMarkerScript, navModeOf, sheetCentredAt, sheetMaxHeight } from '../layout.ts';
 
 test('폭 600 미만은 하단 탭', () => {
   assert.equal(navModeOf(390, 844), 'tabs');
@@ -62,4 +62,18 @@ test('표시 스크립트 — 달기 · 떼기, 문서가 아직 없으면 기�
   assert.deepEqual(calls, []);
   late.arrive();
   assert.deepEqual(calls, ['set data-staff-app-nav=rail', 'disconnect']);
+});
+
+test('시트 높이 한도 — 보통은 화면의 86%, 자판이 열리면 자판 위에 남는 자리 안으로', () => {
+  // 태블릿 가로(800 높이) 가운데 카드: 자판이 없으면 86%.
+  assert.equal(sheetMaxHeight({ height: 800, keyboard: 0, top: 24, centred: true }), 688);
+  // 자판 370 — 카드는 자판 위(위아래 24)에 다 들어와야 한다.
+  assert.equal(sheetMaxHeight({ height: 800, keyboard: 370, top: 24, centred: true }), 800 - 370 - 24 - 24);
+  // 아래 시트: 높이에 자판만큼의 아래 여백이 들어 있다 — 위는 상태 줄 아래 8 까지만.
+  assert.equal(sheetMaxHeight({ height: 844, keyboard: 0, top: 47, centred: false }), Math.round(844 * 0.86));
+  assert.equal(sheetMaxHeight({ height: 390, keyboard: 250, top: 0, centred: false }), Math.round(390 * 0.86));
+  assert.equal(sheetMaxHeight({ height: 700, keyboard: 300, top: 120, centred: false }), 700 - 120 - 8);
+  assert.equal(sheetMaxHeight({ height: 800, keyboard: 370, top: 0, centred: true }), 800 - 370 - 48);
+  // 자리가 거의 없어도 0 아래로 내려가지 않는다.
+  assert.equal(sheetMaxHeight({ height: 400, keyboard: 380, top: 24, centred: true }), 120);
 });

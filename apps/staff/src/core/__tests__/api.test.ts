@@ -152,3 +152,22 @@ test('정해 준 토큰으로 부르면 그 토큰만 쓰고 갱신하지 않는
   assert.equal(h.seen[0].headers.authorization, 'Bearer old-jwt');
   assert.deepEqual(h.refreshed, []);
 });
+
+test('PUT 요청도 몸통과 함께 보낸다', async () => {
+  const h = harness([{ status: 200, body: { ok: true } }]);
+  assert.equal((await h.call({ method: 'PUT', path: 'guest-messages/conversations/x/state', body: { action: 'done' } })).kind, 'ok');
+  assert.equal(h.seen[0].method, 'PUT');
+  assert.equal(h.seen[0].body, '{"action":"done"}');
+});
+
+test('오류의 까닭(reason)을 그대로 넘긴다 — 글이 아니면 없는 것으로', async () => {
+  const h = harness([
+    { status: 409, body: { ok: false, errorKey: 'conflict', reason: 'stale' } },
+    { status: 409, body: { ok: false, errorKey: 'conflict', reason: 7 } },
+    { status: 409, body: { ok: false, errorKey: 'conflict' } },
+  ]);
+  const request = { method: 'POST', path: 'guest-messages/conversations/x/replies', body: {} } as const;
+  assert.deepEqual(await h.call(request), { kind: 'error', errorKey: 'conflict', retryAfterSeconds: null, reason: 'stale' });
+  assert.deepEqual(await h.call(request), { kind: 'error', errorKey: 'conflict', retryAfterSeconds: null });
+  assert.deepEqual(await h.call(request), { kind: 'error', errorKey: 'conflict', retryAfterSeconds: null });
+});

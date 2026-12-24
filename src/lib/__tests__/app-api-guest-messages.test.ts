@@ -749,9 +749,11 @@ describe("서버 기록 — 메시지 본문 · 고객 정보는 남기지 않�
     expect(errorSpy).toHaveBeenCalled();
   });
 
-  it("다른 갈래의 실패 기록은 그대로 — 원인 문장을 남긴다", async () => {
+  it("다른 갈래의 실패 기록도 같은 함수 — 자리 이름과 오류 이름 · 코드만, 원인 문장은 없다", async () => {
     state.service = { from: () => { throw new Error("db down"); }, rpc: () => { throw new Error("db down"); } };
     await api.list(as("admin"));
-    expect(logged()).toContain("db down");
+    expect(logged()).toContain("[guest-messages]");
+    expect(logged()).toContain("Error -");
+    expect(logged()).not.toContain("db down");
   });
 });

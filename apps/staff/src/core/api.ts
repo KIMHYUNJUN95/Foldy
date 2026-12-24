@@ -5,7 +5,8 @@ import type { RefreshOutcome } from './refresh';
 
 export type ApiResult<T> =
   | { kind: 'ok'; data: T }
-  | { kind: 'error'; errorKey: AppApiErrorKey; retryAfterSeconds: number | null }
+  /** `reason` — 쓰기 주소가 같은 오류 키 안에서 까닭을 가를 때만 온다(계약 `guest-write`). */
+  | { kind: 'error'; errorKey: AppApiErrorKey; retryAfterSeconds: number | null; reason?: string }
   /** 서비스 점검(미들웨어의 503 — 계약 오류 키가 없다). */
   | { kind: 'maintenance' }
   /** 연결 실패 · 시간 초과 · 읽지 못한 응답 — 로그아웃하지 않는다. */
@@ -31,7 +32,7 @@ export type ApiDeps = {
 export const API_TIMEOUT_MS = 20_000;
 
 export type ApiRequest = {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   path: string;
   body?: unknown;
   signal?: AbortSignal;
@@ -92,6 +93,7 @@ export function createApi(deps: ApiDeps) {
         kind: 'error',
         errorKey: record.errorKey,
         retryAfterSeconds: seconds(record.retryAfterSeconds) ?? seconds(response.headers.get('retry-after')),
+        ...(typeof record.reason === 'string' ? { reason: record.reason } : {}),
       };
     }
     if (response.status === 503) return { kind: 'maintenance' };

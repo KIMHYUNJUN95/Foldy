@@ -23,11 +23,18 @@ import {
 } from "@/lib/maintenance-constants";
 import { scheduleMaintenanceUrgentNotification } from "@/lib/notifications/maintenance-urgent";
 import { isOwnResentRequest } from "@/lib/request-resend";
-import { getActiveRoomCatalogServer } from "@/lib/rooms";
+import { getActiveRoomCatalog, getActiveRoomCatalogServer } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
 import { isOwnStoragePublicUrl } from "@/lib/storage-url-guard";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * 사용자 권한(RLS) 클라이언트를 밖에서 받을 때 — 쿠키가 없는 직원 앱 API(Bearer 토큰, R2-4)가 넘긴다.
+ * 없으면 지금처럼 쿠키 세션 클라이언트. 권한 · 검사 · RLS 는 어느 쪽이든 같다(service_role 을 넘기지 않는다).
+ */
+export type RequestCreateDeps = { supabase?: SupabaseClient<Database> };
 
 const REQUEST_IMAGE_BUCKET = "request-images";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,6 +66,7 @@ export type MaintenanceCreateResult = { ok: true; id: string } | { ok: false; er
 export async function createMaintenanceRecord(
   session: AppSession,
   input: MaintenanceCreateInput,
+  deps: RequestCreateDeps = {},
 ): Promise<MaintenanceCreateResult> {
   const fail = (error: MaintenanceCreateError): MaintenanceCreateResult => ({ ok: false, error });
   const propertyName = input.propertyName?.trim() || null;
@@ -79,7 +87,7 @@ export async function createMaintenanceRecord(
   if (!propertyName) return fail("missing_building");
 
   // 건물 · 방을 활성 방 카탈로그와 대조한다(2026-11-10). 「건물 전체」는 건물이 카탈로그에 있을 때만. 못 읽으면 저장하지 않는다.
-  const catalog = await getActiveRoomCatalogServer(session.organization.id).catch(() => null);
+  const catalog = await (deps.supabase ? getActiveRoomCatalog(session.organization.id, deps.supabase) : getActiveRoomCatalogServer(session.organization.id)).catch(() => null);
   if (!catalog || catalog.length === 0) return fail("save_failed");
   const placeKnown = input.isBuildingOnly
     ? catalog.some((item) => item.propertyName === propertyName)
@@ -90,7 +98,7 @@ export async function createMaintenanceRecord(
   const imagePrefix = `${session.organization.id}/maintenance-reports/${requestId}/`;
   if (!imageUrls.every((url) => isOwnStoragePublicUrl(url, REQUEST_IMAGE_BUCKET, imagePrefix))) return fail("save_failed");
 
-  const supabase = await getSessionSupabaseClient(session);
+  const supabase = deps.supabase ?? (await getSessionSupabaseClient(session));
 
   // 청소 세션 연결: 이 사용자 · 조직의 것이어야 한다(상태는 무관).
   let cleaningSessionId: string | null = null;

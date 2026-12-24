@@ -12,6 +12,7 @@ import {
 } from "@/lib/guest-messages/inbox-model";
 import { parseDoneCursor, type DoneCursor } from "@/lib/guest-messages/inbox-paging";
 import { normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
+import { logGuestFailure } from "@/lib/guest-messages/safe-log";
 import {
   countAwaitingOrNull,
   loadDonePage,
@@ -115,22 +116,15 @@ async function withNavCount<T extends object>(db: ServiceClient, organizationId:
   return navAwaitingCount === null ? result : { ...result, navAwaitingCount };
 }
 
-/** 기록에는 자리 이름과 오류 문장만 — 메시지 본문 · 고객 정보를 남기지 않는다. */
-function logFailure(where: string, error: unknown) {
-  console.error(`[guest-messages] ${where}`, error instanceof Error ? error.message : "unknown");
-}
-
 /**
- * 검색 갈래의 기록 — 오류 **이름 · 코드만**. DB · 연결 오류 문장에는 검색어(손님 이름 · 전화번호)가 섞여 올 수 있다.
- * 코드는 오류의 `code` 또는 우리 쪽이 붙인 「… failed: <코드>」 꼬리에서만 읽고, 짧은 영숫자가 아니면 버린다.
+ * 기록 — 자리 이름과 오류 **이름 · 코드만**(`safe-log.ts` 한 곳, 쓰기 · AI 도움과 같은 함수). DB · 연결 오류 문장에는 손님 말 ·
+ * 검색어(손님 이름 · 전화번호)가 섞여 올 수 있어 문장은 찍지 않는다.
  */
-const SAFE_CODE = /^[A-Za-z0-9_]{1,32}$/;
+function logFailure(where: string, error: unknown) {
+  logGuestFailure(`[guest-messages] ${where}`, error);
+}
 function logSearchFailure(error: unknown) {
-  const name = error instanceof Error && SAFE_CODE.test(error.name) ? error.name : "unknown";
-  const raw = (error as { code?: unknown } | null)?.code;
-  const tail = error instanceof Error ? /failed: ([A-Za-z0-9_]{1,32})$/.exec(error.message)?.[1] : undefined;
-  const code = typeof raw === "string" && SAFE_CODE.test(raw) ? raw : (tail ?? "unknown");
-  console.error("[guest-messages] search", name, code);
+  logGuestFailure("[guest-messages] search", error);
 }
 
 function parseStatusFilter(raw: unknown): InboxStatusFilter {

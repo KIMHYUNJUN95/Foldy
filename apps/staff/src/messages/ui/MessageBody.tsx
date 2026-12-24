@@ -42,6 +42,8 @@ function openLink(href: string) {
 
 type Props = {
   body: string;
+  /** 번역문 — 있으면 글 자리에 이것을 보인다(사진 칸은 그대로). */
+  textOverride?: string | null;
   images: readonly AppGuestMessageImage[];
   copy: GuestCopy;
   textStyle: StyleProp<TextStyle>;
@@ -51,8 +53,19 @@ type Props = {
   onOpenPhoto: (index: number) => void;
 };
 
-export const MessageBody = memo(function MessageBody({ body, images, copy, textStyle, mediaEpoch, onImageFailed, onOpenPhoto }: Props) {
-  const blocks = useMemo(() => blocksOf(body), [body]);
+export const MessageBody = memo(function MessageBody({ body, textOverride, images, copy, textStyle, mediaEpoch, onImageFailed, onOpenPhoto }: Props) {
+  const blocks = useMemo(() => {
+    const parsed = blocksOf(body);
+    if (!textOverride) return parsed;
+    // 번역문은 글 한 덩이 — 첫 글 자리에 두고 나머지 글은 뺀다.
+    let placed = false;
+    return parsed.flatMap((block): Block[] => {
+      if (block.kind !== 'text') return [block];
+      if (placed) return [];
+      placed = true;
+      return [{ kind: 'text', key: block.key, parts: [{ type: 'text', text: textOverride }] }];
+    });
+  }, [body, textOverride]);
   if (blocks.length === 0) return <AppText style={textStyle}>{copy.attachmentOnly}</AppText>;
   return (
     <View style={styles.body}>

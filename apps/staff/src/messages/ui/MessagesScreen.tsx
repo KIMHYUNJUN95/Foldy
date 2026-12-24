@@ -2,7 +2,7 @@
 // 시험용 스위치(`EXPO_PUBLIC_NATIVE_MESSAGES=1`)를 켠 빌드에만 들어간다 — `shell/nativeScreens.ts`.
 // 메시지 · 손님 정보는 메모리(`messages/store.ts`)에만 있다. 기기 저장소 · 로그에 남기지 않는다.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Animated, Easing, Platform, StyleSheet, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, StyleSheet, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { guestCopyFor, navTabLabel } from '../../i18n/copy';
@@ -10,7 +10,7 @@ import { useSession } from '../../session/SessionProvider';
 import type { NativeScreenProps } from '../../shell/nativeScreens';
 import { useReducedMotion } from '../../ui/Press';
 import { DRAWER_EASING, ui } from '../../ui/tokens';
-import { splitAt } from '../model';
+import { onceOpener, splitAt } from '../model';
 import { placeNamerOf, sessionBuildingNames } from '../places';
 import type { MessagesStore } from '../store';
 
@@ -48,7 +48,11 @@ function Screen({
   store,
   organizationId,
 }: NativeScreenProps & { store: MessagesStore; organizationId: string }) {
-  const { locale, t, wantMessages, openMessage, phase, switching, ending } = useSession();
+  const { locale, t, wantMessages, openMessage, phase, switching, ending, photos } = useSession();
+  const capabilities = phase.kind === 'ready' ? phase.me.capabilities : null;
+  // 답장 권한이 없으면 쓰는 것이 하나도 없다(서버도 다시 확인한다).
+  const canReply = capabilities?.includes('guest_messages.reply') ?? false;
+  const canManage = capabilities?.includes('guest_messages.manage') ?? false;
   // 건물 이름표는 지금 회사의 `/me` 것 — 회사를 바꾸면 새 표로 바뀐다. 그릴 때만 쓴다.
   const namer = useMemo(() => placeNamerOf(sessionBuildingNames({ phase })), [phase]);
   const tabRows = useMemo(() => tabs.map((tab) => ({ id: tab.id, label: navTabLabel(locale, tab.id) })), [tabs, locale]);
@@ -74,6 +78,7 @@ function Screen({
   const targetId = target?.id ?? null;
   const targetSeq = target?.seq ?? null;
   // 보이는 동안 스토어가 비워지면(회사 바꾸기가 거절됐을 때 등) 문지기가 다시 채운다 — `messages/gate.ts`.
+  const [once] = useState(onceOpener);
   const wanted = visible || targetId !== null;
   useEffect(() => {
     wantMessages(wanted);
@@ -81,9 +86,15 @@ function Screen({
   useEffect(() => () => wantMessages(false), [wantMessages]);
   useEffect(() => {
     // 문지기를 거친다 — 회사 바꾸는 중 · 끝내는 중이면 열지 않고, 끝난 뒤(같은 세션이 남았으면) 다시 해 본다.
+    // 같은 목표는 한 번만 — 닫은 대화가 회사 바꾸기 거절 · 로그아웃 실패 뒤 다시 열리지 않는다.
     if (targetId === null || switching || ending) return;
-    openMessage(targetId);
-  }, [openMessage, organizationId, targetId, targetSeq, switching, ending]);
+    once(`${targetId}:${targetSeq}`, () => openMessage(targetId));
+  }, [once, openMessage, organizationId, targetId, targetSeq, switching, ending]);
+  // 화면이 안 보이면 끊김 뒤 다시 읽기를 멈춘다(보이면 바로 한 번).
+  useEffect(() => {
+    store.shown(visible);
+  }, [store, visible]);
+  useEffect(() => () => store.shown(false), [store]);
 
   // 사진 주소는 30분쯤 뒤 끝난다 — 보고 있는 동안 1분마다 확인해, 끝났으면 대화를 다시 읽는다(스토어가 한 번만 부른다).
   useEffect(() => {
@@ -108,6 +119,8 @@ function Screen({
   }, []);
   // 뒤로 단추 · Android 뒤로 — 대화에서 목록으로(움직임이 끝난 뒤 닫는다).
   const back = useCallback(() => {
+    // 자판이 열린 채 목록으로 가면 자판이 목록 위에 남는다.
+    Keyboard.dismiss();
     if (closer.current) closer.current();
     else store.closeThread();
   }, [store]);
@@ -157,7 +170,22 @@ function Screen({
           <View style={styles.listPane}>{list}</View>
           <View style={styles.threadPane}>
             {threadId ? (
-              <ThreadPane key={threadId} store={store} thread={state.thread} copy={copy} t={t} locale={locale} now={now} onBack={null} bottomInset={bottomInset} namer={namer} />
+              <ThreadPane
+                key={threadId}
+                store={store}
+                thread={state.thread}
+                copy={copy}
+                t={t}
+                locale={locale}
+                now={now}
+                onBack={null}
+                bottomInset={bottomInset}
+                namer={namer}
+                canReply={canReply}
+                canManage={canManage}
+                photos={photos}
+                onOpenHref={onOpenHref}
+              />
             ) : (
               <View style={styles.pick}>
                 <Empty title={copy.pickConversation} />
@@ -172,7 +200,21 @@ function Screen({
           </View>
           {threadId ? (
             <Slide key={threadId} onCloser={setCloser} onClosed={store.closeThread}>
-              <ThreadPane store={store} thread={state.thread} copy={copy} t={t} locale={locale} now={now} onBack={back} bottomInset={bottomInset} namer={namer} />
+              <ThreadPane
+                store={store}
+                thread={state.thread}
+                copy={copy}
+                t={t}
+                locale={locale}
+                now={now}
+                onBack={back}
+                bottomInset={bottomInset}
+                namer={namer}
+                canReply={canReply}
+                canManage={canManage}
+                photos={photos}
+                onOpenHref={onOpenHref}
+              />
             </Slide>
           ) : null}
         </>

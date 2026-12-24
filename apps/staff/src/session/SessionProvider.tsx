@@ -1,5 +1,6 @@
 // 세션 — core/session.ts(순수 로직)에 기기 저장소 · 네트워크 · 웹 화면 지우기를 이어 붙이고 화면에 상태를 준다.
 // 판단은 여기서 하지 않는다. 토큰은 vault 밖으로 내보내지 않는다(넘기기 헤더 한 번 제외).
+import * as Crypto from 'expo-crypto';
 import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -23,9 +24,11 @@ import { createVault } from '../core/vault';
 import { safeVersion } from '../core/version';
 import { LOCALES, copyFor, resolveLocale, type Copy, type Locale } from '../i18n/copy';
 import { createMessagesGate, type MessagesGate } from '../messages/gate';
+import { createPhotos, type Photos } from '../messages/photos';
 import { createLiveManager } from '../messages/realtime';
 import { createMessagesStore, type MessagesStore } from '../messages/store';
 import { forgetPhotos } from '../native/photoCache';
+import { clearReplyPhotoTemp, discardFile, preparePhoto, uploadPhoto } from '../native/replyPhotos';
 import { createRealtimeClient } from '../native/realtimeClient';
 import { createRefreshExchange } from '../native/refreshExchange';
 import { localeStore, sessionStorage } from '../native/tokenStore';
@@ -47,6 +50,8 @@ type SessionValue = SessionState & {
   retryHandoff: () => void;
   /** 손님 메시지 화면의 메모리 상태 — 설정을 읽기 전에는 없다. 기기 저장소에 남기지 않는다. */
   messages: MessagesStore | null;
+  /** 답장에 붙이는 사진(한 번에 한 대화) — 회사 바꾸기 · 로그아웃 때 스토어와 함께 버린다. */
+  photos: Photos | null;
   /** 메시지 화면이 보인다 / 안 보인다 — 보이는 동안 스토어가 비워지면 다시 채운다(`messages/gate.ts`). */
   wantMessages: (on: boolean) => void;
   /** 알림 · 링크로 온 대화를 연다(문지기를 거친다). */
@@ -79,7 +84,7 @@ function createController(
   config: AppConfig,
   onChange: (state: SessionState) => void,
   onLanguage: (language: unknown) => void,
-): { controller: SessionController; messages: MessagesStore; gate: MessagesGate } {
+): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos } {
   const vault = createVault(sessionStorage);
   // 앱 API 는 Bearer 만 쓴다 — 웹 화면의 쿠키를 싣지도, 받은 쿠키를 남기지도 않는다.
   const api = createApi({
@@ -126,7 +131,29 @@ function createController(
     }),
     // 확인이 끝난 뒤에도 세션이 준비 상태면(연결 문제 등) 문지기가 다시 들어가게 한다.
     onSessionDoubt: () => void controller.refreshQuietly().finally(() => gate.sync()),
-    forgetMedia: forgetPhotos,
+    // 스토어가 비워질 때(회사 바꾸기 · 로그아웃 · 401 · 403) 붙이던 사진도 올림을 끊고 임시 파일을 지운다.
+    // 답장의 중복 방지 키 — 기기의 안전한 난수로 만든다(Hermes 에 `crypto` 가 없어도 같다).
+    newKey: () => Crypto.randomUUID(),
+    // 실려 간 사진은 그 대화를 떠나 있어도 치운다.
+    onPhotosSent: (conversationId, photoIds) => photos.sent(photoIds, conversationId),
+    // 서버가 사진이 없다고 거절하면 다시 올릴 수 있게 실패로 돌린다.
+    onPhotosMissing: (conversationId, photoIds) => photos.missing(photoIds, conversationId),
+    forgetMedia: () => {
+      forgetPhotos();
+      photos.drop();
+    },
+  });
+  // 앱을 시작할 때 한 번 — 지난번에 남은 줄인 사진(내가 만든 폴더만)을 지운다.
+  clearReplyPhotoTemp();
+  let photoSeq = 0;
+  const photos: Photos = createPhotos({
+    prepare: preparePhoto,
+    slots: (conversationId, mimes, signal) => messages.writer.photoSlots(conversationId, mimes, signal),
+    upload: (slot, uri, onProgress, signal) => uploadPhoto(config, slot, uri, onProgress, signal),
+    discard: discardFile,
+    newId: () => `p${(photoSeq += 1)}`,
+    // 보내는 중이거나 결과를 모르는 대화의 사진은 대화를 바꿔도 지킨다 — 같은 키로 다시 보낼 수 있게.
+    held: (conversationId) => messages.writer.holds(conversationId),
   });
   const gate = createMessagesGate({ store: messages, session: () => controller.state() });
   const controller: SessionController = createSessionController({
@@ -145,7 +172,7 @@ function createController(
       gate.sync();
     },
   });
-  return { controller, messages, gate };
+  return { controller, messages, gate, photos };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -154,6 +181,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const controller = useRef<SessionController | null>(null);
   const [messages, setMessages] = useState<MessagesStore | null>(null);
+  const [photos, setPhotos] = useState<Photos | null>(null);
   const gate = useRef<MessagesGate | null>(null);
 
   // 앱을 켤 때: 설정 → 저장된 로그인 → `/me`.
@@ -178,6 +206,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     controller.current = created.controller;
     gate.current = created.gate;
     setMessages(created.messages);
+    setPhotos(created.photos);
     setConfig(read.config);
     void (async () => {
       const saved = await localeStore.load();
@@ -230,8 +259,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages }),
-    [actions, config, locale, messages, setLocale, state],
+    () => ({ ...state, ...actions, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos }),
+    [actions, config, locale, messages, photos, setLocale, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

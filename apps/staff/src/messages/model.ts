@@ -41,10 +41,7 @@ export function liveRowState(row: RowState, now: Date): 'awaiting' | 'snoozed' |
 }
 
 /** 손님이 답을 기다린 분. 답했거나 끝났거나 미뤄 둔 대화는 0. */
-export function waitingMinutes(
-  row: Pick<AppGuestConversationRow, 'status' | 'snoozeUntil' | 'lastGuestAt' | 'lastReplyAt'>,
-  now: Date,
-): number {
+export function waitingMinutes(row: Pick<AppGuestConversationRow, 'status' | 'snoozeUntil' | 'lastGuestAt' | 'lastReplyAt'>, now: Date): number {
   if (!row.lastGuestAt || liveRowState(row, now) !== 'awaiting') return 0;
   const asked = Date.parse(row.lastGuestAt);
   if (!Number.isFinite(asked)) return 0;
@@ -67,10 +64,7 @@ export function tokyoDateKey(at: Date | string): string {
 
 export type BookingStateCategory = 'inquiry' | 'request' | 'staying' | 'other';
 
-export function bookingStateCategory(
-  row: Pick<AppGuestConversationRow, 'bookingStatus' | 'checkInDate' | 'checkOutDate'>,
-  now: Date,
-): BookingStateCategory {
+export function bookingStateCategory(row: Pick<AppGuestConversationRow, 'bookingStatus' | 'checkInDate' | 'checkOutDate'>, now: Date): BookingStateCategory {
   const status = row.bookingStatus?.trim().toLowerCase() ?? '';
   if (status === 'inquiry') return 'inquiry';
   if (status === 'request') return 'request';
@@ -106,4 +100,22 @@ export function placeLabel(propertyName: string | null, roomLabel: string | null
  */
 export function splitAt(width: number, height: number): boolean {
   return width >= CARD_MIN_WIDTH && height >= SIDEBAR_MIN_HEIGHT;
+}
+
+/**
+ * 알림 · 링크로 온 대화는 한 번만 연다. 같은 목표(`id:seq`)가 이미 열렸으면, 사용자가 닫은 뒤 회사 바꾸기가 거절되거나
+ * 로그아웃이 실패해 화면이 다시 그려져도 또 열지 않는다. 문지기가 막아 못 열었으면(false) 다음에 다시 해 본다.
+ */
+export function onceOpener(): (key: string, open: () => boolean) => void {
+  let done: string | null = null;
+  return (key, open) => {
+    if (done === key) return;
+    if (open()) done = key;
+  };
+}
+
+/** 빈 목록의 안내 — 아무것도 거르지 않은 「전체」가 비었으면 이 회사에 아직 대화가 없는 것이다. */
+export function emptyKind(filter: InboxFilter): 'company' | 'awaiting' | 'filtered' {
+  if (filter.status === 'awaiting') return 'awaiting';
+  return filter.status === 'all' && filter.building === null && filter.channel === 'all' ? 'company' : 'filtered';
 }

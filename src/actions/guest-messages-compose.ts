@@ -13,102 +13,19 @@
  * - 조직 id 는 세션에서. 대화도 이 조직 것만 읽는다.
  */
 
-import { loadConversationRow } from "@/lib/guest-messages/inbox-server";
-import { UUID_RE } from "@/lib/guest-messages/inbox-model";
-import { buildReplyContext, guestDictionaries } from "@/lib/guest-messages/reply-context-server";
-import { buildGuestInserts, GUEST_LANGS, type GuestInsertItem, type GuestLang } from "@/lib/guest-messages/guest-info-model";
-import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
-import { accessLabel, canSeeStaffCodes, conversationAccessCodes } from "@/lib/guest-messages/access-codes";
-import { conversationRoomCodes } from "@/lib/ai/access-codes-server";
-import { savedReplyText, type ReplyContext, type SavedReplyVariable } from "@/lib/guest-messages/saved-reply-model";
-import { loadSavedReplies } from "@/lib/guest-messages/saved-replies-server";
-import { getDictionary } from "@/lib/i18n";
-import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
-import { getSupabaseServiceClient } from "@/lib/supabase/service";
-import { getOrgBuildingNameSets, getSessionBuildingNames } from "@/lib/buildings/catalog";
+// 몸통은 `src/lib/guest-messages/compose-core.ts`(직원 앱 API 와 한 벌 — R2-4). 여기는 쿠키 세션을 얻어 넘기는 껍데기다.
+import {
+  getComposerInsertsCore,
+  type ComposerInserts as CoreComposerInserts,
+  type ComposerInsertsResult as CoreComposerInsertsResult,
+} from "@/lib/guest-messages/compose-core";
+import { getCurrentAppSession } from "@/lib/session";
 
-export type ComposerInserts = {
-  building: {
-    canonicalName: string;
-    inserts: Record<GuestLang, GuestInsertItem[]>;
-    /** 직원용 — 공용 출입 코드 · 이 방 출입 코드(라벨은 보는 사람 언어). */
-    staffCodes: Array<{ label: string; code: string }>;
-  } | null;
-  replies: Array<{
-    id: string;
-    title: string;
-    byLang: Record<GuestLang, { text: string; lang: GuestLang; missing: SavedReplyVariable[] } | null>;
-  }>;
-  canEditBuilding: boolean;
-};
+const viewer = () => getCurrentAppSession().catch(() => null);
 
-export type ComposerInsertsResult = { ok: true; data: ComposerInserts } | { ok: false; errorKey: "forbidden" | "invalid" | "not_found" | "failed" };
+export type ComposerInserts = CoreComposerInserts;
+export type ComposerInsertsResult = CoreComposerInsertsResult;
 
 export async function getComposerInserts(conversationId: string): Promise<ComposerInsertsResult> {
-  const session = await getCurrentAppSession().catch(() => null);
-  if (!session || !hasOrganizationContext(session)) return { ok: false, errorKey: "forbidden" };
-  if (!session.capabilities.includes("guest_messages.view") || !session.capabilities.includes("guest_messages.reply")) {
-    return { ok: false, errorKey: "forbidden" };
-  }
-  if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, errorKey: "invalid" };
-  const organizationId = session.organization.id;
-  const db = getSupabaseServiceClient();
-  try {
-    const conversation = await loadConversationRow(db, organizationId, conversationId);
-    if (!conversation) return { ok: false, errorKey: "not_found" };
-    const [building, replies] = await Promise.all([
-      loadBuildingGuestInfo(db, organizationId, conversation.property_name),
-      loadSavedReplies(db, organizationId),
-    ]);
-
-    const dictionaries = guestDictionaries();
-    const context: ReplyContext = buildReplyContext(conversation, await getOrgBuildingNameSets(organizationId));
-
-    const staffDict = getDictionary(session.user.preferredLanguage);
-    const staffBuildingNames = await getSessionBuildingNames(session, session.user.preferredLanguage);
-    const staffT = staffDict.mobile;
-    const staffCopy = staffDict.guestMessages;
-    const canSeeCodes = canSeeStaffCodes(session.capabilities);
-    // 방 번호는 저장소에서 이 대화 방 것만(이유 staff_conversation — DB 가 다시 확인 · 기록). 지원 보기는 꺼내지 않는다.
-    const roomCodes =
-      canSeeCodes && building && !session.supportMode
-        ? await conversationRoomCodes(db, organizationId, session.user.id, conversation, building.canonicalName)
-        : [];
-    return {
-      ok: true,
-      data: {
-        building: building
-          ? {
-              canonicalName: building.canonicalName,
-              inserts: Object.fromEntries(
-                GUEST_LANGS.map((lang) => [
-                  lang,
-                  buildGuestInserts(building.guestInfo, lang, {
-                    wifi: dictionaries[lang].guestMessages.insertWifiFormat,
-                    wifiNameOnly: dictionaries[lang].guestMessages.insertWifiNameOnly,
-                    wifiPasswordOnly: dictionaries[lang].guestMessages.insertWifiPasswordOnly,
-                  }),
-                ]),
-              ) as Record<GuestLang, GuestInsertItem[]>,
-              staffCodes: canSeeCodes
-                ? conversationAccessCodes(building, roomCodes, {
-                    shared: (access) => accessLabel(access, staffT),
-                    room: (roomLabel) => staffCopy.insertRoomCode.replace("{room}", localizeRoomPlaceLabel(roomLabel, staffBuildingNames)),
-                  }).map(({ label, code }) => ({ label, code }))
-                : [],
-            }
-          : null,
-        replies: replies.map((reply) => ({
-          id: reply.id,
-          title: reply.title,
-          byLang: Object.fromEntries(GUEST_LANGS.map((lang) => [lang, savedReplyText(reply.bodies, lang, context)])) as ComposerInserts["replies"][number]["byLang"],
-        })),
-        canEditBuilding: session.capabilities.includes("property_info.edit"),
-      },
-    };
-  } catch (error) {
-    console.error("[guest-messages] composer inserts failed", error instanceof Error ? error.message : "unknown");
-    return { ok: false, errorKey: "failed" };
-  }
+  return getComposerInsertsCore(await viewer(), conversationId);
 }

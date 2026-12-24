@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { fill, dictionary, LOCALES } from '../i18n/dictionary.ts';
-import { isAtLatest, jumpTimingAfterSend, latestOffset } from '../scroll/atEnd.ts';
+import { isAtLatest, jumpTimingAfterSend, latestOffset, offsetInset } from '../scroll/atEnd.ts';
 import { composerMetrics } from '../theme.ts';
 
 test('isAtLatest: 키보드가 닫혀 있으면 스크롤 0 근처가 맨 끝', () => {
@@ -47,4 +47,19 @@ test('threadA11y: 세 언어 모두 자리표시 세 개, ja 는 일본어 구�
   }
   assert.equal(fill(dictionary.ja.threadA11y, { name: 'A', place: 'B', preview: 'C' }), 'A、B。C');
   assert.equal(fill(dictionary.en.threadA11y, { name: 'A', place: 'B', preview: 'C' }), 'A, B. C');
+});
+
+// Android 에는 contentInset 이 없어 라이브러리가 안쪽 여백으로 흉내 낸다 — 자판이 열려도 맨 끝의 스크롤 위치는 0 이다.
+test('Android: 자판이 열린 채 맨 끝(스크롤 0)에 있으면 맨 끝이다', () => {
+  const inset = offsetInset(312.5, 'android');
+  assert.equal(inset, 0);
+  assert.equal(isAtLatest(0, inset), true);
+  assert.equal(isAtLatest(312, inset), false);
+  assert.equal(latestOffset(inset), 0);
+});
+test('iOS: 자판 높이만큼 음수 위치가 맨 끝이다', () => {
+  const inset = offsetInset(300, 'ios');
+  assert.equal(inset, 300);
+  assert.equal(isAtLatest(-300, inset), true);
+  assert.equal(latestOffset(inset), -300);
 });

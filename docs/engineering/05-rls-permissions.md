@@ -3404,7 +3404,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 쓰는 화면 · 서버 액션은 아직 없다(Y6-0). 만들 때 `guest_messages.manage` 를 서버에서 확인하고 지원 보기는 막는다.
 - 실제 DB 시험(PGlite): `src/lib/__tests__/yura-actions/yura-bundle-settings-sql.test.ts` — 두 역할의 읽기 · 쓰기 · TRUNCATE 거부, 정지된 구성원 0줄, 회사 바꾸기 거부, 모르는 값 거부.
 
-## 2026-12-23 앱 Bearer API (R2-1 서버 바탕, DB · 정책 변경 없음 · 커밋 전)
+## 2026-12-23 앱 Bearer API (R2-1 서버 바탕, DB · 정책 변경 없음)
 
 직원 앱(React Native)이 부르는 `/api/app/v1/**` 의 인증 길. **새 권한 규칙은 없다** — 회사 · 단계 · 권한 키는 웹과 같은 코드가 정한다. 설계: `docs/planning/23a-rn-r2-design.md` §3 · §4.
 
@@ -3451,7 +3451,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 **미들웨어는 그대로** — 건드리지 않았다. 그래서 두 가지가 위 약속과 모양이 다르다: 서비스 점검 중 503 몸통은 `{error: ...}`, 지원 보기 쿠키가 섞인 쓰기의 403 도 미들웨어 모양이다. 앱은 상태 코드로 판단한다.
 
-## 2026-12-23 앱 손님 메시지 읽기 API (R2-3 서버, DB · 정책 변경 없음 · 커밋 전)
+## 2026-12-23 앱 손님 메시지 읽기 API (R2-3 서버, DB · 정책 변경 없음)
 
 직원 앱이 손님 메시지를 읽는 길. **새 권한 규칙은 없다** — 웹 액션과 앱 API 가 같은 본체를 부른다. 설계: `docs/planning/23a-rn-r2-design.md` §5 · §7-1.
 
@@ -3496,7 +3496,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 **시험** — `app-api-guest-messages.test.ts`(단계별 웹 액션 ↔ API 결과 표 비교 · 다른 회사 404 · 만료 · 위조 토큰 · 쿠키만 · 지원 보기 쿠키 · 소속 정지 · 회사 바꾸기 · 입력 한도 · 모르는 칸 무시 · 기록 없음(검색 실패 기록에 검색어 없음) · 출입 코드 가리기 — 보기만 가진 세션으로 목록 · 처리 끝 더 보기 · 줄 다시 읽기 · 검색 · 대화), `guest-messages-read-core.test.ts`, `app-api-contract.test.ts`. 로컬 Supabase + 개발 서버로 실제 토큰 호출 51개 확인 통과.
 - 로컬 확인(넘긴 일 · 저장된 사진, 실제 로그인 토큰): 넘긴 일이 있는 대화의 `openHandoff` 가 어드민 · 매니저에게 보이고, 넘긴 일이 없는 대화는 null, 다른 회사 대화는 404 로 넘긴 일도 안 보인다. 같은 토큰으로 `ai_handoffs` 를 직접 읽어도 내 회사 1줄뿐(스태프 0줄). 저장된 사진은 `stored: true` 와 서명 주소가 오고, 그 주소가 200 으로 같은 내용을 돌려준다(서명을 떼면 400).
 
-## 2026-12-24 앱 `/me` 건물 이름 표 (`buildingNames`, DB · 정책 변경 없음 · 커밋 전)
+## 2026-12-24 앱 `/me` 건물 이름 표 (`buildingNames`, DB · 정책 변경 없음)
 
 - `GET /api/app/v1/me` 가 선택 칸 `buildingNames` 를 준다 — 앱이 건물 이름을 보는 사람 언어로 그리는 데 쓴다(「건물 이름은 데이터」). 출처 · 규칙은 웹 `/mobile` 레이아웃과 같다: `getSessionBuildingCatalog(session)`(세션의 회사만, 쿠키에 기대지 않음) → `buildingNamesFor(catalog.all, 사용자 언어)`.
 - **실리는 것은 이름뿐**: `names`(기준 이름 · 건물 키 · 세 언어 이름 → 보는 사람 언어 이름)와, 이 회사가 가진 건물이 걸릴 때만 `aliases`(웹 `getCanonicalPropertyName` 매처와 같은 순서 · 같은 판정을 데이터로 — 매처 파일 `room-label-normalization.ts` 의 `PROPERTY_MATCHER_RULES` 하나가 출처이고 판정 함수와 같은 글자 상수를 쓴다. 앱 · 앱 API 코드에는 건물 이름을 심지 않는다). 주소 · 출입 코드 · 지도 · 좌표 · 건물 id 는 싣지 않는다. 다른 회사 건물은 표에도 규칙에도 나오지 않는다.
@@ -3550,3 +3550,76 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   회수 문장 · 회수 전 확인 · 감지 조건을 하나씩 뺀 변형은 시험이 실패로 잡는다. 1 · 3단계 끝의 「남았으면 예외」는 이중 확인이라, 그것만 빼면 시험은 그대로 통과한다(정상).
 - **적용**: 운영 적용 끝 2026-12-24(대시보드). 적용 뒤 읽기 조회로 확인: 네 권한 0줄 · 대상 12개 표는 읽기만(`organizations` 는 INSERT 도) · 정책 수와 `service_role` 권한 그대로 · 기본 권한에서 브라우저 역할 빠짐. 다른 환경에 적용할 때는 머리 주석의 「적용 전 확인 · 저장」 쿼리를 먼저 돌린다. 앱 배포와 순서 무관 · 데이터 변경 없음.
 - **제품 영향**: 회사 값 · 표 이름에 기대지 않아 어느 환경에서도 같은 결과다. 새 회사 · 빈 회사에 차이 없음.
+
+## 2026-12-24 앱 손님 메시지 쓰기 API (R2-4 서버, DB · 정책 변경 없음)
+
+직원 앱의 대화 화면이 모바일 웹과 같은 일을 하는 길. **새 권한 규칙은 없다** — 웹 액션은 껍데기가 되고, 웹 액션과 앱 API 가 「세션과 클라이언트를 받는 본체」 하나를 부른다. 설계: `docs/planning/23a-rn-r2-design.md` §3 · §4-3 · §5 · §7-1 · §7-5 · §7-6. 모바일 웹에 없는 것(과거 답장 후보 · 설정)은 만들지 않았다.
+
+**1차 — 주소 7개** (`/api/app/v1/guest-messages/…`, Bearer 만 · 모두 `strict`)
+
+| 주소 | 하는 일 | 웹 액션(실제 export) |
+| --- | --- | --- |
+| `POST conversations/:id/replies` | 답장(`idempotencyKey` 필수) | `sendGuestReply` |
+| `POST outbox/:id/retry` | 다시 보내기(`confirmUncertain` — 결과 모름 확인) | `retryGuestOutbox` |
+| `POST conversations/:id/notes` | 내부 메모 | `addGuestInternalNote` |
+| `PUT conversations/:id/state` | 처리 끝 · 되돌리기 · 나중에 · 풀기 | `setGuestConversationDone`(끝 · 되돌리기) · `snoozeGuestConversation` · `unsnoozeGuestConversation` |
+| `POST conversations/:id/photo-uploads` | 사진 올릴 자리(서명된 올리기 토큰) | `prepareGuestReplyPhotoUpload` |
+| `POST messages/:id/translation` | 손님 말 번역 | `translateGuestMessage` |
+| `POST conversations/:id/reply-preview` | 답장 번역 미리 보기 | `previewReplyTranslation` |
+
+**2차 — 주소 12개**
+
+| 주소 | 단계 | 하는 일 | 웹 액션 |
+| --- | --- | --- | --- |
+| `GET conversations/:id/assist` | strict | AI 추천 · 근거 | `getReplyAssist` |
+| `POST conversations/:id/assist/draft` | strict | AI 초안 | `draftGuestReply` |
+| `POST assist-drafts/:id/feedback` | strict | 초안 평가 | `markAssistWrong` · `markAssistDiscarded` |
+| `GET conversations/:id/inserts` | strict | 정해 둔 문구 · 건물 정보 넣기 | `getComposerInserts` |
+| `POST conversations/:id/access-codes` | strict | 출입 번호 보기 | `getConversationAccessCodes` |
+| `GET conversations/:id/ai` | read | 대화의 AI 상태 | `getConversationAiView` |
+| `PUT conversations/:id/ai` | strict | AI 멈추기 · 다시 켜기 | `pauseConversationAi` · `resumeConversationAi` |
+| `GET kb-evidence/:id` | strict | 근거 글 | `getEvidenceText` |
+| `GET conversations/:id/task-form` | read | 업무 양식(만들 수 있는 종류 · 건물 · 방) | `getTaskFormContext` |
+| `POST conversations/:id/tasks` | strict | 대화에서 업무 만들기 | `createTaskFromGuestMessage` |
+| `GET stall` | read | 「받는 통로 멈춤」 경고 | 없음 — 웹은 페이지가 서버에서 바로 읽는다(`stall-core.ts` 의 같은 함수) |
+| `POST check-now` | strict | 지금 확인하기 | `checkGuestMessagesNow` |
+
+웹 액션 이름은 `src/actions/guest-messages.ts` · `guest-messages-assist.ts` · `guest-messages-compose.ts` · `guest-messages-access-codes.ts` · `guest-conversation-ai.ts` · `guest-messages-settings.ts` · `guest-message-tasks.ts` 의 export 와 대조했다(2026-12-24). 웹에만 있고 앱 주소가 없는 것: `getConversationProvenance`(앱은 `GET conversations/:id/ai` 응답에 같이 온다) · `getGuestMessageLinkForTarget`.
+
+**판정은 한 곳** — 본체는 `src/lib/guest-messages/` 의 `write-core.ts` · `assist-core.ts` · `compose-core.ts` · `access-codes-core.ts` · `conversation-ai-core.ts` · `manual-check-core.ts` · `task-core.ts` · `stall-core.ts`. 앱 쪽 어댑터(`src/lib/app-api/guest-write.ts` · `guest-assist.ts`)는 인증 단계와 「운영자 전용 계정」(403 `operator_only`)만 보고, 권한 키 · 회사 조건 · 부작용은 본체가 웹과 똑같이 정한다.
+- 권한 키는 웹 그대로다: 답장 · 메모 · 상태 · 사진 · 초안 · 평가 · 넣기 · AI 멈추기 = 답장 권한, 번역 · AI 상태 · 근거 글 · 업무 양식 = 보기 권한, 출입 번호 = 보기 + (`guest_messages.manage` 또는 `property_info.edit`), 지금 확인하기 = `guest_messages.manage`, 업무 만들기 = 보기 + 그 업무 종류의 만들기 권한. 스태프는 모두 403.
+- **쓰기와 출입 번호 보기는 모두 `strict`** — 호출마다 계정 정지(403 `disabled`) · 잠금(403 `locked`) · 확인 못 함(503 `unavailable`)을 본다. 번역 두 개는 보기 권한이지만 사용량이 쌓이므로 `strict` 다. 근거 글(`GET kb-evidence/:id`)도 회사의 지식 글 본문이 나가므로 `strict` 다(2026-12-24 검사 뒤 바꿈).
+- 회사 id 는 요청에서 받지 않는다. 대화 · 손님 말 · 발송 줄 · 초안 · 사진 · 넘긴 일 · 근거 글 id 는 모두 세션의 회사 안에서 다시 찾고, 다른 회사 것은 없는 id 와 같은 404 `not_found`.
+- 순서는 본체가 정한다: 인증(401) → 권한(403) → 입력(400). 몸통이 틀려도 권한 없는 사람은 403 만 본다.
+- 몸통 크기 한도는 **바이트**(UTF-8)로 센다(`readJsonBody` — 기본 16KB, 답장 · 업무는 주소마다 따로). `Content-Length` 가 한도를 넘으면 읽기 전에 400 이고, 헤더가 없거나 실제와 달라도 흘려 읽다가 한도에서 멈춘다. 로그인 · 회사 바꾸기 등 다른 앱 API 도 같은 함수를 쓴다. 계약의 `replyBodyMaxChars` · `taskBodyMaxChars` 는 이름만 글자 수이고 값은 바이트다(이름은 앱이 쓰고 있어 그대로 둠).
+- 부작용은 웹과 같다: 활동 로그 · 알림 · 넘긴 일 자동 닫기 · 발송 큐 실행 · 번역 사용량 · 동의 · 한도 검사. 업무 만들기는 앱 토큰으로 만든 사용자 권한 클라이언트(`createAppUserClient`)로 써서 웹(쿠키 클라이언트)과 같은 RLS 를 지난다 — 그래서 `maintenance-create.ts` · `lost-item-create.ts` 에 선택 인자 `deps.supabase` 가 생겼다(안 주면 예전과 같음).
+- 활동 로그의 기기 칸에는 앱이 보낸 `X-Foldy-Client` 가 `[Foldy ios/1.0.0] …` 로 남는다(R2-1 방식).
+
+**중복 발송 0** — 답장은 `idempotencyKey`(영문 · 숫자 · `-` 8~80자)가 없으면 400. 같은 키로 다시 오면 같은 발송 줄 하나를 돌려주고(`duplicate: true`), 같은 키에 다른 글이면 409(`reason: "stale"`). 동시에 여러 번 와도, 응답을 잃은 뒤 다시 와도 같다 — 판정은 예전 그대로 DB 함수 `guest_message_enqueue_reply` 하나가 한다.
+- **키는 답장 하나의 것**이다. DB 함수는 회사 + 키만 보므로(대화는 안 봄), 본체가 `duplicate` 일 때 기존 발송 줄의 대화를 회사 조건과 함께 다시 읽어 요청한 대화와 다르면 **넘긴 일을 닫기 전에** 409(`stale`)로 답한다 — 그 대화에는 아무것도 나가지 않고 닫히는 것도 없다. 줄을 확인하지 못하면 성공이라 하지 않고 500 `failed`. 같은 대화로 온 정상 재전송(웹 포함)은 예전처럼 `duplicate: true` 다. DB 변경 없음.
+- 계약의 `newGuestIdempotencyKey(randomBytes?)` 는 안전한 난수로만 만든다 — 전역 `crypto` 가 없으면 `Math.random` 으로 넘어가지 않고 던진다(`secure_random_unavailable`). 앱은 기기의 난수 함수(16바이트)를 인자로 넣는다.
+- **자동 재시도 금지(계약에 적음)**: 내부 메모 · AI 초안 · 초안 평가 · 다시 보내기 · 지금 확인하기.
+- **업무 만들기 재전송(로컬 실제 DB 로 네 종류 모두 두 번 보내 확인, 2026-12-24)** — 수리 · 분실물 · 컴플레인 · 할 일 모두 `submissionId` 가 만드는 줄의 id 가 된다(`task` 도 `createTaskRecord` 에 `id: submissionId`). 같은 사람 · 같은 대화 · 같은 `submissionId` 로 다시 보내면 200 에 같은 `targetId` 이고 업무 줄 하나 · 대화 연결 하나다(「방금 내가 만든 것」 판정은 10분 안). 같은 사람이 **다른 대화**에서 같은 id 를 보내면 200 + `linkFailed: true` — 새 줄은 없고 그 대화에는 연결되지 않는다. **다른 사람**의 같은 id 는 컴플레인만 409 `task_conflict` 이고 수리 · 분실물 · 할 일은 500 `failed` 다(웹과 같은 동작이라 그대로 둠). 앞선 기록의 「할 일은 두 건」은 틀렸다.
+
+**오류** — `{ok:false, errorKey, reason?}`, 모두 `no-store`. 웹이 구분하는 까닭은 `reason` 으로 그대로 간다.
+- 409 `conflict`: `stale` · `direct_booking` · `unknown_channel` · `photo_channel` · `booking_not_sendable` · `translation_consent` · `task_conflict`
+- 400 `invalid_request`: `too_long` · `too_many_photos` · `photo_missing` · `photo_too_large` · `photo_type` · `assist_placeholder`(빈칸 남음) · `missing_title` · `missing_building` · `invalid_room`
+- 429 `rate_limited`: `translation_budget` · `cap`(이번 달 초안 한도) · `too_soon`(지금 확인하기 — 회사마다 1분에 한 번, `Retry-After: 60`)
+- 503 `unavailable`: `translation_unavailable` · `assist_unavailable` · `consent_required`(AI 초안 — 회사의 해외 처리 동의 없음, 다시 시도로 안 풀림). 까닭 없는 503 은 계정 확인 실패다.
+- AI 추천(`GET assist`)은 웹처럼 항상 200 이고 못 쓰는 경우는 `kind: "unavailable"` 로 온다.
+- 웹과 다른 점 둘: 운영자 전용 계정은 API 에서 `operator_only`(웹은 `forbidden`), 아는 칸의 모양이 틀리면 API 는 400(웹은 조용히 버림).
+
+**기록** — 본문 · 손님 정보 · 출입 번호 · 토큰은 `console` · 활동 로그 · 주소에 남기지 않는다. 출입 번호는 `POST`(주소에 값 없음)이고 응답은 번호 줄만이며, 권한 없는 사람에게는 직원용 번호를 비워 보낸다. 본체의 실패 기록은 `safe-log.ts` 의 `logGuestFailure` **하나**로 **오류 이름 · 코드만** 남는다(오류 문장에 본문 · 전화번호가 섞여 올 수 있다) — 쓰기 본체 · 읽기 본체(`read-core.ts`) 모두 이 함수를 쓰고, 웹 액션도 같은 본체라 같이 바뀌었다. 코드는 `error.code` → 문장 끝의 `failed: <코드>` 꼬리 → 고정된 단계 이름(`step_photo_verify` · `step_signed_upload` · `step_no_row` · `step_outbox_lookup`) 차례로 찾고, 본문은 남기지 않는다.
+
+**지원 보기** — 미들웨어는 그대로다. 지원 보기 쿠키가 섞인 쓰기는 미들웨어가 403(`support_mode_read_only`, 미들웨어 모양)으로 막고, 읽기는 토큰 사용자의 회사만 본다.
+
+**시험** — `app-api-guest-write.test.ts`(59) · `app-api-guest-assist.test.ts`(21): 단계별 웹 액션 ↔ API 결과 · 바깥 호출 표, 권한 묶음별 표, 다른 회사 id 전부, 정지 · 잠김 · 확인 못 함, 같은 키 · 동시 요청, 부작용 같음, 기록에 본문 · 번호 없음. 계약 ↔ 서버 타입은 `CONTRACT_MATCHES_SERVER` 가 컴파일에서 비교한다.
+- 로컬 확인(로컬 Supabase + 개발 서버, 실제 로그인 토큰, 발송 스위치 꺼짐 · 바깥 키 없음) 49개 통과: 같은 키 2번 · 동시 6번 → 발송 줄 하나, 다른 글 409, 발송 줄은 모두 `queued`(보낸 시각 · 바깥 id 없음), 다른 회사 id 404, 스태프 403, 정지된 계정은 받아 둔 토큰으로도 쓰기 · 번호 보기 403 `disabled`, 지금 확인하기 동시 2번 중 하나만, 활동 로그 기기 칸 · 서버 기록에 본문 없음.
+- 로컬 확인(빌드한 서버): 살아 있는 지원 보기 쿠키가 섞인 쓰기 13개 주소 모두 미들웨어 403 `support_mode_read_only`, 읽기와 지난 쿠키는 미들웨어를 지나 API 의 판정(토큰 없음 401)으로 간다. 개발 서버(`next dev`)는 이 작업 트리에서 미들웨어를 돌리지 않아 이 확인은 빌드한 서버로만 했다.
+- 검사 뒤 더한 시험(2026-12-24): 같은 키 다른 대화 409 · 줄 확인 실패 500 · `duplicate` 때 넘긴 일 닫기의 기준 시각, 다시 보내기가 겹칠 때(읽은 뒤 다른 요청이 먼저 큐에 돌려놓음) 409, 발송 스위치 꺼짐이면 발송 작업 없음, 회사 맥락 없는 세션 403 `operator_only`, 메모 길이 한도, 몸통 바이트 한도(헤더 있음 · 없음 · 거짓), 실패 기록의 코드, 난수 없으면 던짐, 근거 글 `strict`, 컴플레인 `task_conflict`. 각각 해당 줄을 고장 내면 시험이 실패하는 것을 확인했다(14가지).
+
+**나중에 정할 것(웹과 같아 이번에 바꾸지 않음)**
+- 내부 메모에는 중복 방지 키가 없다 — 다시 보내면 메모가 두 줄이 된다(그래서 자동 재시도 금지).
+- 업무 만들기를 같은 `submissionId` 로 다시 보내면 업무 줄은 하나지만 활동 로그(`guest_message.task_create`)는 보낸 만큼(두 번이면 두 줄) 남는다.
+- 번역 · AI 초안은 회사 한도만 있고 사람별 횟수 제한이 없다.
+- 사진 올릴 자리 발급에 횟수 제한이 없다(장수 · 크기 · 형식 검사만).

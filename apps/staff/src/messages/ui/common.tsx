@@ -1,9 +1,9 @@
 // 손님 메시지 화면이 같이 쓰는 작은 조각 — 색 · 시트 · 빈 상태 · 1분 시계.
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Modal, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Dimensions, Keyboard, Modal, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { sheetCentredAt } from '../../core/layout';
+import { sheetCentredAt, sheetMaxHeight } from '../../core/layout';
 import { AppText } from '../../ui/AppText';
 import { Overlay } from '../../ui/Overlay';
 import { Press } from '../../ui/Press';
@@ -23,6 +23,8 @@ export const gm = {
 
 /** 목록 줄 · 대화 줄이 같이 쓰는 가운데 기둥(폰 · 폴드). */
 export const COLUMN_MAX = 760;
+/** 시트가 닫히고(240ms) Modal 이 떨어진 뒤 다음 시트를 올릴 수 있는 때. */
+export const SHEET_SWAP_MS = 320;
 
 /** 기다린 시간 · 「지금 숙박 중」 같은 말이 1분마다 다시 계산되게. */
 export function useNow(intervalMs = 60_000): Date {
@@ -34,15 +36,44 @@ export function useNow(intervalMs = 60_000): Date {
   return now;
 }
 
-type SheetProps = { open: boolean; onClose: () => void; closeLabel: string; title: string; children: ReactNode };
+/** 자판 높이 — 시트 안에 입력 칸이 있을 때 자판에 가리지 않게 시트를 그만큼 올린다. */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (event) =>
+      // Android(화면 끝까지 그릴 때)는 높이에서 아래 시스템 줄이 빠져 온다 — 자판 윗선부터 화면 아래까지를 잰다.
+      setHeight(Math.max(event.endCoordinates.height, Dimensions.get('window').height - event.endCoordinates.screenY)),
+    );
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return height;
+}
+
+type SheetProps = {
+  open: boolean;
+  onClose: () => void;
+  closeLabel: string;
+  title: string;
+  children: ReactNode;
+  /** 스크롤과 따로 늘 보이는 아래 자리 — 긴 양식의 안내와 주 단추가 화면 밖으로 밀리지 않게. 자판이 열린 동안에는 스크롤 끝에 붙는다. */
+  footer?: ReactNode;
+};
 
 /** 아래 시트(태블릿은 가운데 카드) — 탭 바 · 레일 위까지 덮도록 Modal 안에 그린다. X 단추는 없다(바탕 · 뒤로 가기로 닫는다). */
-export function Sheet({ open, onClose, closeLabel, title, children }: SheetProps) {
+export function Sheet({ open, onClose, closeLabel, title, children, footer = null }: SheetProps) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const centred = sheetCentredAt(width, height);
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
+  const keyboard = useKeyboardHeight();
+  // 자판이 열려 있으면 아래 자리가 입력 칸을 가리므로 스크롤 안으로 넣는다.
+  const typing = keyboard > 0;
 
   useEffect(() => {
     if (open) return;
@@ -59,15 +90,21 @@ export function Sheet({ open, onClose, closeLabel, title, children }: SheetProps
         onClose={onClose}
         closeLabel={closeLabel}
         from={centred ? 'center' : 'bottom'}
-        panelStyle={[styles.panel, centred ? styles.card : [styles.sheet, { paddingBottom: Math.max(20, insets.bottom) }]]}
+        panelStyle={[
+          styles.panel,
+          { maxHeight: sheetMaxHeight({ height, keyboard, top: insets.top, centred }) },
+          centred ? [styles.card, { marginBottom: keyboard }] : [styles.sheet, { paddingBottom: Math.max(20, insets.bottom, keyboard + 12) }],
+        ]}
       >
         {centred ? null : <View style={styles.handle} />}
         <AppText accessibilityRole="header" style={styles.title}>
           {title}
         </AppText>
-        <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} bounces={false} keyboardShouldPersistTaps="handled">
           {children}
+          {footer && typing ? <View style={styles.footer}>{footer}</View> : null}
         </ScrollView>
+        {footer && !typing ? <View style={styles.footer}>{footer}</View> : null}
       </Overlay>
     </Modal>
   );
@@ -91,12 +128,15 @@ export function Empty({ title, body, action, busy }: EmptyProps) {
 }
 
 const styles = StyleSheet.create({
-  panel: { backgroundColor: ui.background, width: '100%', maxWidth: metrics.sheetMaxWidth, paddingHorizontal: 20, maxHeight: '86%' },
+  panel: { backgroundColor: ui.background, width: '100%', maxWidth: metrics.sheetMaxWidth, paddingHorizontal: 20 },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 10 },
   card: { borderRadius: 24, paddingVertical: 24 },
   handle: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: '#d9d7e0', marginBottom: 14 },
   title: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: ui.ink, marginBottom: 8 },
-  scroll: { flexGrow: 0 },
+  // 고른 줄의 옅은 배경이 글자보다 12 바깥에서 시작하도록 — 스크롤 상자가 그만큼 넓다(글자 시작점은 제목과 같다).
+  scroll: { flexGrow: 0, marginHorizontal: -12 },
+  scrollContent: { paddingHorizontal: 12 },
+  footer: { gap: 12, paddingTop: 12 },
   empty: { alignItems: 'center', gap: 6, paddingVertical: 48, paddingHorizontal: 16 },
   emptyTitle: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: ui.ink, textAlign: 'center' },
   emptyBody: { fontSize: 13, lineHeight: 19, color: ui.muted, textAlign: 'center' },

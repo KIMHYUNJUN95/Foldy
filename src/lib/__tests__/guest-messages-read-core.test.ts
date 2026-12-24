@@ -195,10 +195,10 @@ describe("읽기 본체 — 받은 DB 클라이언트로, 세션의 회사 안�
     expect(replier.thread.messages.map((message) => message.body)).toEqual(["What time is check-in?"]);
   });
 
-  it("대화: 넘긴 일 읽기가 실패해도 대화는 온다 — 기록에는 자리 이름과 오류 문장만", async () => {
+  it("대화: 넘긴 일 읽기가 실패해도 대화는 온다 — 기록에는 자리 이름과 오류 이름 · 코드만(문장 없음)", async () => {
     handoff.mockRejectedValueOnce(new Error("rls down"));
     const thread = await getGuestConversationCore(allowed(["guest_messages.view", "guest_messages.reply"]), deps, MINE);
     expect(thread.ok && thread.thread.openHandoff).toBeNull();
-    expect(errorSpy).toHaveBeenCalledWith("[guest-messages] thread handoff", "rls down");
+    expect(errorSpy).toHaveBeenCalledWith("[guest-messages] thread handoff", "Error -");
   });
 });

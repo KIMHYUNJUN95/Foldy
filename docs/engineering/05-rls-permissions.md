@@ -3639,3 +3639,18 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 함수는 행위자가 그 회사의 활성 멤버인지, 대상이 그 회사 사람인지만 본다. **`wages.manage` 확인은 앱(`setHourlyRate`)이 한다** — 이 함수를 부르는 새 서버 코드는 먼저 그 권한을 확인해야 한다. (고용 형태 함수는 DB 에서도 어드민을 확인한다.)
 - 고용 형태 바꾸기 · 초대 합류와 같은 회사 · 사람 잠금을 잡고, 잠금 안에서 줄을 직접 읽는다. 화면이 본 열린 줄과 다르면 쓰지 않고 `stale`.
 - 두 이력 표의 RLS 정책과 표 권한은 바꾸지 않았다. 겹침 제약은 서비스 키의 직접 쓰기에도 걸린다(23P01).
+
+## 2026-12-24 웹훅 채널 (0-I D) — `notification_webhooks` · `notification_webhook_deliveries` · `notification_webhook_daily_counts` (`202702060101`, **운영 적용 전**)
+
+설계 [56b](../product/56b-webhooks.md). 채널 · 구독 표의 권한은 바꾸지 않았다(위 「알림 채널」).
+
+| 표 | `authenticated` | `service_role` | 정책 |
+| --- | --- | --- | --- |
+| `notification_webhooks` | SELECT 만 | SELECT · INSERT · UPDATE · DELETE | `notification_webhooks_select` — `organization_id = any(capability_organization_ids('integrations.read'))` |
+| `notification_webhook_deliveries` | 없음 | SELECT · INSERT · UPDATE · DELETE | 없음(RLS 는 켬) |
+| `notification_webhook_daily_counts` | 없음 | SELECT · INSERT · UPDATE · DELETE | 없음(RLS 는 켬) |
+
+- 세 표 모두 `public` · `anon` · `authenticated` · `service_role` 의 권한을 비운 뒤 위의 것만 다시 준다.
+- 발송 기록에는 예약 정보가 들 수 있어 브라우저 역할은 읽지 못한다. 화면은 서버 액션(`integrations.read` 확인)이 고른 칸만 받는다. 바꾸는 액션은 `integrations.manage` 를 확인한다.
+- URL 과 서명 키는 Vault 에만 있고, 표에는 호스트와 끝 4자리만 둔다.
+- `notification_webhook_*` 함수는 `service_role` 만 실행한다. `security definer` 는 `notification_webhook_tick`(Vault 토큰 읽기)과 채널 삭제 트리거 `notification_channels_webhook_cleanup`(비밀값 참조 삭제)이다. 다시 만든 `notification_slack_handoff_refill` 은 전부터 `security definer` 였고, Slack 채널만 돌려주게 조건을 더했다.

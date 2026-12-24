@@ -274,7 +274,7 @@ describe("묶음과 문", () => {
       expect(tool.description).toContain("asker's own");
       expect(tool.input_schema.additionalProperties).toBe(false);
     }
-    expect(YURA_BUNDLES.at(-1)).toBe(YURA_MY_WORK_BUNDLE);
+    expect(YURA_BUNDLES).toContain(YURA_MY_WORK_BUNDLE);
     expect(YURA_MY_WORK_BUNDLE.anyCapability).toEqual([]);
   });
 

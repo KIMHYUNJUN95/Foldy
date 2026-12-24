@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) 구현(2026-12-24) · Y5-6b 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) 구현(2026-12-24) · Y5-6b-2 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -229,6 +229,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **Y5-4a(2026-12-23)** — 예정에서 12개가 빠졌다: 4개는 도구의 액션(`listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`), 8개는 제외(대체 5 · 화면에서만 3). 전체 수는 그대로다. 목록 · 검색 · 대화 · 정해 둔 문구 도구 4개는 서버 액션이 아니라 그 본체(`src/lib/guest-messages/*`)를 가리킨다.
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
 > - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
+> - **Y5-6b-1(2026-12-24)** — 예정에서 8개가 빠져 모두 제외로 갔다: 대체 4(`getNotificationBadge` · `loadOlderNotifications` · `getAdminNotifications` · `loadMoreBoardPosts` — 새 도구가 같은 본체를 직접 부른다), 화면에서만 4(`getNotificationFollowId` · `countAnnouncementRecipients` · `searchMentions` · `getCorrectionStartReference`). `getAnnouncementReadStatusConsole`(공지별 누가 읽었나)는 예정에 남기고 단계를 Y5-7 로 옮겼다. `getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices` 는 예정(Y5-6)에 남는다(Y5-6b-3 에서 판정). 새 도구 6개(`news` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/announcements.ts` · `notifications/queries.ts` · `board-queries.ts` · `board-moderation.ts`)를 가리킨다. 그래서 수는 **도구 71 + 예정 359 + 제외 245**(서버 액션 651개 가운데 도구의 액션은 그대로 47). 아래 표의 메모는 조사 때 값이고, 판정은 등록부(`planned-actions.ts` · `excluded-actions.ts`)가 기준이다.
 > - **Y5-5(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외로 갔다: `getGuestMessageLinkForTarget` = 대체(한 건 도구가 이어진 대화를 직접 읽는다 — 이 액션은 읽기 실패를 「없음」으로 돌려준다), `canCurrentUserProcessOrders` = 화면에서만(처리 단추를 보일지 정하는 보조). 새 도구 11개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/maintenance-reports.ts` · `lost-found.ts` · `order-requests.ts` · `complaints.ts` · `external-reviews.ts`)를 가리킨다. 그래서 수는 **도구 58 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47 · 예정 367 · 제외 237). 위험별 예정 수: 읽기 56 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 66 · 대체 49 · 나머지는 아래 줄과 같다.
 > - **Y5-4b 까지의 수(2026-12-24, 목록을 직접 셈)** — 서버 액션 **651개** = 도구 47 + 예정 369 + 제외 235. 626 에서 늘어난 것은 그 뒤 다른 작업이 더한 액션(설비 체크표 `knowledge-equipment.ts` 6개 등)이다. 위험별 예정 수: 읽기 58 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 65 · 대체 48 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
 
@@ -535,7 +536,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | confirmEmployeeLeaveBaselineAction (192) | admin/attendance/leave/actions.ts | **C** + `leave.approve`, 자기 것 안 됨 | 낮음 | |
 | approveLeaveRequestAction (80) · rejectLeaveRequestAction (112) · cancelApprovedLeaveAction (131) · createAdminLeaveRequestAction (142) · saveEmployeeLeaveBaselineAction (170) | 〃 | **C** + lib `leave.approve` | 중간 | lib 본체(`approveLeaveRequestForApprover` 등)로. 승인은 화면처럼 「꾹」 |
 | exportLeaveLedgerWorkbook / Report (299 / 322) · exportLeaveBalanceWorkbook / Report (393 / 420) | 〃 | C + `leave.approve` | 안 함(파일) | |
-| getCorrectionStartReference (765) | mobile/attendance/actions.ts | A · 본인 | 읽기 | 예정에 둠 — Y5-6b 에서 판정(Y5-6a 의 `my_correction_requests` 는 이 액션을 쓰지 않는다) |
+| getCorrectionStartReference (765) | mobile/attendance/actions.ts | A · 본인 | 읽기 | 제외(화면에서만) — 정정 요청 양식에 그날 출근 시각을 채우는 보조(Y5-6b-1 판정). 기록은 `my_attendance_records` 가 답한다 |
 | cancelAttendanceCorrectionRequest (699) · createAttendanceCorrectionRequest (805) | 〃 | A · 본인 | 낮음 | 사진 없이 |
 | startBreak (555) · endBreak (596) · respondOpenSessionReminder (1035) | 〃 | A · 본인 | 중간 | 급여 근거. 현장에서 하는 일(§9 질문 9) |
 | submitAttendanceScan (151) | 〃 | A · 본인 | 안 함(금지) | QR · 위치 · 기기 증명이 입력. 대신 찍으면 부정 출근 |
@@ -636,7 +637,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | deleteAnnouncement (308) | 〃 | D | 안 함(대체) | 위 콘솔 액션 |
 | cleanupAnnouncementImagePaths (236) | 〃 | | 안 함(화면) | |
 | dismissPopupForWeek (8) | src/app/announcements/popup-actions.ts | 본인 | 안 함(화면) | |
-| createStaffSuggestion (140) · updateStaffSuggestion (276) | src/app/mobile/suggestions/actions.ts | 세션 · 쓴 사람(추정) | 낮음 | D 형태 → lib 본체. **익명 제안은 유라로 쓰지 않는다**(§9 질문 3) |
+| createStaffSuggestion (140) · updateStaffSuggestion (276) | src/app/mobile/suggestions/actions.ts | 세션 · 쓴 사람(추정) | 낮음 | D 형태 → lib 본체. 익명 제안은 Foldy 에 없는 기능이다(§9 질문 3 닫음) |
 | createStaffSuggestionComment (539) · updateStaffSuggestionComment (604) · deleteStaffSuggestionComment (659) · updateStaffSuggestionStatus (732) | 〃 | 참여자 · 받는 사람 · `suggestion.manage_any` | 낮음 | |
 | deleteStaffSuggestion (447) | 〃 | 쓴 사람 또는 `suggestion.manage_any`(추정) | 중간 | |
 | createBugReportAction (88) · updateBugReportAction (111) · deleteBugReportAction (132) · setBugReportStatus (148) | src/app/mobile/bugs/actions.ts | 세션 · 본인 · `bug.review` | 낮음 | 「이거 안 돼요」를 신고로 — 유라에 잘 맞음 |
@@ -646,10 +647,10 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| loadOlderNotifications (37) · getNotificationIncident (69) · getNotificationFollowId (74) · getNotificationBadge (79) | src/actions/notifications.ts | 본인 | 읽기 | 「내 알림 뭐 왔어」 |
+| loadOlderNotifications (37) · getNotificationIncident (69) · getNotificationFollowId (74) · getNotificationBadge (79) | src/actions/notifications.ts | 본인 | 읽기 | 「내 알림 뭐 왔어」 — Y5-6b-1: `my_notifications` 도구가 같은 본체로 답한다. 더 보기 · 배지 = 제외(대체), 따라가기 id = 제외(화면에서만), 사건 한 건은 예정에 남김 |
 | markNotificationAsRead (41) · markNotificationsAsRead (46) · markNotificationsAsUnread (51) · markAllNotificationsRead (59) · markAllNotificationsReadWithUndo (64) | 〃 | 본인 | 낮음 | |
 | deleteNotifications (55) | 〃 | 본인 | 중간 | 되돌리기 없음 |
-| getAdminNotifications (65) | src/app/admin/notification-actions.ts | 세션 | 읽기 | |
+| getAdminNotifications (65) | src/app/admin/notification-actions.ts | 세션 | 읽기 | Y5-6b-1: 제외(대체) — `my_notifications` |
 | markAllAdminNotificationsRead (138) | 〃 | 세션 | 낮음 | |
 | getNativeNotificationSettings (101) | src/actions/notification-settings.ts | 본인 | 읽기 | |
 | saveNotificationPreference (43) · saveNotificationReservationFilter (49) · saveNotificationQuietHours (53) · saveNotificationDeliveryStyle (59) · saveNotificationMute (106) · saveNotificationAlertStyle (110) · followNotificationTarget (65) · unfollowNotificationTarget (71) | 〃 | 본인(추정) | 낮음 | 내 알림만 바뀜 |
@@ -921,7 +922,9 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-4b 지식 · AI 근거** | 지식 답 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 · 가져오기 기록 · 객실 비밀번호 등록 상태, 대화의 AI 상태 · 답의 근거 · 답장 후보 | **구현(2026-12-24)** — 묶음 3개(`knowledge` · `knowledge_admin` · `reply_ai`), 도구 15개. 작성칸 넣기 · 답장 도우미는 제외, 할 일 연결은 Y5-5 로. 세부는 §8-1 「Y5-4b 에서 정한 세부」 |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건, 리뷰 점수 집계 | **구현(2026-12-24)** — 묶음 4개(`maintenance` · `lost_found` · `orders` · `complaints`), 도구 11개. 리뷰는 `complaints` 묶음 안. 린넨은 넣지 않았다. 세부는 §8-1 「Y5-5 에서 정한 세부」 |
 | **Y5-6a 내 근무** | 내 출퇴근(오늘 상태 · 기간 기록과 합계) · 정정 요청 · 연차 남은 날 · 연차 신청 · 교통비 · 내 재류카드 남은 날 | **구현(2026-12-24)** — 묶음 1개(`my_work`), 도구 7개. 스태프 세션으로 전부 되고 남의 것은 하나도 안 나온다. 「근무 신청」은 `my_work_schedule`(Y5-3)과 같은 본체라 새 도구가 없다. 급여 금액은 Y5-8. 세부는 §8-1 「Y5-6a 에서 정한 세부」 |
-| **Y5-6b 내 것(나머지)** | 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고, 정정 요청 양식 보조(`getCorrectionStartReference`) | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
+| **Y5-6b-1 내 소식** | 공지 목록(안 읽음 · 중요 · 날짜) · 공지 한 건, 내 알림(안 읽은 수 포함), 게시판 목록(안 읽음 · 태그) · 글 한 건(댓글 포함), 내가 신고한 것 | **구현(2026-12-24)** — 묶음 1개(`news`), 도구 6개. 스태프 세션으로 전부 되고, 읽어 줘도 읽음으로 바뀌지 않는다. 세부는 §8-1 「Y5-6b-1 에서 정한 세부」 |
+| **Y5-6b-2 내 할 일 · 프로젝트 · 제안함** | 내 할 일 · 프로젝트 · 업무일지 보낼 시각 · 내 제안 | 스태프 세션으로 전부 됨. 남의 것은 하나도 안 나옴. **할 일 · 제안함은 새 회사에서 기본 꺼짐(D11)** 이라 6b-1 뒤로 순서를 바꿨다 — 어느 회사에서나 켜져 있는 공지 · 알림 · 게시판을 먼저. 꺼진 회사에서는 묶음이 실리지 않아야 한다 |
+| **Y5-6b-3 오늘 할 일 한 번에 답하기** | 「오늘 뭐 해야 해?」에 내 근무 · 내 소식 · 내 할 일을 한 번에(묶음 2개 상한 안에서), 남은 알림 읽기(`getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices`) 판정 | 스태프 입구는 §9 질문 2 |
 | **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
 | **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
@@ -1261,6 +1264,46 @@ Y5-6a 에서 정한 세부(2026-12-24):
 - **화면 쪽에 남긴 문제(고치지 않음 — 로더의 확인 읽기로 피했다).** 읽기 실패를 빈 결과 · 없음으로 바꾸는 곳: `getAttendanceHistory`(세션 · 쉬는 시간 · 정정 상태) · `getAttendanceTodaySummary` · `getCurrentOpenSession` · `getAbandonedSessions` · `listMyLeaveRequests` · `countMyPendingLeaveRequests` · `listMyCorrectionRequests` · `getCorrectionRequestView` · `loadOwnResidenceCardDaysLeft`. 화면에서는 읽기 오류가 「기록 없음」으로 보인다. `getAttendanceTodaySummary` 는 운영일 도우미가 아니라 달력의 오늘을 직접 쓴다(자정 ~ 운영일 바뀌는 시각 사이에 오늘 합계가 운영일과 어긋날 수 있다).
 - **확인하지 못한 것.** 실제 모델의 답 · 로컬 DB 를 실제 역할로 읽는 확인(리드가 한다). 결과 모양 · 문 · 회사 조건 · 쓰기 없음은 가짜 DB 시험으로만 봤다.
 
+Y5-6b-1 에서 정한 세부(2026-12-24):
+
+- **묶음 하나(`news`) · 도구 6개 · 읽기만.** `announcements`(공지 목록) · `announcement`(공지 한 건) · `my_notifications`(내 알림) · `board_posts`(게시판 목록) · `board_post`(글 한 건 + 댓글) · `my_board_reports`(내가 신고한 것). 권한 키를 보지 않는다 — 화면처럼 로그인 + 회사 소속이면 된다(회사 없는 세션은 `no_permission`). 회사와 사람은 세션에서만 오고 **사람을 고르는 입력이 없다**(글쓴이로 거르기도 없다 — `author` · `userId` 를 넣으면 `invalid_input`).
+- **읽어 줘도 읽음으로 바뀌지 않는다.** 로더는 읽음 표시(`ensureAnnouncementRead` · `ensureBoardPostRead`) · 알림 읽음 처리 · 팝업 닫음 기록을 부르지 않는다. 도구 설명(내 신고를 뺀 5개 — 내 신고에는 읽음 개념이 없다)에 「여기서 읽어도 읽음이 되지 않는다. 화면에서 열어야 읽음이 된다」를 적었다. 가짜 DB 시험이 시험마다 쓰기 0건(insert · update · upsert · delete · rpc · storage)을 확인한다.
+- **화면별 문과 같은 본체.**
+
+  | 도구 | 화면 | 화면의 문 | 부르는 본체 |
+  | --- | --- | --- | --- |
+  | `announcements` · `announcement` | 모바일 공지 | 로그인 + 회사. 보이는 범위는 공지 대상 정책(RLS) + 게시된 것 · 끝나지 않은 것 | `getVisibleAnnouncements` · `getVisibleAnnouncementById` · `getReadAnnouncementIds` · `getAnnouncementReadAt`(세션 클라이언트 — 대상 정책이 그대로 걸린다) |
+  | `my_notifications` | 모바일 알림함 · PC 알림 패널 | 본인 것만. 꺼진 기능의 알림은 뺀다 | `hiddenNotificationSourceTypes` → `listNotificationsForUser` · `countUnreadNotifications` → `buildNotificationViews` · `groupNotificationViews` · `groupObjectText` |
+  | `board_posts` · `board_post` | 모바일 게시판 | 로그인 + 회사. 숨긴 글 · 차단한 사람(글과 댓글) · 지운 글은 뺀다 | `getBoardHiddenFor` → `getBoardFeed` · `getBoardUnreadCount` · `getBoardPost` · `hasReadBoardPost` |
+  | `my_board_reports` | 계정 › 「신고한 글 · 댓글」 | 본인이 낸 것만(확인 중 · 확인 완료) | 로더가 본인 신고와 대상 글 · 댓글을 회사 조건으로 직접 읽는다(아래 「내 신고」). 대상 글쓴이 이름만 `listMyBoardReports` |
+
+  볼 수 없는 id(대상이 아닌 공지 · 초안 · 끝난 공지 · 숨긴 글 · 차단한 사람의 글 · 지운 글 · 다른 회사 글)는 전부 `not_found` 다 — 있다는 사실도 알리지 않는다.
+- **안 읽은 수.** 알림은 화면 배지와 같은 본체(`countUnreadNotifications`)와 같은 숨김 범위다. 게시판은 화면 배지 본체(`getBoardUnreadCount`)다. 공지 배지 본체(`nav-badges.ts` 의 `countUnreadAnnouncements`)는 밖으로 내놓지 않은 함수라 부를 수 없어, 공지는 목록 화면과 같은 식(보이는 공지 − 읽은 id)으로 센다.
+- **상한.** 목록은 20줄 + `omitted`(나머지 수), 글 앞부분 160자. 한 건은 본문 4,000자, 댓글 30개(500자) + `commentsOmitted`. 제목 120자 · 이름 40자. 잘리면 `<칸>Cut: true`. 읽는 범위: 공지 1,000건(넘으면 `readCapped`), 게시판은 화면처럼 고정 글 + 최근 50개(더 있으면 `moreOlder`), 알림은 화면처럼 모바일 50 · PC 100줄(더 있으면 `moreOlder` — 모바일은 51번째 줄이 있을 때, PC 는 화면과 같이 정확히 100줄이어도). PostgREST 1,000줄 잘림은 수 세기(head count)와 대조해, 본체가 그보다 적게 주면 `failed` 다.
+- **글은 바깥 자료.** 제목 · 본문 · 댓글 · 글쓴이 이름 · 알림 글은 `material` 칸 + `materialNote` 로만 나간다. `text-mask.ts` 의 `maskFree`(등록된 건물 값 · 비밀번호 · 연락처, 주소는 도메인만)로 **가린 뒤** 자른다. 공지 · 게시글 · 댓글 · 알림 안의 「유라에게 지시하는 글」이 자료 칸 밖으로 나오지 않는 것을 도구 6개 모두 시험한다.
+- **넘기지 않는 것.** 첨부 · 사진의 주소와 저장 경로(수만), 내부 사용자 id, 다른 사람의 신고 · 차단 사실, 신고한 사람, 공지 대상(누구에게 보냈나), 공지 댓글의 글(수만), 공지별 누가 읽었나(Y5-7).
+- **알림 글은 화면과 같은 글.** 유라가 새로 짓지 않는다 — 화면이 쓰는 사전 · 묶어 보기 · 건물 이름 처리(`buildNotificationViews` → `groupNotificationViews` → `groupObjectText`)를 그대로 지나온 글이다. 언어는 그 사람의 언어 설정(세션의 `preferredLanguage`)이다 — 답 언어와 다를 수 있고, 그때는 기존 도구처럼 모델이 답 언어로 옮겨 말한다.
+- **링크.** 모바일: 공지 `/mobile/announcements/<id>`, 게시판 `/mobile/board/<id>`, 알림 `/mobile/notifications`. PC: 대시보드 권한(`admin_web.access`)이 있을 때만 공지 `/admin/announcements`(`id` 는 params) · 알림 `/admin/notifications`(없으면 링크 없이), 게시판은 PC 화면이 없어 링크 없이 id + 제목만. 내 신고는 링크가 없다. 서로 넘나드는 링크는 없다.
+- **실패와 빈 결과.** 로더는 「확인 읽기(수 세기) → 화면 본체」 순서다. 본체가 읽기 실패를 빈 결과로 바꾸는 곳은 확인 읽기보다 적게 돌려주면 `failed` 로 던진다. 게시판의 숨김 집합 읽기가 실패하면 화면은 숨긴 글까지 그대로 보여 주지만 유라는 `failed` 다(숨긴 글 · 차단한 사람의 글을 읽어 주지 않으려고). 빈 회사 · 첫날 직원은 실패가 아니라 빈 결과다.
+- **묶음 낱말.** 공지 · 알림 · 게시판 · 게시글 · 새 글 · 댓글 · 멘션 · 나를 부른 · 내가 신고 / お知らせ · 通知 · 掲示板 · コメント · メンション · 通報した / announcement · notification · notice board · board post · mentioned me · i reported … 고정 질문(ko · ja · en 18개)과 걸리면 안 되는 말 14개를 시험에 두었다. 빼는 낱말: 손님 · 게스트 · 고객 · 알림톡 · 와이파이 · 비번 · 비밀번호 · 수리 · 고장 · 분실물 · 리뷰 · 후기(ja · en 같은 뜻). 검사 뒤 더한 낱말: 나 · 날 · 나를 언급/태그 · 새 소식 · 안 읽은 / 未読 · 新着 / unread · important notice · did i report. 더한 빼는 낱말: 알림 설정 · 슬랙(slack) · 설정(ja · en) · 메시지(ko · ja · en — 「未読のメッセージ」 는 손님 메시지 묶음만) · 남겨줘(쓰기 부탁 — 「청소 댓글 남겨줘」 는 청소 묶음만). **「공지사항에 적힌 와이파이 비번」은 고르지 않는다** — 비밀번호 질문은 지식 묶음의 길(등록 상태만 답함)로 가야 하고, 공지 본문의 비밀번호는 어차피 가려져 나간다.
+- **화면과 일부러 다르게 한 점(전부).**
+  - 게시판 화면에 찾기가 없어 도구에도 찾기를 넣지 않았다(태그 · 안 읽음만). 게시판 「더 보기」도 없다 — 고정 글 + 최근 50개까지다.
+  - 알림의 `unreadOnly` 는 화면에 없는 거르기다(「읽어 온 최근 N줄 가운데 안 읽은 것」이고, 전체 안 읽은 수는 `unreadTotal` 로 따로 준다).
+  - 공지의 `importantOnly` · `from`(도쿄 날짜 도우미) 거르기도 화면에 없다.
+  - PC 공지 화면은 관리 콘솔(쓴 사람 보기)이라 받는 사람 보기와 다르다. 유라는 PC 에서도 **받는 사람 보기**(모바일 공지 화면 기준)로 답한다.
+  - 숨김 집합 읽기 실패 때 `failed`(위).
+  - **PC 알림은 종 패널 기준이다.** `/admin/notifications` 화면은 알림을 묶지 않고 한 줄씩 보여 주지만, 유라는 PC 에서도 종 패널(과 모바일 알림함)처럼 묶은 줄로 답한다. 그래서 결과의 `rows` 는 **묶은 줄 수**이고 알림 개수가 아니다 — 알림 개수(배지)는 `unreadTotal` 이다. 「긴급 · 따라가는 것」 탭은 이 도구로 가를 수 없다(설명에 적음).
+  - **내 신고.** 화면 본체(`listMyBoardReports`)는 미리보기를 80자로 자른 뒤 돌려주고, 대상 읽기 실패 · 지워진 대상을 말없이 뺀다. 유라는 본인 신고(확인 중 · 확인 완료, 1,000건 — 넘으면 `failed`)와 대상 글 · 댓글 원문을 회사 조건을 걸어 직접 읽어 **가린 뒤 160자로 자른다**(80자 경계에 걸친 비밀값 · 연락처 조각이 나가지 않게). 읽기 오류는 `failed`, 대상 글 · 댓글이 지워졌거나 확인할 수 없는 건은 목록에서 빼고 그 수를 `removed` 로 알린다(`total` 은 대상이 남아 있는 건). 취소한 신고는 화면처럼 넣지 않는다.
+  - **댓글 수 · 글쓴이 읽기 실패.** 화면 본체는 이 실패를 빈 값(댓글 0 · 이름 없음)으로 바꾼다. 유라는 확인 읽기를 한 번 더 해서, 댓글 수를 믿을 수 없는 줄은 `comments` 칸을 빼고 결과에 `commentCountsUnknown: true` 를 붙인다(「댓글 없음」 으로 읽히지 않게). 이름이 있는 글쓴이인데 본체가 빈 이름을 주면 `failed` 다.
+  - **읽음 확인은 태그 · 내 글과 무관하게 한다.** 게시판 목록에 `tag` 를 주거나 내 글이 섞여 있어도, 본체가 삼킨 읽음 읽기 실패는 `failed` 다.
+  - **다시 읽기 한 번.** 확인 읽기와 본체 읽기 사이에 공지가 내려가거나 글이 지워져 수가 어긋나면 로더를 한 번만 다시 돌린다. 그래도 어긋나면 `failed`, 한 건 읽기에서 그 사이 사라진 글은 `not_found` 다.
+  - **비었을 때의 길잡이.** 게시판 목록이 `unreadOnly` 나 `tag` 때문에 비었는데 안 읽은 글이 있으면(`unreadTotal > 0`) 그때만 `unreadElsewhere: true` 가 붙는다(더 오래된 글이나 다른 태그에 있다는 뜻).
+  - **태그 입력.** 쉼표 · 중괄호 · 따옴표 · 역슬래시가 든 태그는 `invalid_input` 이다.
+- **액션 판정.** 위 「Y5-6b-1」 줄(§4 머리)과 등록부. 새 화면 문구는 도구 이름 6줄 · 근거 종류 3개(공지 · 알림 · 게시판)뿐이고 `src/lib/yura-chat-i18n.ts` 에 ko · ja · en 으로 있다.
+- **화면 쪽에 남긴 문제(고치지 않음 — 보고만).** 읽기 실패를 빈 결과 · 없음으로 바꾸는 곳: `getVisibleAnnouncements` 계열 · `getBoardPost`(오류와 없음을 구분하지 않고 댓글 오류는 빈 목록) · `hydratePosts`(읽음 오류면 전부 안 읽음) · `getBoardHiddenFor`(실패하면 아무것도 숨기지 않음) · `getBoardUnreadCount` · `getBoardTags` · `listMyBoardReports`. 공지 목록에 줄 상한이 없다(1,000줄에서 잘림). `board_post_reads` · `board_reactions` 읽기와 공지 글쓴이 `profiles` 읽기에 회사 조건이 없다(RLS 에 기댄다). `listPendingBoardReports` 는 읽기 이름인데 안에서 고친다(이번 범위 밖 — Y5-7 에서 도구로 쓸 때 주의). 「내 신고」는 관리자가 지운 건 · 글쓴이가 지운 건이 목록에서 사라져 「처리됨」을 알 수 없다(유라는 `removed` 수로 알린다). `listMyBoardReports` 는 미리보기를 가리기 전에 80자로 자르고 대상 읽기 실패를 삼킨다. `fetchAuthorInfo` · `hydratePosts` · `getAuthorNames` · `getAnnouncementCommentCounts` 는 읽기 오류를 빈 값으로 바꾼다. 공지 시각은 도쿄 고정인데 알림은 회사 시간대다.
+- **로컬 DB 를 실제 역할로 읽은 확인(2026-12-24, 리드).** 스태프 · 매니저 · 어드민 · 다른 회사 · 두 회사 소속자로 불러, 대상이 아닌 공지 · 초안 · 끝난 공지 · 차단한 사람의 글과 댓글 · 지운 글 · 다른 회사 글이 나오지 않고, 읽음 기록이 호출 전후로 같고, 안 읽은 공지 · 게시글 · 알림 수가 모바일 화면과 같은 것을 봤다.
+- **확인하지 못한 것.** 실제 모델의 답(배포 뒤 점검표로 본다).
+
 ### 8-2.- **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
@@ -1300,7 +1343,7 @@ Y5-6a 에서 정한 세부(2026-12-24):
 | --- | --- | --- | --- |
 | 1 | **빈방의 뜻.** 판매 캘린더는 판매를 막은 방도 빈방으로 세고(`ops-vacant-today.ts:14`), 예약 캘린더 · 모바일은 뺀다(`vacant-rooms.ts:14`). 유라는 어느 쪽? | 「팔 수 있는 빈방 N개 · 판매를 막아 둔 빈방 M개」로 **나눠서** 답한다 | 한 숫자만 말하면 어느 화면과는 반드시 다르다. 두 화면의 뜻은 각각 의도된 것이라 바꾸지 않는다 |
 | 2 | **스태프의 입구.** 떠 있는 유라는 `guest_messages.view`(매니저 이상)에게만 보이고(`canSeeYura`), 묻기는 모든 멤버가 된다(`canAskYura`, Y4b 왼쪽 메뉴 입구). 스태프에게 어디까지? | 입구는 지금 그대로(메뉴에서 묻기). 범위는 **본인 것 읽기 · 쓰기 + 청소 근무.** 떠 있는 유라는 넓히지 않음 | 스태프가 할 수 있는 일은 본인 것으로 꽤 넓다(Y5-6 · Y6-2). 떠 있는 유라는 손님 메시지 일을 알리는 용도라 스태프에게 뜰 이유가 없다. 회사 비용은 사람당 하루 한도가 막는다 |
-| 3 | **익명 제안.** 유라로 익명 제안을 쓰면 대화 기록 · 기억 · (만들 경우) 활동 로그에 쓴 사람이 남는다 | 유라는 **익명 제안을 쓰지 않는다.** 「익명 제안은 화면에서 써 주세요」 + 링크. 이름 밝힌 제안만 도구로 | 익명이라는 약속을 유라가 깨면 안 된다. 읽을 때도 익명 글쓴이가 가려지는지 Y5-6 에서 확인(확인 필요) |
+| 3 | **익명 제안.** ~~유라로 익명 제안을 쓰면 쓴 사람이 남는다~~ | **닫음(2026-12-24).** 익명으로 쓰는 기능이 Foldy 에 없다 — `docs/product/22-staff-suggestions-workflow.md` 의 하지 않는 것(anonymous posting). 그래서 정할 것이 없다 | 제안함 도구(Y5-6b-2)는 화면처럼 글쓴이를 그대로 다룬다. 익명 기능이 생기면 그때 다시 연다 |
 | 4 | **높음 가운데 무엇을 아예 열 것인가** | (가) 연다: 손님 답장, 가격 · 최소 숙박 · 막기 · 풀기, 예약 만들기 · 고치기 · 옮기기, 자동화 · 자동 안내, 추천 배정 적용, 월 마감 · 급여 입력. (나) **열지 않고 화면에서만**: 예약 취소, 본인 확인 완료(`markCheckinStayVerified`), 기기 해제, 바로 지워지는 삭제 전부, 밤 호출 받는 사람 | (나)는 되돌릴 수 없거나 법 · 현장에 닿는다. 말 한마디의 편함보다 잘못됐을 때의 값이 크다. 삭제는 화면에서 두 번 누르면 되는 일이다 |
 | 5 | **새 회사의 스위치 기본값** | 모든 묶음 **「보기만」.** 「보기 + 바꾸기」와 「중요한 일」은 어드민이 직접 켠다. 우리 회사(고객 1번)도 같은 기본값에서 시작 | 처음 쓰는 회사가 모르는 사이에 유라가 무언가를 바꾸면 안 된다. 읽기는 권한대로라 위험이 낮다 |
 | 6 | 확인 카드 만료 시간 · 되돌리기 시간 | 낮음 · 중간 10분, 높음 5분, 되돌리기 10분 | 너무 길면 그 사이 값이 바뀌고, 너무 짧으면 읽다가 끝난다 |
@@ -1325,7 +1368,7 @@ Y5-6a 에서 정한 세부(2026-12-24):
 - `payroll-approval-server.ts` · `payroll-bank-server.ts` · `payroll-settings-server.ts` 읽기에 가드가 없는지, `listAttendanceSites` 에 QR 값이 들어 있는지.
 - `deleteConsoleProject` 가 안의 할 일까지 지우는지, `deleteBoardPost` 의 되살리기, `revertBeds24Change` 가 예약 고치기 · 옮기기를 되돌리는지.
 - 린넨 · 주문 만들기가 사진 없이 되는지, lib 본체가 따로 있는지.
-- 제안함 읽기에서 익명 글쓴이가 가려지는지.
+- ~~제안함 읽기에서 익명 글쓴이가 가려지는지.~~ — 닫음(2026-12-24): 익명으로 쓰는 기능이 Foldy 에 없음(`docs/product/22-staff-suggestions-workflow.md` 의 하지 않는 것).
 - 모델 단가 · 캐시 최소 길이 · 유지 시간(§2-4 숫자는 어림).
 - 실행 맥락이 `after()` 안까지 이어지는지(§6-3).
 - 화면 묶음 10개 안팎의 이름 · 나누기(§6-1) — 시안에서.

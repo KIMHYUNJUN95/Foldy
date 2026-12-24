@@ -7,6 +7,7 @@ import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
 import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
 import type { YuraMyWorkLoaders } from "./my-work-types";
+import type { YuraNewsLoaders } from "./news-types";
 import type { YuraRequestsLoaders } from "./requests-types";
 
 /**
@@ -226,7 +227,8 @@ export type YuraToolLoaders = {
 } & YuraGuestMessageLoaders &
   YuraKnowledgeLoaders &
   YuraRequestsLoaders &
-  YuraMyWorkLoaders;
+  YuraMyWorkLoaders &
+  YuraNewsLoaders;
 
 export type YuraCleaningRoom = {
   property: string;

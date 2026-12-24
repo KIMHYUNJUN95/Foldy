@@ -176,10 +176,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/notifications.ts
   "src/actions/notifications.ts#deleteNotifications": { bundle: "notifications", risk: "medium", stage: "Y6" },
-  "src/actions/notifications.ts#getNotificationBadge": { bundle: "notifications", risk: "read", stage: "Y5-6" },
-  "src/actions/notifications.ts#getNotificationFollowId": { bundle: "notifications", risk: "read", stage: "Y5-6" },
   "src/actions/notifications.ts#getNotificationIncident": { bundle: "notifications", risk: "read", stage: "Y5-6" },
-  "src/actions/notifications.ts#loadOlderNotifications": { bundle: "notifications", risk: "read", stage: "Y5-6" },
   "src/actions/notifications.ts#markAllNotificationsRead": { bundle: "notifications", risk: "low", stage: "Y6" },
   "src/actions/notifications.ts#markAllNotificationsReadWithUndo": { bundle: "notifications", risk: "low", stage: "Y6" },
   "src/actions/notifications.ts#markNotificationAsRead": { bundle: "notifications", risk: "low", stage: "Y6" },
@@ -293,8 +290,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/account/actions.ts#updateBottomNavTabs": { bundle: "people", risk: "low", stage: "Y6" },
 
   // src/app/admin/announcements/actions.ts
-  "src/app/admin/announcements/actions.ts#countAnnouncementRecipients": { bundle: "announcements", risk: "read", stage: "Y5-6" },
-  "src/app/admin/announcements/actions.ts#getAnnouncementReadStatusConsole": { bundle: "announcements", risk: "read", stage: "Y5-6" },
+  "src/app/admin/announcements/actions.ts#getAnnouncementReadStatusConsole": { bundle: "announcements", risk: "read", stage: "Y5-7" },
   "src/app/admin/announcements/actions.ts#saveAnnouncementConsole": { bundle: "announcements", risk: "medium", stage: "Y6" },
   "src/app/admin/announcements/actions.ts#setAnnouncementStatusConsole": { bundle: "announcements", risk: "medium", stage: "Y6" },
 
@@ -387,7 +383,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/messages/auto-actions.ts#toggleAutoRuleAction": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
 
   // src/app/admin/notification-actions.ts
-  "src/app/admin/notification-actions.ts#getAdminNotifications": { bundle: "notifications", risk: "read", stage: "Y5-6" },
   "src/app/admin/notification-actions.ts#markAllAdminNotificationsRead": { bundle: "notifications", risk: "low", stage: "Y6" },
 
   // src/app/admin/ops/room-links/actions.ts
@@ -459,7 +454,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/mobile/attendance/actions.ts#cancelAttendanceCorrectionRequest": { bundle: "my_attendance", risk: "low", stage: "Y6" },
   "src/app/mobile/attendance/actions.ts#createAttendanceCorrectionRequest": { bundle: "my_attendance", risk: "low", stage: "Y6" },
   "src/app/mobile/attendance/actions.ts#endBreak": { bundle: "my_attendance", risk: "medium", stage: "Y6" },
-  "src/app/mobile/attendance/actions.ts#getCorrectionStartReference": { bundle: "my_attendance", risk: "read", stage: "Y5-6" },
   "src/app/mobile/attendance/actions.ts#respondOpenSessionReminder": { bundle: "my_attendance", risk: "medium", stage: "Y6" },
   "src/app/mobile/attendance/actions.ts#startBreak": { bundle: "my_attendance", risk: "medium", stage: "Y6" },
 
@@ -482,13 +476,9 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/mobile/board/[id]/actions.ts#deleteBoardPost": { bundle: "board", risk: "medium", stage: "Y6" },
   "src/app/mobile/board/[id]/actions.ts#pinBoardPost": { bundle: "board", risk: "low", stage: "Y6" },
   "src/app/mobile/board/[id]/actions.ts#restoreBoardComment": { bundle: "board", risk: "low", stage: "Y6" },
-  "src/app/mobile/board/[id]/actions.ts#searchMentions": { bundle: "board", risk: "read", stage: "Y5-6" },
   "src/app/mobile/board/[id]/actions.ts#toggleBoardReaction": { bundle: "board", risk: "low", stage: "Y6" },
   "src/app/mobile/board/[id]/actions.ts#unpinBoardPost": { bundle: "board", risk: "low", stage: "Y6" },
   "src/app/mobile/board/[id]/actions.ts#updateBoardPost": { bundle: "board", risk: "low", stage: "Y6" },
-
-  // src/app/mobile/board/actions.ts
-  "src/app/mobile/board/actions.ts#loadMoreBoardPosts": { bundle: "board", risk: "read", stage: "Y5-6" },
 
   // src/app/mobile/board/compose/actions.ts
   "src/app/mobile/board/compose/actions.ts#createBoardPost": { bundle: "board", risk: "medium", stage: "Y6" },

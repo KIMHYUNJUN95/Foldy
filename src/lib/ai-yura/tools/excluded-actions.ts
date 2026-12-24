@@ -110,6 +110,11 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/notification-settings.ts#acknowledgeNotificationIncident": { note: "「내가 봤다」는 사람이 실제로 본 것이어야 함", reason: "forbidden" },
   "src/actions/notification-settings.ts#saveNotificationOffHoursRecipients": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 밤에 체크인 급한 호출이 누구에게 가는가", reason: "screen_only" },
 
+  // src/actions/notifications.ts
+  "src/actions/notifications.ts#getNotificationBadge": { note: "my_notifications 가 같은 본체(countUnreadNotifications)로 안 읽은 수를 준다", reason: "replaced" },
+  "src/actions/notifications.ts#getNotificationFollowId": { note: "「따라가기」 되돌리기용 줄 id — 화면 보조", reason: "screen_only" },
+  "src/actions/notifications.ts#loadOlderNotifications": { note: "my_notifications 가 같은 본체(listNotificationsForUser)를 쓴다 — 화면의 「더 보기」", reason: "replaced" },
+
   // src/actions/ops-calendar-search.ts
   "src/actions/ops-calendar-search.ts#loadOpsReservationPlacement": { note: "예약이 놓인 줄을 찾는 화면용 읽기 — 유라는 reservation_detail 로 답하고, reservation_move_targets 의 읽기가 안에서 부른다", reason: "replaced" },
 
@@ -199,6 +204,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
 
   // src/app/admin/announcements/actions.ts
   "src/app/admin/announcements/actions.ts#cleanupAnnouncementImagePaths": { note: "화면 보조 — 유라가 부를 일이 없다", reason: "screen_only" },
+  "src/app/admin/announcements/actions.ts#countAnnouncementRecipients": { note: "공지 작성 폼의 받는 사람 수 미리 보기 — 화면 보조", reason: "screen_only" },
   "src/app/admin/announcements/actions.ts#deleteAnnouncement": { note: "위 콘솔 액션", reason: "replaced" },
   "src/app/admin/announcements/actions.ts#deleteAnnouncementConsole": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 사진까지 바로 지워짐", reason: "screen_only" },
 
@@ -263,6 +269,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/app/admin/messages/auto-actions.ts#getAutoRunsByIdsAction": { note: "화면 다시 그리기용", reason: "screen_only" },
   "src/app/admin/messages/auto-actions.ts#previewAutoRuleAction": { note: "저장 전 미리보기(양식 입력이 인자) — 화면에서만", reason: "screen_only" },
 
+  // src/app/admin/notification-actions.ts
+  "src/app/admin/notification-actions.ts#getAdminNotifications": { note: "my_notifications 가 같은 본체(listNotificationsForUser)를 쓴다 — PC 알림 패널 다시 읽기", reason: "replaced" },
+
   // src/app/admin/ops/countries/actions.ts
   "src/app/admin/ops/countries/actions.ts#exportOpsCountriesReport": { note: "유라는 읽기 함수 `getOpsCountriesData` 를 쓴다", reason: "file_out" },
   "src/app/admin/ops/countries/actions.ts#exportOpsCountriesWorkbook": { note: "유라는 읽기 함수 `getOpsCountriesData` 를 쓴다", reason: "file_out" },
@@ -326,6 +335,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/app/auth/actions.ts#updatePassword": { note: "비밀번호가 대화에 실리면 안 됨", reason: "auth" },
 
   // src/app/mobile/attendance/actions.ts
+  "src/app/mobile/attendance/actions.ts#getCorrectionStartReference": { note: "정정 요청 폼의 출근 시각 미리 채우기 — 화면 보조(기록은 my_attendance)", reason: "screen_only" },
   "src/app/mobile/attendance/actions.ts#submitAttendanceScan": { note: "QR · 위치 · 기기 증명이 입력. 대신 찍으면 부정 출근", reason: "forbidden" },
 
   // src/app/mobile/attendance/transport/actions.ts
@@ -335,6 +345,10 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/app/mobile/board/[id]/actions.ts
   "src/app/mobile/board/[id]/actions.ts#getBoardAttachmentDownloadUrl": { note: "유라가 읽어도 「읽음」으로 치지 않는다", reason: "screen_only" },
   "src/app/mobile/board/[id]/actions.ts#markBoardPostRead": { note: "유라가 읽어도 「읽음」으로 치지 않는다", reason: "screen_only" },
+  "src/app/mobile/board/[id]/actions.ts#searchMentions": { note: "댓글 입력창의 사람 찾기 — 화면 보조, 유라는 사람을 고르지 않는다", reason: "screen_only" },
+
+  // src/app/mobile/board/actions.ts
+  "src/app/mobile/board/actions.ts#loadMoreBoardPosts": { note: "board_posts 가 같은 본체(getBoardFeed)를 쓴다 — 화면의 「더 보기」", reason: "replaced" },
 
   // src/app/mobile/bugs/actions.ts
   "src/app/mobile/bugs/actions.ts#uploadBugReportImageAction": { note: "사진 · 파일이 입력 — 화면에서만", reason: "file_in" },

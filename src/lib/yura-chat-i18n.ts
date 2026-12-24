@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -95,6 +95,12 @@ export const YURA_CHAT_TOOL_NAMES = [
   "my_leave_requests",
   "my_transport",
   "my_residence_card",
+  "announcements",
+  "announcement",
+  "my_notifications",
+  "board_posts",
+  "board_post",
+  "my_board_reports",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -281,6 +287,12 @@ export const yuraChatDictionary = {
       my_leave_requests: "내 연차 신청을 보는 중",
       my_transport: "내 교통비를 보는 중",
       my_residence_card: "내 재류카드 기한을 보는 중",
+      announcements: "공지를 보는 중",
+      announcement: "공지 내용을 보는 중",
+      my_notifications: "내 알림을 보는 중",
+      board_posts: "게시판 글을 보는 중",
+      board_post: "게시글을 보는 중",
+      my_board_reports: "내가 한 신고를 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -318,6 +330,9 @@ export const yuraChatDictionary = {
       attendance: "근태",
       leave: "연차",
       transport: "교통비",
+      announcements: "공지",
+      notifications: "알림",
+      board: "게시판",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -478,6 +493,12 @@ export const yuraChatDictionary = {
       my_leave_requests: "自分の休暇申請を確認中",
       my_transport: "自分の交通費を確認中",
       my_residence_card: "自分の在留カードの期限を確認中",
+      announcements: "お知らせを確認中",
+      announcement: "お知らせの内容を確認中",
+      my_notifications: "自分の通知を確認中",
+      board_posts: "掲示板の投稿を確認中",
+      board_post: "投稿の内容を確認中",
+      my_board_reports: "自分の通報を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -515,6 +536,9 @@ export const yuraChatDictionary = {
       attendance: "勤怠",
       leave: "有給休暇",
       transport: "交通費",
+      announcements: "お知らせ",
+      notifications: "通知",
+      board: "掲示板",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -675,6 +699,12 @@ export const yuraChatDictionary = {
       my_leave_requests: "Checking your leave requests",
       my_transport: "Checking your transport expenses",
       my_residence_card: "Checking your residence card",
+      announcements: "Checking announcements",
+      announcement: "Reading the announcement",
+      my_notifications: "Checking your notifications",
+      board_posts: "Checking board posts",
+      board_post: "Reading the post",
+      my_board_reports: "Checking your reports",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -712,6 +742,9 @@ export const yuraChatDictionary = {
       attendance: "Attendance",
       leave: "Leave",
       transport: "Transport expenses",
+      announcements: "Announcements",
+      notifications: "Notifications",
+      board: "Board",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

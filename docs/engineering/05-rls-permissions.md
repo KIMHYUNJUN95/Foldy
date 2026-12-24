@@ -3655,7 +3655,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - URL 과 서명 키는 Vault 에만 있고, 표에는 호스트와 끝 4자리만 둔다.
 - `notification_webhook_*` 함수는 `service_role` 만 실행한다. `security definer` 는 `notification_webhook_tick`(Vault 토큰 읽기)과 채널 삭제 트리거 `notification_channels_webhook_cleanup`(비밀값 참조 삭제)이다. 다시 만든 `notification_slack_handoff_refill` 은 전부터 `security definer` 였고, Slack 채널만 돌려주게 조건을 더했다.
 
-## 2026-12-24 AI 자동 응답 (`202702080101` · `202702080102`, 51d, **로컬만 적용 · 운영 적용 전**)
+## 2026-12-24 AI 자동 응답 (`202702080101` · `202702080102`, 51d, 운영 적용 끝 2026-12-24)
 
 | 표 | 읽기(authenticated) | 쓰기 |
 | --- | --- | --- |

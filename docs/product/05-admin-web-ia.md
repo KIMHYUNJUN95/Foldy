@@ -1,6 +1,6 @@
 # Admin Dashboard IA
 
-## 2026-12-24 「AI 응대 관리」 › 「자동 응답」 `/admin/ai-replies/auto` (묶음 G · 커밋함 · 푸시 전)
+## 2026-12-24 「AI 응대 관리」 › 「자동 응답」 `/admin/ai-replies/auto` (묶음 G · 푸시 2026-12-24)
 
 - 탭 「지식베이스 | 자동 응답」. 시작 화면 → 주제 · 건물별 · 운영 조건 세 보기. 보기 = `guest_messages.view`, 바꾸기 · 다시 켜기 = `guest_messages.manage`, 모두 멈추기 = `guest_messages.reply`.
 - `/admin/messages` 대화에 AI 대기 답 말풍선 · 상태 줄(보내지 않기 · 지금 보내기 / 수정 · 보내기), 보낸 AI 답 아래 「이 주제 끄기」, 목록 줄에 「AI 발송 대기 · 확인 대기」. 모바일 대화도 같다.

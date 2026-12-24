@@ -18,11 +18,9 @@ import { after } from "next/server";
 import { readReplyPreview, replyPreviewKey, writeReplyPreview } from "@/lib/guest-messages/reply-preview-cache";
 import { splitReplySignature } from "@/lib/guest-messages/reply-signature";
 import { loadDraftProfile } from "@/lib/ai/org-settings-server";
-import type { Capability } from "@/config/capabilities";
 import {
   MAX_NOTE_CHARS,
   MAX_REPLY_CHARS,
-  INBOX_STATUS_FILTERS,
   UUID_RE,
   deeplTargetFor,
   defaultReplyTarget,
@@ -31,33 +29,35 @@ import {
   isRetryableOutbox,
   isValidIdempotencyKey,
   normalizeGuestLanguage,
-  parseChannelFilter,
   replyBlockReason,
   resolveSnoozeUntil,
   toChannelKey,
   type InboxListData,
-  type InboxStatusFilter,
   type InboxThread,
   type SnoozeInput,
 } from "@/lib/guest-messages/inbox-model";
 import {
   loadConversationRow,
-  loadDonePage,
-  loadInboxList,
-  loadInboxRowsByIds,
   type InboxDonePage,
-  loadInboxThread,
-  searchInbox,
   type InboxRowsResult,
   type InboxSearchResult,
-  countAwaitingOrNull,
 } from "@/lib/guest-messages/inbox-server";
-import { normalizeSearchQuery } from "@/lib/guest-messages/inbox-search";
-import { parseDoneCursor, type DoneCursor } from "@/lib/guest-messages/inbox-paging";
+import {
+  getGuestConversationCore,
+  getGuestConversationRowsCore,
+  guestReadGate,
+  guestVisibilityOf,
+  listGuestConversationsCore,
+  listMoreGuestConversationsCore,
+  readOpenHandoffWith,
+  searchGuestConversationsCore,
+  type GuestReadDeps,
+  type NavAwaitingCount as CoreNavAwaitingCount,
+} from "@/lib/guest-messages/read-core";
 import { isGuestMessageSendEnabled, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { createTranslationBudget, deeplTranslate } from "@/lib/review-translate";
-import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
+import { getCurrentAppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { scheduleCloseGuestStalledIncidents } from "@/lib/notifications/sources/guest-messages";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
@@ -116,31 +116,17 @@ type Gate =
     }
   | Failure;
 
+/** 읽기 판정은 본체의 `guestReadGate` 한 곳(앱 API 와 공용). 쓰기는 거기에 `guest_messages.reply` 를 더 본다. */
 async function gate(write: boolean): Promise<Gate> {
   const session = await getCurrentAppSession().catch(() => null);
-  if (!session || !hasOrganizationContext(session)) return { ok: false, errorKey: "forbidden" };
-  const needed: Capability[] = write ? ["guest_messages.view", "guest_messages.reply"] : ["guest_messages.view"];
-  if (!needed.every((key) => session.capabilities.includes(key))) return { ok: false, errorKey: "forbidden" };
-  return {
-    ok: true,
-    organizationId: session.organization.id,
-    userId: session.user.id,
-    userName: session.user.name,
-    locale: session.user.preferredLanguage,
-    capabilities: session.capabilities,
-  };
+  const read = guestReadGate(session);
+  if (!read.ok) return read;
+  if (write && !read.capabilities.includes("guest_messages.reply")) return { ok: false, errorKey: "forbidden" };
+  return read;
 }
 
-/**
- * 자동 안내의 출입 코드 보기 · 자동 안내 큐 줄 고치기 — 임시 결정(47 §5-6 · Q). 코드는 `guest_messages.manage` 또는 `property_info.edit`
- * (답장 칸 넣기 목록과 같은 기준), 자동 안내 줄 고치기 · 취소 · 다시 보내기는 `guest_messages.manage` 만.
- */
-function visibilityOf(capabilities: readonly string[]) {
-  return {
-    canSeeCodes: capabilities.includes("guest_messages.manage") || capabilities.includes("property_info.edit"),
-    canManageAuto: capabilities.includes("guest_messages.manage"),
-  };
-}
+/** 코드 보기 · 자동 안내 줄 고치기 판정 — 읽기 본체와 같은 함수(`guestVisibilityOf`, 47 §5-6 · Q). */
+const visibilityOf = guestVisibilityOf;
 
 /** 자동 안내 큐 줄이면 manage 가 있어야 한다. 읽기 실패는 `failed`. */
 async function guardAutoOutbox(organizationId: string, outboxId: string, capabilities: readonly string[]): Promise<Failure | null> {
@@ -162,12 +148,7 @@ function db() {
  */
 
 /** 메뉴 숫자 — 레이아웃과 같은 세기(`countAwaitingOrNull`). 못 세면 싣지 않는다(화면이 메뉴 숫자를 덮지 않게). */
-export type NavAwaitingCount = { navAwaitingCount?: number };
-
-async function withNavCount<T extends object>(organizationId: string, work: Promise<T>): Promise<T & NavAwaitingCount> {
-  const [result, navAwaitingCount] = await Promise.all([work, countAwaitingOrNull(db(), organizationId)]);
-  return navAwaitingCount === null ? result : { ...result, navAwaitingCount };
-}
+export type NavAwaitingCount = CoreNavAwaitingCount;
 
 /** 보낼 차례인 줄을 응답 뒤에 보낸다(발송이 꺼져 있으면 아무것도 안 함). 실패는 로그만 — 줄은 큐에 남는다. */
 function kickOutbox(organizationId: string) {
@@ -193,22 +174,22 @@ function logFailure(where: string, error: unknown) {
 }
 
 // ── 읽기 ─────────────────────────────────────────────────────────────────────
+//
+// 읽기 5개의 몸통은 `@/lib/guest-messages/read-core` 에 있다(R2-3, planning/23a §5) — 앱 API(`/api/app/v1/guest-messages/*`)와 같이 쓴다.
+// 여기 남은 것은 웹 껍데기뿐: 쿠키 세션으로 `gate()` · service_role 클라이언트 · 「넘긴 일」을 읽을 쿠키 RLS 클라이언트.
+
+/** 대화 머리 「넘긴 일」 표시용 — RLS 세션 클라이언트로 읽어 `guest_messages.view` 규칙이 다시 걸린다. */
+async function readOpenHandoff(organizationId: string, conversationId: string): Promise<{ id: string; status: "open" | "claimed" } | null> {
+  const session = await getCurrentAppSession();
+  if (!session) return null;
+  return readOpenHandoffWith(await getSessionSupabaseClient(session), organizationId, conversationId);
+}
+
+function readDeps(): GuestReadDeps {
+  return { db: db(), readOpenHandoff };
+}
 
 export type ListGuestConversationsResult = ({ ok: true } & InboxListData & NavAwaitingCount) | Failure;
-
-function parseStatusFilter(raw: unknown): InboxStatusFilter {
-  return typeof raw === "string" && (INBOX_STATUS_FILTERS as readonly string[]).includes(raw) ? (raw as InboxStatusFilter) : "all";
-}
-
-function parseBuilding(raw: unknown): string | null {
-  return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 120) : null;
-}
-
-/** 화면이 보낸 처리 끝 커서 — 없으면(undefined · null) null, 모양이 틀리면 `false`(그때 `invalid`). */
-function optionalCursor(raw: unknown): DoneCursor | null | false {
-  if (raw === undefined || raw === null) return null;
-  return parseDoneCursor(raw) ?? false;
-}
 
 export async function listGuestConversations(
   input: {
@@ -221,26 +202,7 @@ export async function listGuestConversations(
 ): Promise<ListGuestConversationsResult> {
   const auth = await gate(false);
   if (!auth.ok) return auth;
-  const doneUntil = optionalCursor(input.doneUntil);
-  if (doneUntil === false) return { ok: false, errorKey: "invalid" };
-  try {
-    const data = await withNavCount(
-      auth.organizationId,
-      loadInboxList(
-        db(),
-        auth.organizationId,
-        { status: parseStatusFilter(input.status), building: parseBuilding(input.building), channel: parseChannelFilter(input.channel) },
-        new Date(),
-        visibilityOf(auth.capabilities),
-        { doneUntil },
-      ),
-    );
-    // 읽기에는 부작용이 없다 — 밀린 줄(429 뒤 등)은 다음 보내기 · 발송 작업 경로(/api/guest-messages/outbox)가 보낸다.
-    return { ok: true, ...data };
-  } catch (error) {
-    logFailure("list", error);
-    return { ok: false, errorKey: "failed" };
-  }
+  return listGuestConversationsCore(auth, readDeps(), input);
 }
 
 export type ListMoreGuestConversationsResult = ({ ok: true } & InboxDonePage) | Failure;
@@ -257,26 +219,8 @@ export async function listMoreGuestConversations(input: {
 }): Promise<ListMoreGuestConversationsResult> {
   const auth = await gate(false);
   if (!auth.ok) return auth;
-  const cursor = parseDoneCursor(input?.cursor);
-  if (!cursor) return { ok: false, errorKey: "invalid" };
-  try {
-    const page = await loadDonePage(
-      db(),
-      auth.organizationId,
-      { status: parseStatusFilter(input.status), building: parseBuilding(input.building), channel: parseChannelFilter(input.channel) },
-      cursor,
-      new Date(),
-      visibilityOf(auth.capabilities),
-    );
-    return { ok: true, ...page };
-  } catch (error) {
-    logFailure("list more", error);
-    return { ok: false, errorKey: "failed" };
-  }
+  return listMoreGuestConversationsCore(auth, readDeps(), input);
 }
-
-/** 실시간 줄 다시 읽기 한 번에 받는 대화 수 상한 — 넘는 신호는 화면이 목록 전체 다시 읽기로 바꾼다(`LIVE_CHANGE_MAX_KEYS`). */
-const LIVE_ROWS_LIMIT = 50;
 
 export type GetGuestConversationRowsResult = ({ ok: true } & InboxRowsResult & NavAwaitingCount) | Failure;
 
@@ -295,31 +239,7 @@ export async function getGuestConversationRows(input: {
 }): Promise<GetGuestConversationRowsResult> {
   const auth = await gate(false);
   if (!auth.ok) return auth;
-  const ids = Array.isArray(input?.ids) ? [...new Set(input.ids)] : [];
-  if (ids.length === 0 || ids.length > LIVE_ROWS_LIMIT || !ids.every((id) => typeof id === "string" && UUID_RE.test(id))) {
-    return { ok: false, errorKey: "invalid" };
-  }
-  const doneCursor = optionalCursor(input.doneCursor);
-  if (doneCursor === false) return { ok: false, errorKey: "invalid" };
-  const doneWindow = typeof input.doneHasMore === "boolean" ? { cursor: doneCursor, hasMore: input.doneHasMore } : null;
-  try {
-    const result = await withNavCount(
-      auth.organizationId,
-      loadInboxRowsByIds(
-        db(),
-        auth.organizationId,
-        ids.map((id) => id.toLowerCase()),
-        { status: parseStatusFilter(input.status), building: parseBuilding(input.building), channel: parseChannelFilter(input.channel) },
-        new Date(),
-        visibilityOf(auth.capabilities),
-        doneWindow,
-      ),
-    );
-    return { ok: true, ...result };
-  } catch (error) {
-    logFailure("live rows", error);
-    return { ok: false, errorKey: "failed" };
-  }
+  return getGuestConversationRowsCore(auth, readDeps(), input);
 }
 
 export type SearchGuestConversationsResult = ({ ok: true; query: string } & InboxSearchResult) | Failure;
@@ -332,23 +252,15 @@ export async function searchGuestConversations(input: {
 }): Promise<SearchGuestConversationsResult> {
   const auth = await gate(false);
   if (!auth.ok) return auth;
-  const query = normalizeSearchQuery(input?.query);
-  if (!query) return { ok: false, errorKey: "invalid" };
-  const building = typeof input?.building === "string" && input.building.trim() ? input.building.trim().slice(0, 120) : null;
-  try {
-    const result = await searchInbox(
-      db(),
-      auth.organizationId,
-      query,
-      { building, channel: parseChannelFilter(input?.channel) },
-      new Date(),
-      visibilityOf(auth.capabilities),
-    );
-    return { ok: true, query, ...result };
-  } catch (error) {
-    logFailure("search", error);
-    return { ok: false, errorKey: "failed" };
-  }
+  return searchGuestConversationsCore(auth, readDeps(), input);
+}
+
+export type GetGuestConversationResult = ({ ok: true; thread: InboxThread } & NavAwaitingCount) | Failure;
+
+export async function getGuestConversation(conversationId: string): Promise<GetGuestConversationResult> {
+  const auth = await gate(false);
+  if (!auth.ok) return auth;
+  return getGuestConversationCore(auth, readDeps(), conversationId);
 }
 
 /** 답장 뒤 넘긴 일 자동 닫기 — 실패해도 답장은 이미 들어갔다(로그만, 빈 목록). */
@@ -373,56 +285,6 @@ async function readOutboxCreatedAt(supabase: ReturnType<typeof db>, organization
     .maybeSingle();
   if (found.error) return null;
   return found.data?.created_at ?? null;
-}
-
-export type GetGuestConversationResult = ({ ok: true; thread: InboxThread } & NavAwaitingCount) | Failure;
-
-/** 대화 머리 「넘긴 일」 표시용 — RLS 세션 클라이언트로 읽어 `guest_messages.view` 규칙이 다시 걸린다. */
-async function readOpenHandoff(organizationId: string, conversationId: string): Promise<{ id: string; status: "open" | "claimed" } | null> {
-  const session = await getCurrentAppSession();
-  if (!session) return null;
-  const supabase = await getSessionSupabaseClient(session);
-  const { data, error } = await supabase
-    .from("ai_handoffs")
-    .select("id, status")
-    .eq("organization_id", organizationId)
-    .eq("source_product", "guest_message")
-    .eq("conversation_id", conversationId)
-    .in("status", ["open", "claimed"])
-    .limit(1)
-    .maybeSingle();
-  if (error) throw error;
-  return data ? { id: data.id, status: data.status as "open" | "claimed" } : null;
-}
-
-export async function getGuestConversation(conversationId: string): Promise<GetGuestConversationResult> {
-  const auth = await gate(false);
-  if (!auth.ok) return auth;
-  if (typeof conversationId !== "string" || !UUID_RE.test(conversationId)) return { ok: false, errorKey: "invalid" };
-  try {
-    // 메뉴 숫자도 같이 — 대화 화면에서 처리 끝 · 나중에 · 답장 뒤 다시 읽을 때 탭바 · 서랍 · 레일 숫자를 고친다(47 §5-9).
-    const sendEnabled = await isGuestMessageSendEnabledForOrg(db(), auth.organizationId);
-    const { thread, navAwaitingCount } = await withNavCount(
-      auth.organizationId,
-      loadInboxThread(db(), auth.organizationId, conversationId, {
-        sendEnabled,
-        locale: auth.locale,
-        visibility: visibilityOf(auth.capabilities),
-        viewerUserId: auth.userId,
-      }).then((thread) => ({ thread })),
-    );
-    if (!thread) return { ok: false, errorKey: "not_found" };
-    if (auth.capabilities.includes("guest_messages.reply")) {
-      thread.openHandoff = await readOpenHandoff(auth.organizationId, conversationId).catch((error) => {
-        logFailure("thread handoff", error);
-        return null;
-      });
-    }
-    return navAwaitingCount === undefined ? { ok: true, thread } : { ok: true, thread, navAwaitingCount };
-  } catch (error) {
-    logFailure("thread", error);
-    return { ok: false, errorKey: "failed" };
-  }
 }
 
 // ── 답장 · 내부 메모 ─────────────────────────────────────────────────────────

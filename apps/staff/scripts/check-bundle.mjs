@@ -7,7 +7,12 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 /** 글자 값이라 줄이기를 거쳐도 남는다. */
-const FORBIDDEN = { 'src/pilot/data/fakeThread.ts': 'Alex Morgan', 'src/pilot/selfDrive/useSelfDrive.ts': '[pilot-run]' };
+const FORBIDDEN = {
+  'src/pilot/data/fakeThread.ts': 'Alex Morgan',
+  'src/pilot/selfDrive/useSelfDrive.ts': '[pilot-run]',
+  // 네이티브 손님 메시지 화면(읽기 전용)은 시험용 스위치를 켠 빌드에만 — 운영 기본은 웹 화면이다.
+  'src/messages/ui/MessagesScreen.tsx': 'native-messages-screen',
+};
 const REQUIRED = { 'src/native/tokenStore.ts': 'foldy.session' };
 
 const problems = [];

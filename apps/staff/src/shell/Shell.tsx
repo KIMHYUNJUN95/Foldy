@@ -8,9 +8,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AppMeSuccess, StaffWebMessage } from '../core/contract';
 import { backAction } from '../core/back';
 import type { HandoffEvent } from '../core/handoff';
-import { allRows, bottomTabs, buildMenu, type MenuRow } from '../core/menu';
+import { allRows, bottomTabs, buildMenu, sectionTabsOf, type MenuRow } from '../core/menu';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
 import { navModeOf, sheetCentredAt } from '../core/layout';
+import { MESSAGES_SCREEN_ID, nativeConversationFor, nativeInboxFor } from '../messages/switch';
 import { useSession } from '../session/SessionProvider';
 import { Button } from '../ui/Button';
 import { Overlay } from '../ui/Overlay';
@@ -32,6 +33,7 @@ const SIGN_OUT_WAIT_MS = 3000;
 
 type Badges = { notifications: number; items: Record<string, number> };
 const NO_BADGES: Badges = { notifications: 0, items: {} };
+const NO_TABS: readonly { id: string; href: string }[] = [];
 
 export function Shell({ me }: { me: AppMeSuccess }) {
   const { config, version, locale, t, epoch, webStage, switching, logout, webEvent, retryHandoff } = useSession();
@@ -62,6 +64,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const panes = useRef(new Map<string, WebPaneHandle>());
   const lastEscapeAt = useRef(0);
   const signOutWaiter = useRef<(() => void) | null>(null);
+  // 네이티브 화면: 바로 열 대화 · 화면이 맡긴 Android 뒤로.
+  const [nativeTarget, setNativeTarget] = useState<{ id: string; seq: number } | null>(null);
+  const nativeBack = useRef(new Map<string, () => boolean>());
 
   // 회사가 바뀌거나 다시 들어오면(epoch) 앞 회사의 화면 · 배지 · 열린 창을 남기지 않는다.
   const [seenEpoch, setSeenEpoch] = useState(epoch);
@@ -77,9 +82,12 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setDrawer(false);
     setOrgSheet(false);
     setConfirm(false);
+    setNativeTarget(null);
   }
   // 서버가 탭을 바꿔 보냈는데 보던 탭이 사라졌으면 첫 탭으로.
-  if (active !== MENU_PANE && !tabs.some((tab) => tab.id === active)) {
+  // 네이티브로 옮긴 화면은 탭이 아니어도(메뉴 줄) 제 자리를 갖는다 — 메뉴에서 사라졌으면 같이 닫는다.
+  const nativeOpen = (id: string) => nativeScreenFor(id) !== null && known.some((row) => row.id === id);
+  if (active !== MENU_PANE && !tabs.some((tab) => tab.id === active) && !nativeOpen(active)) {
     setActive(firstId);
     setOpened((list) => (list.includes(firstId) ? list : [...list, firstId]));
   }
@@ -101,7 +109,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const openHref = useCallback(
     (href: string) => {
       const tab = tabs.find((item) => item.href === href);
-      if (tab) {
+      const native = known.find((item) => item.href === href && nativeScreenFor(item.id) !== null);
+      if (native) show(native.id);
+      else if (tab) {
         panes.current.get(tab.id)?.open(tab.href);
         show(tab.id);
       } else {
@@ -112,7 +122,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       }
       setDrawer(false);
     },
-    [show, tabs],
+    [known, show, tabs],
   );
 
   const onMessage = useCallback((id: string, message: StaffWebMessage) => {
@@ -129,9 +139,36 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     }
   }, []);
 
-  const onPath = useCallback((id: string, path: string) => {
-    setPaths((current) => (current[id] === path ? current : { ...current, [id]: path }));
-  }, []);
+  const messageTabs = useMemo(() => sectionTabsOf(me.menu, MESSAGES_SCREEN_ID), [me.menu]);
+  const pathsRef = useRef(paths);
+  useEffect(() => {
+    pathsRef.current = paths;
+  }, [paths]);
+  const messagesNative = nativeScreenFor(MESSAGES_SCREEN_ID) !== null && known.some((row) => row.id === MESSAGES_SCREEN_ID);
+  const onPath = useCallback(
+    (id: string, path: string) => {
+      // 웹 화면(알림 · 넘긴 일 · 링크)이 대화를 열려 하면, 스위치가 켜진 번들에서만 네이티브 화면이 받는다.
+      const conversation = nativeConversationFor(path, messagesNative);
+      if (conversation) {
+        setNativeTarget((current) => ({ id: conversation, seq: (current?.seq ?? 0) + 1 }));
+        show(MESSAGES_SCREEN_ID);
+        // 웹 화면은 오던 자리로 돌려 둔다(돌아왔을 때 대화가 두 번 보이지 않게).
+        const pane = panes.current.get(id);
+        if (pane?.canGoBack()) pane.goBack();
+        return;
+      }
+      // 웹 화면의 탭 줄(피드백 → 「메시지」)이 메시지 목록으로 가려 하면 네이티브 화면으로 돌아온다.
+      // 웹 탭은 기록을 바꿔치기(replace)해서 뒤로 가기로는 못 돌린다 — 보던 주소를 다시 연다.
+      if (nativeInboxFor(path, messagesNative)) {
+        show(MESSAGES_SCREEN_ID);
+        const before = pathsRef.current[id];
+        if (before && !nativeInboxFor(before, true)) panes.current.get(id)?.open(before);
+        return;
+      }
+      setPaths((current) => (current[id] === path ? current : { ...current, [id]: path }));
+    },
+    [messagesNative, show],
+  );
 
   const onEvent = useCallback(
     (event: HandoffEvent) => {
@@ -171,6 +208,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      // 네이티브 화면이 먼저 받는다(대화 · 사진 · 시트 닫기) — 앱 창이 열려 있거나 잠긴 동안은 아니다.
+      if (!(leaving || switching || confirm || orgSheet || drawer) && nativeBack.current.get(active)?.()) return true;
       const pane = panes.current.get(active);
       const action = backAction({
         locked: leaving || switching,
@@ -245,8 +284,29 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     }
     return opened.map((id) => {
       const tab = tabs.find((item) => item.id === id);
-      const Native = tab ? nativeScreenFor(tab.id) : null;
-      if (Native) return <Native key={`${epoch}:${id}`} visible={id === active} />;
+      const Native = id !== MENU_PANE && known.some((row) => row.id === id) ? nativeScreenFor(id) : null;
+      if (Native) {
+        return (
+          <Native
+            key={`${epoch}:${id}`}
+            visible={id === active}
+            mode={mode}
+            onMenu={() => setDrawer(true)}
+            target={id === MESSAGES_SCREEN_ID ? nativeTarget : null}
+            onTabBar={(hide) => setHiddenBar((current) => (!!current[id] === hide ? current : { ...current, [id]: hide }))}
+            registerBack={(handler) => {
+              if (handler) nativeBack.current.set(id, handler);
+              else nativeBack.current.delete(id);
+            }}
+            notifications={badges.notifications}
+            initial={initial}
+            tabs={id === MESSAGES_SCREEN_ID ? messageTabs : NO_TABS}
+            onOpenHref={openHref}
+            onNotifications={() => openHref(NOTIFICATIONS_HREF)}
+            onAccount={() => openHref(ACCOUNT_HREF)}
+          />
+        );
+      }
       const href = tab ? tab.href : menuHref;
       if (!href) return null;
       return (

@@ -29,7 +29,9 @@ function harness(memory = memoryStorage()) {
     storage: async (): Promise<void> => void log.push('wipe-storage'),
   };
   const states: SessionState[] = [];
+  const leaves: string[] = [];
   const controller = createSessionController({
+    onLeave: () => leaves.push(`${controller.state().phase.kind}:${vault.record() ? 'tokens' : 'none'}:${log.join(',')}`),
     origin: ORIGIN,
     vault,
     wipe: { everything: () => wipe.everything(), storage: () => wipe.storage() },
@@ -47,7 +49,7 @@ function harness(memory = memoryStorage()) {
     controller.webEvent({ type: 'loaded', url: `${ORIGIN}/auth/app-session` });
     controller.webEvent({ type: 'loaded', url: `${ORIGIN}/mobile` });
   };
-  return { controller, handlers, log, memory, vault, wipe, states, enter, phase: () => controller.state().phase };
+  return { controller, handlers, log, memory, vault, wipe, states, leaves, enter, phase: () => controller.state().phase };
 }
 
 async function signedIn(memory = memoryStorage()) {
@@ -391,4 +393,18 @@ test('회사 바꾸기가 저장소를 지우는 사이 로그아웃 — 새 회
   await leaving;
   assert.ok(!h.states.some((x) => x.phase.kind === 'ready'));
   assert.equal(h.phase().kind, 'signed-out');
+});
+
+test('실시간 끊기(onLeave)가 가장 먼저 — 로그아웃은 토큰을 지우기 전, 회사 바꾸기는 서버에 묻기 전', async () => {
+  const h = await signedIn();
+  h.handlers.organization = () => ({ kind: 'ok', data: { ok: true, organizationId: 'org2' } });
+  h.handlers.me = () => meOk('a', 'org2');
+  await h.controller.switchOrganization('org2');
+  assert.equal(h.leaves[0], 'ready:tokens:');
+  h.leaves.length = 0;
+  h.log.length = 0;
+  await h.controller.logout();
+  assert.equal(h.leaves[0], 'ready:tokens:');
+  assert.ok(h.leaves.every((leave) => leave.includes(':tokens:')));
+  assert.deepEqual(h.phase(), { kind: 'signed-out', ended: false });
 });

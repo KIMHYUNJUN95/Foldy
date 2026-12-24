@@ -35,3 +35,18 @@ test('로그인 응답 — 앱 · 웹 토큰이 같은 사람 것이어야 한�
   assert.equal(parseLogin(login({ app: { accessToken: jwt('a'), refreshToken: 'r', expiresAt: 'soon' } }))?.app.expiresAt, null);
   assert.deepEqual(loginOutcome({ kind: 'ok', data: { ok: true } }), { kind: 'message', message: { key: 'generic' } });
 });
+
+test('/me — 건물 이름 표는 있으면 받고(글자만), 없거나 모양이 다르면 없는 채로 둔다', () => {
+  assert.equal('buildingNames' in (parseMe(meOf('a', 'o')) ?? {}), false);
+  assert.equal(parseMe({ ...meOf('a', 'o'), buildingNames: 'x' })?.buildingNames, undefined);
+  assert.equal(parseMe({ ...meOf('a', 'o'), buildingNames: { names: [] } })?.buildingNames, undefined);
+  assert.deepEqual(parseMe({ ...meOf('a', 'o'), buildingNames: { names: {} } })?.buildingNames, { names: {} });
+  const table = parseMe({
+    ...meOf('a', 'o'),
+    buildingNames: {
+      names: { a: 'A', b: 3, c: '' },
+      aliases: [{ name: 'A', contains: ['aa', 1, ''], pattern: '^a' }, { name: null, pattern: 'x' }, { name: 5 }, null, 'x'],
+    },
+  })?.buildingNames;
+  assert.deepEqual(table, { names: { a: 'A' }, aliases: [{ name: 'A', contains: ['aa'], pattern: '^a' }, { name: null, pattern: 'x' }] });
+});

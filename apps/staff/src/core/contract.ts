@@ -9,6 +9,8 @@ export {
   formatAppClientHeader,
   looksLikeJwt,
 } from '../../../../src/lib/app-api/contract/headers';
+export { localizeAppBuildingName } from '../../../../src/lib/app-api/contract/building-names';
+export type { AppBuildingAlias, AppBuildingNames } from '../../../../src/lib/app-api/contract/building-names';
 export type { AppMenuItem, AppMeSuccess } from '../../../../src/lib/app-api/contract/me';
 export {
   STAFF_APP_CAPTCHA_PATH,
@@ -17,3 +19,39 @@ export {
   parseStaffWebMessage,
 } from '../../../../src/lib/app-api/contract/web-bridge';
 export type { StaffWebMessage } from '../../../../src/lib/app-api/contract/web-bridge';
+export {
+  GUEST_CHANNEL_FILTERS,
+  GUEST_MESSAGES_LIMITS,
+  GUEST_ROWS_PATH,
+  GUEST_STATUS_FILTERS,
+  guestConversationListPath,
+  guestConversationMorePath,
+  guestConversationPath,
+  guestLiveEffect,
+  GUEST_SEARCH_PATH,
+  parseGuestConversationId,
+  parseGuestLiveSignal,
+} from '../../../../src/lib/app-api/contract/guest-messages';
+export type {
+  AppGuestAutoRun,
+  AppGuestChannelFilter,
+  AppGuestChannelKey,
+  AppGuestConversationListSuccess,
+  AppGuestConversationMoreSuccess,
+  AppGuestConversationRow,
+  AppGuestConversationSuccess,
+  AppGuestLive,
+  AppGuestLiveEffect,
+  AppGuestLiveSignal,
+  AppGuestMessage,
+  AppGuestMessageImage,
+  AppGuestMessageOutbox,
+  AppGuestReservationSummary,
+  AppGuestRowsRequest,
+  AppGuestRowsSuccess,
+  AppGuestSearchRequest,
+  AppGuestSearchHit,
+  AppGuestSearchSuccess,
+  AppGuestStatusFilter,
+  AppGuestThread,
+} from '../../../../src/lib/app-api/contract/guest-messages';

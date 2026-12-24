@@ -114,3 +114,24 @@ test('인증 서버 응답 판정 — 400 · 401 · 403 만 거절', () => {
   for (const status of [400, 401, 403]) assert.equal(classifyRefreshFailure(status), 'rejected');
   for (const status of [0, 429, 500, 502, 503, 504, null, undefined]) assert.equal(classifyRefreshFailure(status), 'network');
 });
+
+test('방금 갱신했으면 끝나는 때가 여전히 창 안이어도(기기 시계가 앞섬) 60초 동안은 다시 바꾸지 않는다 — 401 은 그대로 바꾼다', async () => {
+  let n = 1;
+  // 새 토큰도 기기 시계로는 이미 끝나 있다.
+  const h = harness(OLD, async () => ({ kind: 'ok', tokens: { accessToken: `a${++n}`, refreshToken: `r${n}`, expiresAt: 1000 } }));
+  const NOW = 5_000_000;
+  assert.equal(await h.refresher.ensureFresh(NOW), 'ok');
+  assert.equal(await h.refresher.ensureFresh(NOW + 1_000), 'ok');
+  assert.equal(await h.refresher.ensureFresh(NOW + 59_000, 120), 'ok');
+  assert.deepEqual(h.calls, ['r1']);
+  assert.equal(await h.refresher.ensureFresh(NOW + 60_000), 'ok');
+  assert.deepEqual(h.calls, ['r1', 'r2']);
+  // 서버가 401 로 거절한 토큰은 창과 상관없이 바로 바꾼다.
+  assert.equal(await h.refresher.refresh('a3'), 'ok');
+  assert.deepEqual(h.calls, ['r1', 'r2', 'r3']);
+  // 사람이 바뀌면 앞 사람의 「방금」은 쓰지 않는다.
+  h.state.generation = 2;
+  h.state.stored = OTHER;
+  assert.equal(await h.refresher.ensureFresh(NOW + 61_000), 'ok');
+  assert.deepEqual(h.calls, ['r1', 'r2', 'r3', 'rb1']);
+});

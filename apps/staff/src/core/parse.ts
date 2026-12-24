@@ -1,5 +1,5 @@
 // 서버 응답 모양 확인 — 틀리면 null(부른 쪽이 「다시 시도」로 다룬다). 모르는 새 필드는 무시하고, 없어도 되는 값은 빈 값으로 채운다.
-import type { AppLoginTokenStatus, AppMeSuccess, AppSessionTokens } from './contract';
+import type { AppBuildingAlias, AppBuildingNames, AppLoginTokenStatus, AppMeSuccess, AppSessionTokens } from './contract';
 import { cleanItems } from './menu';
 import { jwtSubject, readTokens } from './vault';
 
@@ -15,6 +15,26 @@ function tierOf(value: unknown): AppMeSuccess['user']['tier'] {
   return value === 'admin' || value === 'manager' || value === 'staff' ? value : null;
 }
 
+/** 건물 이름 표 — 없으면 없는 채로(받은 이름을 그린다). 글자가 아닌 값 · 모양이 다른 규칙은 버린다. */
+function buildingNamesOf(value: unknown): AppBuildingNames | undefined {
+  const root = record(value);
+  const source = record(root?.names);
+  if (!root || !source) return undefined;
+  const names: Record<string, string> = {};
+  for (const key of Object.keys(source)) {
+    const name = source[key];
+    if (typeof name === 'string' && name) names[key] = name;
+  }
+  if (!Array.isArray(root.aliases)) return { names };
+  const aliases = root.aliases.flatMap((item): AppBuildingAlias[] => {
+    const alias = record(item);
+    if (!alias || !(typeof alias.name === 'string' || alias.name === null)) return [];
+    const contains = texts(alias.contains).filter(Boolean);
+    return [{ name: alias.name, ...(contains.length ? { contains } : {}), ...(typeof alias.pattern === 'string' ? { pattern: alias.pattern } : {}) }];
+  });
+  return { names, aliases };
+}
+
 /** 누구인지 · 어느 회사인지는 꼭 있어야 한다. */
 export function parseMe(data: unknown): AppMeSuccess | null {
   const root = record(data);
@@ -24,6 +44,7 @@ export function parseMe(data: unknown): AppMeSuccess | null {
   const menu = record(root.menu);
   const minimum = record(root.minimumClientVersion);
   const language = user?.language;
+  const buildingNames = buildingNamesOf(root.buildingNames);
   return {
     ok: true,
     user: {
@@ -49,6 +70,7 @@ export function parseMe(data: unknown): AppMeSuccess | null {
       pinned: cleanItems(menu?.pinned),
       tabCandidates: cleanItems(menu?.tabCandidates),
     },
+    ...(buildingNames ? { buildingNames } : {}),
     minimumClientVersion: { ios: text(minimum?.ios), android: text(minimum?.android) },
   };
 }

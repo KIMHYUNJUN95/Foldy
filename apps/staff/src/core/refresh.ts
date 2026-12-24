@@ -33,9 +33,15 @@ export function isExpiring(tokens: Pick<AppSessionTokens, 'expiresAt'>, nowMs: n
   return tokens.expiresAt * 1000 - nowMs <= skewSeconds * 1000;
 }
 
+/** 미리 갱신에 성공한 뒤 다음 미리 갱신까지의 최소 간격. */
+export const ENSURE_MIN_GAP_MS = 60_000;
+
 export function createRefresher(deps: RefresherDeps): Refresher {
   // 세대마다 따로 — 앞 사람의 갱신이 도는 중이어도 새 사람은 그 결과를 기다리지 않는다.
   let inFlight: { generation: number; promise: Promise<RefreshOutcome> } | null = null;
+  // 미리 갱신에 방금 성공했다 — 기기 시계가 앞서 있거나 토큰 수명이 짧아 새 토큰도 「곧 끝남」으로 보이면, 부를 때마다
+  // 또 바꾸게 된다. 이 동안은 다시 바꾸지 않는다(서버가 401 로 거절한 토큰은 `refresh()` 가 그대로 바꾼다).
+  let ensured: { generation: number; at: number } | null = null;
 
   async function run(tokens: AppSessionTokens, generation: number): Promise<RefreshOutcome> {
     let result: ExchangeResult;
@@ -69,7 +75,11 @@ export function createRefresher(deps: RefresherDeps): Refresher {
     const current = deps.load();
     if (!current) return 'missing';
     if (inFlight?.generation === current.generation) return inFlight.promise;
-    return isExpiring(current.tokens, nowMs, skewSeconds) ? refresh(null) : 'ok';
+    if (!isExpiring(current.tokens, nowMs, skewSeconds)) return 'ok';
+    if (ensured?.generation === current.generation && nowMs >= ensured.at && nowMs - ensured.at < ENSURE_MIN_GAP_MS) return 'ok';
+    const outcome = await refresh(null);
+    if (outcome === 'ok') ensured = { generation: current.generation, at: nowMs };
+    return outcome;
   }
 
   return { refresh, ensureFresh };

@@ -104,3 +104,13 @@ export function allRows(model: MenuModel): MenuRow[] {
 export function bottomTabs(tabs: unknown): MenuRow[] {
   return cleanItems(tabs).slice(0, 4).map(toRow);
 }
+
+/**
+ * 합친 메뉴의 화면 탭 줄(예: 메시지 | 피드백) — 서버가 이 사람에게 보이는 탭을 준다(앱은 권한을 계산하지 않는다).
+ * 웹과 같이 둘 이상일 때만 그린다. 자기 화면 탭이 목록에 없으면(못 보는 화면) 탭 줄도 없다.
+ */
+export function sectionTabsOf(menu: AppMeSuccess['menu'] | null | undefined, id: string): { id: string; href: string }[] {
+  const item = [...cleanItems(menu?.main), ...cleanItems(menu?.ops), ...cleanItems(menu?.pinned)].find((row) => row.id === id);
+  const tabs = cleanItems(item?.tabs).map((tab) => ({ id: tab.id, href: tab.href }));
+  return tabs.length > 1 && tabs.some((tab) => tab.id === id) ? tabs : [];
+}

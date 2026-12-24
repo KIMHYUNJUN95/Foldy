@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { AppMeSuccess } from '../contract.ts';
-import { allRows, bottomTabs, buildMenu } from '../menu.ts';
+import { allRows, bottomTabs, buildMenu, sectionTabsOf } from '../menu.ts';
 
 const item = (id: string, href = `/mobile/${id}`) => ({ id, href });
 
@@ -52,4 +52,23 @@ test('하단 탭 — 서버 순서 그대로 최대 4개', () => {
   const tabs = bottomTabs([item('home', '/mobile'), item('calendar'), item('requests'), item('announcements'), item('extra')]);
   assert.deepEqual(tabs.map((tab) => tab.id), ['home', 'calendar', 'requests', 'announcements']);
   assert.deepEqual(bottomTabs(undefined), []);
+});
+
+test('화면 탭 줄 — 서버가 준 탭이 둘 이상이고 자기 탭이 있을 때만', () => {
+  const both = { main: [{ id: 'messages', href: '/mobile/messages', tabs: [{ id: 'messages', href: '/mobile/messages' }, { id: 'complaints', href: '/mobile/complaints' }] }], ops: [], pinned: [] };
+  assert.deepEqual(sectionTabsOf(both as never, 'messages'), [
+    { id: 'messages', href: '/mobile/messages' },
+    { id: 'complaints', href: '/mobile/complaints' },
+  ]);
+  const one = { main: [{ id: 'messages', href: '/mobile/messages', tabs: [{ id: 'messages', href: '/mobile/messages' }] }], ops: [], pinned: [] };
+  assert.deepEqual(sectionTabsOf(one as never, 'messages'), []);
+  const none = { main: [{ id: 'messages', href: '/mobile/messages' }], ops: [], pinned: [] };
+  assert.deepEqual(sectionTabsOf(none as never, 'messages'), []);
+  // 메시지를 못 보는 사람: 줄은 피드백으로 가고 탭 줄은 없다.
+  const solo = { main: [{ id: 'messages', href: '/mobile/complaints', glyph: 'complaints', tabs: [{ id: 'complaints', href: '/mobile/complaints' }] }], ops: [], pinned: [] };
+  assert.deepEqual(sectionTabsOf(solo as never, 'messages'), []);
+  // 주소가 이상한 탭은 버린다.
+  const bad = { main: [{ id: 'messages', href: '/mobile/messages', tabs: [{ id: 'messages', href: '/mobile/messages' }, { id: 'complaints', href: 'https://evil.example' }] }], ops: [], pinned: [] };
+  assert.deepEqual(sectionTabsOf(bad as never, 'messages'), []);
+  assert.deepEqual(sectionTabsOf(null, 'messages'), []);
 });

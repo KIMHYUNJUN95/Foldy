@@ -61,6 +61,8 @@ export function Overlay({ open, onClose, closeLabel, from, children, panelStyle 
       >
         <Animated.View
           accessibilityViewIsModal
+          // 화면 읽기에서는 바탕의 닫기 버튼이 가려진다(위 속성) — 두 손가락 문지르기(닫기 동작)로 닫는다.
+          onAccessibilityEscape={onClose}
           style={[panelStyle, { transform: moving, opacity: reduced || from === 'center' ? value : 1 }]}
         >
           {children}

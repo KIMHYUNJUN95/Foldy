@@ -10,6 +10,21 @@ import {
 } from "@/lib/app-api/contract/auth";
 import { APP_API_ERROR_STATUS, isAppApiErrorKey } from "@/lib/app-api/contract/errors";
 import {
+  GUEST_MESSAGES_LIMITS,
+  GUEST_ROWS_PATH,
+  guestConversationListPath,
+  guestConversationMorePath,
+  guestConversationPath,
+  guestLiveEffect,
+  GUEST_SEARCH_PATH,
+  parseGuestConversationId,
+  parseGuestConversationListQuery,
+  parseGuestConversationMoreQuery,
+  parseGuestLiveSignal,
+  parseGuestRowsRequest,
+  parseGuestSearchRequest,
+} from "@/lib/app-api/contract/guest-messages";
+import {
   APP_WEB_SESSION_MAX_LENGTH,
   encodeAppWebSessionHeader,
   parseAppClientHeader,
@@ -125,5 +140,186 @@ describe("오류 키 → 상태 코드", () => {
     expect(APP_API_ERROR_STATUS.unavailable).toBe(503);
     expect(isAppApiErrorKey("locked")).toBe(true);
     expect(isAppApiErrorKey("toString")).toBe(false);
+  });
+});
+
+// ── R2-3 손님 메시지 읽기 ───────────────────────────────────────────────────────────────────────────
+describe("손님 메시지 읽기 — 요청 파서", () => {
+  const ID = "22222222-2222-4222-8222-222222222222";
+  const CURSOR = `2026-12-01T00:00:00+00:00|${ID}`;
+
+  it("목록: 빈 요청은 기본값, 아는 값은 그대로", () => {
+    expect(parseGuestConversationListQuery({})).toEqual({
+      ok: true,
+      value: { status: null, building: null, channel: null, doneUntil: null },
+    });
+    expect(parseGuestConversationListQuery({ status: "done", building: " 아라키초A ", channel: "airbnb", doneUntil: CURSOR })).toEqual({
+      ok: true,
+      value: { status: "done", building: "아라키초A", channel: "airbnb", doneUntil: CURSOR },
+    });
+  });
+
+  it.each([
+    { status: "everything" },
+    { channel: "expedia" },
+    { status: ["done"] },
+    { building: "가".repeat(121) },
+    { doneUntil: "x".repeat(81) },
+    { doneUntil: "" },
+    { doneUntil: 3 },
+  ])("목록: %j 거절", (query) => {
+    expect(parseGuestConversationListQuery(query)).toEqual({ ok: false });
+  });
+
+  it("더 보기: 커서가 꼭 있어야 한다", () => {
+    expect(parseGuestConversationMoreQuery({ status: "done" })).toEqual({ ok: false });
+    expect(parseGuestConversationMoreQuery({ status: "done", cursor: CURSOR })).toEqual({
+      ok: true,
+      value: { status: "done", building: null, channel: null, cursor: CURSOR },
+    });
+  });
+
+  it("검색: 글자 수 한도", () => {
+    expect(parseGuestSearchRequest({ q: "kim" })).toEqual({ ok: true, value: { query: "kim", building: null, channel: null } });
+    expect(parseGuestSearchRequest({})).toEqual({ ok: false });
+    expect(parseGuestSearchRequest({ q: "a".repeat(GUEST_MESSAGES_LIMITS.searchQueryMaxLength + 1) })).toEqual({ ok: false });
+    expect(parseGuestSearchRequest({ q: "kim", channel: "x" })).toEqual({ ok: false });
+    expect(parseGuestSearchRequest({ q: "kim", building: null, channel: "airbnb" })).toMatchObject({ ok: true, value: { channel: "airbnb" } });
+    // 모르는 칸은 무시한다 — 계약에 칸이 늘어도 옛 서버가 깨지지 않게(값은 어디에도 쓰지 않는다).
+    expect(parseGuestSearchRequest({ q: "kim", extra: 1, organizationId: "x" })).toEqual({ ok: true, value: { query: "kim", building: null, channel: null } });
+    expect(parseGuestSearchRequest(["kim"])).toEqual({ ok: false });
+    expect(parseGuestSearchRequest({ q: 1 })).toEqual({ ok: false });
+  });
+
+  it("줄 다시 읽기: uuid 1~50개, 중복은 하나로 · 소문자로", () => {
+    expect(parseGuestRowsRequest({ ids: [ID, ID.toUpperCase()] })).toEqual({
+      ok: true,
+      value: { ids: [ID], status: null, building: null, channel: null, doneCursor: null, doneHasMore: null },
+    });
+    expect(parseGuestRowsRequest({ ids: [ID], status: "all", doneCursor: CURSOR, doneHasMore: true })).toEqual({
+      ok: true,
+      value: { ids: [ID], status: "all", building: null, channel: null, doneCursor: CURSOR, doneHasMore: true },
+    });
+  });
+
+  it.each([
+    null,
+    [],
+    {},
+    { ids: [] },
+    { ids: "x" },
+    { ids: ["not-a-uuid"] },
+    { ids: [ID, 3] },
+    { ids: Array.from({ length: 51 }, (_, i) => `22222222-2222-4222-8222-${String(i).padStart(12, "0")}`) },
+    { ids: [ID], doneHasMore: "yes" },
+    { ids: [ID], doneCursor: 1 },
+    { ids: [ID], status: "nope" },
+  ])("줄 다시 읽기: %j 거절", (body) => {
+    expect(parseGuestRowsRequest(body)).toEqual({ ok: false });
+  });
+
+  it("대화 id 는 uuid 만(소문자로)", () => {
+    expect(parseGuestConversationId(ID.toUpperCase())).toBe(ID);
+    expect(parseGuestConversationId("1")).toBeNull();
+    expect(parseGuestConversationId(`${ID}/x`)).toBeNull();
+    expect(parseGuestConversationId(undefined)).toBeNull();
+  });
+});
+
+describe("손님 메시지 읽기 — 주소", () => {
+  const ID = "22222222-2222-4222-8222-222222222222";
+  it("앱이 주소를 스스로 조립하지 않는다", () => {
+    expect(guestConversationListPath({ status: "done", building: "아라키초 A", channel: null, doneUntil: null })).toBe(
+      "/api/app/v1/guest-messages/conversations?status=done&building=%EC%95%84%EB%9D%BC%ED%82%A4%EC%B4%88%20A",
+    );
+    expect(guestConversationListPath({ status: null, building: null, channel: null, doneUntil: null })).toBe(
+      "/api/app/v1/guest-messages/conversations",
+    );
+    expect(guestConversationMorePath({ status: "done", building: null, channel: "booking", cursor: `|${ID}` })).toBe(
+      `/api/app/v1/guest-messages/conversations/more?status=done&channel=booking&cursor=${encodeURIComponent(`|${ID}`)}`,
+    );
+    expect(GUEST_SEARCH_PATH).toBe("/api/app/v1/guest-messages/search");
+    expect(GUEST_ROWS_PATH).toBe("/api/app/v1/guest-messages/rows");
+    expect(guestConversationPath(ID)).toBe(`/api/app/v1/guest-messages/conversations/${ID}`);
+  });
+
+  it("만든 주소는 파서가 그대로 받는다", () => {
+    const path = guestConversationListPath({ status: "all", building: "A&B=C", channel: "direct", doneUntil: `|${ID}` });
+    const params = Object.fromEntries(new URL(path, "http://x").searchParams);
+    expect(parseGuestConversationListQuery(params)).toEqual({
+      ok: true,
+      value: { status: "all", building: "A&B=C", channel: "direct", doneUntil: `|${ID}` },
+    });
+  });
+});
+
+describe("손님 메시지 실시간 신호", () => {
+  const ORG_A = "11111111-1111-4111-8111-111111111111";
+  const ORG_B = "33333333-3333-4333-8333-333333333333";
+  const CONV = "22222222-2222-4222-8222-222222222222";
+  const ROW = "44444444-4444-4444-8444-444444444444";
+
+  it("지금 회사의 신호만 받고 id 칸만 남긴다", () => {
+    const payload = { table: "guest_messages", eventType: "INSERT", id: ROW, organization_id: ORG_A, conversation_id: CONV, body: "hello" };
+    expect(parseGuestLiveSignal(payload, ORG_A)).toEqual({
+      table: "guest_messages",
+      eventType: "INSERT",
+      id: ROW,
+      conversationId: CONV,
+      providerBookingId: null,
+    });
+    expect(parseGuestLiveSignal(payload, ORG_B)).toBeNull();
+  });
+
+  it("supabase-js 가 감싼 모양({payload})도 받는다", () => {
+    const inner = { table: "guest_conversations", eventType: "UPDATE", id: CONV.toUpperCase(), organization_id: ORG_A, provider_booking_id: "B-1" };
+    expect(parseGuestLiveSignal({ type: "broadcast", event: "change", payload: inner }, ORG_A)).toEqual({
+      table: "guest_conversations",
+      eventType: "UPDATE",
+      id: CONV,
+      conversationId: null,
+      providerBookingId: "B-1",
+    });
+  });
+
+  it.each([
+    null,
+    "x",
+    { table: "profiles", eventType: "INSERT", id: ROW, organization_id: ORG_A },
+    { table: "guest_messages", eventType: "DELETE", id: ROW, organization_id: ORG_A },
+    { table: "guest_messages", eventType: "INSERT", id: "nope", organization_id: ORG_A },
+    { table: "guest_messages", eventType: "INSERT", id: ROW },
+  ])("%j 는 버린다", (payload) => {
+    expect(parseGuestLiveSignal(payload, ORG_A)).toBeNull();
+  });
+
+  it("신호 → 다시 읽을 것(웹 화면과 같은 규칙)", () => {
+    const base = { id: ROW, providerBookingId: null } as const;
+    expect(guestLiveEffect({ ...base, table: "guest_conversations", eventType: "UPDATE", id: CONV, conversationId: null })).toEqual({
+      listConversationId: CONV,
+      threadConversationId: CONV,
+      autoRunId: null,
+      providerBookingId: null,
+    });
+    // 메시지 UPDATE(사진 사본)는 목록을 두드리지 않는다.
+    expect(guestLiveEffect({ ...base, table: "guest_messages", eventType: "UPDATE", conversationId: CONV })).toEqual({
+      listConversationId: null,
+      threadConversationId: CONV,
+      autoRunId: null,
+      providerBookingId: null,
+    });
+    expect(guestLiveEffect({ ...base, table: "guest_messages", eventType: "INSERT", conversationId: CONV }).listConversationId).toBe(CONV);
+    expect(guestLiveEffect({ ...base, table: "guest_message_outbox", eventType: "UPDATE", conversationId: CONV })).toEqual({
+      listConversationId: CONV,
+      threadConversationId: CONV,
+      autoRunId: null,
+      providerBookingId: null,
+    });
+    expect(guestLiveEffect({ table: "auto_message_runs", eventType: "INSERT", id: ROW, conversationId: null, providerBookingId: "B-1" })).toEqual({
+      listConversationId: null,
+      threadConversationId: null,
+      autoRunId: ROW,
+      providerBookingId: "B-1",
+    });
   });
 });

@@ -116,3 +116,10 @@ export function resolveLocale(tag: string | null | undefined): Locale {
   if (lang === 'ja') return 'ja';
   return 'en';
 }
+
+/** 손님 메시지 화면 문구 — 전부 웹 사전(`guestMessages`)에서 뽑은 것이라 웹과 같은 말이다. */
+export type GuestCopy = Record<keyof (typeof webCopy)['ko']['gm'], string>;
+
+export function guestCopyFor(locale: Locale): GuestCopy {
+  return webCopy[locale].gm;
+}

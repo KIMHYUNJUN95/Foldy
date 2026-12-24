@@ -12,31 +12,38 @@ function hasAny(value: string, candidates: string[]) {
   return candidates.some((candidate) => value.includes(candidate));
 }
 
+// 매처가 보는 글자(공백 · `_()-` 를 지우고 소문자로 바꾼 뒤 「들어 있나」) — 아래 판정 함수와 `PROPERTY_MATCHER_RULES` 가 같이 쓴다.
+const ARAKICHO_A_KEYS = ["아라키초a", "arakichoa", "荒木町a"];
+const ARAKICHO_B_KEYS = ["아라키초b", "arakichob", "荒木町b"];
+const KABUKICHO_KEYS = ["가부키초", "kabukicho", "歌舞伎町"];
+// `타카다노바바`(ㅌ) 도 같은 곳이다 — 高田馬場 의 한글 표기가 사람마다 갈린다. 교통비 기록에
+// 실제로 두 표기가 섞여 있었다(2026-09-11). 별칭을 받아 주면 같은 건물로 모인다.
+const TAKADANOBABA_KEYS = ["다카다노바바", "타카다노바바", "takadanobaba", "高田馬場"];
+const SANO_KEYS = ["사노", "sano", "佐野"];
+
 function isArakichoA(propertyName: string) {
   const key = normalizeKey(propertyName);
-  return hasAny(key, ["아라키초a", "arakichoa", "荒木町a"]);
+  return hasAny(key, ARAKICHO_A_KEYS);
 }
 
 function isArakichoB(propertyName: string) {
   const key = normalizeKey(propertyName);
-  return hasAny(key, ["아라키초b", "arakichob", "荒木町b"]);
+  return hasAny(key, ARAKICHO_B_KEYS);
 }
 
 function isKabukicho(propertyName: string) {
   const key = normalizeKey(propertyName);
-  return hasAny(key, ["가부키초", "kabukicho", "歌舞伎町"]);
+  return hasAny(key, KABUKICHO_KEYS);
 }
 
 function isTakadanobaba(propertyName: string) {
   const key = normalizeKey(propertyName);
-  // `타카다노바바`(ㅌ) 도 같은 곳이다 — 高田馬場 의 한글 표기가 사람마다 갈린다. 교통비 기록에
-  // 실제로 두 표기가 섞여 있었다(2026-09-11). 별칭을 받아 주면 같은 건물로 모인다.
-  return hasAny(key, ["다카다노바바", "타카다노바바", "takadanobaba", "高田馬場"]);
+  return hasAny(key, TAKADANOBABA_KEYS);
 }
 
 function isSano(propertyName: string) {
   const key = normalizeKey(propertyName);
-  return hasAny(key, ["사노", "sano", "佐野"]);
+  return hasAny(key, SANO_KEYS);
 }
 
 // okubo / 오쿠보 / 大久保 바로 뒤 글자로만 가른다(2026-11-09 — Beds24 에서 A · B 이름이 맞바뀌어 뒤에 붙은 棟 글자는 보지 않는다).
@@ -47,17 +54,21 @@ function matchesOkubo(propertyName: string, pattern: string) {
   return new RegExp(`${OKUBO_PREFIX}${pattern}`, "i").test(propertyName);
 }
 
+const OKUBO_A_TAIL = "a(?![a-z])";
+const OKUBO_B_TAIL = "b(?![a-z])";
+// `OkuboCC` · `Okubo_C (kr)` 처럼 C 뒤에 붙는 꼬리를 받아 준다.
+const OKUBO_C_TAIL = "c(?:c|kr|(?![a-z]))";
+
 function isOkuboA(propertyName: string) {
-  return matchesOkubo(propertyName, "a(?![a-z])");
+  return matchesOkubo(propertyName, OKUBO_A_TAIL);
 }
 
 function isOkuboB(propertyName: string) {
-  return matchesOkubo(propertyName, "b(?![a-z])");
+  return matchesOkubo(propertyName, OKUBO_B_TAIL);
 }
 
 function isOkuboC(propertyName: string) {
-  // `OkuboCC` · `Okubo_C (kr)` 처럼 C 뒤에 붙는 꼬리를 받아 준다.
-  return matchesOkubo(propertyName, "c(?:c|kr|(?![a-z]))");
+  return matchesOkubo(propertyName, OKUBO_C_TAIL);
 }
 
 /**
@@ -133,6 +144,24 @@ export function localizeRoomPlaceLabel(label: string, names: BuildingNames): str
   if (!localized) return trimmed;
   return space === -1 ? localized : `${localized} ${trimmed.slice(space + 1)}`;
 }
+
+/**
+ * 매처 규칙을 데이터로 — `getCanonicalPropertyName()` 과 **같은 순서 · 같은 글자**(위 상수를 같이 쓴다). 먼저 맞는 줄이 이긴다.
+ * - `contains`: 공백 · `_()-` 를 지우고 소문자로 바꾼 글자에 이 중 하나가 들어 있으면 맞음.
+ * - `pattern`: 받은 이름 그대로에 대소문자를 가리지 않는 정규식.
+ * 매처 코드를 가질 수 없는 곳(직원 앱 — `/api/app/v1/me` 의 `buildingNames.aliases`)에 같은 판정을 내려 줄 때만 쓴다.
+ * 순서가 `getCanonicalPropertyName()` 과 어긋나면 `app-api-building-names.test.ts` 의 표 비교가 실패한다.
+ */
+export const PROPERTY_MATCHER_RULES: readonly { canonical: string; contains?: readonly string[]; pattern?: string }[] = [
+  { canonical: "아라키초A", contains: ARAKICHO_A_KEYS },
+  { canonical: "아라키초B", contains: ARAKICHO_B_KEYS },
+  { canonical: "가부키초", contains: KABUKICHO_KEYS },
+  { canonical: "다카다노바바", contains: TAKADANOBABA_KEYS },
+  { canonical: "오쿠보A", pattern: `${OKUBO_PREFIX}${OKUBO_A_TAIL}` },
+  { canonical: "오쿠보B", pattern: `${OKUBO_PREFIX}${OKUBO_B_TAIL}` },
+  { canonical: "오쿠보C", pattern: `${OKUBO_PREFIX}${OKUBO_C_TAIL}` },
+  { canonical: "사노", contains: SANO_KEYS },
+];
 
 export function getCanonicalPropertyName(propertyName: string) {
   if (isArakichoA(propertyName)) return "아라키초A";

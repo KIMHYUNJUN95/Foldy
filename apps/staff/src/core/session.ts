@@ -30,6 +30,8 @@ export type SessionState = {
   webStage: HandoffStage;
   handoffAttempt: number;
   switching: boolean;
+  /** 끝내는 중(로그아웃 · 세션 끝) — 서버에서 닫기를 기다리는 동안 화면은 아직 준비 상태다. 이 동안 새로 읽지 않는다. */
+  ending: boolean;
 };
 
 export const INITIAL_SESSION: SessionState = {
@@ -38,6 +40,7 @@ export const INITIAL_SESSION: SessionState = {
   webStage: 'checking',
   handoffAttempt: 0,
   switching: false,
+  ending: false,
 };
 
 export type HandoffTicket = { kind: 'ok'; header: string } | { kind: 'rejected' } | { kind: 'unreachable' };
@@ -70,6 +73,11 @@ export type SessionDeps = {
   limits?: SessionLimits;
   onLanguage: (language: unknown) => void;
   onChange: (state: SessionState) => void;
+  /**
+   * 이 사람 · 이 회사의 화면을 떠난다 — 네이티브 화면이 실시간 구독을 끊고 메모리의 자료를 비운다.
+   * 회사 바꾸기 · 로그아웃이 가장 먼저 부른다(여러 번 불려도 된다). 던져도 흐름은 이어진다.
+   */
+  onLeave?: () => void;
 };
 
 const ME_REFRESH_GAP_MS = 60_000;
@@ -90,11 +98,15 @@ function within(work: Promise<unknown>, ms: number): Promise<boolean> {
   });
 }
 
-/** 실시간 구독 끊기 자리 — 네이티브 화면이 생기는 R2-3 에서 채운다. 회사 바꾸기 · 로그아웃이 가장 먼저 부른다. */
-function unsubscribeRealtime(): void {}
-
 export function createSessionController(deps: SessionDeps) {
   const limits = deps.limits ?? LIMITS;
+  const unsubscribeRealtime = () => {
+    try {
+      deps.onLeave?.();
+    } catch {
+      // 비우기가 실패해도 로그아웃 · 회사 바꾸기는 끝까지 간다.
+    }
+  };
   let state = INITIAL_SESSION;
   let lastMeAt = 0;
   let controllers = new Set<AbortController>();
@@ -163,6 +175,8 @@ export function createSessionController(deps: SessionDeps) {
 
   function end(ended: boolean, webSignOut?: () => Promise<void>): Promise<void> {
     ending ??= (async () => {
+      set({ ending: true });
+      unsubscribeRealtime();
       const controller = new AbortController();
       try {
         // 서버에서 닫지 못해도(오프라인 · 시간 넘김) 기기 것은 지운다.
@@ -173,6 +187,8 @@ export function createSessionController(deps: SessionDeps) {
       }
     })().finally(() => {
       ending = null;
+      // 끝내기가 중간에 실패해 세션이 남았어도 「끝내는 중」은 푼다 — 화면이 다시 채워진다.
+      set({ ending: false });
     });
     return ending;
   }

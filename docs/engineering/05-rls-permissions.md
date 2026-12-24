@@ -3451,6 +3451,61 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 **미들웨어는 그대로** — 건드리지 않았다. 그래서 두 가지가 위 약속과 모양이 다르다: 서비스 점검 중 503 몸통은 `{error: ...}`, 지원 보기 쿠키가 섞인 쓰기의 403 도 미들웨어 모양이다. 앱은 상태 코드로 판단한다.
 
+## 2026-12-23 앱 손님 메시지 읽기 API (R2-3 서버, DB · 정책 변경 없음 · 커밋 전)
+
+직원 앱이 손님 메시지를 읽는 길. **새 권한 규칙은 없다** — 웹 액션과 앱 API 가 같은 본체를 부른다. 설계: `docs/planning/23a-rn-r2-design.md` §5 · §7-1.
+
+**주소 5개** (`/api/app/v1/guest-messages/…`, Bearer 만 · 읽기 단계 확인)
+
+| 주소 | 하는 일 | 웹 액션 |
+| --- | --- | --- |
+| `GET conversations` | 목록(대기 + 처리 끝 첫 묶음) · 개수 | `listGuestConversations` |
+| `GET conversations/more` | 처리 끝 다음 묶음(커서) | `loadMoreGuestConversations` |
+| `POST search` | 이름 · 예약 · 본문 검색(몸통 `{q, building, channel}`) | `searchGuestConversations` |
+| `POST rows` | 실시간 신호 뒤 줄 다시 읽기(id 최대 50개) | `refreshGuestRows` |
+| `GET conversations/:id` | 대화 하나(메시지 · 예약 · 넘긴 일) | `getGuestConversation` |
+
+**판정은 한 곳** — `src/lib/guest-messages/read-core.ts`.
+- 본체 5개는 세션과 DB 클라이언트를 받는다. 웹 액션(`src/actions/guest-messages.ts`)은 쿠키 세션으로, 앱(`src/lib/app-api/guest-messages.ts`)은 Bearer 세션으로 같은 본체를 부른다.
+- 문은 `guestReadGate(session)` 하나: 회사 맥락 + `guest_messages.view`. 어드민 · 매니저는 읽고 스태프는 403 `forbidden`. 운영자 전용 계정은 403 `operator_only`.
+- 순서: 인증(401) → 권한(403) → 입력 확인(400) → 읽기. 권한 없는 사람은 입력이 틀려도 403 만 본다.
+- 회사 id 는 요청에서 받지 않는다(주소 · 몸통 · `x-foldy-org` 모두 무시). 모든 조회가 세션의 `organization_id` 로 거른다.
+- **다른 회사 대화 id 는 「없음」** — 없는 id 와 같은 404 `not_found`(몸통도 같음). `POST rows` 에서는 `missing` 에 들어간다.
+- 읽기는 웹과 같이 서버 키 클라이언트 + 회사 조건이다. **넘긴 일(`openHandoff`)만** 앱 토큰 + 서버가 정한 회사로 만든 사용자 권한 클라이언트(`createAppUserClient`)가 읽어 RLS 를 지난다(웹은 쿠키 클라이언트 — 같은 정책).
+- 소속 정지 · 탈퇴 · 회사 정지 · 단계 내림은 받아 둔 토큰으로도 다음 요청부터 403. 회사를 바꾸면 이전 회사 대화는 404.
+- 지원 보기 쿠키가 섞여 와도 Bearer 세션은 토큰 사용자의 회사만 본다.
+
+**입력 확인** — 순수 파서(`src/lib/app-api/contract/guest-messages.ts`)가 길이 · 개수 · 모양을 본다: 대화 id 는 UUID, 검색어 길이 한도, `rows` 의 id 1~50개, 필터는 정해진 값만, 커서는 서버가 준 모양만. 틀리면 400 `invalid_request`. 몸통(`search` · `rows`)의 **모르는 칸은 무시**한다 — 계약에 칸이 늘어도 옛 서버가 깨지지 않게 하고, 값은 어디에도 쓰지 않는다(회사 id 를 넣어도 세션의 회사). 한도 숫자가 서버 상수와 같은지는 시험이 비교한다.
+
+**응답** — 오류는 `{ok:false, errorKey}`, 모두 `no-store`. 성공 응답은 웹 액션의 반환값 그대로에 `live`(실시간 구독 값)만 붙는다. 대화 응답에는 `mediaExpiresAt`(저장된 사진 `stored: true` 의 서명 주소가 끝나는 시각, 30분)도 붙는다 — 그 밖의 사진 주소는 더 일찍 끝날 수 있어 앱은 사진 읽기가 실패하면 대화를 다시 읽는다. 계약 타입과 서버 타입이 어긋나면 컴파일이 실패한다(`CONTRACT_MATCHES_SERVER` — 깊게 펼친 뒤 엄밀히 비교해 안쪽 타입의 선택 칸 추가 · `any` 도 잡는다).
+
+**기록** — route 는 메시지 본문 · 손님 이름 · 토큰을 `console` 에 찍지 않는다(시험이 확인). 검색어(손님 이름 · 전화번호일 수 있음)는 주소에 싣지 않는다 — 검색은 `POST` 몸통만 받고 `GET search` 는 없다(405). 접속 기록에는 주소만 남는다. 검색이 DB 에서 실패하면 오류 **이름 · 코드만** 남긴다(오류 문장에 검색어가 섞여 올 수 있다). 다른 갈래의 실패 기록은 오류 문장 그대로다.
+
+**출입 코드 · 인증 단계**
+- 우리 쪽 글(자동 안내 · 답장)의 출입 코드는 `guest_messages.manage` 또는 `property_info.edit` 가 없으면 목록 미리보기 · 줄 다시 읽기 · 검색 · 대화에서 가린다(웹과 같은 `guestVisibilityOf`). 못 보는 사람이 코드 값으로 검색하면 결과가 없다. 지금 단계 표에서는 어드민 · 매니저 모두 볼 수 있고, 시험은 보기만 가진 세션으로 가려지는 갈래를 고정한다.
+- 대화 읽기는 `read` 단계다(웹 세션과 같은 수준). `strict` 는 쓰기 · 회사 바꾸기 · 전용 「출입 코드 값 보기」 API(아직 없음)에 쓴다. `strict` 로 올리지 않은 까닭: 남이 비밀번호를 틀려 잠근 계정의 직원이 일을 못 하게 된다.
+- **한계**: 계정 정지 · 잠금은 받아 둔 접근 토큰이 끝날 때까지 반영이 늦는다 — 그동안 그 계정은 대화 속 코드를 읽을 수 있다. 소속 정지 · 단계 변경은 요청마다 DB 에서 읽어 바로 반영된다.
+
+**실시간 — 앱이 직접 구독한다. 정책 변경 없음.**
+- 값은 응답의 `live` 로 서버가 준다: 토픽 `guest-messages:<organization_id>` · 이벤트 `change` · private broadcast. 앱이 회사 id 로 토픽을 짓지 않는다.
+- 신호에는 본문이 없다: `{table, eventType, id, organization_id, conversation_id?, provider_booking_id?}`. 앱은 신호를 받으면 `POST rows` · `GET conversations/:id` 로 다시 읽는다(권한은 그때 다시 확인된다).
+- 허용 판정은 기존 `realtime.messages` 정책 `guest_messages_live_viewers_receive` 그대로다: 활성 소속의 회사 토픽이고 `has_capability(org, auth.uid(), 'guest_messages.view')`, 또는 승인된 지원 보기 회사.
+- 로컬 확인(실제 로그인 토큰, supabase-js `accessToken` 옵션 · `private: true`): 어드민 · 매니저 구독됨 → 메시지 한 줄 넣으니 신호 1개(내 회사 것만, 본문 없음). 스태프 · 다른 회사 사람 · 정지된 소속 · 만료 토큰은 채널 오류로 거절되고 신호 0개.
+- 한계: 이미 붙어 있는 채널은 권한이 바뀌어도 다음에 다시 붙을 때(토큰 갱신 포함)까지 신호를 받을 수 있다. 신호에는 id 만 있고, 내용을 읽는 API 는 요청마다 권한을 다시 본다.
+
+**시험** — `app-api-guest-messages.test.ts`(단계별 웹 액션 ↔ API 결과 표 비교 · 다른 회사 404 · 만료 · 위조 토큰 · 쿠키만 · 지원 보기 쿠키 · 소속 정지 · 회사 바꾸기 · 입력 한도 · 모르는 칸 무시 · 기록 없음(검색 실패 기록에 검색어 없음) · 출입 코드 가리기 — 보기만 가진 세션으로 목록 · 처리 끝 더 보기 · 줄 다시 읽기 · 검색 · 대화), `guest-messages-read-core.test.ts`, `app-api-contract.test.ts`. 로컬 Supabase + 개발 서버로 실제 토큰 호출 51개 확인 통과.
+- 로컬 확인(넘긴 일 · 저장된 사진, 실제 로그인 토큰): 넘긴 일이 있는 대화의 `openHandoff` 가 어드민 · 매니저에게 보이고, 넘긴 일이 없는 대화는 null, 다른 회사 대화는 404 로 넘긴 일도 안 보인다. 같은 토큰으로 `ai_handoffs` 를 직접 읽어도 내 회사 1줄뿐(스태프 0줄). 저장된 사진은 `stored: true` 와 서명 주소가 오고, 그 주소가 200 으로 같은 내용을 돌려준다(서명을 떼면 400).
+
+## 2026-12-24 앱 `/me` 건물 이름 표 (`buildingNames`, DB · 정책 변경 없음 · 커밋 전)
+
+- `GET /api/app/v1/me` 가 선택 칸 `buildingNames` 를 준다 — 앱이 건물 이름을 보는 사람 언어로 그리는 데 쓴다(「건물 이름은 데이터」). 출처 · 규칙은 웹 `/mobile` 레이아웃과 같다: `getSessionBuildingCatalog(session)`(세션의 회사만, 쿠키에 기대지 않음) → `buildingNamesFor(catalog.all, 사용자 언어)`.
+- **실리는 것은 이름뿐**: `names`(기준 이름 · 건물 키 · 세 언어 이름 → 보는 사람 언어 이름)와, 이 회사가 가진 건물이 걸릴 때만 `aliases`(웹 `getCanonicalPropertyName` 매처와 같은 순서 · 같은 판정을 데이터로 — 매처 파일 `room-label-normalization.ts` 의 `PROPERTY_MATCHER_RULES` 하나가 출처이고 판정 함수와 같은 글자 상수를 쓴다. 앱 · 앱 API 코드에는 건물 이름을 심지 않는다). 주소 · 출입 코드 · 지도 · 좌표 · 건물 id 는 싣지 않는다. 다른 회사 건물은 표에도 규칙에도 나오지 않는다.
+- 회사는 토큰 사용자의 세션이 고른 회사 하나다(요청이 회사를 고를 수 없음). 회사 바꾸기 뒤 `/me` 를 다시 읽으면 새 회사 이름만 온다. 빈 회사는 `{ names: {} }`.
+- 표를 만들다 실패해도 로그인 · 메뉴를 막지 않는다 — 칸을 빼고 200(기록은 오류 이름만). 카탈로그 읽기 실패는 웹과 같이 빈 카탈로그로 읽혀 빈 표가 간다(둘 다 앱은 받은 이름 그대로 그린다).
+- 앱은 계약 폴더의 순수 함수 `localizeAppBuildingName(raw, buildingNames)` 로 **그릴 때만** 바꾼다. 필터 · 서버로 보내는 값은 기준 이름 그대로다.
+- 시험: `app-api-building-names.test.ts`(웹 `localizeBuildingName()` 과 표 비교 — 회사 4종 × ko · ja · en × 입력 60여 개: 별칭 · 대소문자 · 모르는 건물 · 번역 없는 건물 · 빈 회사 · `__proto__` 같은 이름 · 깨진 표) · `app-api-me-building-names.test.ts`(언어별 · 회사별 · 읽기 실패 때 칸만 빠짐). 로컬 실제 토큰 확인 17개 통과(ko · ja · en, 회사 바꾸기 A → B → 빈 회사 → A, 주소 · 지도 · 좌표 없음). `/me` 응답 시간은 로컬에서 혼자 중앙값 7ms · 다른 읽기 2개와 동시에 13ms(건물 줄은 회사별 캐시).
+- 한계(웹도 같음): 건물 이름이 글자 그대로 `__proto__` 면 표에 들어가지 않아 받은 이름 그대로 그린다.
+
 ## 2026-12-23 설비 체크표 (`202701300101_ai_kb_equipment`, 51a §10-18, **로컬만 적용 · 운영 적용 전 · 커밋 전**)
 
 - 새 표 4개(`equipment_kinds_custom` · `equipment_values` · `equipment_findings` · `equipment_fill_runs`): RLS 켬 · `revoke all from public, anon, authenticated, service_role` 뒤 service_role = select/insert/update/delete, authenticated = **select 만**(TRUNCATE · REFERENCES · TRIGGER 없음), anon = 없음.

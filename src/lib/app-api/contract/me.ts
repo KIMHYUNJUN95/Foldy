@@ -1,4 +1,5 @@
 // `GET /api/app/v1/me` 응답. 이름표(메뉴 글자)는 앱 사전이 갖고, 서버는 id 와 주소만 준다. 서버 모듈 없음.
+import type { AppBuildingNames } from "./building-names";
 import type { AppApiError } from "./errors";
 
 export type AppMenuItem = {
@@ -42,6 +43,11 @@ export type AppMeSuccess = {
     /** 하단 탭 편집 후보. */
     tabCandidates: AppMenuItem[];
   };
+  /**
+   * 이 회사 건물 이름 표(보는 사람 언어) — `localizeAppBuildingName(raw, buildingNames)` 로 그릴 때만 바꾼다.
+   * 없을 수 있다(옛 서버 · 카탈로그를 못 읽음) — 그때는 받은 이름 그대로 그린다. 회사를 바꾸면 `/me` 를 다시 읽어 새 표를 쓴다.
+   */
+  buildingNames?: AppBuildingNames;
   /** 이보다 낮은 앱은 업데이트를 안내한다. */
   minimumClientVersion: { ios: string; android: string };
 };

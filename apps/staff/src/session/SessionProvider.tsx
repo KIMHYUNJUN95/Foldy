@@ -22,6 +22,11 @@ import {
 import { createVault } from '../core/vault';
 import { safeVersion } from '../core/version';
 import { LOCALES, copyFor, resolveLocale, type Copy, type Locale } from '../i18n/copy';
+import { createMessagesGate, type MessagesGate } from '../messages/gate';
+import { createLiveManager } from '../messages/realtime';
+import { createMessagesStore, type MessagesStore } from '../messages/store';
+import { forgetPhotos } from '../native/photoCache';
+import { createRealtimeClient } from '../native/realtimeClient';
 import { createRefreshExchange } from '../native/refreshExchange';
 import { localeStore, sessionStorage } from '../native/tokenStore';
 import { webData } from '../native/webData';
@@ -40,6 +45,12 @@ type SessionValue = SessionState & {
   prepareHandoff: () => Promise<HandoffTicket>;
   webEvent: (event: HandoffEvent) => void;
   retryHandoff: () => void;
+  /** 손님 메시지 화면의 메모리 상태 — 설정을 읽기 전에는 없다. 기기 저장소에 남기지 않는다. */
+  messages: MessagesStore | null;
+  /** 메시지 화면이 보인다 / 안 보인다 — 보이는 동안 스토어가 비워지면 다시 채운다(`messages/gate.ts`). */
+  wantMessages: (on: boolean) => void;
+  /** 알림 · 링크로 온 대화를 연다(문지기를 거친다). */
+  openMessage: (threadId: string) => boolean;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -68,7 +79,7 @@ function createController(
   config: AppConfig,
   onChange: (state: SessionState) => void,
   onLanguage: (language: unknown) => void,
-): SessionController {
+): { controller: SessionController; messages: MessagesStore; gate: MessagesGate } {
   const vault = createVault(sessionStorage);
   // 앱 API 는 Bearer 만 쓴다 — 웹 화면의 쿠키를 싣지도, 받은 쿠키를 남기지도 않는다.
   const api = createApi({
@@ -85,22 +96,56 @@ function createController(
         const tokens = slot === 'app' ? record?.app : record?.web.state === 'pending' ? record.web.tokens : null;
         return tokens ? { tokens, generation: vault.generation() } : null;
       },
-      save: (tokens, generation) => vault.replaceTokens(slot, tokens, generation),
+      save: async (tokens, generation) => {
+        const saved = await vault.replaceTokens(slot, tokens, generation);
+        // 접근 토큰이 새로 나왔다 — 붙어 있는 실시간에도 넣는다.
+        if (slot === 'app') messages.tokenChanged();
+        return saved;
+      },
       exchange: createRefreshExchange(config),
       discard: (tokens) => void api({ method: 'POST', path: 'auth/logout', token: tokens.accessToken }),
     });
   const appRefresher = refresherFor('app');
   const webRefresher = refresherFor('web');
-  return createSessionController({
+  // 실시간 소켓은 손님 메시지 화면이 처음 구독할 때 만든다.
+  let socket: ReturnType<typeof createRealtimeClient> | null = null;
+  const messages: MessagesStore = createMessagesStore({
+    call: api,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    live: createLiveManager({
+      client: () => (socket ??= createRealtimeClient(config)),
+      accessToken: async () => vault.record()?.app.accessToken ?? null,
+      expiresAt: () => vault.record()?.app.expiresAt ?? null,
+      // 세션의 갱신 한 줄을 그대로 탄다 — 401 뒤 갱신과 겹쳐도 한 번만 바꾼다.
+      ensureFresh: (skewSeconds) => appRefresher.ensureFresh(Date.now(), skewSeconds),
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    }),
+    // 확인이 끝난 뒤에도 세션이 준비 상태면(연결 문제 등) 문지기가 다시 들어가게 한다.
+    onSessionDoubt: () => void controller.refreshQuietly().finally(() => gate.sync()),
+    forgetMedia: forgetPhotos,
+  });
+  const gate = createMessagesGate({ store: messages, session: () => controller.state() });
+  const controller: SessionController = createSessionController({
     origin: config.origin,
     vault,
     api,
+    // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지를 비운다.
+    onLeave: () => messages.leave(),
     ensureWebFresh: () => webRefresher.ensureFresh(Date.now(), 120),
     wipe: { everything: () => webData.clearAll(), storage: () => webData.clearStorage(config.origin) },
     now: () => Date.now(),
     onLanguage,
-    onChange,
+    onChange: (state) => {
+      onChange(state);
+      // 회사 바꾸기가 거절 · 응답을 잃어 같은 회사로 돌아왔을 때 등 — 비워진 스토어를 다시 채운다.
+      gate.sync();
+    },
   });
+  return { controller, messages, gate };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -108,6 +153,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(deviceLocale);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const controller = useRef<SessionController | null>(null);
+  const [messages, setMessages] = useState<MessagesStore | null>(null);
+  const gate = useRef<MessagesGate | null>(null);
 
   // 앱을 켤 때: 설정 → 저장된 로그인 → `/me`.
   useEffect(() => {
@@ -128,21 +175,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const created = createController(read.config, setState, (language) => {
       if (isLocale(language)) setLocaleState(language);
     });
-    controller.current = created;
+    controller.current = created.controller;
+    gate.current = created.gate;
+    setMessages(created.messages);
     setConfig(read.config);
     void (async () => {
       const saved = await localeStore.load();
       if (isLocale(saved)) setLocaleState(saved);
-      await created.boot();
+      await created.controller.boot();
     })();
   }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void controller.current?.resumed();
+      if (next !== 'active') {
+        // 뒤에 있는 동안은 실시간의 토큰 갱신 · 다시 붙기를 돌리지 않는다.
+        messages?.paused();
+        return;
+      }
+      void controller.current?.resumed();
+      messages?.resumed();
     });
     return () => subscription.remove();
-  }, []);
+  }, [messages]);
 
   // 넘기기가 끝나지 않으면 빈 화면에 멈추지 않고 「다시 시도」로. 확인 · 넘기는 중을 통틀어 한 번만 잰다.
   const { phase, webStage, handoffAttempt, epoch } = state;
@@ -168,13 +223,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       prepareHandoff: async (): Promise<HandoffTicket> => controller.current?.prepareHandoff() ?? { kind: 'unreachable' },
       webEvent: (event: HandoffEvent) => controller.current?.webEvent(event),
       retryHandoff: () => controller.current?.retryHandoff(),
+      wantMessages: (on: boolean) => gate.current?.want(on),
+      openMessage: (threadId: string) => gate.current?.open(threadId) ?? false,
     }),
     [],
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, config, version: VERSION, locale, t: copyFor(locale), setLocale }),
-    [actions, config, locale, setLocale, state],
+    () => ({ ...state, ...actions, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages }),
+    [actions, config, locale, messages, setLocale, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

@@ -28,9 +28,13 @@ import { equipmentKindDefs } from "@/lib/ai/equipment-model";
 import {
   claimListingFill,
   fillEquipmentFromListing,
+  fillEquipmentFromListings,
   fillEquipmentFromReference,
+  LISTING_BATCH,
   LISTING_COOLDOWN_MS,
+  LISTING_CREDIT_FLOOR,
   loadEquipmentFacts,
+  loadEquipmentGrid,
   readAirbnbUserIds,
   runEquipmentFills,
   type EquipmentContext,
@@ -352,5 +356,187 @@ describe("리스팅(Beds24)에서 채우기", () => {
 describe("손님 답장에 넣을 설비", () => {
   it("설비 값이 하나도 없는 회사는 빈 묶음 — 건물 목록도 읽지 않는다", async () => {
     expect(await loadEquipmentFacts(service.client as never, ORG, { buildingId: BLD, roomId: ROOM })).toEqual({ facts: [], hasAnyData: false });
+  });
+});
+
+describe("등록된 리스팅 한 번에 읽기", () => {
+  const json = (id: string, names: string[]) => ({ data: [{ airbnbListing: { id, amenities: Object.fromEntries(names.map((name) => [name, { is_present: true }])) } }] });
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => String(20000000 + i));
+  const link = (listing: string, room = ROOM_2, more: Record<string, unknown> = {}) => ({ id: `l-${listing}`, organization_id: ORG, channel: "airbnb", listing_id: listing, room_id: room, manual_room_id: null, ...more });
+  const run = (listing: string, more: Record<string, unknown> = {}) => ({ id: `r-${listing}`, organization_id: ORG, source_kind: "listing", source_id: null, listing_id: listing, status: "done", fill_key: "k", started_at: "2026-12-01T00:00:00Z", finished_at: "2026-12-01T00:00:01Z", error_code: null, ...more });
+  const read = () => fetchListing.mock.calls.map((call) => call[1]);
+  const go = (more: Partial<Parameters<typeof fillEquipmentFromListings>[2]> = {}) => fillEquipmentFromListings(deps(), ORG, { mode: "remaining", context, ...more });
+  beforeEach(() => {
+    fetchListing.mockImplementation(async (_org: string, id: string) => ({ ok: true, json: json(id, ["ELEVATOR", "WASHER"]) }));
+    callModel.mockResolvedValue(answer({ matches: [{ name: "ELEVATOR", kind: "elevator" }, { name: "WASHER", kind: "washer" }] }));
+  });
+
+  it("50개가 넘어도 끝까지 읽고, 같은 편의시설 이름은 AI 에 한 번만 묻는다", async () => {
+    service.tables.room_listing_links = ids(91).map((id) => link(id)) as never;
+    expect(await go()).toEqual({ ran: 91, stopped: null });
+    expect(stored).toHaveLength(91);
+    expect(callModel).toHaveBeenCalledTimes(1);
+    expect(service.tables.equipment_fill_runs.every((row) => row.status === "done")).toBe(true);
+    // 채널 사용자 목록 · 남은 한도를 이어 쓰도록 같은 세션을 넘긴다.
+    expect(new Set(fetchListing.mock.calls.map((call) => call[2])).size).toBe(1);
+  });
+
+  it("새 이름이 나온 묶음에서는 그 이름만 다시 묻는다", async () => {
+    const list = ids(LISTING_BATCH + 1);
+    service.tables.room_listing_links = list.map((id) => link(id)) as never;
+    fetchListing.mockImplementation(async (_org: string, id: string) => ({ ok: true, json: json(id, id === list[LISTING_BATCH] ? ["WASHER", "SAFE"] : ["WASHER"]) }));
+    callModel.mockResolvedValueOnce(answer({ matches: [{ name: "WASHER", kind: "washer" }] })).mockResolvedValueOnce(answer({ matches: [{ name: "SAFE", kind: "safe" }] }));
+    await go();
+    expect(callModel).toHaveBeenCalledTimes(2);
+    const second = callModel.mock.calls[1][0].user.text as string;
+    expect(second).toContain("SAFE");
+    expect(second).not.toContain("WASHER");
+    expect(stored.at(-1)!.p_findings.map((row) => row.kind_key).sort()).toEqual(["safe", "washer"]);
+  });
+
+  it("이미 읽은 것은 건너뛰고, 한 번도 안 읽은 것 → 오래전에 실패한 것 순서로 잇는다", async () => {
+    const [done, failedNew, failedOld, fresh] = ids(4);
+    service.tables.room_listing_links = [done, failedNew, failedOld, fresh].map((id) => link(id)) as never;
+    service.tables.equipment_fill_runs = [run(done), run(failedNew, { status: "failed", fill_key: null, started_at: "2026-12-10T00:00:00Z" }), run(failedOld, { status: "failed", fill_key: null, started_at: "2026-12-02T00:00:00Z" })] as never;
+    await go();
+    expect(read()).toEqual([fresh, failedOld, failedNew]);
+  });
+
+  it("다른 채널 · 다른 회사 · 표에 없는 객실의 리스팅은 읽지 않는다", async () => {
+    const [ok, booking, other, hidden] = ids(4);
+    service.tables.room_listing_links = [link(ok), link(booking, ROOM_2, { channel: "booking" }), link(other, ROOM_2, { organization_id: "22222222-2222-4222-8222-222222222222" }), link(hidden, "d9000000-0000-4000-8000-000000000009")] as never;
+    await go();
+    expect(read()).toEqual([ok]);
+  });
+
+  it("Beds24 한도가 얼마 안 남으면 바로 멈추고 읽은 것은 저장한다 — 남은 리스팅은 실패로 남기지 않는다", async () => {
+    service.tables.room_listing_links = ids(LISTING_BATCH * 2).map((id) => link(id)) as never;
+    fetchListing.mockImplementation(async (_org: string, id: string, session: { creditsLeft?: number }) => {
+      session.creditsLeft = LISTING_CREDIT_FLOOR - 1;
+      return { ok: true, json: json(id, ["WASHER"]) };
+    });
+    expect(await go()).toEqual({ ran: 1, stopped: "credits" });
+    expect(service.tables.equipment_fill_runs.map((row) => row.status)).toEqual(["done"]);
+    fetchListing.mockImplementation(async (_org: string, id: string) => ({ ok: true, json: json(id, ["WASHER"]) }));
+    expect(await go()).toEqual({ ran: LISTING_BATCH * 2 - 1, stopped: null });
+    expect(await go({ deadline: Date.now() + 1_000 })).toEqual({ ran: 0, stopped: null });
+  });
+
+  it("시간이 모자라면 시작하지 않는다", async () => {
+    expect(await go({ deadline: Date.now() + 1_000 })).toEqual({ ran: 0, stopped: "deadline" });
+    expect(service.tables.equipment_fill_runs).toHaveLength(0);
+  });
+
+  it("없는 리스팅은 그것만 실패로 두고 계속, Beds24 가 연달아 안 되면 멈추고 잡은 줄을 모두 닫는다", async () => {
+    const list = ids(6);
+    service.tables.room_listing_links = list.map((id) => link(id)) as never;
+    fetchListing.mockImplementation(async (_org: string, id: string) => (id === list[5] ? { ok: true, json: json(id, ["WASHER"]) } : { ok: false, reason: "missing" }));
+    expect(await go()).toEqual({ ran: 6, stopped: null });
+    expect(stored).toHaveLength(1);
+    service.tables.equipment_fill_runs = [];
+    fetchListing.mockClear();
+    fetchListing.mockImplementation(async () => ({ ok: false, reason: "unavailable" }));
+    expect(await go()).toEqual({ ran: 3, stopped: "unavailable" });
+    expect(fetchListing).toHaveBeenCalledTimes(3);
+    // 읽어 보지도 않은 리스팅은 실패로 남지 않는다.
+    expect(service.tables.equipment_fill_runs.map((row) => row.status)).toEqual(["failed", "failed", "failed"]);
+  });
+
+  it("읽다가 시간이 모자라면 그 자리에서 멈추고 읽은 것은 저장한다", async () => {
+    service.tables.room_listing_links = ids(5).map((id) => link(id)) as never;
+    const start = Date.now();
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => start + fetchListing.mock.calls.length * 20_000);
+    try {
+      expect(await go({ deadline: start + 100_000 })).toEqual({ ran: 3, stopped: "deadline" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(stored).toHaveLength(3);
+    expect(service.tables.equipment_fill_runs.map((row) => row.status)).toEqual(["done", "done", "done"]);
+  });
+
+  it("하나를 저장하지 못해도 같이 읽은 나머지는 저장한다", async () => {
+    const list = ids(3);
+    service.tables.room_listing_links = list.map((id) => link(id)) as never;
+    const { maskStoredAccessCodes } = await import("@/lib/ai/access-codes-server");
+    vi.mocked(maskStoredAccessCodes).mockRejectedValueOnce(new Error("mask_access_codes failed"));
+    expect(await go()).toEqual({ ran: 3, stopped: null });
+    expect(stored.map((row) => row.p_listing_id)).toEqual(list.slice(1));
+    expect(service.tables.equipment_fill_runs.map((row) => row.status)).toEqual(["failed", "done", "done"]);
+  });
+
+  it("두 번 겹쳐 돌아도 같은 리스팅을 두 번 읽지 않고, 남이 잡은 줄을 닫지 않는다", async () => {
+    const list = ids(2);
+    service.tables.room_listing_links = list.map((id) => link(id)) as never;
+    service.tables.equipment_fill_runs = [run(list[0], { status: "running", fill_key: null, started_at: NOW.toISOString(), finished_at: null })] as never;
+    await go();
+    expect(read()).toEqual([list[1]]);
+    expect(service.tables.equipment_fill_runs[0].status).toBe("running");
+  });
+
+  it("다시 읽다 실패해도 전에 채운 리스팅은 「남은 것」이 되지 않는다", async () => {
+    const [id] = ids(1);
+    service.tables.room_listing_links = [link(id)] as never;
+    service.tables.equipment_fill_runs = [run(id)] as never;
+    fetchListing.mockImplementation(async () => ({ ok: false, reason: "unavailable" }));
+    await fillEquipmentFromListings(deps(), ORG, { mode: "again", context });
+    expect(service.tables.equipment_fill_runs[0]).toMatchObject({ status: "failed", fill_key: "k" });
+    expect(await go()).toEqual({ ran: 0, stopped: null });
+  });
+
+  it("AI 한도에 막히면 멈추고 잡은 줄을 닫는다", async () => {
+    service.tables.room_listing_links = ids(3).map((id) => link(id)) as never;
+    gate.budget = "cap_reached";
+    expect(await go()).toEqual({ ran: 3, stopped: "cap_reached" });
+    expect(service.tables.equipment_fill_runs.map((row) => `${row.status}:${row.error_code}`)).toEqual(Array(3).fill("failed:cap_reached"));
+    expect(stored).toHaveLength(0);
+  });
+
+  it("「자료에서 다시 입력」은 읽은 적 있는 리스팅을 오래된 것부터 다시 보고, 그대로면 AI 를 부르지 않는다", async () => {
+    const [a, b, never] = ids(3);
+    service.tables.knowledge_sources = [];
+    service.tables.room_listing_links = [a, b].map((id) => link(id)) as never;
+    await go();
+    service.tables.room_listing_links = [a, b, never].map((id) => link(id)) as never;
+    Object.assign(service.tables.equipment_fill_runs.find((row) => row.listing_id === a)!, { started_at: "2026-12-10T00:00:00Z" });
+    Object.assign(service.tables.equipment_fill_runs.find((row) => row.listing_id === b)!, { started_at: "2026-12-05T00:00:00Z" });
+    later(LISTING_COOLDOWN_MS + 1);
+    fetchListing.mockClear();
+    callModel.mockClear();
+    expect(await fillEquipmentFromListings(deps(), ORG, { mode: "again", context })).toEqual({ ran: 2, stopped: null });
+    expect(read()).toEqual([b, a]);
+    expect(callModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("표 읽기 — 등록된 리스팅 진행", () => {
+  const grid = async (canManage = true) => {
+    const catalog = await import("@/lib/buildings/catalog");
+    vi.mocked(catalog.getOrgBuildingCatalog).mockResolvedValue({ list: [{ id: BLD, canonicalName: "Maple House" }] } as never);
+    service.tables.properties = [{ id: "p1", organization_id: ORG, name: "Maple House", building_id: BLD }] as never;
+    service.tables.rooms = [{ id: ROOM, organization_id: ORG, property_id: "p1", room_label: "101" }] as never;
+    return loadEquipmentGrid(service.client as never, ORG, { locale: "en", canEdit: true, canManage, now: new Date(clock) });
+  };
+  it("읽은 것 · 못 읽은 것 · 읽는 중을 세고, 한도에 막힌 것은 못 읽은 것으로 세지 않는다", async () => {
+    const row = (id: string, status: string, error_code: string | null, finished_at: string | null) => ({ id, organization_id: ORG, listing_id: id, status, error_code, fill_key: status === "done" ? "k" : null, started_at: NOW.toISOString(), finished_at });
+    service.tables.room_listing_links = ["30000001", "30000002", "30000003", "30000004", "30000005"].map((id) => ({ id, organization_id: ORG, channel: "airbnb", listing_id: id, room_id: ROOM, manual_room_id: null })) as never;
+    service.tables.equipment_fill_runs = [
+      row("30000001", "done", null, "2026-12-16T00:00:01Z"),
+      row("30000002", "failed", "listing_unreadable", "2026-12-16T00:00:02Z"),
+      row("30000003", "failed", "cap_reached", "2026-12-16T00:00:03Z"),
+      row("39999999", "done", null, "2026-12-15T00:00:03Z"),
+    ] as never;
+    const first = await grid();
+    expect(first.listings).toEqual({ total: 5, done: 1, failed: 1, running: 0 });
+    expect(first.fill.capped).toBe(true);
+    service.tables.equipment_fill_runs.push(row("30000004", "running", null, null) as never);
+    const second = await grid();
+    expect(second.listings?.running).toBe(1);
+    expect(second.fill).toMatchObject({ status: "running", capped: false });
+  });
+  it("등록된 리스팅이 없거나 관리 권한이 없으면 null", async () => {
+    expect((await grid(false)).listings).toBeNull();
+    service.tables.room_listing_links = [];
+    expect((await grid()).listings).toBeNull();
   });
 });

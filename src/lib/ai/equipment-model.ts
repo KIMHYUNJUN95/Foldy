@@ -25,8 +25,6 @@ export const EQUIPMENT_LISTING_VERSION = "equipment_listing_v2";
 export const EQUIPMENT_LIMITS = {
   customKinds: 30,
   nameMax: 40,
-  /** 회사 하나가 붙일 수 있는 리스팅 주소. */
-  listingLinks: 50,
   quoteMax: 240,
   /** 이보다 짧은 인용은 근거가 아니다(낱말 하나로는 「있다 / 없다」를 말할 수 없다). */
   quoteMin: 4,

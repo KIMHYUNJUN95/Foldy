@@ -114,6 +114,7 @@ export function KbEquipmentView({
   const [lastUndo, setLastUndo] = useState<LastUndo | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const bulkBar = useRef<HTMLDivElement>(null);
+  const toolsRef = useStickyHeight();
   const localize = useBuildingName();
 
   const fetchGrid = useCallback(
@@ -126,6 +127,8 @@ export function KbEquipmentView({
           if (!gate.isLatest(n) || (quiet && saving.current > 0)) return;
           if (res.ok) {
             setGrid(res);
+            // 묶음 사이에는 도는 줄이 잠깐 없다 — 멈춘 것처럼 보여도 몇 번 더 읽는다.
+            if (res.fill.status === "running") setPollLeft((now) => Math.max(now, 3));
             setLoad("ready");
           } else if (!quiet) setLoad(res.error === "forbidden" ? "forbidden" : "error");
         });
@@ -389,7 +392,7 @@ export function KbEquipmentView({
         <p className="kb-sec__line">{t.fillViewOnly}</p>
       )}
 
-      <div className="kb-tools eq-tools">
+      <div ref={toolsRef} className="kb-tools eq-tools">
         <AdmDropdown
           size="sm"
           ariaLabel={t.filterBuildingAria}
@@ -661,7 +664,34 @@ export function KbEquipmentView({
   );
 }
 
-/** 옆으로 넘치는 표 — 오른쪽(왼쪽)에 더 있으면 가장자리를 옅게 흐려 알린다. */
+/**
+ * 붙어 있는 필터 줄의 높이(`--eq-tools-h`)와 이 화면이 스크롤되는 상자의 보이는 높이(`--eq-view-h`)를 `.eq` 에 알린다 —
+ * 표 머리는 필터 줄 바로 아래에 붙고(언어 · 폭에 따라 줄이 접힌다), 넘치는 표의 상자는 보이는 높이 안에 든다.
+ */
+function useStickyHeight() {
+  const observer = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    const root = el?.parentElement;
+    if (!el || !root) return;
+    let scroller: HTMLElement | null = root.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const sync = () => {
+      root.style.setProperty("--eq-tools-h", `${el.offsetHeight}px`);
+      if (scroller) root.style.setProperty("--eq-view-h", `${scroller.clientHeight}px`);
+    };
+    sync();
+    observer.current = new ResizeObserver(sync);
+    observer.current.observe(el);
+    if (scroller) observer.current.observe(scroller);
+  }, []);
+}
+
+/**
+ * 표 상자 — 폭 안에 다 들어오면 페이지와 함께 스크롤되고 머리가 화면 위에 붙는다.
+ * 옆으로 넘치면 표가 자기 상자 안에서 스크롤되고(머리는 상자 위에 붙음) 더 있는 쪽 가장자리를 옅게 흐린다.
+ */
 function EqScroll({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -670,6 +700,7 @@ function EqScroll({ children }: { children: ReactNode }) {
     const box = wrap.current;
     if (!el || !box) return;
     const sync = () => {
+      box.toggleAttribute("data-wide", el.scrollWidth > el.clientWidth + 1);
       box.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
       box.toggleAttribute("data-more-start", el.scrollLeft > 1);
     };
@@ -991,25 +1022,33 @@ function EqFill({
     onChanged();
   };
 
-  const run = async () => {
+  const run = async (from: "sources" | "listings") => {
     if (disabled) return;
     setBusy("run");
-    const res = await runEquipmentFill().catch((): EquipmentSimpleResult => FAILED);
+    const res = await runEquipmentFill({ from }).catch((): EquipmentSimpleResult => FAILED);
     setBusy(null);
     if (!res.ok) return failed(res.error);
     onChanged();
   };
 
+  const listings = grid.listings;
+  const left = listings ? listings.total - listings.done : 0;
+  const results = [
+    status.filled > 0 ? fill(t.fillDone, { n: status.filled }) : "",
+    status.conflicts > 0 ? fill(t.fillDoneConflicts, { n: status.conflicts }) : "",
+    listings && listings.failed > 0 ? fill(t.fillListingsFailed, { n: listings.failed }) : "",
+  ].filter(Boolean);
   const state =
     busy === "uploading" ? t.fillUploading
     : busy === "saving" ? t.fillReading
+    : status.status === "running" && listings && listings.running > 0 && left > 0 ? fill(t.fillListingsRunning, { done: listings.done, total: listings.total })
     : busy === "run" || status.status === "running" ? t.fillRunning
-    : status.status === "failed" ? t.fillFailed
-    : status.status === "done"
-      ? status.filled > 0 || status.conflicts > 0
-        ? [status.filled > 0 ? fill(t.fillDone, { n: status.filled }) : "", status.conflicts > 0 ? fill(t.fillDoneConflicts, { n: status.conflicts }) : ""].filter(Boolean).join(" · ")
-        : t.fillDoneNone
-      : "";
+    : status.capped ? t.fillCapped
+    // 여러 리스팅 중 마지막 하나를 못 읽었다고 전체를 「실패」로 말하지 않는다 — 입력한 칸과 못 읽은 수를 같이 적는다.
+    : status.status === "failed" && !(listings && listings.done > 0 && listings.failed > 0) ? t.fillFailed
+    : status.status === "idle" ? ""
+    : results.length > 0 ? results.join(" · ")
+    : t.fillDoneNone;
   const runningNow = busy === "run" || status.status === "running";
 
   return (
@@ -1066,12 +1105,17 @@ function EqFill({
             if (file) void upload(file);
           }}
         />
+        {listings && left > 0 && !runningNow ? (
+          <button type="button" className="gm-btn" disabled={disabled} onClick={() => void run("listings")}>
+            {fill(listings.done > 0 ? t.fillListingsRest : t.fillListings, { n: left })}
+          </button>
+        ) : null}
         <span className="eq-fill__state" role="status" data-busy={runningNow || busy === "uploading" || busy === "saving" ? "" : undefined}>
           {state}
         </span>
         {runningNow ? null : (
-          <button type="button" className="eq-text" disabled={disabled} onClick={() => void run()}>
-            {status.status === "failed" ? t.fillRetry : t.fillAgain}
+          <button type="button" className="eq-text" disabled={disabled} onClick={() => void run("sources")}>
+            {state === t.fillFailed ? t.fillRetry : t.fillAgain}
           </button>
         )}
       </div>

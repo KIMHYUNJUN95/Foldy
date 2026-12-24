@@ -393,13 +393,17 @@
 /* ── 설비 체크표(51a §10-18) ─────────────────────────────────────────────── */
 /* 아래 여백 — 오른쪽 아래에 떠 있는 유라가 마지막 줄을 가리면 스크롤로 비켜 볼 수 있게. */
 .eq { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-bottom: 112px; }
-.eq-tools { flex-wrap: wrap; }
+/* 필터 줄 + 표 머리 — 내려도 어느 설비 열인지 보이게 화면 위에 붙는다(줄 높이는 화면이 --eq-tools-h 로 알린다). */
+.eq-tools { position: sticky; top: 0; z-index: 8; margin: -8px 0; padding: 8px 0; background: #fff; }
 .eq-count { margin: 0 0 0 auto; font-size: 13px; color: var(--gm-muted); font-variant-numeric: tabular-nums; }
 .eq-count b { font-weight: 600; color: var(--gm-ink); }
 .eq-count__more { margin-left: 10px; }
 
 .eq-scrollwrap { position: relative; min-width: 0; }
-.eq-scroll { overflow-x: auto; scrollbar-width: thin; }
+.eq-scrollwrap[data-wide] > .eq-scroll { overflow: auto; max-height: max(320px, calc(var(--eq-view-h, calc(100dvh - var(--sp-band-offset, 0px))) - var(--eq-tools-h, 50px) - 48px)); scrollbar-width: thin; }
+/* 넘치는 표는 상자 안에서 스크롤된다 — 유라에 가리지 않을 여백도 상자 안에 둔다(밖에 두면 표 머리가 필터 줄 밑으로 밀려 올라간다). */
+.eq:has(> .eq-scrollwrap[data-wide]) { padding-bottom: 0; }
+.eq-scrollwrap[data-wide] .eq-tbl { margin-bottom: 112px; }
 /* 옆으로 더 있다는 단서 — 가장자리만 옅게 흐린다(선 · 그림자 없음). */
 .eq-scrollwrap::after {
   content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 28px; z-index: 2; pointer-events: none; opacity: 0;
@@ -410,9 +414,12 @@
 .eq-tbl th, .eq-tbl td { text-align: left; background: #fff; box-shadow: inset 0 -0.5px 0 var(--gm-sep); }
 .eq-tbl thead th { padding: 10px 12px; font-size: 12px; font-weight: 600; color: var(--gm-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .eq-tbl tbody th, .eq-tbl td { padding: 0 12px; height: 44px; font-weight: 400; color: var(--gm-ink); }
+.eq-tbl thead th { position: sticky; top: var(--eq-tools-h, 50px); z-index: 6; }
+.eq-scrollwrap[data-wide] .eq-tbl thead th { top: 0; }
 .eq-tbl .eq-c0 { position: sticky; left: 0; z-index: 1; padding: 0 0 0 2px; }
 .eq-tbl .eq-c1 { position: sticky; left: 0; z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eq-tbl[data-check] .eq-c1 { left: 40px; }
+.eq-tbl thead .eq-c0, .eq-tbl thead .eq-c1 { z-index: 7; }
 .eq-tbl tr[data-b] > * { height: 52px; padding-top: 8px; }
 .eq-tbl tr[data-b] th { font-size: 14px; font-weight: 600; }
 .eq-tbl tr[data-b] small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--gm-muted); }
@@ -452,7 +459,7 @@ button.eq-v:focus-visible { outline: 2px solid var(--gm-primary); outline-offset
 .eq-text:disabled { color: var(--gm-muted); font-weight: 400; cursor: not-allowed; }
 /* 키보드 전용 건너뛰기 · 되돌리기 — 포커스가 올 때만 칸 위에 뜬다(자리를 차지하지 않는다). */
 .eq-tbl td, .eq-b { position: relative; }
-.eq-tbl .eq-c0:focus-within { z-index: 3; }
+.eq-tbl tbody .eq-c0:focus-within { z-index: 2; }
 .eq-skip {
   all: unset; box-sizing: border-box; position: absolute; left: 4px; top: 50%; z-index: 4; display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px;
   border-radius: 10px; background: #fff; box-shadow: 0 0 0 0.5px rgba(22, 20, 31, 0.1), 0 8px 24px rgba(22, 20, 31, 0.16);

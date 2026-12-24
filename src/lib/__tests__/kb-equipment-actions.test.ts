@@ -16,6 +16,7 @@ const calls = {
   fetch: vi.fn(),
   fillListing: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true })),
   fills: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ran: 0 })),
+  listings: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ran: 0 })),
   release: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined),
   claim: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => state.claim),
   addLink: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true })),
@@ -33,7 +34,6 @@ vi.mock("@/lib/ai/org-settings-server", () => ({
   isOrgAiOn: vi.fn(async () => state.aiOn),
 }));
 vi.mock("@/lib/ai/equipment-server", () => ({
-  countListingLinks: vi.fn(async () => 0),
   listingRoomIds: vi.fn(async () => [ROOM]),
   loadEquipmentGrid: vi.fn(),
   loadEquipmentContext: vi.fn(async () => ({
@@ -52,6 +52,7 @@ vi.mock("@/lib/ai/equipment-server", () => ({
     },
   }),
   fillEquipmentFromListing: (...args: unknown[]) => calls.fillListing(...args),
+  fillEquipmentFromListings: (...args: unknown[]) => calls.listings(...args),
   runEquipmentFills: (...args: unknown[]) => calls.fills(...args),
   claimListingFill: (...args: unknown[]) => calls.claim(...args),
   releaseListingFill: (...args: unknown[]) => calls.release(...args),
@@ -79,6 +80,30 @@ describe("AI 꺼짐이면 자동 채우기를 시작하지 않는다(§10-18)", 
   it("켜져 있으면 다시 채우기가 뒤에서 돈다", async () => {
     expect(await runEquipmentFill()).toEqual({ ok: true });
     expect(afterCallbacks).toHaveLength(1);
+  });
+});
+
+describe("등록된 리스팅에서 입력", () => {
+  it("뒤에서 우리 회사의 남은 리스팅만 읽는다", async () => {
+    expect(await runEquipmentFill({ from: "listings" })).toEqual({ ok: true });
+    await afterCallbacks[0]();
+    expect(calls.listings.mock.calls[0][1]).toBe(ORG);
+    expect(calls.listings.mock.calls[0][2]).toMatchObject({ mode: "remaining" });
+    expect(calls.fills).not.toHaveBeenCalled();
+  });
+
+  it("모르는 값은 받지 않는다", async () => {
+    expect(await runEquipmentFill({ from: "all" } as never)).toEqual({ ok: false, error: "invalid" });
+    expect(afterCallbacks).toHaveLength(0);
+  });
+
+  it("AI 꺼짐 · 이미 도는 중이면 시작하지 않는다", async () => {
+    state.aiOn = false;
+    expect(await runEquipmentFill({ from: "listings" })).toEqual({ ok: false, error: "ai_disabled" });
+    state.aiOn = true;
+    service.tables.equipment_fill_runs.push({ id: "r1", organization_id: ORG, status: "running", started_at: new Date().toISOString() });
+    expect(await runEquipmentFill({ from: "listings" })).toEqual({ ok: false, error: "busy" });
+    expect(afterCallbacks).toHaveLength(0);
   });
 });
 

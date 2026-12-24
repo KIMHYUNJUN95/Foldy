@@ -58,9 +58,14 @@ export type EquipmentGridResult =
       /** 설비 더하기 · 지우기 · 주소 · 파일 넣기 · 다시 채우기(referenceAdd 권한). */
       canManage: boolean;
       /** 마지막 자동 채우기. running 이면 화면이 다시 읽는다. */
-      fill: { status: "idle" | "running" | "done" | "failed"; finishedAt: string | null; filled: number; conflicts: number };
+      fill: { status: "idle" | "running" | "done" | "failed"; finishedAt: string | null; filled: number; conflicts: number; /** 마지막 실행이 AI 사용 한도에 막혔다. */ capped: boolean };
+      /** 회사에 등록된 채널 리스팅(룸 링크) 읽기 진행. 등록된 리스팅이 없거나 관리 권한이 없으면 null. */
+      listings: EquipmentListingProgress | null;
     }
   | EquipmentFailure;
+
+/** done = 한 번이라도 읽어서 채운 리스팅(다시 읽는 중에도 줄지 않는다) · failed = 읽지 못한 리스팅 · running = 지금 읽는 중. */
+export type EquipmentListingProgress = { total: number; done: number; failed: number; running: number };
 
 /** value null = 미확인으로 되돌리기(사람 값을 지우고 자료가 말하는 값이 있으면 그 값으로). */
 export type EquipmentSetInput = {
@@ -94,6 +99,6 @@ export type EquipmentLinkResult =
  * createEquipmentKind(input: EquipmentKindInput): EquipmentSimpleResult
  * deleteEquipmentKind(key: string): EquipmentSimpleResult   — 회사가 더한 설비만
  * addEquipmentLink(input: { url: string }): EquipmentLinkResult
- * runEquipmentFill(): EquipmentSimpleResult                 — 「자료에서 다시 채우기」
+ * runEquipmentFill({ from? }): EquipmentSimpleResult        — sources「자료에서 다시 입력」 · listings「등록된 리스팅에서 입력」(못 읽은 것만 이어서)
  * 파일은 기존 createReferenceUploadUrl → 올리기 → finalizeReferenceUpload 를 그대로 쓴다(읽기가 끝나면 서버가 설비도 채운다).
  */

@@ -93,6 +93,13 @@ export type KbEquipmentDictionary = {
   fillFailed: string;
   fillAgain: string;
   fillRetry: string;
+  /** 회사에 등록된 리스팅 전부 · 읽다 남은 리스팅에서 입력: `{n}`. */
+  fillListings: string;
+  fillListingsRest: string;
+  /** 읽는 중: `{done}` / `{total}`. */
+  fillListingsRunning: string;
+  fillListingsFailed: string;
+  fillCapped: string;
   fillAddedListing: string;
   fillAddedReference: string;
   fillAddedFile: string;
@@ -221,6 +228,11 @@ export const kbEquipmentDictionary: Record<Locale, KbEquipmentDictionary> = {
     fillFailed: "자동 입력에 실패했습니다.",
     fillAgain: "자료에서 다시 입력",
     fillRetry: "다시 시도",
+    fillListings: "등록된 리스팅 {n}개에서 입력",
+    fillListingsRest: "남은 리스팅 {n}개에서 입력",
+    fillListingsRunning: "리스팅 {total}개 중 {done}개 완료",
+    fillListingsFailed: "읽지 못한 리스팅 {n}개",
+    fillCapped: "AI 사용 한도에 도달해 자동 입력을 중단했습니다.",
     fillAddedListing: "리스팅을 등록했습니다. 표를 입력하는 중입니다.",
     fillAddedReference: "주소를 참고 자료에 등록했습니다. 표를 입력하는 중입니다.",
     fillAddedFile: "파일을 참고 자료에 등록했습니다. 표를 입력하는 중입니다.",
@@ -364,6 +376,11 @@ export const kbEquipmentDictionary: Record<Locale, KbEquipmentDictionary> = {
     fillFailed: "自動入力に失敗しました。",
     fillAgain: "資料から再入力",
     fillRetry: "再試行",
+    fillListings: "登録済みリスティング {n}件から入力",
+    fillListingsRest: "残りのリスティング {n}件から入力",
+    fillListingsRunning: "リスティング {total}件中 {done}件完了",
+    fillListingsFailed: "読み取れなかったリスティング {n}件",
+    fillCapped: "AIの利用上限に達したため、自動入力を中断しました。",
     fillAddedListing: "リスティングを登録しました。表を入力しています。",
     fillAddedReference: "URLを参考資料に登録しました。表を入力しています。",
     fillAddedFile: "ファイルを参考資料に登録しました。表を入力しています。",
@@ -507,6 +524,11 @@ export const kbEquipmentDictionary: Record<Locale, KbEquipmentDictionary> = {
     fillFailed: "Auto-fill failed.",
     fillAgain: "Refill from sources",
     fillRetry: "Retry",
+    fillListings: "Fill from connected listings ({n})",
+    fillListingsRest: "Fill from remaining listings ({n})",
+    fillListingsRunning: "Listings read: {done} of {total}",
+    fillListingsFailed: "Listings not read: {n}",
+    fillCapped: "Auto-fill stopped because the AI usage limit was reached.",
     fillAddedListing: "Listing added. Filling the table.",
     fillAddedReference: "URL added to references. Filling the table.",
     fillAddedFile: "File added to references. Filling the table.",

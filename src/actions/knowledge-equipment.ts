@@ -24,13 +24,13 @@ import {
 } from "@/lib/ai/equipment-model";
 import {
   claimListingFill,
-  countListingLinks,
   defaultEquipmentDeps,
   fillEquipmentFromListing,
   listingRoomIds,
   loadEquipmentContext,
   loadEquipmentGrid,
   releaseListingFill,
+  fillEquipmentFromListings,
   runEquipmentFills,
 } from "@/lib/ai/equipment-server";
 import type {
@@ -237,11 +237,6 @@ export async function addEquipmentLink(input: { url: string }): Promise<Equipmen
     // AI 를 끈 회사는 자동 채우기를 시작하지 않는다(§10-18) — Beds24 도 읽지 않는다.
     if (!(await isOrgAiOn(service, organizationId))) return fail("ai_disabled");
     if ((await listingRoomIds(service, organizationId, listingId)).length === 0) return { ok: false, error: "listing_not_linked" };
-    const existing = await service.from("equipment_fill_runs").select("id").eq("organization_id", organizationId).eq("listing_id", listingId).limit(1);
-    if (existing.error) throw new Error(`runs read: ${existing.error.code ?? "unknown"}`);
-    if ((existing.data ?? []).length === 0 && (await countListingLinks(service, organizationId)) >= EQUIPMENT_LIMITS.listingLinks) {
-      return { ok: false, error: "links_full" };
-    }
     // 같은 리스팅을 연달아 누르면 Beds24 를 그만큼 부른다 — 먼저 자리를 잡고(진행 중 · 직전 실행이 있으면 busy) 읽는다.
     const deps = defaultEquipmentDeps(service);
     if (!(await claimListingFill(deps, organizationId, listingId))) return fail("busy");
@@ -268,8 +263,13 @@ export async function addEquipmentLink(input: { url: string }): Promise<Equipmen
   }
 }
 
-/** 「자료에서 다시 채우기」 — 뒤에서 돈다. 글 · 설비 · 객실이 그대로인 자료는 건너뛴다(비용 없음). */
-export async function runEquipmentFill(): Promise<EquipmentSimpleResult> {
+/**
+ * 자동 입력을 뒤에서 돌린다. 글 · 설비 · 객실이 그대로인 자료는 건너뛴다(비용 없음).
+ * `sources`(기본) = 「자료에서 다시 입력」 · `listings` = 「등록된 리스팅에서 입력」(회사 룸 링크의 리스팅 중 아직 못 읽은 것만 이어서).
+ */
+export async function runEquipmentFill(input?: { from?: "sources" | "listings" }): Promise<EquipmentSimpleResult> {
+  const from = input?.from ?? "sources";
+  if (from !== "sources" && from !== "listings") return invalid;
   const auth = await gate("referenceAdd");
   if (!auth.ok) return auth;
   try {
@@ -289,7 +289,10 @@ export async function runEquipmentFill(): Promise<EquipmentSimpleResult> {
     if (running.error) throw new Error(`runs read: ${running.error.code ?? "unknown"}`);
     if ((running.data ?? []).length > 0) return fail("busy");
     after(async () => {
-      await runEquipmentFills(defaultEquipmentDeps(getSupabaseServiceClient()), organizationId, { deadline: Date.now() + FILL_BUDGET_MS });
+      const deps = defaultEquipmentDeps(getSupabaseServiceClient());
+      const deadline = Date.now() + FILL_BUDGET_MS;
+      if (from === "listings") await fillEquipmentFromListings(deps, organizationId, { mode: "remaining", deadline });
+      else await runEquipmentFills(deps, organizationId, { deadline });
     });
     return { ok: true };
   } catch (error) {

@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { beds24Fetch } from "@/lib/beds24/credit-ledger";
+import { readBeds24Credits } from "@/lib/beds24/credits";
 import { currentBeds24ApiEnv } from "@/lib/beds24/credential-context";
 import { resolveBeds24AccessToken } from "@/lib/beds24/access-token";
 import { inBeds24OrganizationScope } from "@/lib/beds24/sync-targets-server";
@@ -47,7 +48,8 @@ import {
   type HumanValue,
   type RawFinding,
 } from "@/lib/ai/equipment-model";
-import type { EquipmentBuilding, EquipmentCell, EquipmentGridResult, EquipmentKind, EquipmentValue } from "@/lib/ai/equipment-types";
+import type { EquipmentBuilding, EquipmentCell, EquipmentGridResult,
+  EquipmentListingProgress, EquipmentKind, EquipmentValue } from "@/lib/ai/equipment-types";
 import { clipMasked, joinMasked, maskForModel, maskedPrompt, type MaskedText } from "@/lib/ai/mask";
 import { replaceSecretValues } from "@/lib/ai/kb-model";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
@@ -76,15 +78,26 @@ export const LISTING_COOLDOWN_MS = 2 * 60_000;
 const PAGE_ROWS = 1_000;
 const MAX_PAGES = 200;
 const MAX_AIRBNB_USERS = 10;
+/** 리스팅은 이만큼씩 묶어 읽고, 편의시설 이름은 묶음마다 모아 한 번만 묻는다. */
+export const LISTING_BATCH = 10;
+/** 이보다 시간이 적게 남았으면 리스팅을 더 읽지 않는다(느린 읽기 한 번 + 모델 한 번을 남긴다). */
+const LISTING_BATCH_MIN_MS = 60_000;
+/** Beds24 5분 한도가 이만큼 남으면 멈춘다 — 예약 · 요금 동기화가 쓸 몫을 남긴다. */
+export const LISTING_CREDIT_FLOOR = 60;
+/** 연달아 이만큼 못 읽으면 Beds24 가 지금 안 되는 것으로 보고 멈춘다. */
+const LISTING_MAX_FAILS = 3;
 
-export type ListingFetchResult = { ok: true; json: unknown } | { ok: false; reason: "no_connection" | "unavailable" };
+/** `missing` = 연결은 되는데 이 번호의 리스팅이 없다 · `unavailable` = 지금 Beds24 를 읽을 수 없다. */
+export type ListingFetchResult = { ok: true; json: unknown } | { ok: false; reason: "no_connection" | "unavailable" | "missing" };
+/** 여러 리스팅을 이어 읽는 동안 들고 다니는 것 — 채널 사용자 목록은 한 번만 읽고, 남은 호출 한도를 본다. */
+export type ListingSession = { userIds?: string[]; creditsLeft?: number | null };
 
 export type EquipmentDeps = {
   service: Service;
   now: () => Date;
   callModel?: typeof callGuestJsonModel;
   /** 회사 Beds24 자격으로 리스팅 하나 읽기 — 시험은 고정 응답을 넘긴다(실제 Beds24 를 부르지 않는다). */
-  fetchListing: (organizationId: string, listingId: string) => Promise<ListingFetchResult>;
+  fetchListing: (organizationId: string, listingId: string, session?: ListingSession) => Promise<ListingFetchResult>;
 };
 
 export type EquipmentFillOutcome =
@@ -208,7 +221,7 @@ const cellKey = (kindKey: string, place: { buildingId: string } | { roomId: stri
   "buildingId" in place ? `${kindKey}\nb\n${place.buildingId}` : `${kindKey}\nr\n${place.roomId}`;
 
 /** 회사의 줄 전부 — `id` 순서로 1,000줄씩. 서버 최대 줄 수 설정과 상관없이 끝까지 읽는다. */
-async function readAllRows<Row>(service: Service, organizationId: string, table: "equipment_values" | "equipment_findings", columns: string): Promise<Row[]> {
+async function readAllRows<Row>(service: Service, organizationId: string, table: "equipment_values" | "equipment_findings" | "equipment_fill_runs" | "room_listing_links", columns: string): Promise<Row[]> {
   const out: Row[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const { data, error } = await service
@@ -290,12 +303,12 @@ export async function loadEquipmentGrid(
   organizationId: string,
   input: { locale: string; canEdit: boolean; canManage: boolean; now: Date },
 ): Promise<Extract<EquipmentGridResult, { ok: true }>> {
-  const [context, rows, runs] = await Promise.all([
+  const [context, rows, runRows, links] = await Promise.all([
     loadEquipmentContext(service, organizationId),
     loadCellRows(service, organizationId),
-    service.from("equipment_fill_runs").select("status, started_at, finished_at").eq("organization_id", organizationId),
+    readAllRows<FillRunRow>(service, organizationId, "equipment_fill_runs", "status, started_at, finished_at, listing_id, fill_key, error_code"),
+    input.canManage ? readListingLinks(service, organizationId) : Promise.resolve([]),
   ]);
-  if (runs.error) fail("runs read", runs.error);
   const kinds: EquipmentKind[] = context.kinds.map((kind) => ({ key: kind.key, level: kind.level, name: equipmentKindName(kind, input.locale), custom: kind.custom }));
   const buildingKinds = context.kinds.filter((kind) => kind.level === "building");
   const roomKinds = context.kinds.filter((kind) => kind.level === "room");
@@ -319,8 +332,8 @@ export async function loadEquipmentGrid(
       cells: Object.fromEntries(roomKinds.map((kind) => [kind.key, count(roomCell(rows, kind.key, room))])),
     })),
   }));
-  const runRows = runs.data ?? [];
-  const running = runRows.some((run) => run.status === "running" && input.now.getTime() - Date.parse(run.started_at) < RUN_STALE_MS);
+  const isRunning = (run: FillRunRow) => run.status === "running" && input.now.getTime() - Date.parse(run.started_at) < RUN_STALE_MS;
+  const running = runRows.some(isRunning);
   const finished = runRows.filter((run) => run.finished_at).sort((a, b) => String(b.finished_at).localeCompare(String(a.finished_at)));
   return {
     ok: true,
@@ -335,9 +348,27 @@ export async function loadEquipmentGrid(
       finishedAt: finished[0]?.finished_at ?? null,
       filled: aiCount,
       conflicts: conflictCount,
+      capped: !running && finished[0]?.status === "failed" && (finished[0].error_code === "cap_reached" || finished[0].error_code === "cap_zero"),
     },
+    listings: listingProgress(linkedListings(context, links), runRows, isRunning),
   };
 }
+
+type FillRunRow = { status: string; started_at: string; finished_at: string | null; listing_id: string | null; fill_key: string | null; error_code: string | null };
+
+/** 등록된 리스팅 중 읽은 것 · 못 읽은 것 · 읽는 중. 등록된 리스팅이 없는 회사는 null(화면에 버튼이 없다). */
+function listingProgress(linked: ReadonlyMap<string, unknown>, runs: readonly FillRunRow[], isRunning: (run: FillRunRow) => boolean): EquipmentListingProgress | null {
+  if (linked.size === 0) return null;
+  const mine = runs.filter((run) => run.listing_id !== null && linked.has(run.listing_id));
+  return {
+    total: linked.size,
+    done: mine.filter((run) => run.fill_key !== null).length,
+    failed: mine.filter((run) => run.status === "failed" && LISTING_READ_ERRORS.has(run.error_code ?? "")).length,
+    running: mine.filter(isRunning).length,
+  };
+}
+/** 리스팅 자체를 못 읽은 이유 — 동의 · 한도에 막힌 것은 「읽지 못한 리스팅」으로 세지 않는다. */
+const LISTING_READ_ERRORS: ReadonlySet<string> = new Set(["listing_unreadable", "failed", "unavailable"]);
 
 // ── 손님 답장에 넣을 설비 사실(결정 2 · 4) ───────────────────────────────────────
 
@@ -783,6 +814,10 @@ function fakeMatches(amenities: readonly { name: string }[], kinds: readonly Equ
   });
 }
 
+const LISTING_ID = /^\d{4,24}$/;
+type ListingLinkRow = { channel: string; listing_id: string | null; room_id: string | null; manual_room_id: string | null };
+const linkRooms = (row: Pick<ListingLinkRow, "room_id" | "manual_room_id">) => [row.room_id, row.manual_room_id].filter((id): id is string => Boolean(id));
+
 /** 이 리스팅 번호가 이어진 회사의 방(룸 링크). 직접 이은 방(`manual_room_id`)도 센다. */
 export async function listingRoomIds(service: Service, organizationId: string, listingId: string): Promise<string[]> {
   const { data, error } = await service
@@ -793,7 +828,118 @@ export async function listingRoomIds(service: Service, organizationId: string, l
     .eq("listing_id", listingId)
     .limit(50);
   if (error) fail("listing links read", error);
-  return [...new Set((data ?? []).flatMap((row) => [row.room_id, row.manual_room_id]).filter((id): id is string => Boolean(id)))];
+  return [...new Set((data ?? []).flatMap(linkRooms))];
+}
+
+async function readListingLinks(service: Service, organizationId: string): Promise<ListingLinkRow[]> {
+  const rows = await readAllRows<ListingLinkRow>(service, organizationId, "room_listing_links", "channel, listing_id, room_id, manual_room_id");
+  return rows.filter((row) => row.channel === "airbnb");
+}
+
+/** 표에 있는 객실로 이어진 리스팅만 — 번호 → 그 객실들. 운영에서 뺀 객실뿐인 리스팅은 채울 칸이 없어 세지 않는다. */
+function linkedListings(context: EquipmentContext, links: readonly ListingLinkRow[]): Map<string, string[]> {
+  const known = new Set(context.buildings.flatMap((building) => building.rooms.flatMap((room) => room.roomIds)));
+  const out = new Map<string, string[]>();
+  for (const row of links) {
+    if (!row.listing_id || !LISTING_ID.test(row.listing_id)) continue;
+    const rooms = linkRooms(row).filter((id) => known.has(id));
+    if (rooms.length > 0) out.set(row.listing_id, [...(out.get(row.listing_id) ?? []), ...rooms]);
+  }
+  return out;
+}
+
+type ListingHome = { building: EquipmentContext["buildings"][number]; room: EquipmentRoomGroup };
+type ListingRead = { listingId: string; homes: ListingHome[]; amenities: ReturnType<typeof readListingAmenities>; fillKey: string };
+type FillStop = Extract<EquipmentFillOutcome, { ok: false }>["reason"];
+
+const homesOf = (context: EquipmentContext, roomIds: readonly string[]): ListingHome[] =>
+  context.buildings.flatMap((building) => building.rooms.filter((room) => room.roomIds.some((id) => roomIds.includes(id))).map((room) => ({ building, room })));
+
+/** 이미 잡은 리스팅 하나를 Beds24 에서 읽는다. 지난번과 같으면 실행 줄만 닫는다(모델을 부르지 않는다). */
+async function readClaimedListing(
+  deps: EquipmentDeps,
+  organizationId: string,
+  input: { listingId: string; homes: ListingHome[]; context: EquipmentContext; doneKey: string | null; session?: ListingSession },
+): Promise<{ kind: "read"; read: ListingRead } | { kind: "same" } | { kind: "unreadable"; down: boolean }> {
+  const { listingId, homes, context } = input;
+  const fetched = await (input.session ? deps.fetchListing(organizationId, listingId, input.session) : deps.fetchListing(organizationId, listingId));
+  if (!fetched.ok) return { kind: "unreadable", down: fetched.reason !== "missing" };
+  const amenities = readListingAmenities(fetched.json, listingId);
+  if (amenities.length === 0) return { kind: "unreadable", down: false };
+
+  const reachable = context.buildings.filter((building) => homes.some((home) => home.building.id === building.id));
+  const contentHash = createHash("sha256").update(JSON.stringify([...amenities].sort((a, b) => a.name.localeCompare(b.name)))).digest("hex");
+  const fillKey = equipmentFillKey({ version: EQUIPMENT_LISTING_VERSION, contentHash: `${contentHash}:${homes.map((home) => home.room.key).sort().join("|")}`, kinds: context.kinds, buildings: reachable });
+  if (input.doneKey !== null && input.doneKey === fillKey) {
+    // 바뀐 것이 없다 — 값은 그대로 두고 실행 줄만 닫는다.
+    const { error } = await deps.service
+      .from("equipment_fill_runs")
+      .update({ status: "done", finished_at: deps.now().toISOString() })
+      .eq("organization_id", organizationId)
+      .eq("listing_id", listingId);
+    if (error) fail("run close", error);
+    return { kind: "same" };
+  }
+  return { kind: "read", read: { listingId, homes, amenities, fillKey } };
+}
+
+/** 편의시설 이름 → 설비. 이미 물은 이름(`known.asked`)은 다시 묻지 않는다 — 같은 회사의 리스팅은 이름이 거의 같다. */
+type KnownMatches = { asked: Set<string>; matches: Array<{ name: string; kind: string }> };
+async function matchAmenities(
+  deps: EquipmentDeps,
+  organizationId: string,
+  input: { names: readonly string[]; context: EquipmentContext; known: KnownMatches; deadline?: number },
+): Promise<{ ok: true } | { ok: false; reason: FillStop }> {
+  const names = [...new Set(input.names)].filter((name) => !input.known.asked.has(name));
+  if (names.length === 0) return { ok: true };
+  if (isGuestAiFake()) {
+    input.known.matches.push(...fakeMatches(names.map((name) => ({ name })), input.context.kinds));
+  } else {
+    const user = maskedPrompt`<equipment>\n${kindLines(input.context.kinds)}\n</equipment>\n<amenities>\n${fence(names.join("\n"), 20_000)}\n</amenities>`;
+    const answer = await ask(deps, organizationId, {
+      system: LISTING_SYSTEM,
+      user,
+      schema: LISTING_SCHEMA,
+      reserve: LISTING_RESERVE_MICRO_USD,
+      version: EQUIPMENT_LISTING_VERSION,
+      deadline: input.deadline,
+    });
+    if (!answer.ok) return answer;
+    input.known.matches.push(...readMatches(answer.parsed));
+  }
+  names.forEach((name) => input.known.asked.add(name));
+  return { ok: true };
+}
+
+async function storeListing(deps: EquipmentDeps, organizationId: string, context: EquipmentContext, read: ListingRead, matches: KnownMatches["matches"]): Promise<number> {
+  const accepted = acceptListingMatches({ matches, amenities: read.amenities, kinds: context.kinds });
+  const seen = new Set<string>();
+  const findings: AcceptedFinding[] = [];
+  const add = (finding: AcceptedFinding) => {
+    const key = `${finding.kindKey}\n${finding.buildingId ?? ""}\n${finding.roomId ?? ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      findings.push(finding);
+    }
+  };
+  for (const match of accepted) {
+    for (const home of read.homes) {
+      const value: EquipmentValue = match.value;
+      if (match.level === "building") add({ kindKey: match.kindKey, value, quote: match.quote, buildingId: home.building.id, roomId: null });
+      else home.room.roomIds.forEach((roomId) => add({ kindKey: match.kindKey, value, quote: match.quote, buildingId: null, roomId }));
+    }
+  }
+  // 편의시설 이름도 저장 직전에 가린다(이름은 채널이 준 식별자지만 같은 문을 지난다).
+  const names = [...new Set(findings.map((finding) => finding.quote))];
+  const safeNames = await maskOrThrow(deps.service, organizationId, names);
+  const nameOf = new Map(names.map((name, index) => [name, safeNames[index]]));
+  const safeFindings = findings.flatMap((finding) => {
+    const quote = (nameOf.get(finding.quote) ?? "").slice(0, EQUIPMENT_LIMITS.quoteMax);
+    return quote.trim() ? [{ ...finding, quote }] : [];
+  });
+  // 제목은 번호만 — 화면이 채널 이름을 사전으로 붙인다(`EquipmentEvidence.listingId`). 저장 글에 문구를 넣지 않는다.
+  const filled = await storeFindings(deps.service, organizationId, { kind: "listing", listingId: read.listingId }, { findings: safeFindings, title: read.listingId, fillKey: read.fillKey, contentHash: null });
+  return filled === "stale" ? 0 : filled;
 }
 
 export async function fillEquipmentFromListing(
@@ -805,23 +951,19 @@ export async function fillEquipmentFromListing(
   const target: RunTarget = { kind: "listing", listingId };
   let claimed = options.claimed === true;
   try {
-    if (!/^\d{4,24}$/.test(listingId)) return { ok: false, reason: "not_found" };
+    if (!LISTING_ID.test(listingId)) return { ok: false, reason: "not_found" };
     if (!(await isOrgAiOn(deps.service, organizationId))) {
       if (claimed) await failRun(deps.service, organizationId, target, "ai_disabled", deps.now());
       return { ok: false, reason: "ai_disabled" };
     }
     const context = options.context ?? (await loadEquipmentContext(deps.service, organizationId));
-    const linked = await listingRoomIds(deps.service, organizationId, listingId);
-    const homes = context.buildings.flatMap((building) =>
-      building.rooms.filter((room) => room.roomIds.some((id) => linked.includes(id))).map((room) => ({ building, room })),
-    );
+    const homes = homesOf(context, await listingRoomIds(deps.service, organizationId, listingId));
     if (homes.length === 0) {
       if (claimed) await failRun(deps.service, organizationId, target, "listing_not_linked", deps.now());
       return { ok: false, reason: "listing_not_linked" };
     }
 
     const run = await readRun(deps.service, organizationId, target);
-    const doneKey = run?.fill_key ?? null;
     if (!claimed) {
       const gate = listingGate(run, deps.now());
       // 방금 끝난 읽기가 있으면 Beds24 를 다시 부르지 않는다 — 끝난 값 그대로.
@@ -829,79 +971,121 @@ export async function fillEquipmentFromListing(
       if (gate === "busy" || !(await claimRun(deps.service, organizationId, target, run, deps.now()))) return { ok: false, reason: "busy" };
       claimed = true;
     }
-    const stop = async (reason: Extract<EquipmentFillOutcome, { ok: false }>["reason"]): Promise<EquipmentFillOutcome> => {
+    const stop = async (reason: FillStop): Promise<EquipmentFillOutcome> => {
       await failRun(deps.service, organizationId, target, reason, deps.now());
       return { ok: false, reason };
     };
-
-    const fetched = await deps.fetchListing(organizationId, listingId);
-    if (!fetched.ok) return await stop("listing_unreadable");
-    const amenities = readListingAmenities(fetched.json, listingId);
-    if (amenities.length === 0) return await stop("listing_unreadable");
-
-    const reachable = context.buildings.filter((building) => homes.some((home) => home.building.id === building.id));
-    const contentHash = createHash("sha256").update(JSON.stringify([...amenities].sort((a, b) => a.name.localeCompare(b.name)))).digest("hex");
-    const fillKey = equipmentFillKey({ version: EQUIPMENT_LISTING_VERSION, contentHash: `${contentHash}:${homes.map((home) => home.room.key).sort().join("|")}`, kinds: context.kinds, buildings: reachable });
-    // 제목은 번호만 — 화면이 채널 이름을 사전으로 붙인다(`EquipmentEvidence.listingId`). 저장 글에 문구를 넣지 않는다.
-    const title = listingId;
-    if (doneKey !== null && doneKey === fillKey) {
-      // 바뀐 것이 없다 — 값은 그대로 두고 실행 줄만 닫는다.
-      const { error } = await deps.service
-        .from("equipment_fill_runs")
-        .update({ status: "done", finished_at: deps.now().toISOString() })
-        .eq("organization_id", organizationId)
-        .eq("listing_id", listingId);
-      if (error) fail("run close", error);
-      return { ok: true, skipped: true, filled: 0 };
-    }
-
-    let matches: Array<{ name: string; kind: string }>;
-    if (isGuestAiFake()) {
-      matches = fakeMatches(amenities, context.kinds);
-    } else {
-      const user = maskedPrompt`<equipment>\n${kindLines(context.kinds)}\n</equipment>\n<amenities>\n${fence(amenities.map((amenity) => amenity.name).join("\n"), 20_000)}\n</amenities>`;
-      const answer = await ask(deps, organizationId, {
-        system: LISTING_SYSTEM,
-        user,
-        schema: LISTING_SCHEMA,
-        reserve: LISTING_RESERVE_MICRO_USD,
-        version: EQUIPMENT_LISTING_VERSION,
-        deadline: options.deadline,
-      });
-      if (!answer.ok) return await stop(answer.reason);
-      matches = readMatches(answer.parsed);
-    }
-    const accepted = acceptListingMatches({ matches, amenities, kinds: context.kinds });
-    const seen = new Set<string>();
-    const findings: AcceptedFinding[] = [];
-    const add = (finding: AcceptedFinding) => {
-      const key = `${finding.kindKey}\n${finding.buildingId ?? ""}\n${finding.roomId ?? ""}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        findings.push(finding);
-      }
-    };
-    for (const match of accepted) {
-      for (const home of homes) {
-        const value: EquipmentValue = match.value;
-        if (match.level === "building") add({ kindKey: match.kindKey, value, quote: match.quote, buildingId: home.building.id, roomId: null });
-        else home.room.roomIds.forEach((roomId) => add({ kindKey: match.kindKey, value, quote: match.quote, buildingId: null, roomId }));
-      }
-    }
-    // 편의시설 이름도 저장 직전에 가린다(이름은 채널이 준 식별자지만 같은 문을 지난다).
-    const names = [...new Set(findings.map((finding) => finding.quote))];
-    const safeNames = await maskOrThrow(deps.service, organizationId, names);
-    const nameOf = new Map(names.map((name, index) => [name, safeNames[index]]));
-    const safeFindings = findings.flatMap((finding) => {
-      const quote = (nameOf.get(finding.quote) ?? "").slice(0, EQUIPMENT_LIMITS.quoteMax);
-      return quote.trim() ? [{ ...finding, quote }] : [];
-    });
-    const filled = await storeFindings(deps.service, organizationId, target, { findings: safeFindings, title, fillKey, contentHash: null });
-    return { ok: true, skipped: false, filled: filled === "stale" ? 0 : filled };
+    const got = await readClaimedListing(deps, organizationId, { listingId, homes, context, doneKey: run?.fill_key ?? null });
+    if (got.kind === "unreadable") return await stop("listing_unreadable");
+    if (got.kind === "same") return { ok: true, skipped: true, filled: 0 };
+    const known: KnownMatches = { asked: new Set(), matches: [] };
+    const matched = await matchAmenities(deps, organizationId, { names: got.read.amenities.map((amenity) => amenity.name), context, known, deadline: options.deadline });
+    if (!matched.ok) return await stop(matched.reason);
+    return { ok: true, skipped: false, filled: await storeListing(deps, organizationId, context, got.read, known.matches) };
   } catch (error) {
     console.error("[equipment] listing fill failed", error instanceof Error ? error.message : "unknown");
     if (claimed) await failRun(deps.service, organizationId, target, "failed", deps.now()).catch(() => undefined);
     return { ok: false, reason: "failed" };
+  }
+}
+
+type ListingRunRow = { id: string; listing_id: string | null; status: string; fill_key: string | null; started_at: string; finished_at: string | null };
+
+/**
+ * 리스팅 여럿을 이어서 읽는다(「등록된 리스팅에서 입력」 · 「자료에서 다시 입력」).
+ * `mode: "remaining"` = 등록된 리스팅 중 아직 못 읽은 것(한 번도 안 읽은 것 먼저, 그다음 실패가 오래된 것) · `"again"` = 전에 읽은 것을 오래된 것부터.
+ * 시간 · Beds24 한도가 모자라면 **다음 리스팅을 잡기 전에** 멈춘다 — 읽지 않은 리스팅을 실패로 남기지 않고, 다음에 그 자리부터 잇는다.
+ */
+export async function fillEquipmentFromListings(
+  deps: EquipmentDeps,
+  organizationId: string,
+  options: { mode: "remaining" | "again"; deadline?: number; context?: EquipmentContext },
+): Promise<{ ran: number; stopped: string | null }> {
+  let ran = 0;
+  const open = new Set<string>();
+  const close = async (listingId: string, reason: string) => {
+    open.delete(listingId);
+    await failRun(deps.service, organizationId, { kind: "listing", listingId }, reason, deps.now());
+  };
+  const stopAll = async (stopped: string) => {
+    for (const listingId of [...open]) await close(listingId, stopped);
+    return { ran, stopped };
+  };
+  try {
+    if (!(await isOrgAiOn(deps.service, organizationId))) return { ran, stopped: "ai_disabled" };
+    const [context, links, runs] = await Promise.all([
+      options.context ?? loadEquipmentContext(deps.service, organizationId),
+      readListingLinks(deps.service, organizationId),
+      readAllRows<ListingRunRow>(deps.service, organizationId, "equipment_fill_runs", "id, listing_id, status, fill_key, started_at, finished_at"),
+    ]);
+    const linked = linkedListings(context, links);
+    const runOf = new Map(runs.flatMap((run) => (run.listing_id ? [[run.listing_id, run] as const] : [])));
+    const startedAt = (listingId: string) => runOf.get(listingId)?.started_at ?? "";
+    const queue = [...linked.keys()]
+      .filter((listingId) => {
+        const run = runOf.get(listingId);
+        // 채운 적 있으면(`fill_key`) 읽은 리스팅이다 — 다시 읽다 실패해도 값은 남아 있어 「남은 것」이 아니다.
+        if (options.mode === "remaining") return !run?.fill_key;
+        return run !== undefined && listingGate(run, deps.now()) === null;
+      })
+      .sort((a, b) => startedAt(a).localeCompare(startedAt(b)) || a.localeCompare(b));
+
+    const session: ListingSession = {};
+    const known: KnownMatches = { asked: new Set(), matches: [] };
+    let next = 0;
+    let down = 0;
+    let broken = 0;
+    let stopped: string | null = null;
+    while (next < queue.length && stopped === null) {
+      const reads: ListingRead[] = [];
+      // 하나씩 잡고 바로 읽는다 — 멈출 때 손대지 않은 리스팅은 그대로 남는다. 읽은 것은 아래에서 꼭 저장하고 끝낸다.
+      for (const end = Math.min(queue.length, next + LISTING_BATCH); next < end; next += 1) {
+        if (options.deadline !== undefined && options.deadline - Date.now() < LISTING_BATCH_MIN_MS) stopped = "deadline";
+        else if (typeof session.creditsLeft === "number" && session.creditsLeft < LISTING_CREDIT_FLOOR) stopped = "credits";
+        else if (down >= LISTING_MAX_FAILS) stopped = "unavailable";
+        if (stopped) break;
+        const listingId = queue[next];
+        if (!(await claimRun(deps.service, organizationId, { kind: "listing", listingId }, runOf.get(listingId) ?? null, deps.now()))) continue;
+        open.add(listingId);
+        const got = await readClaimedListing(deps, organizationId, {
+          listingId,
+          homes: homesOf(context, linked.get(listingId) ?? []),
+          context,
+          doneKey: runOf.get(listingId)?.fill_key ?? null,
+          session,
+        });
+        ran += 1;
+        if (got.kind === "read") reads.push(got.read);
+        else if (got.kind === "same") open.delete(listingId);
+        else await close(listingId, "listing_unreadable");
+        down = got.kind === "unreadable" && got.down ? down + 1 : 0;
+      }
+      if (reads.length === 0) continue;
+      const matched = await matchAmenities(deps, organizationId, {
+        names: reads.flatMap((read) => read.amenities.map((amenity) => amenity.name)),
+        context,
+        known,
+        deadline: options.deadline,
+      });
+      if (!matched.ok) return await stopAll(matched.reason);
+      for (const read of reads) {
+        try {
+          await storeListing(deps, organizationId, context, read, known.matches);
+          open.delete(read.listingId);
+          broken = 0;
+        } catch (error) {
+          // 하나를 저장하지 못해도 같이 읽은 나머지는 저장한다. 계속 안 되면(가리기 · DB) 그만둔다.
+          console.error("[equipment] listing store failed", error instanceof Error ? error.message : "unknown");
+          await close(read.listingId, "failed");
+          broken += 1;
+          if (broken >= LISTING_MAX_FAILS) return await stopAll("failed");
+        }
+      }
+    }
+    return { ran, stopped };
+  } catch (error) {
+    console.error("[equipment] listings fill failed", error instanceof Error ? error.message : "unknown");
+    return await stopAll("failed").catch(() => ({ ran, stopped: "failed" }));
   }
 }
 
@@ -932,17 +1116,6 @@ export async function releaseListingFill(deps: EquipmentDeps, organizationId: st
   await failRun(deps.service, organizationId, { kind: "listing", listingId }, errorCode, deps.now());
 }
 
-/** 회사가 붙인 리스팅 주소 수(실행 줄로 센다). */
-export async function countListingLinks(service: Service, organizationId: string): Promise<number> {
-  const { count, error } = await service
-    .from("equipment_fill_runs")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", organizationId)
-    .eq("source_kind", "listing");
-  if (error) fail("runs count", error);
-  return count ?? 0;
-}
-
 /**
  * 「자료에서 다시 채우기」 — 읽기가 끝난 참고 자료 전부와 붙여 둔 리스팅을 차례로. 바뀐 것이 없는 자료는 건너뛴다(모델을 부르지 않는다).
  * 동의 · 한도 · AI 꺼짐에 막히면 거기서 멈춘다(남은 자료도 같은 이유로 막힌다). 방금 읽은 리스팅(busy)은 넘어간다.
@@ -951,25 +1124,20 @@ export async function runEquipmentFills(deps: EquipmentDeps, organizationId: str
   let ran = 0;
   try {
     if (!(await isOrgAiOn(deps.service, organizationId))) return { ran, stopped: "ai_disabled" };
-    const [context, sources, listings] = await Promise.all([
+    const [context, sources] = await Promise.all([
       loadEquipmentContext(deps.service, organizationId),
       deps.service.from("knowledge_sources").select("id").eq("organization_id", organizationId).not("content_hash", "is", null).order("created_at").limit(500),
-      deps.service.from("equipment_fill_runs").select("listing_id").eq("organization_id", organizationId).eq("source_kind", "listing").limit(EQUIPMENT_LIMITS.listingLinks),
     ]);
     if (sources.error) fail("sources read", sources.error);
-    if (listings.error) fail("runs read", listings.error);
     const stopOn = new Set(["consent_required", "ai_disabled", "cap_reached", "cap_zero", "unavailable"]);
-    const jobs: Array<() => Promise<EquipmentFillOutcome>> = [
-      ...(sources.data ?? []).map((row) => () => fillEquipmentFromReference(deps, organizationId, row.id, { ...options, context })),
-      ...(listings.data ?? []).flatMap((row) => (row.listing_id ? [() => fillEquipmentFromListing(deps, organizationId, row.listing_id as string, { ...options, context })] : [])),
-    ];
-    for (const job of jobs) {
+    for (const row of sources.data ?? []) {
       if (options.deadline !== undefined && options.deadline - Date.now() < MIN_CALL_MS) return { ran, stopped: "deadline" };
-      const outcome = await job();
+      const outcome = await fillEquipmentFromReference(deps, organizationId, row.id, { ...options, context });
       ran += 1;
       if (!outcome.ok && stopOn.has(outcome.reason)) return { ran, stopped: outcome.reason };
     }
-    return { ran, stopped: null };
+    const listings = await fillEquipmentFromListings(deps, organizationId, { mode: "again", deadline: options.deadline, context });
+    return { ran: ran + listings.ran, stopped: listings.stopped };
   } catch (error) {
     console.error("[equipment] fill run failed", error instanceof Error ? error.message : "unknown");
     return { ran, stopped: "failed" };
@@ -1001,7 +1169,7 @@ export function readAirbnbUserIds(json: unknown): string[] {
   return [...ids].slice(0, MAX_AIRBNB_USERS);
 }
 
-async function fetchListingInScope(listingId: string): Promise<ListingFetchResult> {
+async function fetchListingInScope(listingId: string, session: ListingSession): Promise<ListingFetchResult> {
   const env = currentBeds24ApiEnv();
   if (!env) return { ok: false, reason: "no_connection" };
   const token = await resolveBeds24AccessToken("kb_import");
@@ -1013,24 +1181,32 @@ async function fetchListingInScope(listingId: string): Promise<ListingFetchResul
       { headers: { accept: "application/json", token: token.token }, cache: "no-store", signal: AbortSignal.timeout(20_000) },
       { action, job: "kb_equipment" },
     );
+    session.creditsLeft = readBeds24Credits(response.headers).remaining ?? session.creditsLeft ?? null;
     return response.ok ? await response.json().catch(() => null) : null;
   };
-  const users = readAirbnbUserIds(await get("/channels/airbnb/users", "channels.airbnb.users.get"));
-  for (const userId of users) {
+  if (!session.userIds?.length) session.userIds = readAirbnbUserIds(await get("/channels/airbnb/users", "channels.airbnb.users.get"));
+  if (session.userIds.length === 0) return { ok: false, reason: "unavailable" };
+  let answered = true;
+  for (const userId of session.userIds) {
     const json = await get(
       `/channels/airbnb/listings?airbnbUserId=${encodeURIComponent(userId)}&airbnbListingId=${encodeURIComponent(listingId)}`,
       "channels.airbnb.listings.get",
     );
     const rows = (json as { data?: unknown } | null)?.data;
-    if (Array.isArray(rows) && rows.length > 0) return { ok: true, json };
+    if (json === null) answered = false;
+    if (Array.isArray(rows) && rows.length > 0) {
+      // 다음 리스팅도 같은 사용자일 때가 많다 — 먼저 묻는다.
+      session.userIds = [userId, ...session.userIds.filter((id) => id !== userId)];
+      return { ok: true, json };
+    }
   }
-  return { ok: false, reason: "unavailable" };
+  return { ok: false, reason: answered ? "missing" : "unavailable" };
 }
 
 /** 회사 자격 범위 안에서 리스팅 읽기 — 연결이 없으면 Beds24 를 부르지 않는다. 토큰 · 응답은 로그에 남기지 않는다. */
-export async function fetchBeds24AirbnbListing(service: Service, organizationId: string, listingId: string): Promise<ListingFetchResult> {
+export async function fetchBeds24AirbnbListing(service: Service, organizationId: string, listingId: string, session: ListingSession = {}): Promise<ListingFetchResult> {
   try {
-    return await inBeds24OrganizationScope<ListingFetchResult>(service, organizationId, () => fetchListingInScope(listingId), () => ({ ok: false, reason: "no_connection" }));
+    return await inBeds24OrganizationScope<ListingFetchResult>(service, organizationId, () => fetchListingInScope(listingId, session), () => ({ ok: false, reason: "no_connection" }));
   } catch (error) {
     console.error("[equipment] beds24 read failed", { message: error instanceof Error ? error.name : "unknown" });
     return { ok: false, reason: "unavailable" };
@@ -1038,5 +1214,5 @@ export async function fetchBeds24AirbnbListing(service: Service, organizationId:
 }
 
 export function defaultEquipmentDeps(service: Service): EquipmentDeps {
-  return { service, now: () => new Date(), fetchListing: (organizationId, listingId) => fetchBeds24AirbnbListing(service, organizationId, listingId) };
+  return { service, now: () => new Date(), fetchListing: (organizationId, listingId, session) => fetchBeds24AirbnbListing(service, organizationId, listingId, session) };
 }

@@ -1877,7 +1877,7 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 - 넣기 · 고치기 · 지우기: `has_capability(organization_id, auth.uid(), 'work_conditions.manage')` — 어드민 · 매니저 단계. 정책 4개.
 - 권한: `public` · `anon` 없음, `authenticated` 는 select · insert · update · delete 만(TRUNCATE · REFERENCES · TRIGGER 없음). `service_role` 은 기본 권한(default privileges)으로
   TRUNCATE · REFERENCES · TRIGGER 까지 모두 가진다(로컬 조회 2026-12-10) — 마이그레이션에서 거두지 않는다. 브라우저 역할에 남아 있던 같은 권한(후보 「표 TRUNCATE 회수」)은
-  `202702070101` 로 정리한다(맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 로컬 확인 끝 · 운영 적용 전). `service_role` 의 기본 권한은 그 묶음에서도 바꾸지 않는다.
+  `202702070101` 로 정리했다(맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 운영 적용 끝 2026-12-24). `service_role` 의 기본 권한은 그 묶음에서도 바꾸지 않는다.
 - 지점(`site_id`)은 같은 회사 것만 — 복합 외래 키라 다른 회사 지점 id 를 넣으면 DB 가 막는다(RLS 와 따로).
 - 앱 쓰기는 서버 액션(service-role, `src/app/admin/cleaning-assign/work-condition-actions.ts`) `saveWorkCondition` · `deleteSiteWorkConditions` — `session.capabilities` 에
   `work_conditions.manage` 가 없으면 `forbidden`. 표는 같은 키가 있을 때만 보인다. 지점은 같은 회사 · 사용 중인 것만(서버 확인 + 외래 키).
@@ -3027,7 +3027,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   멤버십을 쓰는 길은 모두 service role 또는 security definer 함수라 막히는 곳 없음.
 - **`memberships` 쓰기**: `anon` · `authenticated` 에 INSERT · UPDATE(표 · `tier` 칸 모두)는 원래 없었다(확인). 남아 있던 TRUNCATE · REFERENCES · TRIGGER 를 이번에 회수 —
   브라우저 역할은 SELECT(RLS 정책 하나)만. ~~참고: 같은 TRUNCATE 허용이 다른 공개 표 36개에 남아 있다(보안 남은 작업 후보, 이번 범위 밖).~~ → 2026-12-24 `202702070101` 로 정리
-  (맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 로컬 확인 끝 · 운영 적용 전).
+  (맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 운영 적용 끝 2026-12-24).
 - `join_organization_with_invite_code` · `apply_membership_change` 는 security definer · `search_path = public` 그대로(기존 설정 — `''` 로 바꾸는 건 범위 밖), 실행 권한 service role 만 다시 못 박음.
 - 확인: `scripts/dev/0j-j2-apply-check.sql`(적용 전 · 뒤) · `scripts/dev/0j-j2-role-sim.sql`(로컬 · rollback · 22칸) · 지킴이 `src/lib/__tests__/j2-tier-backfill.test.ts`(규칙 = 17f §4 = TS ·
   비어 있는 줄만 채움 · 트리거 모양 · not null 없음 · 개인 부여 지우기 없음 · has_capability · 정책 · capability_roles 안 건드림 · 쓰기 권한 회수 · 주석 밖 한글 없음 · 회사 만들기가 tier 씀; 로컬 변형 시험 18가지, 2026-12-10).
@@ -3462,7 +3462,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 자동 보내기: 사람이 정한 설비 값만 근거가 된다. 모델이 답과 함께 돌려준 설비 키(손님이 물었거나 답이 기댄 것) 중 사람이 정하지 않은 것이 있거나 키 · 설비를 못 읽으면 `equipment_unconfirmed` 확인 항목이 붙어 자동으로 보내지 않고 초안으로 남는다.
 - 로컬 확인(되돌리는 트랜잭션 · 실제 역할): 권한 있는 사람 읽기 됨 · 쓰기 · TRUNCATE 거절 · 함수 실행 거절 · 알바 / 다른 회사 0줄 · anon 거절.
 
-## 2026-12-24 쓰지 않는 표 권한 정리 (`202702070101_revoke_unused_table_grants`, **로컬 확인 끝 · 운영 적용 전**)
+## 2026-12-24 쓰지 않는 표 권한 정리 (`202702070101_revoke_unused_table_grants`, **운영 적용 끝 2026-12-24**)
 
 예방으로 거두는 정리다. 화면 · 기능 동작은 바뀌지 않는다 — 읽기(SELECT)와 정책이 받쳐 주는 쓰기 권한 · 칸 단위 권한 · `service_role` 은 그대로다.
 
@@ -3493,5 +3493,5 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
   점검 모드 anon SELECT 유지 · 빠진 권한이 의도한 것뿐 · 칸 단위 REFERENCES 만 있는 표도 거둠 · 새 표에 안 붙음 · `service_role` 그대로 · 저장소에 없는 표가 있을 때 / 없을 때 · 두 번 실행 ·
   쓰기 정책 / 칸 권한이 있으면 멈춤 · 소유하지 않은 표 건너뛰기. 코드 훑기는 `src` · `apps` · `scripts`(서비스 키로 도는 개발용 시드 5개만 허용)와 직원 앱 API 의 사용자 클라이언트까지 본다.
   회수 문장 · 회수 전 확인 · 감지 조건을 하나씩 뺀 변형은 시험이 실패로 잡는다. 1 · 3단계 끝의 「남았으면 예외」는 이중 확인이라, 그것만 빼면 시험은 그대로 통과한다(정상).
-- **적용**: 운영 적용 전. 머리 주석의 「적용 전 확인 · 저장」 쿼리를 먼저 돌리고(되돌릴 grant 문 보관), 적용 뒤 확인 쿼리 4개로 본다. 앱 배포와 순서 무관 · 데이터 변경 없음.
+- **적용**: 운영 적용 끝 2026-12-24(대시보드). 적용 뒤 읽기 조회로 확인: 네 권한 0줄 · 대상 12개 표는 읽기만(`organizations` 는 INSERT 도) · 정책 수와 `service_role` 권한 그대로 · 기본 권한에서 브라우저 역할 빠짐. 다른 환경에 적용할 때는 머리 주석의 「적용 전 확인 · 저장」 쿼리를 먼저 돌린다. 앱 배포와 순서 무관 · 데이터 변경 없음.
 - **제품 영향**: 회사 값 · 표 이름에 기대지 않아 어느 환경에서도 같은 결과다. 새 회사 · 빈 회사에 차이 없음.

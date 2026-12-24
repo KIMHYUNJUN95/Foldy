@@ -11,7 +11,7 @@ This file records important project decisions.
   대상 12개는 「운영에서 쓰기 권한이 있는데 쓰기 정책이 없는 표」 기준이다(운영 조회 2026-12-24). 로컬에는 기본 권한 차이로 같은 모양의 표가 8개 더 보이지만 운영 조회에는 없어 뺐다(이름은 05).
 - **새 표 규칙**: `revoke all on table … from public, anon, authenticated` 먼저, 그다음 필요한 권한만 직접 `grant` 한다. 기본 권한의 SELECT · INSERT · UPDATE · DELETE 가 환경마다 다르게 남아 있기 때문이다.
 - **하지 않은 것**: `supabase_admin` 의 기본 권한(`postgres` 가 바꿀 수 없음) · `service_role` 의 TRUNCATE(따로 볼 일) · 저장소에 없는 표의 삭제(권한만 거둠).
-- **상태**: 로컬 확인 끝 · 운영 적용 전. **제품 영향**: 회사 · 환경에 기대는 값 없음, 화면 · 기능 동작 변화 없음. 세부: `docs/engineering/05-rls-permissions.md` 「쓰지 않는 표 권한 정리(2026-12-24)」.
+- **상태**: 끝 — 푸시(`518e861f`) · 운영 적용 끝 2026-12-24. **제품 영향**: 회사 · 환경에 기대는 값 없음, 화면 · 기능 동작 변화 없음. 세부: `docs/engineering/05-rls-permissions.md` 「쓰지 않는 표 권한 정리(2026-12-24)」.
 
 ## 2026-12-24 — 프로젝트 3표도 「선택한 회사」만 · AI 다시 켜기는 DB 도 동의를 본다 (DB 방어선)
 

@@ -22,6 +22,9 @@ Implementation note:
 - Initial RLS helper functions and starter policies are drafted in `supabase/migrations/202605090001_initial_foundation.sql`.
 - This document covers the foundation and the implemented feature-specific policies.
 - Feature-specific authorization belongs in migrations/RLS plus server actions where applicable, never only in UI visibility.
+- **새 표 권한 규칙(2026-12-24)**: 새 표를 만드는 마이그레이션은 먼저 `revoke all on table … from public, anon, authenticated` 를 하고, 그다음 필요한 권한만 직접 `grant` 한다.
+  기본 권한에는 SELECT · INSERT · UPDATE · DELETE 가 환경마다 다르게 남아 있어(로컬은 브라우저 역할에 붙고 다른 환경은 아닐 수 있다) 먼저 비우지 않으면 환경마다 결과가 달라진다.
+  브라우저 역할(`anon` · `authenticated`)에는 정책이 받쳐 주는 권한만 주고, TRUNCATE · REFERENCES · TRIGGER · MAINTAIN 은 주지 않는다. 자세히: 맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」.
 
 ## 1. Organization Isolation
 
@@ -1873,8 +1876,8 @@ service_role 권한이 기본으로 붙지 않는다 — 적용 때 `permission 
 - 읽기(select, authenticated): 그 회사 활성 멤버(`current_user_active_organization_ids()`) ∨ 플랫폼 접근(`platform_access_organization_ids()`, G3).
 - 넣기 · 고치기 · 지우기: `has_capability(organization_id, auth.uid(), 'work_conditions.manage')` — 어드민 · 매니저 단계. 정책 4개.
 - 권한: `public` · `anon` 없음, `authenticated` 는 select · insert · update · delete 만(TRUNCATE · REFERENCES · TRIGGER 없음). `service_role` 은 기본 권한(default privileges)으로
-  TRUNCATE · REFERENCES · TRIGGER 까지 모두 가진다(로컬 조회 2026-12-10) — 마이그레이션에서 거두지 않는다. 서비스 키 표의 TRUNCATE 회수는 따로 묶은 후보 「표 TRUNCATE 회수」(아래 「2026-12-10 0-J J2 — 단계 채우기 · `memberships` 쓰기 권한」 끝
-  참고 — 같은 허용이 남은 공개 표 36개, 보안 남은 작업 후보).
+  TRUNCATE · REFERENCES · TRIGGER 까지 모두 가진다(로컬 조회 2026-12-10) — 마이그레이션에서 거두지 않는다. 브라우저 역할에 남아 있던 같은 권한(후보 「표 TRUNCATE 회수」)은
+  `202702070101` 로 정리한다(맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 로컬 확인 끝 · 운영 적용 전). `service_role` 의 기본 권한은 그 묶음에서도 바꾸지 않는다.
 - 지점(`site_id`)은 같은 회사 것만 — 복합 외래 키라 다른 회사 지점 id 를 넣으면 DB 가 막는다(RLS 와 따로).
 - 앱 쓰기는 서버 액션(service-role, `src/app/admin/cleaning-assign/work-condition-actions.ts`) `saveWorkCondition` · `deleteSiteWorkConditions` — `session.capabilities` 에
   `work_conditions.manage` 가 없으면 `forbidden`. 표는 같은 키가 있을 때만 보인다. 지점은 같은 회사 · 사용 중인 것만(서버 확인 + 외래 키).
@@ -3023,7 +3026,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - **트리거 함수 `memberships_fill_tier`**: security **invoker** · `search_path ''` · 직접 실행 권한 없음(`public` · `anon` · `authenticated` 회수). 쓰는 쪽 권한으로 돈다 —
   멤버십을 쓰는 길은 모두 service role 또는 security definer 함수라 막히는 곳 없음.
 - **`memberships` 쓰기**: `anon` · `authenticated` 에 INSERT · UPDATE(표 · `tier` 칸 모두)는 원래 없었다(확인). 남아 있던 TRUNCATE · REFERENCES · TRIGGER 를 이번에 회수 —
-  브라우저 역할은 SELECT(RLS 정책 하나)만. 참고: 같은 TRUNCATE 허용이 다른 공개 표 36개에 남아 있다(로컬 조회 — 보안 남은 작업 후보, 이번 범위 밖).
+  브라우저 역할은 SELECT(RLS 정책 하나)만. ~~참고: 같은 TRUNCATE 허용이 다른 공개 표 36개에 남아 있다(보안 남은 작업 후보, 이번 범위 밖).~~ → 2026-12-24 `202702070101` 로 정리
+  (맨 아래 「쓰지 않는 표 권한 정리(2026-12-24)」 — 로컬 확인 끝 · 운영 적용 전).
 - `join_organization_with_invite_code` · `apply_membership_change` 는 security definer · `search_path = public` 그대로(기존 설정 — `''` 로 바꾸는 건 범위 밖), 실행 권한 service role 만 다시 못 박음.
 - 확인: `scripts/dev/0j-j2-apply-check.sql`(적용 전 · 뒤) · `scripts/dev/0j-j2-role-sim.sql`(로컬 · rollback · 22칸) · 지킴이 `src/lib/__tests__/j2-tier-backfill.test.ts`(규칙 = 17f §4 = TS ·
   비어 있는 줄만 채움 · 트리거 모양 · not null 없음 · 개인 부여 지우기 없음 · has_capability · 정책 · capability_roles 안 건드림 · 쓰기 권한 회수 · 주석 밖 한글 없음 · 회사 만들기가 tier 씀; 로컬 변형 시험 18가지, 2026-12-10).
@@ -3457,3 +3461,37 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 리스팅 링크: 에어비앤비 · 부킹닷컴 페이지는 서버가 읽지 않는다(주소에서 번호만 꺼냄 · 번호를 못 꺼내면 거절). 막기는 공용 `safe-fetch`(`isChannelHost`)에 있어 참고 자료 링크 · 단축 주소가 옮겨 가는 곳 · 매일 다시 읽기에도 같이 적용된다. 번호가 `room_listing_links` 로 이 회사 객실에 이어진 것만, 이 회사 Beds24 자격으로 Beds24 API 만 부른다.
 - 자동 보내기: 사람이 정한 설비 값만 근거가 된다. 모델이 답과 함께 돌려준 설비 키(손님이 물었거나 답이 기댄 것) 중 사람이 정하지 않은 것이 있거나 키 · 설비를 못 읽으면 `equipment_unconfirmed` 확인 항목이 붙어 자동으로 보내지 않고 초안으로 남는다.
 - 로컬 확인(되돌리는 트랜잭션 · 실제 역할): 권한 있는 사람 읽기 됨 · 쓰기 · TRUNCATE 거절 · 함수 실행 거절 · 알바 / 다른 회사 0줄 · anon 거절.
+
+## 2026-12-24 쓰지 않는 표 권한 정리 (`202702070101_revoke_unused_table_grants`, **로컬 확인 끝 · 운영 적용 전**)
+
+예방으로 거두는 정리다. 화면 · 기능 동작은 바뀌지 않는다 — 읽기(SELECT)와 정책이 받쳐 주는 쓰기 권한 · 칸 단위 권한 · `service_role` 은 그대로다.
+
+- **왜**: Supabase 는 `public` 에 새 표가 생기면 기본 권한(default privileges)으로 브라우저 역할(`anon` · `authenticated`)에도 표 권한을 붙인다. 그중 TRUNCATE · REFERENCES ·
+  TRIGGER · MAINTAIN(PG17)은 앱이 쓰지 않는 권한이고, RLS 는 줄 단위 읽기 · 쓰기만 거른다. 그동안 표를 만들 때마다 따로 거뒀지만 빠진 표가 남았고 새 표에는 다시 붙었다
+  (2026-12-10 후보 「표 TRUNCATE 회수」). 남은 것과 원인을 한 번에 정리한다.
+- **1단계 — 모든 표**: `public` 의 일반 · 파티션 표 전부에서 `public` · `anon` · `authenticated` 의 TRUNCATE · REFERENCES · TRIGGER · MAINTAIN 회수. 표 이름을 적지 않고 카탈로그를
+  돈다 — 환경마다 표가 다르고(저장소 마이그레이션에 없는 표 포함), 예전 회수 문장이 놓친 MAINTAIN 까지 잡고, 해당 권한이 있는 표만 고쳐 두 번 돌려도 같다. 실행 역할이 소유하지 않은
+  표는 건너뛰고 NOTICE 로 알린다. 끝에 남은 것이 있으면 예외를 내고 전체를 되돌린다.
+- **2단계 — 쓰기 정책이 없는 표**: `annual_leave_baselines` · `annual_leave_requests` · `attendance_open_session_reminders` · `complaint_comments` · `customer_complaints` ·
+  `membership_permission_overrides` · `properties` · `rooms` · `transport_reimbursement_item_images` · `transport_reimbursement_items` · `transport_reimbursement_reports` 의
+  INSERT · UPDATE · DELETE, `organizations` 의 DELETE 를 `anon` · `authenticated` 에서 회수. 쓰기 PERMISSIVE 정책이 없어 RLS 가 이미 막던 것을 권한에서도 막는다.
+  **대상 기준**: 이 12개는 「운영에서 쓰기 권한이 있는데 쓰기 정책이 없는 표」다(운영 조회 2026-12-24). 로컬에는 기본 권한 차이로 `attendance_pay_allowances` · `beds24_sync_state` ·
+  `capability_policies` · `capability_roles` · `review_translations` · `room_block_snapshots` · `room_blocks` · `room_daily_rates` 에도 쓰기 권한이 보이지만, 운영 조회에는 없어 뺐다.
+  브라우저 역할은 이 표들에서 SELECT 만 남는다. `organizations`: 운영 `authenticated` 는 표 단위 SELECT · INSERT 만 남고(INSERT 는 정책 있음), UPDATE 는 원래 없다(`202612220104` 에서 회수).
+  운영 `anon` 에는 `organizations` 의 INSERT · UPDATE · DELETE 가 이미 없다(운영 조회로 확인) — `anon` 을 같이 적은 것은 로컬을 운영과 같게 만들기 위해서다. 쓰는 길은 모두 service role 서버 코드 또는 security definer 함수다
+  (표마다 확인 — 사용자 클라이언트 쓰기 없음 · 이 표에 쓰거나 `FOR UPDATE` 를 거는 invoker 함수는 `authenticated` 실행 권한이 없거나 그 표 자신의 트리거 함수).
+  회수 전에 마이그레이션이 스스로 확인한다: 쓰기 정책이나 칸 단위 INSERT · UPDATE 권한이 하나라도 있으면 예외 · 전체 되돌림(표 단위 revoke 는 칸 권한까지 지우므로).
+  알아 둘 것: `SELECT … FOR UPDATE` 는 UPDATE 권한이 필요하다 — 앞으로 이 표들을 사용자 권한으로 잠그려면 definer 함수나 service role 로 한다.
+- **3단계 — 원인(기본 권한)**: `alter default privileges for role postgres in schema public` 으로 `anon` · `authenticated` 의 같은 네 권한을 회수. 마이그레이션 · SQL Editor 가
+  만드는 표는 `postgres` 소유라 새 표에 더는 붙지 않는다. SELECT · INSERT · UPDATE · DELETE 의 기본값과 `service_role` 은 바꾸지 않는다. `supabase_admin` 의 기본 권한은
+  `postgres` 가 바꿀 수 없어(`permission denied to change default privileges`, 로컬 확인) 건드리지 않는다 — 그 역할이 `public` 에 표를 만들면 그 표는 따로 본다.
+- **새 표 규칙**: `revoke all on table … from public, anon, authenticated` 먼저 → 필요한 권한만 마이그레이션에서 직접 `grant`(위 Core Rules). 기본 권한의 SELECT · INSERT · UPDATE ·
+  DELETE 는 이 마이그레이션이 바꾸지 않아 환경마다 다르게 남는다 — 로컬 Supabase 는 브라우저 역할에 붙지만 다른 환경은 그렇지 않을 수 있으므로, 로컬에서 읽힌다고 권한이 있는 것이 아니다.
+- **로컬 확인(되돌리는 트랜잭션, 2026-12-24)**: 권한 줄 5,186 → 4,777. 빠진 409줄은 모두 의도한 것(표의 네 권한 333줄 · 2단계 68줄 · 기본 권한 8줄), 새로 생긴 줄 0, 칸 권한 · 함수 실행 권한 ·
+  정책 변화 0, `service_role` 변화 0, 다시 돌려도 차이 0. 실제 역할로: 적용 전 TRUNCATE 됨 → 적용 뒤 42501, 점검 모드의 `anon` SELECT · 칸 단위 UPDATE 권한 유지.
+- **시험** `src/lib/__tests__/table-grants-cleanup-migration.test.ts`(36개 — 모양 · 코드 훑기 13개 + PGlite 실제 역할 23개): 적용 전 → 뒤 TRUNCATE 거절 · 읽기 · 정책 있는 쓰기 · 칸 단위 UPDATE ·
+  점검 모드 anon SELECT 유지 · 빠진 권한이 의도한 것뿐 · 칸 단위 REFERENCES 만 있는 표도 거둠 · 새 표에 안 붙음 · `service_role` 그대로 · 저장소에 없는 표가 있을 때 / 없을 때 · 두 번 실행 ·
+  쓰기 정책 / 칸 권한이 있으면 멈춤 · 소유하지 않은 표 건너뛰기. 코드 훑기는 `src` · `apps` · `scripts`(서비스 키로 도는 개발용 시드 5개만 허용)와 직원 앱 API 의 사용자 클라이언트까지 본다.
+  회수 문장 · 회수 전 확인 · 감지 조건을 하나씩 뺀 변형은 시험이 실패로 잡는다. 1 · 3단계 끝의 「남았으면 예외」는 이중 확인이라, 그것만 빼면 시험은 그대로 통과한다(정상).
+- **적용**: 운영 적용 전. 머리 주석의 「적용 전 확인 · 저장」 쿼리를 먼저 돌리고(되돌릴 grant 문 보관), 적용 뒤 확인 쿼리 4개로 본다. 앱 배포와 순서 무관 · 데이터 변경 없음.
+- **제품 영향**: 회사 값 · 표 이름에 기대지 않아 어느 환경에서도 같은 결과다. 새 회사 · 빈 회사에 차이 없음.

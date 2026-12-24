@@ -7,6 +7,10 @@ import {
   eqApply,
   eqBuildingCheck,
   eqBulkTargets,
+  eqCellSources,
+  eqQuoteText,
+  eqSourceCounts,
+  eqSourcesIn,
   eqCell,
   eqChangedTargets,
   eqCounts,
@@ -343,5 +347,54 @@ describe("화면 시험 지적(2026-12-23)", () => {
     }
     expect(eqErrorKey("ai_disabled")).toBe("ai_disabled");
     expect(eqFillBlock("ai_disabled", false)).toBe("ai_off");
+  });
+});
+
+describe("가져온 곳", () => {
+  const beds24 = { source: "beds24" as const, title: "Beds24", quote: "BATH_COMBO_TUB_SHOWER" };
+  const both = cell({ value: "present", origin: "ai", evidence: beds24, also: [evidence] });
+  const grid: EquipmentBuilding[] = [
+    { id: "b1", name: "A", cells: { elevator: ai("present") }, rooms: [room("1", "1", { safe: both }), room("2", "2", { safe: human("present") }), room("3", "3", { safe: ai("present") }), room("4", "4", {})] },
+  ];
+  const rows = (source: "beds24" | "listing" | "human" | "reference") => eqVisible(grid, kinds, { ...EQ_FILTER_ALL, source }).flatMap((entry) => entry.rooms.map((r) => r.key));
+
+  it("자동 입력한 값에만 적고, 두 곳이면 둘 다 적는다", () => {
+    expect(eqCellSources(both)).toEqual(["beds24", "listing"]);
+    expect(eqCellSources(human("present"))).toEqual([]);
+    expect(eqCellSources(cell({ evidence: beds24, conflict: { value: "absent", evidence } }))).toEqual([]);
+  });
+  it("가져온 곳별로 세고 거른다", () => {
+    expect(eqSourceCounts(grid)).toEqual([{ source: "beds24", n: 1 }, { source: "listing", n: 3 }]);
+    expect(rows("beds24")).toEqual(["1"]);
+    expect(rows("listing")).toEqual(["1", "3"]);
+    expect(rows("human")).toEqual(["2"]);
+    expect(rows("reference")).toEqual([]);
+    expect(eqFilterActive({ ...EQ_FILTER_ALL, source: "beds24" })).toBe(true);
+    expect(eqVisible(grid, kinds, { ...EQ_FILTER_ALL, source: "beds24", status: "unknown" })).toEqual([]);
+  });
+  it("상태와 함께 골라도 자료와 다른 칸 · 자료끼리 달라 미확인인 칸을 찾는다", () => {
+    const split = [{ ...grid[0], rooms: [
+      room("h", "h", { safe: cell({ value: "absent", origin: "human", conflict: { value: "present", evidence: beds24, also: [evidence] } }) }),
+      room("u", "u", { safe: cell({ evidence: beds24, conflict: { value: "absent", evidence } }) }),
+      room("n", "n", {}),
+    ] }];
+    const find = (status: "unknown" | "conflict", source: "beds24" | "listing" | "human") => eqVisible(split, kinds, { ...EQ_FILTER_ALL, status, source }).flatMap((entry) => entry.rooms.map((r) => r.key));
+    expect(find("conflict", "beds24")).toEqual(["h", "u"]);
+    expect(find("conflict", "listing")).toEqual(["h", "u"]);
+    expect(find("conflict", "human")).toEqual(["h"]);
+    expect(find("unknown", "beds24")).toEqual(["u"]);
+  });
+  it("필터에는 표에 있는 가져온 곳만", () => {
+    expect(eqSourcesIn(grid)).toEqual(["beds24", "listing"]);
+    expect(eqSourcesIn([])).toEqual([]);
+  });
+  it("직원이 반대로 고치면 자료 전부가 「자료와 다름」으로 남는다", () => {
+    const next = eqApply(grid, "safe", "absent", [{ buildingId: "b1", roomKey: "1" }]);
+    expect(next[0].rooms[0].cells.safe.conflict).toEqual({ value: "present", evidence: beds24, also: [evidence] });
+  });
+  it("항목 코드는 읽기 쉽게, 문장은 그대로", () => {
+    expect(eqQuoteText("BATH_COMBO_TUB_SHOWER")).toBe("Bath combo tub shower");
+    expect(eqQuoteText("Washer in unit")).toBe("Washer in unit");
+    expect(eqQuoteText("TV")).toBe("TV");
   });
 });

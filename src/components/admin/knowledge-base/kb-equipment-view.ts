@@ -2,6 +2,7 @@
 import type {
   EquipmentBuilding,
   EquipmentCell,
+  EquipmentEvidence,
   EquipmentGroup,
   EquipmentKind,
   EquipmentRoom,
@@ -13,8 +14,12 @@ import type { KbEquipmentErrorKey } from "@/lib/kb-equipment-i18n";
 import { isLive } from "./kb-view";
 
 export type EqStatusFilter = "all" | "unknown" | "conflict";
-export type EqFilter = { buildingId: string; status: EqStatusFilter; query: string };
-export const EQ_FILTER_ALL: EqFilter = { buildingId: "", status: "all", query: "" };
+/** 값을 가져온 곳 — 자료 셋 + 직원 입력. */
+export type EqSource = EquipmentEvidence["source"];
+export type EqSourceFilter = "all" | EqSource | "human";
+export type EqFilter = { buildingId: string; status: EqStatusFilter; source: EqSourceFilter; query: string };
+export const EQ_FILTER_ALL: EqFilter = { buildingId: "", status: "all", source: "all", query: "" };
+export const EQ_SOURCES: readonly EqSource[] = ["beds24", "listing", "reference"];
 
 /** 자동 채우기가 도는 동안 다시 읽는 간격. */
 export const EQ_POLL_MS = 4000;
@@ -50,10 +55,62 @@ export function eqGroupKinds(kinds: readonly EquipmentKind[], group: EquipmentGr
   return kinds.filter((kind) => kind.level === "building" || kind.group === group);
 }
 
-function cellMatches(cell: EquipmentCell, status: EqStatusFilter): boolean {
-  if (status === "unknown") return cell.value === null;
-  if (status === "conflict") return cell.conflict !== null;
-  return true;
+/** 칸에 적을 가져온 곳 — 자동 입력한 값에만. 직원이 정한 값은 직원 값이라 자료를 적지 않는다. */
+export function eqCellSources(cell: EquipmentCell): EqSource[] {
+  if (cell.origin !== "ai" || !cell.evidence) return [];
+  const has = new Set([cell.evidence, ...(cell.also ?? [])].map((entry) => entry.source));
+  return EQ_SOURCES.filter((source) => has.has(source));
+}
+
+/** 이 칸에 대해 말한 자료 전부 — 값과 다르게 말하는 자료 · 자료끼리 달라 미확인인 칸도. 필터가 쓴다. */
+function cellSaidBy(cell: EquipmentCell): Set<EqSource> {
+  const all = [cell.evidence, ...(cell.also ?? []), cell.conflict?.evidence, ...(cell.conflict?.also ?? [])];
+  return new Set(all.flatMap((entry) => (entry ? [entry.source] : [])));
+}
+
+/** 표에 실제로 나오는 가져온 곳만 — 쓰지 않는 서비스 이름을 필터에 보이지 않는다. */
+export function eqSourcesIn(buildings: readonly EquipmentBuilding[]): EqSource[] {
+  const has = new Set<EqSource>();
+  const add = (cells: Readonly<Record<string, EquipmentCell>>) => {
+    for (const cell of Object.values(cells)) for (const source of cellSaidBy(cell)) has.add(source);
+  };
+  for (const building of buildings) {
+    add(building.cells);
+    for (const room of building.rooms) add(room.cells);
+  }
+  return EQ_SOURCES.filter((source) => has.has(source));
+}
+
+export function eqSourceMatches(cell: EquipmentCell, source: EqSourceFilter): boolean {
+  if (source === "all") return true;
+  if (source === "human") return cell.origin === "human";
+  return cellSaidBy(cell).has(source);
+}
+
+/** 자동 입력한 칸을 가져온 곳별로 센다 — 두 곳이 같은 값을 말하면 양쪽에 센다. */
+export function eqSourceCounts(buildings: readonly EquipmentBuilding[]): Array<{ source: EqSource; n: number }> {
+  const counts: Record<EqSource, number> = { beds24: 0, listing: 0, reference: 0 };
+  const add = (cells: Readonly<Record<string, EquipmentCell>>) => {
+    for (const cell of Object.values(cells)) for (const source of eqCellSources(cell)) counts[source] += 1;
+  };
+  for (const building of buildings) {
+    add(building.cells);
+    for (const room of building.rooms) add(room.cells);
+  }
+  return EQ_SOURCES.flatMap((source) => (counts[source] > 0 ? [{ source, n: counts[source] }] : []));
+}
+
+/** 자료가 준 항목 코드(`BATH_COMBO_TUB_SHOWER`)를 읽기 쉽게. 문장은 그대로 둔다. */
+export function eqQuoteText(quote: string): string {
+  if (!/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(quote) || !/[A-Z]{3}/.test(quote)) return quote;
+  const text = quote.toLowerCase().replaceAll("_", " ");
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+function cellMatches(cell: EquipmentCell, filter: Pick<EqFilter, "status" | "source">): boolean {
+  if (filter.status === "unknown" && cell.value !== null) return false;
+  if (filter.status === "conflict" && cell.conflict === null) return false;
+  return eqSourceMatches(cell, filter.source);
 }
 
 /** 미확인 · 자료와 다름 칸 수 — 낙관적으로 바꾼 표에서도 맞게 화면이 직접 센다. */
@@ -106,6 +163,7 @@ export function eqVisible(
   buildingLabel: (building: EquipmentBuilding) => string = (building) => building.name,
 ): EqVisibleBuilding[] {
   const split = eqKindsOf(kinds);
+  const anyCell = filter.status === "all" && filter.source === "all";
   const query = filter.query.trim();
   const out: EqVisibleBuilding[] = [];
   for (const building of buildings) {
@@ -114,19 +172,19 @@ export function eqVisible(
     const nameHit = eqMatches(query, names);
     const rooms = building.rooms.filter((room) => {
       if (!nameHit && !eqMatches(query, [...names, room.label])) return false;
-      return filter.status === "all" || split.room.some((kind) => cellMatches(eqCell(room.cells, kind.key), filter.status));
+      return anyCell || split.room.some((kind) => cellMatches(eqCell(room.cells, kind.key), filter));
     });
     const ownHit =
-      filter.status === "all"
+      anyCell
         ? !query || nameHit
-        : (!query || nameHit) && split.building.some((kind) => cellMatches(eqCell(building.cells, kind.key), filter.status));
+        : (!query || nameHit) && split.building.some((kind) => cellMatches(eqCell(building.cells, kind.key), filter));
     if (rooms.length > 0 || ownHit) out.push({ building, rooms });
   }
   return out;
 }
 
 export function eqFilterActive(filter: EqFilter): boolean {
-  return Boolean(filter.buildingId) || filter.status !== "all" || filter.query.trim() !== "";
+  return Boolean(filter.buildingId) || filter.status !== "all" || filter.source !== "all" || filter.query.trim() !== "";
 }
 
 /** 건물 체크박스 — 보이는 객실 기준. */
@@ -189,7 +247,7 @@ function setCell(prev: EquipmentCell, value: EquipmentValue | null): EquipmentCe
   // 미확인으로 = 사람 값을 지운다(자료가 말하는 값은 서버가 다시 넣고, 화면은 곧 새로 받는다).
   if (value === null) return { ...EMPTY_CELL };
   // AI 가 넣은 값을 사람이 반대로 고치면 그 자료가 「자료와 다름」이 된다.
-  const fromAi = prev.origin === "ai" && prev.value !== null && prev.evidence ? { value: prev.value, evidence: prev.evidence } : prev.conflict;
+  const fromAi = prev.origin === "ai" && prev.value !== null && prev.evidence ? { value: prev.value, evidence: prev.evidence, ...(prev.also ? { also: prev.also } : {}) } : prev.conflict;
   return { value, origin: "human", evidence: null, conflict: fromAi && fromAi.value !== value ? fromAi : null, updatedAt: prev.updatedAt };
 }
 

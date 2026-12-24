@@ -440,6 +440,19 @@
 .eq-v[data-v="unknown"] { color: var(--gm-muted); }
 .eq-v svg { flex: none; color: var(--gm-primary); }
 .eq-v__tag { font-size: 11px; font-weight: 600; color: var(--gm-muted); }
+/* 가져온 곳 — 이름이 뜻을 전하고, 점(서비스 색)은 훑어볼 때 돕는다. 객실 칸에서는 값 아래 한 줄. */
+.eq-tbl td > .eq-v:has(.eq-v__srcs) { flex-wrap: wrap; align-content: center; gap: 1px 6px; max-width: calc(100% + 16px); padding-block: 3px; }
+.eq-tbl td > .eq-v > .eq-v__srcs { flex-basis: 100%; }
+.eq-v__srcs { display: inline-flex; flex-wrap: wrap; gap: 0 6px; }
+.eq-src { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.eq-src::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--gm-muted); }
+.eq-src[data-src="beds24"]::before { background: #019cde; }
+.eq-src[data-src="listing"]::before { background: #ff385c; }
+.eq-v__srcs .eq-src { font-size: 11px; line-height: 1.3; color: var(--gm-muted); }
+.eq-v[data-hit] { background: var(--gm-fill); }
+tr[data-s] .eq-v[data-hit] { background: #fff; }
+.eq-tbl button.eq-v[data-hit]:hover, .eq-tbl button.eq-v[data-hit][aria-expanded="true"] { background: var(--gm-select); }
+.eq-tbl tr[data-s] button.eq-v[data-hit]:hover, .eq-tbl tr[data-s] button.eq-v[data-hit][aria-expanded="true"] { background: var(--gm-fill); }
 button.eq-v:hover, button.eq-v[aria-expanded="true"] { background: var(--gm-fill); }
 tr[data-s] button.eq-v:hover, tr[data-s] button.eq-v[aria-expanded="true"] { background: #fff; }
 button.eq-v:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: -2px; }
@@ -503,6 +516,8 @@ button.eq-v:focus-visible { outline: 2px solid var(--gm-primary); outline-offset
 .eq-pop__note, .eq-pop__src, .eq-pop__quote { margin: 0; font-size: 12px; line-height: 1.5; color: var(--gm-muted); overflow-wrap: anywhere; }
 .eq-pop__note--strong { margin-top: 4px; font-weight: 600; color: var(--gm-ink); }
 .eq-pop__src { color: var(--gm-ink); }
+.eq-pop__srcs { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.eq-pop__item { margin: 0; padding-left: 10px; font-size: 12px; line-height: 1.5; color: var(--gm-muted); overflow-wrap: anywhere; }
 .eq-pop__quote { padding: 6px 8px; border-radius: 8px; background: var(--gm-fill); color: var(--gm-ink); }
 .eq-menu > .eq-pop__note { padding: 4px 10px 6px; }
 

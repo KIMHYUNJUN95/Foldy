@@ -35,8 +35,10 @@ export type EquipmentCell = {
   value: EquipmentValue | null;
   origin: EquipmentOrigin | null;
   evidence: EquipmentEvidence | null;
+  /** `evidence` 와 같은 값을 말하는 다른 자료들. 없으면 칸이 없다. */
+  also?: EquipmentEvidence[];
   /** 지금 값과 다른 값을 말하는 자료(사람이 정한 값은 바꾸지 않고 여기에만 알린다 · 자료끼리 다르면 value = null). */
-  conflict: { value: EquipmentValue; evidence: EquipmentEvidence } | null;
+  conflict: { value: EquipmentValue; evidence: EquipmentEvidence; also?: EquipmentEvidence[] } | null;
   updatedAt: string | null;
 };
 

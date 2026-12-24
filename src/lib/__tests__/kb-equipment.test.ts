@@ -116,6 +116,21 @@ describe("값 고르기", () => {
     expect(cell).toMatchObject({ value: "absent", origin: "human", conflict: { value: "present" } });
     expect(resolveEquipmentCell([{ value: "absent", updatedAt: "2026-01-02" }], [found("absent", "2026-01-03")]).conflict).toBeNull();
   });
+  it("같은 값을 말하는 자료를 모두 남긴다 — Beds24 먼저, 같은 리스팅은 한 번", () => {
+    const from = (source: "beds24" | "listing" | "reference", title: string, value: "present" | "absent" = "present") => ({ value, source, title, quote: "q", createdAt: "2026-01-01", listingId: source === "listing" ? title : null });
+    const agree = [from("reference", "Guide"), from("listing", "111"), from("listing", "111"), from("listing", "222"), from("beds24", "Beds24")];
+    const cell = resolveEquipmentCell([], agree);
+    expect([cell.evidence, ...(cell.also ?? [])].map((entry) => entry?.title)).toEqual(["Beds24", "111", "222", "Guide"]);
+    expect(resolveEquipmentCell([], [from("beds24", "Beds24")])).not.toHaveProperty("also");
+    expect(resolveEquipmentCell([{ value: "absent", updatedAt: "2026-01-02" }], agree).conflict).toMatchObject({ value: "present", evidence: { source: "beds24" }, also: [{ title: "111" }, { title: "222" }, { title: "Guide" }] });
+    const split = resolveEquipmentCell([], [...agree, from("reference", "Old", "absent")]);
+    expect(split).toMatchObject({ value: null, conflict: { value: "absent", evidence: { title: "Old" } } });
+    expect(split.also).toHaveLength(3);
+  });
+  it("제목이 같아도 인용이 다른 참고 자료는 따로 남긴다", () => {
+    const cell = resolveEquipmentCell([], [found("present", "2026-01-01"), { ...found("present", "2026-01-02"), quote: "other" }]);
+    expect(cell.also).toHaveLength(1);
+  });
   it("자료끼리 다르면 미확인으로 두고 둘 다 보여 준다", () => {
     const cell = resolveEquipmentCell([], [found("present", "2026-01-01", "A"), found("absent", "2026-01-02", "B")]);
     expect(cell).toMatchObject({ value: null, origin: null, evidence: { title: "A" }, conflict: { value: "absent", evidence: { title: "B" } } });

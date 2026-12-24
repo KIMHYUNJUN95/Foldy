@@ -36,10 +36,12 @@ import {
   EQ_FILTER_ALL,
   EQ_POLL_AFTER_ADD,
   EQ_POLL_MS,
+  EQ_SOURCES,
   eqApply,
   eqBuildingCheck,
   eqBulkTargets,
   eqCell,
+  eqCellSources,
   eqChangedTargets,
   eqCounts,
   eqErrorKey,
@@ -47,15 +49,20 @@ import {
   eqGroupKinds,
   eqGroups,
   eqKindsOf,
+  eqQuoteText,
   eqRevert,
   eqRoomKey,
   eqSetInput,
+  eqSourceCounts,
+  eqSourceMatches,
+  eqSourcesIn,
   eqToggleBuilding,
   eqToggleRoom,
   eqUndoInputs,
   eqUndoOutcome,
   eqVisible,
   type EqFilter,
+  type EqSourceFilter,
   type EqStatusFilter,
   type EqTarget,
 } from "./kb-equipment-view";
@@ -196,6 +203,7 @@ export function KbEquipmentView({
   // 묶음 대상은 화면에 보이는 줄만 — 필터 · 검색으로 가려진 객실에는 저장하지 않는다.
   const bulk = useMemo(() => eqBulkTargets(grid?.buildings ?? [], visible, selected), [grid?.buildings, visible, selected]);
   const picked = bulk.picked;
+  const sourcesIn = useMemo(() => eqSourcesIn(grid?.buildings ?? []), [grid?.buildings]);
 
   useEffect(() => {
     if (!lastUndo) return;
@@ -368,6 +376,7 @@ export function KbEquipmentView({
       cell={cell}
       interactive={canEdit || Boolean(cell.evidence || cell.conflict)}
       open={Boolean(menu && menu.kindKey === kind.key && menu.target.buildingId === target.buildingId && menu.target.roomKey === target.roomKey)}
+      hit={filter.source !== "all" && eqSourceMatches(cell, filter.source)}
       label={fill(t.cellAria, { place, kind: kind.name, value: valueLabel(cell.value) })}
       onOpen={(event) => openMenu(event, kind.key, target, place)}
     />
@@ -463,6 +472,17 @@ export function KbEquipmentView({
             { value: "all", label: t.statusAll },
             { value: "unknown", label: t.statusUnknown },
             { value: "conflict", label: t.statusConflict },
+          ]}
+        />
+        <AdmDropdown
+          size="sm"
+          ariaLabel={t.filterSourceAria}
+          value={filter.source}
+          onChange={(source) => setFilter((now) => ({ ...now, source: source as EqSourceFilter }))}
+          options={[
+            { value: "all", label: t.sourceAll },
+            ...EQ_SOURCES.filter((source) => sourcesIn.includes(source) || source === filter.source).map((source) => ({ value: source, label: t.sources[source] })),
+            { value: "human", label: t.sourceHuman },
           ]}
         />
         <input
@@ -790,12 +810,13 @@ const CHECK = (
   </svg>
 );
 
-/** 칸 하나 — 값은 글로(있음 · 없음 · 미확인), AI 가 넣은 값 · 자료와 다른 값은 옆에 작은 글로 알린다(색만으로 구분하지 않는다). */
+/** 칸 하나 — 값은 글로(있음 · 없음 · 미확인), 자동 입력한 값은 아래 줄에 가져온 곳을, 자료와 다른 값은 옆에 작은 글로 알린다(색만으로 구분하지 않는다). */
 function EqValue({
   t,
   cell,
   interactive,
   open,
+  hit,
   label,
   onOpen,
 }: {
@@ -803,21 +824,32 @@ function EqValue({
   cell: EquipmentCell;
   interactive: boolean;
   open: boolean;
+  /** 고른 「가져온 곳」에 맞는 칸 — 옅은 바탕으로 짚어 준다. */
+  hit: boolean;
   label: string;
   onOpen: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const sources = eqCellSources(cell);
   const body = (
     <>
       <span>{cell.value === "present" ? t.present : cell.value === "absent" ? t.absent : t.unknown}</span>
       {cell.value === "present" ? CHECK : null}
-      {cell.value !== null && cell.origin === "ai" ? <span className="eq-v__tag">{t.cellAi}</span> : null}
       {cell.conflict ? <span className="eq-v__tag">{t.cellConflict}</span> : null}
+      {sources.length > 0 ? (
+        <span className="eq-v__srcs">
+          {sources.map((source) => (
+            <span key={source} className="eq-src" data-src={source}>
+              {t.sources[source]}
+            </span>
+          ))}
+        </span>
+      ) : null}
     </>
   );
-  const extra = [cell.value !== null && cell.origin === "ai" ? t.cellAi : "", cell.conflict ? t.cellConflict : ""].filter(Boolean).join(", ");
+  const extra = [...sources.map((source) => t.sources[source]), cell.conflict ? t.cellConflict : ""].filter(Boolean).join(", ");
   if (!interactive) {
     return (
-      <span className="eq-v" data-v={cell.value ?? "unknown"} data-static="">
+      <span className="eq-v" data-v={cell.value ?? "unknown"} data-hit={hit ? "" : undefined} data-static="">
         {body}
       </span>
     );
@@ -827,6 +859,7 @@ function EqValue({
       type="button"
       className="eq-v"
       data-v={cell.value ?? "unknown"}
+      data-hit={hit ? "" : undefined}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-label={extra ? `${label} (${extra})` : label}
@@ -904,14 +937,21 @@ function EqPopover({
   );
 }
 
-function EvidenceLines({ t, evidence }: { t: Copy; evidence: EquipmentEvidence }) {
+/** 이 값을 말하는 자료 전부 — Beds24 · 리스팅은 등록된 항목 이름까지 한 줄로, 참고 자료는 인용문을 아래에. */
+function EvidenceLines({ t, evidence, also = [] }: { t: Copy; evidence: EquipmentEvidence; also?: EquipmentEvidence[] }) {
   return (
-    <>
-      <p className="eq-pop__src">
-        {evidence.source === "listing" ? t.menuSourceListing : evidence.source === "beds24" ? t.menuSourceBeds24 : t.menuSourceReference} · {evidence.title}
-      </p>
-      {evidence.quote ? <p className="eq-pop__quote">{evidence.quote}</p> : null}
-    </>
+    <ul className="eq-pop__srcs">
+      {[evidence, ...also].map((entry) => (
+        <li key={`${entry.source}/${entry.listingId ?? entry.title}/${entry.quote}`}>
+          <p className="eq-pop__src">
+            <span className="eq-src" data-src={entry.source}>
+              {entry.source === "beds24" ? t.menuSourceBeds24 : `${entry.source === "listing" ? t.menuSourceListing : t.menuSourceReference} · ${entry.title}`}
+            </span>
+          </p>
+          {entry.quote ? <p className={entry.source === "reference" ? "eq-pop__quote" : "eq-pop__item"}>{entry.source === "reference" ? entry.quote : eqQuoteText(entry.quote)}</p> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -972,7 +1012,7 @@ function EqMenu({
         ) : cell.origin === "ai" ? (
           <>
             <p className="eq-pop__note">{t.menuAiFilled}</p>
-            {cell.evidence ? <EvidenceLines t={t} evidence={cell.evidence} /> : null}
+            {cell.evidence ? <EvidenceLines t={t} evidence={cell.evidence} also={cell.also} /> : null}
           </>
         ) : (
           <p className="eq-pop__note">{t.menuHumanSet}</p>
@@ -980,7 +1020,7 @@ function EqMenu({
         {cell.conflict ? (
           <>
             <p className="eq-pop__note eq-pop__note--strong">{t.menuConflict.replace("{value}", valueLabel(cell.conflict.value))}</p>
-            <EvidenceLines t={t} evidence={cell.conflict.evidence} />
+            <EvidenceLines t={t} evidence={cell.conflict.evidence} also={cell.conflict.also} />
           </>
         ) : null}
       </div>
@@ -1070,8 +1110,9 @@ function EqFill({
 
   const listings = grid.listings;
   const left = listings ? listings.total - listings.done - listings.mismatched : 0;
+  const bySource = eqSourceCounts(grid.buildings).map(({ source, n }) => `${t.sources[source]} ${n}`).join(", ");
   const results = [
-    status.filled > 0 ? fill(t.fillDone, { n: status.filled }) : "",
+    status.filled > 0 ? `${fill(t.fillDone, { n: status.filled })}${bySource ? ` (${bySource})` : ""}` : "",
     status.conflicts > 0 ? fill(t.fillDoneConflicts, { n: status.conflicts }) : "",
     listings && listings.failed > 0 ? fill(t.fillListingsFailed, { n: listings.failed }) : "",
     listings && listings.mismatched > 0 ? fill(t.fillListingsMismatch, { n: listings.mismatched }) : "",

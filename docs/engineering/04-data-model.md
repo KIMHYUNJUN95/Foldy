@@ -3592,7 +3592,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 승인 여러 객실(51a §10-18 결정 9): 새 표 없음. `knowledge_items` 가 객실마다 한 줄, 같은 `source_ref`(`candidate:<ids>`)를 갖는다. 후보의 `item_id` 는 첫 항목.
 - `src/types/database.ts`: 표 4개 · `p_layered?` · 함수 4개 반영.
 
-## 2026-12-24 편의시설 — Beds24 설정 · 기본 항목 숨기기 (`202702010101_equipment_beds24_amenities`, 51a §10-18, **로컬만 적용 · 운영 적용 전**)
+## 2026-12-24 편의시설 — Beds24 설정 · 기본 항목 숨기기 (`202702010101_equipment_beds24_amenities`, 51a §10-18, **운영 적용 끝 2026-12-24**)
 
 배포 순서: **마이그레이션 먼저, 코드 나중.** 표 · 칸 · RLS · 권한은 그대로이고 제약만 넓힌다.
 

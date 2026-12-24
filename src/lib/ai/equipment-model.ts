@@ -204,6 +204,19 @@ const evidenceOf = (found: FoundValue): EquipmentEvidence =>
     ? { source: found.source, title: found.title, quote: found.quote, listingId: found.listingId, channel: "airbnb" }
     : { source: found.source, title: found.title, quote: found.quote };
 
+const SOURCE_ORDER: readonly EquipmentEvidence["source"][] = ["beds24", "listing", "reference"];
+/** 같은 값을 말하는 자료 — 출처 순서(Beds24 → 리스팅 → 참고 자료), 같은 자료는 한 번. 첫 자료가 `evidence`, 나머지가 `also`. */
+function evidencesOf(found: readonly FoundValue[]): { evidence: EquipmentEvidence; also?: EquipmentEvidence[] } {
+  const byId = new Map<string, EquipmentEvidence>();
+  for (const entry of found) {
+    // 참고 자료는 제목이 같은 다른 파일일 수 있어 인용까지 본다.
+    const id = `${entry.source}\n${entry.listingId ?? entry.title}\n${entry.source === "reference" ? entry.quote : ""}`;
+    if (!byId.has(id)) byId.set(id, evidenceOf(entry));
+  }
+  const [evidence, ...also] = [...byId.values()].sort((a, b) => SOURCE_ORDER.indexOf(a.source) - SOURCE_ORDER.indexOf(b.source));
+  return also.length > 0 ? { evidence, also } : { evidence };
+}
+
 /**
  * 칸 하나의 값. `human` = 그 칸(실제 객실의 모든 유닛)에 사람이 정한 값들, `found` = 자료가 말한 값들.
  * 사람 값은 자료가 무엇을 말해도 그대로다 — 다른 값을 말하는 자료는 `conflict` 로만 알린다.
@@ -217,7 +230,7 @@ export function resolveEquipmentCell(human: readonly HumanValue[], found: readon
       value: latest.value,
       origin: "human",
       evidence: null,
-      conflict: other ? { value: other.value, evidence: evidenceOf(other) } : null,
+      conflict: other ? { value: other.value, ...evidencesOf(ordered.filter((entry) => entry.value === other.value)) } : null,
       updatedAt: latest.updatedAt,
     };
   }
@@ -225,11 +238,12 @@ export function resolveEquipmentCell(human: readonly HumanValue[], found: readon
   const first = ordered[0];
   const other = ordered.find((entry) => entry.value !== first.value);
   const newest = ordered[ordered.length - 1].createdAt;
+  const mine = evidencesOf(ordered.filter((entry) => entry.value === first.value));
   if (other) {
     // 자료끼리 다름 → 미확인. 두 자료를 다 보이게 한쪽은 근거, 다른 쪽은 부딪힘으로.
-    return { value: null, origin: null, evidence: evidenceOf(first), conflict: { value: other.value, evidence: evidenceOf(other) }, updatedAt: newest };
+    return { value: null, origin: null, ...mine, conflict: { value: other.value, ...evidencesOf(ordered.filter((entry) => entry.value === other.value)) }, updatedAt: newest };
   }
-  return { value: first.value, origin: "ai", evidence: evidenceOf(first), conflict: null, updatedAt: newest };
+  return { value: first.value, origin: "ai", ...mine, conflict: null, updatedAt: newest };
 }
 
 // ── 인용 · 이름이 글에 그대로 있는지 ─────────────────────────────────────────────────

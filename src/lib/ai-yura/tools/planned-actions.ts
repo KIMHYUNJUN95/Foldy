@@ -284,14 +284,8 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   // src/actions/support-access.ts
   "src/actions/support-access.ts#closeSupportAccess": { bundle: "support_access", risk: "medium", stage: "Y6" },
 
-  // src/actions/task-context.ts
-  "src/actions/task-context.ts#fetchPickerBuildings": { bundle: "tasks", risk: "read", stage: "Y5-6" },
-  "src/actions/task-context.ts#fetchPickerRooms": { bundle: "tasks", risk: "read", stage: "Y5-6" },
-
   // src/actions/task-report-schedule.ts
   "src/actions/task-report-schedule.ts#cancelDailyReportSchedule": { bundle: "work_report", risk: "low", stage: "Y6" },
-  "src/actions/task-report-schedule.ts#getReportSchedule": { bundle: "work_report", risk: "read", stage: "Y5-6" },
-  "src/actions/task-report-schedule.ts#listReportSchedules": { bundle: "work_report", risk: "read", stage: "Y5-6" },
   "src/actions/task-report-schedule.ts#scheduleDailyReport": { bundle: "work_report", risk: "medium", stage: "Y6" },
   "src/actions/task-report-schedule.ts#sendDailyReportNow": { bundle: "work_report", risk: "medium", stage: "Y6" },
 
@@ -457,9 +451,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/tasks/actions.ts#deleteConsoleProjectSection": { bundle: "tasks", risk: "medium", stage: "Y6" },
   "src/app/admin/tasks/actions.ts#deleteConsoleTask": { bundle: "tasks", risk: "low", stage: "Y6" },
   "src/app/admin/tasks/actions.ts#dismissConsoleOverdue": { bundle: "tasks", risk: "medium", stage: "Y6" },
-  "src/app/admin/tasks/actions.ts#generateConsoleReport": { bundle: "tasks", risk: "read", stage: "Y5-6" },
-  "src/app/admin/tasks/actions.ts#getConsoleProjectDetail": { bundle: "tasks", risk: "read", stage: "Y5-6" },
-  "src/app/admin/tasks/actions.ts#getConsoleTaskDetail": { bundle: "tasks", risk: "read", stage: "Y5-6" },
   "src/app/admin/tasks/actions.ts#inviteConsoleProjectMembers": { bundle: "tasks", risk: "low", stage: "Y6" },
   "src/app/admin/tasks/actions.ts#leaveConsoleTask": { bundle: "tasks", risk: "low", stage: "Y6" },
   "src/app/admin/tasks/actions.ts#moveConsoleToInbox": { bundle: "tasks", risk: "low", stage: "Y6" },

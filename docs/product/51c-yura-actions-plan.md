@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) 구현(2026-12-24) · Y5-6b-2 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) 구현(2026-12-24, 커밋 전) · Y5-6b-3 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -229,6 +229,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **Y5-4a(2026-12-23)** — 예정에서 12개가 빠졌다: 4개는 도구의 액션(`listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`), 8개는 제외(대체 5 · 화면에서만 3). 전체 수는 그대로다. 목록 · 검색 · 대화 · 정해 둔 문구 도구 4개는 서버 액션이 아니라 그 본체(`src/lib/guest-messages/*`)를 가리킨다.
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
 > - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
+> - **Y5-6b-2(2026-12-24)** — 예정에서 7개가 빠졌다. 도구로 1: `listReportSchedules`(`my_report_schedule`). 제외로 6: 대체 4(`getConsoleTaskDetail` · `getConsoleProjectDetail` — 사진 주소와 사람 id 를 돌려주고 읽기 실패를 삼킨다, `getReportSchedule` — 하루치만, `generateConsoleReport` — `generateDailyReport` 의 얇은 감싸기), 화면에서만 2(`fetchPickerBuildings` · `fetchPickerRooms` — 만들기 창의 고르개). `generateDailyReport` 는 끝까지 읽어 **쓰기 · AI 호출 · 비용이 없는 틀 채우기**임을 확인했고 예정(Y5-6)에 남긴다 — 일지 글은 Y6 의 Slack 보내기 확인 카드와 함께 여는 것이 맞다. 그래서 수는 **도구 78 + 예정 352 + 제외 251**(서버 액션 651개 = 도구의 액션 48 + 예정 352 + 제외 251). 그 뒤 웹훅 채널 액션 11개와 AI 자동 응답 액션 13개가 예정에 더해져 지금은 **예정 376**(읽기 46 · 낮음 157 · 중간 124 · 높음 49), 서버 액션 675개다. 위험별 예정 수: 읽기 41 · 낮음 157 · 중간 117 · 높음 37.
 > - **Y5-6b-1(2026-12-24)** — 예정에서 8개가 빠져 모두 제외로 갔다: 대체 4(`getNotificationBadge` · `loadOlderNotifications` · `getAdminNotifications` · `loadMoreBoardPosts` — 새 도구가 같은 본체를 직접 부른다), 화면에서만 4(`getNotificationFollowId` · `countAnnouncementRecipients` · `searchMentions` · `getCorrectionStartReference`). `getAnnouncementReadStatusConsole`(공지별 누가 읽었나)는 예정에 남기고 단계를 Y5-7 로 옮겼다. `getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices` 는 예정(Y5-6)에 남는다(Y5-6b-3 에서 판정). 새 도구 6개(`news` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/announcements.ts` · `notifications/queries.ts` · `board-queries.ts` · `board-moderation.ts`)를 가리킨다. 그래서 수는 **도구 71 + 예정 359 + 제외 245**(서버 액션 651개 가운데 도구의 액션은 그대로 47). 아래 표의 메모는 조사 때 값이고, 판정은 등록부(`planned-actions.ts` · `excluded-actions.ts`)가 기준이다.
 > - **Y5-5(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외로 갔다: `getGuestMessageLinkForTarget` = 대체(한 건 도구가 이어진 대화를 직접 읽는다 — 이 액션은 읽기 실패를 「없음」으로 돌려준다), `canCurrentUserProcessOrders` = 화면에서만(처리 단추를 보일지 정하는 보조). 새 도구 11개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/maintenance-reports.ts` · `lost-found.ts` · `order-requests.ts` · `complaints.ts` · `external-reviews.ts`)를 가리킨다. 그래서 수는 **도구 58 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47 · 예정 367 · 제외 237). 위험별 예정 수: 읽기 56 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 66 · 대체 49 · 나머지는 아래 줄과 같다.
 > - **Y5-4b 까지의 수(2026-12-24, 목록을 직접 셈)** — 서버 액션 **651개** = 도구 47 + 예정 369 + 제외 235. 626 에서 늘어난 것은 그 뒤 다른 작업이 더한 액션(설비 체크표 `knowledge-equipment.ts` 6개 등)이다. 위험별 예정 수: 읽기 58 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 65 · 대체 48 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
@@ -600,7 +601,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| generateConsoleReport (1779) · getConsoleTaskDetail (1789) · getConsoleProjectDetail (1803) | src/app/admin/tasks/actions.ts | 읽기 | 결과값을 돌려주는 형태 — **쓰기의 첫 대상** |
+| generateConsoleReport (1779) · getConsoleTaskDetail (1789) · getConsoleProjectDetail (1803) | src/app/admin/tasks/actions.ts | 안 함(대체) | Y5-6b-2: 한 건 둘은 `task` · `project` 도구가, 일지 만들기는 `generateDailyReport` 줄이 맡는다 |
 | createConsoleTask (221) · setConsoleTaskStatus (557) · toggleConsoleComplete (628) · skipConsoleOccurrence (669) · unskipConsoleOccurrence (699) · updateConsoleTaskCore (725) · rescheduleConsoleTask (912) · shareConsoleTask (1100) · addConsoleNote (1232) · deleteConsoleTask (1282) · restoreConsoleTask (1304) · leaveConsoleTask (1334) · restoreConsoleTasks (1571) · moveConsoleToToday (1610) · moveConsoleToTomorrow (1652) · moveConsoleToInbox (1687) · createConsoleProject (1709) · addConsoleProjectSection (1844) · renameConsoleProjectSection (1865) · inviteConsoleProjectMembers (1941) | 〃 | 낮음 | 지우기는 되살릴 수 있음(할 일만의 예외 규칙) |
 | rescheduleConsoleOverdue (1012) · dismissConsoleOverdue (1059) · bulkDeleteConsoleTasks (1472) · deleteConsoleProjectSection (1891) · removeConsoleProjectMember (1990) | 〃 | 중간 | 한 번에 여러 개 · 되돌리기 없음 |
 | deleteConsoleProject (2024) | 〃 | 중간 | 안의 할 일이 같이 지워지는지 **확인 필요** — 그렇다면 높음 |
@@ -611,11 +612,11 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | leaveProject (427) | src/app/mobile/tasks/projects/actions.ts | 낮음 | 콘솔에 없음 → lib 본체로 |
 | createProject (80) · deleteProject (152) · addProjectSection (179) · renameProjectSection (209) · deleteProjectSection (232) · removeProjectMember (394) · inviteProjectMembers (341) | 〃 | 안 함(대체) | 콘솔 액션 |
 | reorderProjectSections (299) | 〃 | 안 함(화면) | |
-| fetchPickerBuildings (159) · fetchPickerRooms (218) | src/actions/task-context.ts | 읽기 | 세션만 |
+| fetchPickerBuildings (159) · fetchPickerRooms (218) | src/actions/task-context.ts | 안 함(화면) | 만들기 창의 고르개(Y5-6b-2) |
 | fetchRoomReservations (284) · searchReservations (425) | 〃 | 안 함(대체) | **세션만 보고 서비스 키로 예약을 읽는다**(확인함). 유라는 권한을 보는 `find_reservations` 를 쓴다(§5-4) |
-| generateDailyReport (109) | src/actions/task-report.ts | 읽기 | `can_generate_report` + `work_report` |
+| generateDailyReport (109) | src/actions/task-report.ts | 읽기 | `can_generate_report` + `work_report`. 쓰기 · AI 호출 · 비용 없음(Y5-6b-2 확인) — Y6 보내기 카드와 함께 |
 | sendDailyReportToSlack (243) | 〃 | 중간 | Slack 으로 나감. 되돌리기 없음 |
-| getReportSchedule (105) · listReportSchedules (123) | src/actions/task-report-schedule.ts | 읽기 | 본인 것 |
+| getReportSchedule (105) · listReportSchedules (123) | src/actions/task-report-schedule.ts | 읽기 | 본인 것. Y5-6b-2: 둘째 = `my_report_schedule` 도구, 첫째는 제외(대체) |
 | cancelDailyReportSchedule (227) | 〃 | 낮음 | |
 | scheduleDailyReport (142) · sendDailyReportNow (264) | 〃 | 중간 | Slack 으로 나감 |
 
@@ -922,8 +923,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-4b 지식 · AI 근거** | 지식 답 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 · 가져오기 기록 · 객실 비밀번호 등록 상태, 대화의 AI 상태 · 답의 근거 · 답장 후보 | **구현(2026-12-24)** — 묶음 3개(`knowledge` · `knowledge_admin` · `reply_ai`), 도구 15개. 작성칸 넣기 · 답장 도우미는 제외, 할 일 연결은 Y5-5 로. 세부는 §8-1 「Y5-4b 에서 정한 세부」 |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건, 리뷰 점수 집계 | **구현(2026-12-24)** — 묶음 4개(`maintenance` · `lost_found` · `orders` · `complaints`), 도구 11개. 리뷰는 `complaints` 묶음 안. 린넨은 넣지 않았다. 세부는 §8-1 「Y5-5 에서 정한 세부」 |
 | **Y5-6a 내 근무** | 내 출퇴근(오늘 상태 · 기간 기록과 합계) · 정정 요청 · 연차 남은 날 · 연차 신청 · 교통비 · 내 재류카드 남은 날 | **구현(2026-12-24)** — 묶음 1개(`my_work`), 도구 7개. 스태프 세션으로 전부 되고 남의 것은 하나도 안 나온다. 「근무 신청」은 `my_work_schedule`(Y5-3)과 같은 본체라 새 도구가 없다. 급여 금액은 Y5-8. 세부는 §8-1 「Y5-6a 에서 정한 세부」 |
-| **Y5-6b-1 내 소식** | 공지 목록(안 읽음 · 중요 · 날짜) · 공지 한 건, 내 알림(안 읽은 수 포함), 게시판 목록(안 읽음 · 태그) · 글 한 건(댓글 포함), 내가 신고한 것 | **구현(2026-12-24)** — 묶음 1개(`news`), 도구 6개. 스태프 세션으로 전부 되고, 읽어 줘도 읽음으로 바뀌지 않는다. 세부는 §8-1 「Y5-6b-1 에서 정한 세부」 |
-| **Y5-6b-2 내 할 일 · 프로젝트 · 제안함** | 내 할 일 · 프로젝트 · 업무일지 보낼 시각 · 내 제안 | 스태프 세션으로 전부 됨. 남의 것은 하나도 안 나옴. **할 일 · 제안함은 새 회사에서 기본 꺼짐(D11)** 이라 6b-1 뒤로 순서를 바꿨다 — 어느 회사에서나 켜져 있는 공지 · 알림 · 게시판을 먼저. 꺼진 회사에서는 묶음이 실리지 않아야 한다 |
+| **Y5-6b-1 내 소식** | 공지 목록(안 읽음 · 중요 · 날짜) · 공지 한 건, 내 알림(안 읽은 수 포함), 게시판 목록(안 읽음 · 태그) · 글 한 건(댓글 포함), 내가 신고한 것 | **main 반영(2026-12-24, 442e1242)** — 묶음 1개(`news`), 도구 6개. 스태프 세션으로 전부 되고, 읽어 줘도 읽음으로 바뀌지 않는다. 세부는 §8-1 「Y5-6b-1 에서 정한 세부」 |
+| **Y5-6b-2 내 할 일 · 프로젝트 · 업무일지 예약 · 제안** | 내 할 일(화면 탭과 같은 보기 7개) · 할 일 한 건 · 프로젝트 목록과 한 건 · 내 업무일지 보내기 예약 · 제안 목록과 한 건 | **구현(2026-12-24, 커밋 전)** — 묶음 3개(`tasks` · `work_report` · `suggestions`), 도구 7개. **새 회사에서 기본 꺼짐(D11)** 이라 꺼진 회사에는 묶음 이름도 실리지 않고, 직접 불러도 실행 전에 거절한다. 세부는 §8-1 「Y5-6b-2 에서 정한 세부」 |
 | **Y5-6b-3 오늘 할 일 한 번에 답하기** | 「오늘 뭐 해야 해?」에 내 근무 · 내 소식 · 내 할 일을 한 번에(묶음 2개 상한 안에서), 남은 알림 읽기(`getNotificationIncident` · `getNativeNotificationSettings` · `listPushDevices`) 판정 | 스태프 입구는 §9 질문 2 |
 | **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
@@ -1304,7 +1305,43 @@ Y5-6b-1 에서 정한 세부(2026-12-24):
 - **로컬 DB 를 실제 역할로 읽은 확인(2026-12-24, 리드).** 스태프 · 매니저 · 어드민 · 다른 회사 · 두 회사 소속자로 불러, 대상이 아닌 공지 · 초안 · 끝난 공지 · 차단한 사람의 글과 댓글 · 지운 글 · 다른 회사 글이 나오지 않고, 읽음 기록이 호출 전후로 같고, 안 읽은 공지 · 게시글 · 알림 수가 모바일 화면과 같은 것을 봤다.
 - **확인하지 못한 것.** 실제 모델의 답(배포 뒤 점검표로 본다).
 
-### 8-2.- **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
+Y5-6b-2 에서 정한 세부(2026-12-24):
+
+- **묶음 3개 · 도구 7개 · 읽기만.** `tasks`(`my_tasks` · `task` · `projects` · `project`) · `work_report`(`my_report_schedule`) · `suggestions`(`my_suggestions` · `suggestion`). 업무일지를 따로 뗀 까닭: 회사 스위치가 업무 관리와 달라(`work_report`), 한 묶음에 두면 켜지 않은 회사의 모델에도 도구 이름이 보인다. Y6 의 보내기 액션도 이미 이 이름을 쓴다.
+- **회사 스위치.** 묶음의 `featureKey` 로 거르고(꺼지면 이름도 없다), 도구 안에서 한 번 더 본다(`no_permission`, 로더를 부르기 전). 세션에 기능 목록이 없으면 새 회사 기본값(꺼짐)이다. 업무일지는 `tasks` 와 `work_report` 가 모두 켜져야 한다. 다른 묶음과 핵심 도구는 영향이 없다.
+- **화면별 문과 같은 본체.** 권한 키를 보지 않는다. 사람을 고르는 입력이 없고, 볼 수 없는 id 는 모두 `not_found` 다.
+
+  | 도구 | 화면 | 보이는 범위 | 부르는 본체 |
+  | --- | --- | --- | --- |
+  | `my_tasks` | 업무 관리의 오늘 · 내일 · 관리함 · 지시(받은 / 보낸) · 캘린더 하루 · 완료 | 참여한 할 일만(`getTaskScope`). `task.manage_any` · 운영자 예외로 넓어지지 않는다. 지운 것 제외 | `getVisibleTasks` · `getOccurrenceStates` · `getOccurrenceOrders` · `getTaskCompletions` |
+  | `task` | 할 일 상세 | 〃 | `getTaskDetail` + 업데이트는 직접 읽기(최근 20) |
+  | `projects` · `project` | 프로젝트 탭 · 프로젝트 상세 | 구성원만 | `getVisibleProjects` · `getProjectDetail` |
+  | `my_report_schedule` | 완료 탭의 업무일지 | 본인 것만. 취소는 뺀다 | 로더가 직접 읽는다(화면 액션은 읽기 실패를 삼킨다) — 본문 · 실패 글은 읽지도 않는다 |
+  | `my_suggestions` · `suggestion` | 업무 개선 제안(모바일) | 보낸 · 받은 · 참조된 사람. `suggestion.manage_any` 는 **화면에서도** 회사 전체가 「받은」 칸에 보여 그대로 따르고 `companyWide` 로 알린다 | `getSuggestionListData` · `getSuggestionDetail` |
+- **날짜 · 반복.** 오늘 · 지남 · 회차 · 건너뜀 · 밀린 회차 판정은 공용 함수(`task-predicates` · `task-directives` · `tasks-recurrence` · `tasks-today-progress`)만 부른다. 탭 안의 **정렬과 묶음 순서**는 화면 컴포넌트(`tasks-workspace.tsx`) 안에만 있어 옮기지 않고 로더에 같은 규칙을 적었고, 시험이 그 컴포넌트를 실제로 그려(서버 렌더) 7개 보기의 줄 제목 순서를 견준다 — 화면 규칙이 바뀌면 시험이 깨진다.
+- **날짜와 상태의 뜻.** `dateKind` 가 마감(`due`) · 예정일만(`scheduled` — 지나도 지연이 아니다) · 반복 회차(`occurrence`)를 가른다. 반복 줄은 `status` 대신 그 회차의 상태(`occurrence`: open · completed · skipped · moved)를 준다 — 할 일의 상태는 회차를 끝내도 「열림」 이라서다. 반복인데 `status` 가 함께 나오면(`in_progress`) 그 날짜가 아니라 할 일 전체의 것이다. 날짜 보기에는 끝낸 · 옮긴 · 건너뛴 회차 수(`resolvedOccurrences`)를 따로 붙인다.
+- **참여자는 로더가 직접 읽는다.** 본체는 한 번에 읽어 1,000줄에서 잘리고, 그러면 보낸 지시가 「오늘」 에 섞인다. 회사 조건을 걸어 할 일 150개씩, 묶음 안에서도 끝까지 이어 읽어 채운 뒤 분류하고, 센 수만큼 못 모으면 `failed`. 시험이 할 일 300건 × 10명의 무작위 회사 3개를 화면과 견준다.
+- **업무일지는 예약만 안다.** 「지금 보내기」 는 예약 표에 줄을 만들지 않고, 걸려 있던 예약은 취소로 바꾼다. 그래서 바로 보낸 일지는 결과에 없다 — 늘 `sentNowNotListed: true` 를 붙이고, 없는 날짜는 「모름」 으로 답하게 설명에 적었다(활동 로그는 권한 문이 달라 읽지 않는다). `failed` 도 「예약 보내기가 실패했다」 까지만 안다 — 그 뒤 직접 보냈는지는 모름이다.
+- **못 볼 수 있는 것.** 프로젝트 구성원이지만 그 할 일의 참여자가 아니면 읽기 정책(`task_updates` · `task_participants` · `task_occurrence_state`)이 업데이트 · 사람 · 회차 기록을 돌려주지 않는다. 화면도 똑같이 빈칸이다. 유라는 `notParticipant` 로 「없음」 이 아니라 「모름」 임을 알리고, 반복 할 일의 `occurrence` · `overdueOccurrences` 는 뺀다(그대로 두면 끝낸 회차도 「열림 · 밀림」 이 된다). 프로젝트의 수(`tasksDone` 등)는 할 일 줄의 상태로 세어 영향이 없다. 단 반복 할 일은 늘 안 끝난 쪽이다(화면과 같다). 직접 초대만 받은 할 일의 프로젝트 이름은 주지 않고 `projectHidden` 으로 알린다 — 모바일 상세도 이름을 쓴 사람의 「관리함으로 옮기기」 에만 그리고, 쓴 사람은 프로젝트를 나가면 그 할 일 자체를 못 본다(개발자 예외 화면만 다르다).
+- **제안의 자리.** 관계없이 `suggestion.manage_any` 로만 보는 제안은 `myRole: "managerView"`(본체는 이때도 「참조」 를 준다).
+- **근거 이름의 길이.** 저장 검사는 UTF-16 200칸, 묶음은 글자 수로 잘라 그림 문자가 많으면 답 전체가 저장되지 않을 수 있었다. `runYuraTool` 한 곳에서 보이는 글자 단위로 맞춘다(모든 묶음).
+- **「반복 업무」(`/admin/recurring-work`)** 는 `/admin/tasks` 로 넘기는 옛 주소다(문서 28). 따로 도구가 없고 `my_tasks` 의 반복 줄로 답한다.
+- **상한.** 목록 20줄, 프로젝트의 할 일 30줄, 업데이트 20개, 댓글 30개 + 나머지 수. 메모 · 본문 4,000자(목록은 160자), 업데이트 · 댓글 · 사유 500자, 제목 120자, 이름 40자. 업무일지 예약은 최근 60일. 한 번에 오는 1,000줄에 걸리면 `readCapped`.
+- **글은 바깥 자료.** 모두 `material` + `materialNote`, **가린 뒤** 자른다. 제안 목록의 본체는 가리기 전에 200자에서 잘라 본문을 직접 읽는다. 업데이트 글은 사람이 쓴 메모(`note`)만 넘긴다(나머지는 앱이 적은 값). 넘기지 않는 것: 사진 주소와 경로(수만), 사람 · 예약 · 건물 id, 손님 연락처, 일지 본문, 보내기 실패 글(Slack 채널이 섞인다).
+- **실패와 빈 결과.** 본체가 삼키는 읽기(참여 범위 · 참여자 · 이름 · 회차 · 완료 기록 · 구성원 · 섹션 · 제안의 모든 읽기)는 같은 조건의 확인 읽기로 가르고, 안 맞으면 한 번만 다시 읽은 뒤 `failed`. 할 일 수 · 댓글 수 · 참조 수는 모르면 칸을 빼고 `taskCountsUnknown` · `countsUnknown`, 연결된 숙소를 못 읽으면 `linkedUnknown`. 시험이 **읽기를 하나씩 모두 실패시켜** 조용히 빠진 답이 없는 것을 확인한다.
+- **링크.** 모바일: `/mobile/tasks/<id>` · `/mobile/tasks/projects/<id>` · `/mobile/tasks?view=completed` · `/mobile/suggestions/<id>`. PC(대시보드 권한이 있을 때만): `/admin/tasks?task=<id>`. 프로젝트와 제안은 PC 주소가 없어 링크 없이.
+- **묶음 낱말.** 업무 관리는 넘긴 일 · 대기함 · 배정 · 답장 · 수리 · 고장 · 분실물 · 체크인 · 청소가 있으면 고르지 않는다(본인을 가리키는 말이 있으면 「내 할 일」 이 이긴다). 제안은 홑 「제안」 을 낱말로 쓰지 않고, 답장 · 배정 · 가격 · 요금 · 후보 · 손님이 있으면 고르지 않는다(본인 말이 있으면 고른다). 두 묶음은 `excludeKeywordsWeakenScreen` — 빼는 낱말에 걸리면 그 화면을 보고 있어도 화면 점수를 낱말 한 개보다 낮춰, 다른 묶음의 자리를 뺏지 않는다(남는 자리에는 실린다). 넘긴 일 묶음에는 「AI hand over」 「AI handed over」 처럼 좁은 구절만 더했다(「hand over the keys」 「handover notes」 는 고르지 않는다).
+- **화면과 일부러 다르게 한 점(전부).**
+  - PC 에서 물어도 줄 · 순서 · 수는 **모바일 업무 관리 화면** 기준이다. PC 콘솔과 다른 곳 셋: ① 지시 숫자 — PC 의 받은 수는 진행 중도 세고 모바일은 시작 전만, PC 의 보낸 수는 취소를 빼고 모바일은 넣는다 ② 지연 순서 — PC 는 날짜 → 우선순위, 모바일은 손으로 정한 순서가 먼저 ③ 프로젝트 옆 숫자 — PC 는 안 끝난 수, 모바일은 끝난 수 / 전체. 그래서 `tasksTotal` · `tasksDone` · `tasksOpen` 을 모두 준다.
+  - 화면의 「오늘 완료」 는 프로젝트 할 일을 세지 않는다(`doneToday`). 내가 오늘 끝낸 프로젝트 할 일은 `doneTodayInProjectsByMe` 로 따로 주고(구성원으로만 보는 반복 할 일의 회차는 기록이 가려져 빠진다), 「오늘 몇 개 끝냈어」 에는 더해 답하게 적었다. `doneToday` 에는 화면처럼 함께하는 할 일을 남이 끝낸 것도 들어간다.
+  - 오늘 보기에서 화면은 오늘 끝낸 줄을 아래에 더 그린다. 유라는 줄에서 빼고 수(`counts.doneToday`)로만 준다 — `matched` 가 탭 숫자와 같아진다.
+  - 완료 보기에 청소 · 수리 · 리넨 · 주문 활동을 넣지 않는다(다른 묶음의 일). 설명에 적었다.
+  - 반복 할 일의 `date` 는 다음 회차, `startDate` 가 시작 날짜다(시작 날짜를 마감으로 읽지 않게).
+  - 완료 보기의 프로젝트 할 일은 화면과 같이 나오지만, 끝나지 않은 프로젝트 할 일은 `project` 로만 답한다.
+  - 제안 목록은 모든 상태가 기본이다(화면은 접수 · 검토 중을 먼저 거른다 — `activeOnly`). 칸별 수는 `active` · `all` 둘 다 준다.
+- **화면 쪽에 남긴 문제(고치지 않음 — 보고만).** `src/lib/tasks.ts` 의 `loadTaskScope`(읽기 실패 3곳을 무시 · 1,000줄에서 잘려 할 일이 조용히 사라진다) · `hydrate`(참여자 · 이름 · 숙소 실패를 삼킴) · `getVisibleTasks`(회사 전체를 줄 상한 없이 읽는다) · `hydrate` 와 `getVisibleTasks` 가 id 수백 개를 한 주소에 싣는 것과 한 질문의 읽기 횟수(큰 회사에서 주소 길이 · 속도) · 회차와 완료 기록(실패하면 빈 목록 → 반복이 모두 밀린 것처럼 보인다), `src/lib/projects.ts`(구성원 · 섹션 · 수 실패를 삼키고 수는 1,000줄에서 잘린다), `src/lib/suggestions-queries.ts`(모든 실패를 「없음」 으로), `src/actions/task-report-schedule.ts` 의 두 읽기(실패 = 예약 없음).
+- **확인한 것 · 못 한 것.** 로컬 DB 를 실제 역할로 360번 불러 누출 0 · 쓰기 0 · 화면과 줄 · 순서 · 수 일치 · 꺼진 회사 거절을 확인했다(2026-12-24). 고친 판으로 다시 620번 — 참여자 1,800줄인 회사, 구성원이지만 참여자가 아닌 할 일까지 — 누출 0 · 실패 0. 실제 모델의 답은 아직이다(배포 뒤 점검표로 본다).
+- **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

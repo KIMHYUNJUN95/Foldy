@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board", "tasks", "projects", "report_schedule", "suggestions"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -101,6 +101,13 @@ export const YURA_CHAT_TOOL_NAMES = [
   "board_posts",
   "board_post",
   "my_board_reports",
+  "my_tasks",
+  "task",
+  "projects",
+  "project",
+  "my_report_schedule",
+  "my_suggestions",
+  "suggestion",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -293,6 +300,13 @@ export const yuraChatDictionary = {
       board_posts: "게시판 글을 보는 중",
       board_post: "게시글을 보는 중",
       my_board_reports: "내가 한 신고를 보는 중",
+      my_tasks: "내 할 일을 보는 중",
+      task: "할 일 내용을 보는 중",
+      projects: "프로젝트를 보는 중",
+      project: "프로젝트 내용을 보는 중",
+      my_report_schedule: "내 업무일지 예약을 보는 중",
+      my_suggestions: "업무 개선 제안을 보는 중",
+      suggestion: "제안 내용을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -333,6 +347,10 @@ export const yuraChatDictionary = {
       announcements: "공지",
       notifications: "알림",
       board: "게시판",
+      tasks: "업무 관리",
+      projects: "프로젝트",
+      report_schedule: "업무일지",
+      suggestions: "업무 개선 제안",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -499,6 +517,13 @@ export const yuraChatDictionary = {
       board_posts: "掲示板の投稿を確認中",
       board_post: "投稿の内容を確認中",
       my_board_reports: "自分の通報を確認中",
+      my_tasks: "自分のタスクを確認中",
+      task: "タスクの内容を確認中",
+      projects: "プロジェクトを確認中",
+      project: "プロジェクトの内容を確認中",
+      my_report_schedule: "自分の業務日報の予約を確認中",
+      my_suggestions: "業務改善提案を確認中",
+      suggestion: "提案の内容を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -539,6 +564,10 @@ export const yuraChatDictionary = {
       announcements: "お知らせ",
       notifications: "通知",
       board: "掲示板",
+      tasks: "タスク管理",
+      projects: "プロジェクト",
+      report_schedule: "業務日報",
+      suggestions: "業務改善提案",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -705,6 +734,13 @@ export const yuraChatDictionary = {
       board_posts: "Checking board posts",
       board_post: "Reading the post",
       my_board_reports: "Checking your reports",
+      my_tasks: "Checking your tasks",
+      task: "Reading the task",
+      projects: "Checking your projects",
+      project: "Reading the project",
+      my_report_schedule: "Checking your daily report schedule",
+      my_suggestions: "Checking improvement suggestions",
+      suggestion: "Reading the suggestion",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -745,6 +781,10 @@ export const yuraChatDictionary = {
       announcements: "Announcements",
       notifications: "Notifications",
       board: "Board",
+      tasks: "Task Management",
+      projects: "Projects",
+      report_schedule: "Daily report",
+      suggestions: "Improvement Suggestions",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

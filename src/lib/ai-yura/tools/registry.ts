@@ -1,9 +1,12 @@
+import { YURA_CHAT_LIMITS, type YuraEvidenceRef } from "../chat/chat-model";
 import { YURA_CLEANING_ASSIGN_BUNDLE, YURA_CLEANING_BUNDLE, YURA_LINEN_BUNDLE } from "./cleaning-bundle";
 import { YURA_CORE_BUNDLE } from "./core-bundle";
 import { YURA_GUEST_MESSAGES_BUNDLE, YURA_HANDOFFS_BUNDLE } from "./guest-messages-bundle";
 import { YURA_KNOWLEDGE_ADMIN_BUNDLE, YURA_KNOWLEDGE_BUNDLE, YURA_REPLY_AI_BUNDLE } from "./knowledge-bundle";
 import { YURA_MY_WORK_BUNDLE } from "./my-work-bundle";
 import { YURA_NEWS_BUNDLE } from "./news-bundle";
+import { YURA_SUGGESTIONS_BUNDLE } from "./suggestions-bundle";
+import { YURA_TASKS_BUNDLE, YURA_WORK_REPORT_BUNDLE } from "./tasks-bundle";
 import { YURA_COMPLAINTS_BUNDLE, YURA_LOST_FOUND_BUNDLE, YURA_MAINTENANCE_BUNDLE, YURA_ORDERS_BUNDLE } from "./requests-bundle";
 import { YURA_SALES_CALENDAR_BUNDLE } from "./sales-calendar-bundle";
 import { YURA_SALES_REPORTS_BUNDLE } from "./sales-reports-bundle";
@@ -36,6 +39,9 @@ export const YURA_BUNDLES: readonly YuraBundle[] = [
   YURA_COMPLAINTS_BUNDLE,
   YURA_MY_WORK_BUNDLE,
   YURA_NEWS_BUNDLE,
+  YURA_TASKS_BUNDLE,
+  YURA_WORK_REPORT_BUNDLE,
+  YURA_SUGGESTIONS_BUNDLE,
 ];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */
@@ -49,6 +55,21 @@ const CORE_TOOLS = YURA_CORE_BUNDLE.tools;
 export const YURA_TOOL_DEFINITIONS: readonly YuraToolDefinition[] = yuraToolDefinitions(CORE_TOOLS);
 
 const refuse = (error: Extract<YuraToolResult, { ok: false }>["error"]): YuraToolResult => ({ error, ok: false });
+
+/**
+ * 근거 이름을 저장 검사(`normalizeYuraEvidence` — UTF-16 길이)에 맞춘다. 넘거나 비면 답 전체가 저장되지 않는다.
+ * 묶음은 글자 수로 자르므로(그림 문자 = 2칸 이상) 여기 한 곳에서 다시 본다. 보이는 글자 단위로 잘라 그림 문자를 쪼개지 않는다.
+ */
+function fitEvidence(item: YuraEvidenceRef): YuraEvidenceRef {
+  const { label, ...rest } = item;
+  if (label === undefined || (label.length > 0 && label.length <= YURA_CHAT_LIMITS.contextFieldMax)) return item;
+  let fitted = "";
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(label)) {
+    if (fitted.length + segment.length > YURA_CHAT_LIMITS.contextFieldMax) break;
+    fitted += segment;
+  }
+  return fitted ? { ...rest, label: fitted } : rest;
+}
 
 /**
  * 도구 한 번 실행. 던지지 않는다 — 실패는 `failed`(원인은 기록에 이름만, 내용은 남기지 않는다).
@@ -66,7 +87,8 @@ export async function runYuraTool(
   // 쓰는 도구는 확인 카드(Y6)를 거쳐서만 실행된다 — 모델의 호출만으로는 아무것도 바뀌지 않는다.
   if (tool.risk !== "read") return refuse("invalid_input");
   try {
-    return await tool.run(input as Record<string, unknown>, ctx, loaders);
+    const result = await tool.run(input as Record<string, unknown>, ctx, loaders);
+    return result.ok ? { ...result, evidence: result.evidence.map(fitEvidence) } : result;
   } catch (error) {
     console.error("[yura-chat] tool failed", name, error instanceof Error ? error.name : "unknown");
     return refuse("failed");

@@ -484,7 +484,7 @@ export const YURA_HANDOFFS_BUNDLE: YuraBundle = {
   defaultLevel: "read",
   key: "handoffs",
   keywords: {
-    en: ["handoff", "hand-off", "handed off", "escalat"],
+    en: ["handoff", "hand-off", "handed off", "ai hand over", "ai handed over", "ai has handed over", "escalat"],
     ja: ["引き継ぎ", "引継ぎ", "エスカレーション"],
     ko: ["넘긴 일", "넘긴", "대기함"],
   },

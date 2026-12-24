@@ -20,6 +20,8 @@ export const YURA_LOAD_BUNDLE_TOOL = "load_bundle";
 export const YURA_FIRST_PICK_MAX = 2;
 /** 화면이 그 묶음의 것이면 낱말 몇 개가 맞은 것으로 칠지. */
 const SCREEN_SCORE = 2;
+/** 빼는 낱말에 걸린 묶음(`excludeKeywordsWeakenScreen`)의 화면 점수 — 낱말 한 개(1)보다 낮다. */
+const WEAK_SCREEN_SCORE = 0.5;
 
 /** 이 사람 · 이 화면 쪽에서 실을 수 있는 묶음(핵심 묶음 제외, 등록부 순서). */
 export function loadableYuraBundles(
@@ -68,7 +70,7 @@ function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageC
   // 빼는 낱말이 있으면 낱말로는 고르지 않는다(화면 점수는 남는다). 본인 것만 읽는 묶음은 본인을 가리키는 말이 있으면 빼는 낱말을 보지 않는다.
   const excluded = bundle.excludeKeywords !== undefined && hits(bundle.excludeKeywords) > 0 && !(bundle.excludeKeywordsYieldToSelf && yuraQuestionRefersToSelf(question));
   let score = excluded ? 0 : hits(bundle.keywords);
-  if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += SCREEN_SCORE;
+  if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += excluded && bundle.excludeKeywordsWeakenScreen ? WEAK_SCREEN_SCORE : SCREEN_SCORE;
   return score;
 }
 

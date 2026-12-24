@@ -8,6 +8,8 @@ import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
 import type { YuraMyWorkLoaders } from "./my-work-types";
 import type { YuraNewsLoaders } from "./news-types";
+import type { YuraSuggestionsLoaders } from "./suggestions-types";
+import type { YuraTasksLoaders } from "./tasks-types";
 import type { YuraRequestsLoaders } from "./requests-types";
 
 /**
@@ -228,7 +230,9 @@ export type YuraToolLoaders = {
   YuraKnowledgeLoaders &
   YuraRequestsLoaders &
   YuraMyWorkLoaders &
-  YuraNewsLoaders;
+  YuraNewsLoaders &
+  YuraTasksLoaders &
+  YuraSuggestionsLoaders;
 
 export type YuraCleaningRoom = {
   property: string;
@@ -385,6 +389,8 @@ export type YuraBundle = {
   excludeKeywords?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
   /** 질문에 묻는 사람 본인을 가리키는 말(내 · 제가 · 私の · my · I …)이 있으면 `excludeKeywords` 를 보지 않는다 — 본인 것만 읽는 묶음용(「내 연차 아직 승인 대기야?」). */
   excludeKeywordsYieldToSelf?: boolean;
+  /** `excludeKeywords` 에 걸리면 화면 점수도 낱말 한 개보다 낮춘다 — 그 화면에서 다른 묶음의 일을 물을 때 자리를 뺏지 않게(남는 자리에는 실린다). 없으면 화면 점수 그대로. */
+  excludeKeywordsWeakenScreen?: boolean;
   surfaces: readonly YuraSurface[];
   /** 모델에게 보이는 한 줄 설명(「쓸 수 있는 묶음」 목록). */
   summary: string;

@@ -179,8 +179,13 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/support-access.ts#decideSupportAccess": { note: "바깥 사람에게 회사 데이터를 여는 결정", reason: "forbidden" },
 
   // src/actions/task-context.ts
+  "src/actions/task-context.ts#fetchPickerBuildings": { note: "할 일 만들기 창의 건물 고르개", reason: "screen_only" },
+  "src/actions/task-context.ts#fetchPickerRooms": { note: "할 일 만들기 창의 객실 고르개", reason: "screen_only" },
   "src/actions/task-context.ts#fetchRoomReservations": { note: "세션만 보고 서비스 키로 예약을 읽는다(확인함). 유라는 권한을 보는 `find_reservations` 를 쓴다(§5-4)", reason: "replaced" },
   "src/actions/task-context.ts#searchReservations": { note: "세션만 보고 서비스 키로 예약을 읽는다(확인함). 유라는 권한을 보는 `find_reservations` 를 쓴다(§5-4)", reason: "replaced" },
+
+  // src/actions/task-report-schedule.ts
+  "src/actions/task-report-schedule.ts#getReportSchedule": { note: "하루치만 본다 — 유라는 `my_report_schedule` 로 날짜마다 본다. 읽기 실패를 「예약 없음」 으로 삼킨다(Y5-6b-2)", reason: "replaced" },
 
   // src/actions/users.ts
   "src/actions/users.ts#deleteMember": { note: "로그인 막기 · 계정까지 지워짐", reason: "forbidden" },
@@ -317,6 +322,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/app/admin/settings/properties/actions.ts#reorderBuildingsAction": { note: "화면 보조 — 유라가 부를 일이 없다", reason: "screen_only" },
 
   // src/app/admin/tasks/actions.ts
+  "src/app/admin/tasks/actions.ts#generateConsoleReport": { note: "src/actions/task-report.ts 의 generateDailyReport 를 그대로 부른다(얇은 감싸기) — 유라 판정은 그쪽 줄에 둔다", reason: "replaced" },
+  "src/app/admin/tasks/actions.ts#getConsoleProjectDetail": { note: "유라는 `project` 로 읽는다 — 사진 주소 · 사람 id 가 없고 읽기 실패를 가른다(Y5-6b-2)", reason: "replaced" },
+  "src/app/admin/tasks/actions.ts#getConsoleTaskDetail": { note: "유라는 `task` 로 읽는다 — 사진 주소 · 사람 id 가 없고 읽기 실패를 가른다(Y5-6b-2)", reason: "replaced" },
   "src/app/admin/tasks/actions.ts#reorderConsoleDateTasks": { note: "끌어서 순서 바꾸기", reason: "screen_only" },
   "src/app/admin/tasks/actions.ts#reorderConsoleTasks": { note: "끌어서 순서 바꾸기", reason: "screen_only" },
 

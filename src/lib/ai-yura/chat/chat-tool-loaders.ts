@@ -51,6 +51,8 @@ import { guestMessageLoaders } from "./guest-messages-loaders";
 import { knowledgeLoaders } from "./knowledge-loaders";
 import { myWorkLoaders } from "./my-work-loaders";
 import { newsLoaders } from "./news-loaders";
+import { suggestionsLoaders } from "./suggestions-loaders";
+import { tasksLoaders } from "./tasks-loaders";
 import { requestsLoaders } from "./requests-loaders";
 import { screenLocalTime } from "./screen-time";
 
@@ -672,4 +674,6 @@ export const yuraToolLoaders: YuraToolLoaders = {
   ...requestsLoaders,
   ...myWorkLoaders,
   ...newsLoaders,
+  ...tasksLoaders,
+  ...suggestionsLoaders,
 };

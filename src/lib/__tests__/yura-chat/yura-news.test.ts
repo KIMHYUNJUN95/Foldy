@@ -55,9 +55,9 @@ beforeEach(() => {
 const INPUTS: Record<string, Record<string, unknown>> = { announcement: { id: A1 }, board_post: { id: P1 } };
 
 describe("묶음 모양", () => {
-  it("도구 6개 · 모두 읽기 · 본인 범위 · 누구나(권한 낱말 없음), 맨 뒤 묶음", () => {
+  it("도구 6개 · 모두 읽기 · 본인 범위 · 누구나(권한 낱말 없음), 내 근무 다음 묶음", () => {
     expect(TOOLS.map((tool) => tool.name)).toEqual(["announcements", "announcement", "my_notifications", "board_posts", "board_post", "my_board_reports"]);
-    expect(YURA_BUNDLES.at(-1)).toBe(YURA_NEWS_BUNDLE);
+    expect(YURA_BUNDLES[YURA_BUNDLES.findIndex((bundle) => bundle.key === "my_work") + 1]).toBe(YURA_NEWS_BUNDLE);
     expect(YURA_NEWS_BUNDLE.anyCapability).toEqual([]);
     for (const tool of TOOLS) expect(tool).toMatchObject({ capability: "own", risk: "read", secretOutput: false });
   });

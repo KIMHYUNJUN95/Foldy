@@ -163,6 +163,8 @@ describe("selected-org RLS 3차 (b) 이 표를 읽는 곳의 클라이언트", (
       "src/app/mobile/tasks/[id]/actions.ts",
       "src/app/mobile/tasks/[id]/page.tsx",
       "src/app/mobile/tasks/projects/actions.ts",
+      // 유라의 업무 관리 읽기(Y5-6b-2) — 화면 본체(projects.ts · tasks.ts)와 같은 getSessionSupabaseClient(session) 로만 읽는다.
+      "src/lib/ai-yura/chat/tasks-loaders.ts",
       "src/lib/projects.ts",
       "src/lib/tasks.ts",
     ]);
@@ -180,11 +182,17 @@ describe("selected-org RLS 3차 (b) 이 표를 읽는 곳의 클라이언트", (
     ]);
   });
 
-  it("사용자 클라이언트로 읽는 곳 — 머리말 붙은 것 3곳, 머리말 없는 것은 확인한 1곳뿐", () => {
+  it("사용자 클라이언트로 읽는 곳 — 머리말 붙은 것(본체 3 · 유라 로더), 머리말 없는 것은 확인한 1곳뿐", () => {
     const user = reads.filter((r) => !r.client.includes("getSupabaseServiceClient("));
     const withHeader = user.filter((r) => r.client.includes("getSessionSupabaseClient(") || HEADER_CLIENT_CALL.test(r.client));
     const withoutHeader = user.filter((r) => !withHeader.includes(r));
     expect([...new Set(withHeader.map((r) => `${r.rel}#${r.fn}`))].sort()).toEqual([
+      // 유라 로더 — 본체가 삼킨 읽기 실패를 가르는 확인 읽기와 이름 읽기. 모두 getSessionSupabaseClient(session) + 회사 조건.
+      // projectRows 로 잡히는 줄은 그 아래 `const loaders: … = {` 의 도구별 읽기다(형 표기가 있는 const 는 위 식이 이름으로 잡지 않는다).
+      "src/lib/ai-yura/chat/tasks-loaders.ts#checkedScope",
+      "src/lib/ai-yura/chat/tasks-loaders.ts#membersPartial",
+      "src/lib/ai-yura/chat/tasks-loaders.ts#projectRows",
+      "src/lib/ai-yura/chat/tasks-loaders.ts#taskRows",
       "src/lib/projects.ts#getProjectDetail",
       "src/lib/projects.ts#getVisibleProjects",
       "src/lib/tasks.ts#loadTaskScope",

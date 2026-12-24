@@ -3632,3 +3632,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 업무 만들기를 같은 `submissionId` 로 다시 보내면 업무 줄은 하나지만 활동 로그(`guest_message.task_create`)는 보낸 만큼(두 번이면 두 줄) 남는다.
 - 번역 · AI 초안은 회사 한도만 있고 사람별 횟수 제한이 없다.
 - 사진 올릴 자리 발급에 횟수 제한이 없다(장수 · 크기 · 형식 검사만).
+
+## 2026-12-24 시급 바꾸기 함수 · 이력 기간 겹침 금지 (`202702100101` · `202702100102`, **운영 적용 끝 2026-12-24**)
+
+- **`apply_hourly_rate_change(actor, org, user, rate, from, gap_fill, to?, check_open, expected_open_id?) → jsonb`** — DEFINER · `search_path = ''` · **service_role 만**(anon · authenticated 실행 없음).
+- 함수는 행위자가 그 회사의 활성 멤버인지, 대상이 그 회사 사람인지만 본다. **`wages.manage` 확인은 앱(`setHourlyRate`)이 한다** — 이 함수를 부르는 새 서버 코드는 먼저 그 권한을 확인해야 한다. (고용 형태 함수는 DB 에서도 어드민을 확인한다.)
+- 고용 형태 바꾸기 · 초대 합류와 같은 회사 · 사람 잠금을 잡고, 잠금 안에서 줄을 직접 읽는다. 화면이 본 열린 줄과 다르면 쓰지 않고 `stale`.
+- 두 이력 표의 RLS 정책과 표 권한은 바꾸지 않았다. 겹침 제약은 서비스 키의 직접 쓰기에도 걸린다(23P01).

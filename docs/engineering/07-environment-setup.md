@@ -1865,7 +1865,7 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
 - Supabase 쪽 설정도 그대로다. Google 로그인은 아래 「직원 앱 Google 로그인」(2026-12-24).
 - 로컬 확인: `curl -i -H "Cookie: x=1" http://localhost:3000/api/app/v1/me` → 401 `{"ok":false,"errorKey":"unauthorized"}`. 설계 · 약속은 `docs/planning/23a-rn-r2-design.md`, 권한 길은 `05-rls-permissions.md` 「앱 Bearer API」.
 
-### 직원 앱 Google 로그인 — R2-2 (2026-12-24, **새 환경 변수 없음 · 마이그레이션 1개 · 운영 적용 전**)
+### 직원 앱 Google 로그인 — R2-2 (2026-12-24, **새 환경 변수 없음 · 마이그레이션 1개 · 운영 적용 2026-12-24**)
 
 `POST /api/app/v1/auth/google`(설계 `23a` §4-2). 서버에는 새 환경 변수가 없다 — 앱 클라이언트 id 는 **Supabase 대시보드**와 앱 설정에만 들어간다.
 
@@ -1882,6 +1882,7 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
   - **적용 뒤 확인:** `select pg_get_constraintdef(oid) from pg_constraint where conname = 'auth_attempts_action_check';` 에 `app_google_login` 과 **적용 전에 있던 종류가 모두**(웹훅을 적용한 DB 면 `webhook_test` 포함) 있음 / `select has_function_privilege('authenticated', 'public.take_rate_limit(text,text,text,text,integer,integer,integer,boolean)', 'execute');` = false(anon 도).
   - **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202702090201', 'app_google_login_limit') on conflict do nothing;`
   - **순서:** **마이그레이션 먼저 → 앱 서버 푸시.** 코드가 먼저 나가도 로그인은 된다(제약에 걸려 한도 함수가 오류 → 서버가 통과시킴) — 다만 그동안 이 주소에 IP 한도가 없다.
+  - **운영 상태(2026-12-24):** 이 파일이 **웹훅보다 먼저** 적용됐다(주소가 배포된 뒤라 한도 없이 둘 수 없었다). 웹훅 `202702060101` 은 아직 적용 전 — 적용하기 전에 그 파일의 종류 목록에 `app_google_login` 을 넣는다. 넣으면 아래 두 경우는 생기지 않는다. Supabase Google 제공자에도 iOS · Android(개발 키) 클라이언트 id 를 등록했다.
   - **다른 마이그레이션과의 순서(중요):** `202702060101_notification_webhooks.sql`(웹훅)은 같은 제약을 **고정 목록으로 다시 쓴다**(`app_google_login` 없음). **원칙: 웹훅 먼저 → 이 파일.** 이 파일은 지금 들어 있는 종류를 지우지 않으므로 마지막에 돌리면 맞는다. 순서가 뒤집혀 이 파일이 먼저 적용된 DB 에 웹훅을 적용(또는 다시 실행)해야 하면 두 경우로 나뉜다 — 먼저 `select count(*) from public.auth_attempts where action = 'app_google_login';` 으로 본다.
     - **줄이 있을 때(앱에서 Google 로그인을 한 번이라도 한 뒤):** 웹훅 마이그레이션이 check 제약 위반(`auth_attempts_action_check`)으로 **실패하고 통째로 되돌아간다**(로컬에서 재현 2026-12-24). 한도가 꺼지지는 않지만 웹훅이 적용되지 않는다. 절차: ① 웹훅 적용 **직전에** `delete from public.auth_attempts where action = 'app_google_login';`(한도 세는 줄뿐이라 지워도 그 10분 창의 횟수만 0 이 된다 · 줄은 어차피 하루 뒤 지워짐) → ② 웹훅 적용 → ③ **이 파일을 다시 실행** → ④ 위 「적용 뒤 확인」. ①~③ 사이에 Google 로그인이 들어오면 ②가 다시 실패할 수 있으니 붙여서 한다(②~③ 사이의 로그인은 한도 없이 통과한다). **운영 DB 에서 줄을 지우는 것은 데이터 변경이라 사용자 허락을 따로 받는다.**
     - **줄이 없을 때:** 웹훅은 오류 없이 적용되고 `app_google_login` 만 제약에서 빠진다 → 그 뒤 한도 함수가 제약 위반으로 오류 → 서버가 통과시켜 **한도가 조용히 꺼진다**(로그인은 됨, 서버 기록에 `[auth-attempt-limit]` 줄만 남음). 절차: 웹훅 적용 뒤 **이 파일을 한 번 더** 실행하고 「적용 뒤 확인」.

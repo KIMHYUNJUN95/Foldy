@@ -270,7 +270,7 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 - **정식 기본을 네이티브로 바꾸는 때**: R2-5 에서 실제 휴대폰과 실제 번역 · AI 응답을 확인한 뒤. 그때까지 스위치는 꺼 둔다.
 - **제품 기준으로 남은 것**: 「나중에」 시각과 AI 한도가 다시 열리는 날이 웹과 같이 도쿄 고정 — 회사 시간대로 바꿀 때 웹과 앱을 함께.
 
-### 7-9. R2-2 Google 로그인 — 서버 (2026-12-24, 운영 마이그레이션 적용 전)
+### 7-9. R2-2 Google 로그인 — 서버 (2026-12-24, 운영 반영 끝)
 
 - **만든 것**: `src/app/api/app/v1/auth/google/route.ts` · 계약 `AppGoogleLoginRequest` · `parseGoogleLoginRequest`(`contract/auth.ts`) · `googleIdTokenSignInOnce` · `googleSignInErrorKey`(`login-flow.ts`) · 한도 종류 `app_google_login`(`auth-attempt-limit.ts`) · 마이그레이션 `202702090201_app_google_login_limit.sql`(check 제약에 종류 하나 추가 — 표 · 함수 · 권한 그대로, `database.ts` 변화 없음).
 - **공용으로 옮긴 것**: 오류 키 표(`APP_LOGIN_ERROR_KEYS`) · 정지 계정 원문 판정(`isBannedMessage`)을 login route 에서 `login-flow.ts` 로. `mapSupabaseError` 에서 기록하지 않는 판정(`knownSupabaseErrorCode`)을 나눴다 — Google 길은 모르는 원문을 기록하지 않는다. 비밀번호 로그인 동작은 그대로다.
@@ -278,7 +278,7 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 - **배포 순서**: 마이그레이션이 늦어도 로그인은 된다 — 제약에 걸려 `take_rate_limit` 이 오류를 내면 서버가 통과시킨다(그동안 한도만 없다). 그래서 **마이그레이션 먼저**가 원칙이다. 절차 · 다른 마이그레이션과의 순서는 [07](../engineering/07-environment-setup.md) 「직원 앱 Google 로그인」.
 - **시험**: `src/lib/__tests__/app-api-google-login.test.ts`(모양 · 한도 먼저 · nonce 전달 · 두 번째 실패 시 첫 세션 닫기 · 잠금 · 정지 · 오류 표 · 기록에 토큰 없음). 로컬 DB: service_role 로 30번 통과 → 31번째 600초, anon · authenticated 는 실행 거절.
 - **실제 Google 확인(2026-12-24, iPhone 시뮬레이터 · 로컬 서버)**: Google Cloud 에 iOS · Android(개발 키) 시험판 클라이언트를 만들고, Google 제공자를 켠 로컬 인증 서버(「Skip nonce check」 끔)로 확인 — 계정 고르기 → id 토큰 + nonce 통과 → 계정 생성 · 세션 두 개 → 앱 안의 웹 가입 화면 → 앱을 껐다 켜도 유지 → 로그아웃 뒤 서버 세션 0개. 계정 창 취소는 안내 없이 돌아오고, 서명이 가짜인 토큰은 401 `invalid`.
-- **아직 확인 못 한 것**: Android 의 실제 Google 로그인(빌드까지만), 실제 휴대폰, 운영 Supabase 에 앱 클라이언트 id 등록, 같은 이메일의 기존 직원 계정으로 실제 Google 이 이어지는지. Google Cloud 의 앱 상태가 「테스트 중」이라 등록되지 않은 사용자가 막히는지도 확인이 필요하다. 인증 서버의 nonce 불일치 · 대상(aud) 불일치 원문은 인증 서버 소스 기준으로 맞췄다 — 원문이 달라도 답은 503 `unavailable` 로 안전한 쪽이다(틀린 사람이 들어오지는 않는다).
+- **아직 확인 못 한 것**: Android 의 실제 Google 로그인(빌드까지만), 실제 휴대폰, 운영 서버로 하는 앱 Google 로그인(클라이언트 id 등록 · 한도 마이그레이션은 2026-12-24 끝), 같은 이메일의 기존 직원 계정으로 실제 Google 이 이어지는지. Google Cloud 의 앱 상태가 「테스트 중」이라 등록되지 않은 사용자가 막히는지도 확인이 필요하다. 인증 서버의 nonce 불일치 · 대상(aud) 불일치 원문은 인증 서버 소스 기준으로 맞췄다 — 원문이 달라도 답은 503 `unavailable` 로 안전한 쪽이다(틀린 사람이 들어오지는 않는다).
 
 ## 8. 사용자 결정 (2026-12-23 모두 추천대로 확정)
 

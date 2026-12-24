@@ -2986,7 +2986,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 권한 · 이유: `05-rls-permissions.md` 「로그인 · 메일 보내기 시도 제한」. 타입: `src/types/database.ts` 에 표 · 함수 추가.
 - 배포 순서: 마이그레이션 먼저. 코드만 먼저 나가면 함수가 없어 오류 → fail open(제한 없이 지금처럼 동작, 로그만 남음).
 
-## 2026-12-24 `auth_attempts.action` 에 `app_google_login` (`202702090201_app_google_login_limit.sql`, 운영 적용 전)
+## 2026-12-24 `auth_attempts.action` 에 `app_google_login` (`202702090201_app_google_login_limit.sql`, 운영 적용 2026-12-24)
 
 - 직원 앱 Google 로그인(`POST /api/app/v1/auth/google`)의 IP 한도용 종류. `key_kind` 는 `ip` 줄만 생긴다(IP 당 10분 30번). 표 · 함수 · 권한 · 타입(`src/types/database.ts`)은 그대로 — check 제약만 바뀐다.
 - 제약은 **지금 들어 있는 종류 + 기본 8개 + 새 종류**로 다시 만든다(다른 마이그레이션이 더한 `webhook_test` 등을 지우지 않음 · 다시 돌려도 같음). 지금 종류: `sign_in` · `sign_up` · `resend_signup` · `password_reset` · `invite` · `recruit` · `client_error` · `lock_notice` · `app_google_login`(+ 적용된 DB 에는 `webhook_test`).

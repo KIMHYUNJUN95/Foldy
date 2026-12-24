@@ -102,7 +102,7 @@ const REASONS: Record<DecisionReason, true> = {
   access_info_inquiry: true, topic_off: true, topic_unknown: true, no_evidence: true, policy_not_auto: true,
   topic_never_auto: true, model_not_confident: true, model_checks: true, no_model_output: true, org_ai_off: true,
   org_paused: true, conversation_paused: true, human_active: true, consecutive_auto_limit: true, budget_exhausted: true,
-  platform_switch_off: true, airbnb_inquiry_link: true, access_info_too_early: true, reference_not_auto: true,
+  platform_switch_off: true, airbnb_inquiry_link: true, booking_link: true, contact_requested: true, access_info_too_early: true, reference_not_auto: true,
   reference_only: true, reference_conflict: true,
 };
 

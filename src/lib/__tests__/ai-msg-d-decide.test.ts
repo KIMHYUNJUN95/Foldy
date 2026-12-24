@@ -69,6 +69,9 @@ describe("51a §6 시험 3 — 판정 상황표", () => {
     ["검사 6 — 한도 다 씀", { budgetLeft: false }, {}, "budget_exhausted"],
     ["검사 6 — 플랫폼 비상 스위치 꺼짐", { platformAutoOn: false }, {}, "platform_switch_off"],
     ["Airbnb 예약 전 링크", { model: { confident: true, checks: [], body: "See https://example.com" } }, { bookingStatus: "inquiry" }, "airbnb_inquiry_link"],
+    ["Airbnb 예약 전 전화번호", { model: { confident: true, checks: [], body: "Call 03-1234-5678" } }, { bookingStatus: "inquiry" }, "airbnb_inquiry_link"],
+    ["Booking.com 링크", { model: { confident: true, checks: [], body: "See https://example.com" } }, { channel: "booking" }, "booking_link"],
+    ["고객 연락처를 물음", { model: { confident: true, checks: [], body: "Please send us your phone number." } }, {}, "contact_requested"],
     ["출입 정보 — 체크인 N일 전보다 이름", { guestText: "What is the wifi password?" }, {}, "access_info_too_early"],
   ];
   it.each(draftRows)("%s → 초안", (_label, overrides, conversation, reason) => {

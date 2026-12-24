@@ -97,6 +97,16 @@ function isPhoneLike(match: string): boolean {
   return digits.length === 10 && /^\(?\d{3}\)?\D{1,3}\d{3}\D{1,3}\d{4}$/.test(match);
 }
 
+/** 글에 전화번호나 이메일이 있는가 — 가리기보다 넓게 본다(막는 쪽이 안전). 날짜 · 시간 · 금액은 전화로 보지 않는다. */
+export function hasPhoneOrEmail(text: string): boolean {
+  const body = text.normalize("NFKC").replace(DATE_RE, " | ");
+  if (body.search(EMAIL_RE) >= 0 || body.search(INTL_PHONE_RE) >= 0 || /(?<!\d)0(?:\d{8,10}|\d{1,3}\/\d{3,4}\/\d{4})(?!\d)/.test(body)) return true;
+  // 나라 번호를 붙여 쓴 것 · 붙여 쓴 10자리 · 가운뎃점 · 한국 대표번호(금액 범위 「1500-2000円」 은 뺀다).
+  if (/(?<!\d)\d(?:[\s.\-‐‑‒–—―−ー・·()]{0,3}\d){9,14}(?!\d)/.test(body)) return true;
+  if (new RegExp(`(?<![\\d\\p{Sc}])1[568]\\d{2}-\\d{4}(?!\\d|\\s*(?:${CURRENCY_WORDS}|\\p{Sc}))`, "iu").test(body)) return true;
+  return (body.match(NUMBER_GROUPS_RE) ?? []).some((match) => isPhoneLike(match.trim()));
+}
+
 type Pattern = { re: RegExp; keep?: (match: string) => boolean };
 
 const CONTACT_PATTERNS: readonly Pattern[] = [{ re: EMAIL_RE }];

@@ -25,6 +25,7 @@ import { runAnswerCore, type AnswerCoreDeps, type AnswerLang } from "@/lib/ai/an
 import { runAutoReplyCompare, type AnswerComparer, type AutoCompareResult } from "@/lib/ai/auto-reply-compare";
 import { mergeBuildingConditions, qualityDemotes, thresholdsOf, type TopicQuality } from "@/lib/ai/auto-reply-model";
 import { AUTO_REPLY_LIMITS } from "@/lib/ai/auto-reply-types";
+import { channelContentIssues } from "@/lib/ai/channel-content-rules";
 import { accessInfoOpen, autoReplyScopeClosed, resolvePolicyMode, type AiDecision } from "@/lib/ai/decide";
 import {
   aiAutoSendPlatformOn,
@@ -412,9 +413,10 @@ export async function prepareAutoReplyBody(
   return { ok: true, text };
 }
 
-/** 그 대화의 첫 AI 답 앞에 붙는 안내 문구 — 회사가 고친 글 먼저, 없으면 기본값(고객 언어). */
-export function disclosureFor(stored: unknown, lang: AnswerLang): string {
-  return textMapOf(stored)[lang]?.trim() || AI_DISCLOSURE_DEFAULTS[lang] || AI_DISCLOSURE_DEFAULTS.en || "";
+/** 그 대화의 첫 AI 답 앞에 붙는 안내 문구 — 회사가 고친 글 먼저, 없거나 채널이 막는 글(링크 · 연락처)이 들었으면 기본값(고객 언어). */
+export function disclosureFor(stored: unknown, lang: AnswerLang, target: { channel: string | null; booked: boolean }): string {
+  const own = textMapOf(stored)[lang]?.trim();
+  return (own && channelContentIssues(own, target).length === 0 ? own : null) || AI_DISCLOSURE_DEFAULTS[lang] || AI_DISCLOSURE_DEFAULTS.en || "";
 }
 
 export type EnqueueOutcome =
@@ -451,7 +453,7 @@ export async function enqueueAutoReply(
   if (settings.error) throw new Error(`auto reply settings read failed: ${settings.error.code ?? "unknown"}`);
   const lang: AnswerLang = isGuestLang(reply.body_lang) ? reply.body_lang : langOf(extra.guest_language);
   // 안내 문구는 자동 길의 첫 답에만 — 붙일지는 DB 함수가 정한다(이미 안내한 대화면 안 붙인다).
-  const disclosure = input.path === "auto" ? disclosureFor(settings.data?.disclosure_text, lang) : null;
+  const disclosure = input.path === "auto" ? disclosureFor(settings.data?.disclosure_text, lang, { channel: context.conversation.channel, booked: context.conversation.bookingStatus === "confirmed" }) : null;
   // 마지막 문 — 자동 길에서는 판정을 지났어도 공개할 때가 아니면 비밀값을 채우지 않는다.
   if (input.path === "auto" && hasUnfilledPlaceholder(source, []) && !accessInfoOpen({ ...context, now })) return { ok: false, reason: "secret_unfilled" };
   const prepared = await prepareAutoReplyBody(service, organizationId, {

@@ -112,6 +112,10 @@ const SCOPE_MARK_RE = /^\[this (?:building|room)\] /;
 const LAYER_RULE =
   "These notes are layers of one topic: read the unmarked company-wide note together with the ones marked for this building or this room. Where they disagree on a point, the narrower one wins (this room, then this building).";
 
+/** 예약 채널 규칙(51 R2 · 51d §7) — 고객에게 바로 나갈 수 있는 답에만 붙인다(직원 초안 지시문은 그대로). 나온 글은 `channel-content-rules` 가 다시 본다. */
+export const CHANNEL_RULE =
+  "Never ask the guest for a phone number, email, home address or messenger ID, and never suggest moving the conversation to another app. The booking channel does not allow it.";
+
 async function buildAnswerPrompt(
   service: Service,
   organizationId: string,
@@ -124,7 +128,7 @@ async function buildAnswerPrompt(
   const facts = layered ? maskedPrompt`${org(LAYER_RULE)}\n${lines}` : lines;
   const notes = input.equipment ? maskedPrompt`${facts}\n\n${input.equipment}` : facts;
   return {
-    system: org(buildDraftSystemPrompt(phrase, profile)),
+    system: org(`${buildDraftSystemPrompt(phrase, profile)}\n\n${CHANNEL_RULE}`),
     user: maskedPrompt`${org(`Write the reply in ${ANSWER_LANG_NAMES[input.lang]}.`)}\n\n## Reservation\n${org(input.reservationLine)}\n\n## Building notes\n${notes}\n\n## Message to answer\n${input.guest}`,
   };
 }

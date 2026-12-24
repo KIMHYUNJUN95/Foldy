@@ -95,6 +95,8 @@ describe("시험 채팅", () => {
   it("켜기 전(설정 줄 없음)에도 답하고, 근거 · 비용이 남고 대화 · 넘김은 만들지 않는다", async () => {
     const result = await ask();
     expect(result).toMatchObject({ ok: true, answer: { action: "draft", topicKey: "parking", evidence: [{ kind: "knowledge", id: "k-park", topicKey: "parking", title: null, buildingId: BLD, companyWide: false }] } });
+    // 채널 규칙(51d §7) — 고객 연락처를 묻지 말라는 줄이 실제로 나가는 지시문에 있다.
+    expect(JSON.stringify(draft.mock.calls[0])).toContain("Never ask the guest for a phone number, email, home address or messenger ID");
     expect(classify).not.toHaveBeenCalled();
     expect(service.tables.ai_runs).toEqual([expect.objectContaining({ kind: "test_chat", organization_id: ORG, cost_micro_usd: 2_000 })]);
     expect(openOrMergeHandoff).not.toHaveBeenCalled();

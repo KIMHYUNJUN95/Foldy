@@ -10,12 +10,12 @@ import {
   BOOKING_REPLY_DAYS_AFTER_CHECKOUT,
   BOOKING_REPLY_DAYS_AFTER_GUEST,
   EXTRA_FORBIDDEN_PATTERNS,
-  LINK_RE,
   matchesKeywordRule,
   PROMPT_INJECTION_RE,
   SAFETY_RULE,
   type ForbiddenTopic,
 } from "@/config/ai-guest-policy";
+import { channelContentIssues, type ChannelContentIssue } from "@/lib/ai/channel-content-rules";
 import type { HandoffSeverity } from "@/lib/ai-handoffs/types";
 import { HANDOFF_NO_EVIDENCE_REASON } from "@/lib/ai-handoffs/types";
 import { hasUnfilledPlaceholder } from "@/lib/guest-messages/ai-assist-model";
@@ -67,7 +67,7 @@ export type DecisionReason =
   | "consecutive_auto_limit"
   | "budget_exhausted"
   | "platform_switch_off"
-  | "airbnb_inquiry_link"
+  | ChannelContentIssue
   | "access_info_too_early"
   // 자동 응답 조건(51d) — 자동 발송만 막는다(초안으로 내림). 대기함으로 넘기지 않는다.
   | "auto_not_started"
@@ -416,7 +416,7 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   else {
     if (!input.model.confident) reasons.push("model_not_confident");
     if (input.model.checks.length > 0) reasons.push("model_checks");
-    if (conversation.channel === "airbnb" && !booked && LINK_RE.test(input.model.body)) reasons.push("airbnb_inquiry_link");
+    reasons.push(...channelContentIssues(input.model.body, { channel: conversation.channel, booked }));
   }
   if (!org || !org.enabled) reasons.push("org_ai_off");
   else if (org.paused) reasons.push("org_paused");

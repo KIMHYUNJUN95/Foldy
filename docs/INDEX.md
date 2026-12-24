@@ -87,7 +87,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Guest Message Analysis](./product/48-guest-message-analysis.md) | Historical | Evidence data for 49 |
 | [Guest Message AI Reply Assist](./product/49-guest-message-ai-reply-assist.md) | Living | Own-company AI reply helper (51 is the multi-company design) |
 | [Cleaning Rules Table](./product/45-cleaning-rules-table.md) | Living | Source of truth for cleaning · assignment behavior (room states, assignment changes, record counting, daily load cap) |
-| [Self Check-in Kiosk](./product/43-self-checkin-kiosk.md) | Living — 구현 진행 중 | Building-tablet self check-in — decision record (23 decisions, Hotelsmart survey) |
+| [Self Check-in Kiosk](./product/43-self-checkin-kiosk.md) | 개발 중단(2026-12-24) — 규제 확인 뒤 다시 판단 | Building-tablet self check-in — decision record (23 decisions, Hotelsmart survey) |
 | [Self Check-in QA · Rollout Plan](./planning/20-self-checkin-qa-rollout-plan.md) | Draft | QA gates, device checklist, pilot → all buildings, staff ops guide, schedule |
 | [CLAUDE.md Rules — Detail](./planning/21-claude-rules-detail.md) | Active | Full wording of the project rules; root `CLAUDE.md` is the short version (2026-11-15) |
 | [PMS Productization — Workflow · Tracker](./planning/22-pms-productization-workflow.md) | 진행 중 | Per-stage workflow (design → confirm → implement → review → two-org test → commit), done/open checklist for stages 0~6, open decisions K1~K4 |

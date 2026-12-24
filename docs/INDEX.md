@@ -96,6 +96,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Notification Batch — Plan · Schedule · Workflow](./planning/24-notification-batch-plan.md) | 구현 중 — N1~N4 · 알림 B1 main 반영 | 알림 일괄 구현 추천안(직접 만든 엔진 + 웹 푸시/Expo 푸시 · 따라가기 · 근무 중 먼저 · 확인 → 다음 사람 · 아침 요약) · 우선순위 목록 · 단계 N0~N6 · 결정 대기 (2026-12-10) |
 | [Notification Catalog](./planning/24a-notification-catalog.md) | 확정(N0) | 24 부록 — 알림 사건마다 받는 사람 · 채널 · 출처 표 |
 | [Notification Native-grade Settings](./planning/24b-notification-native-settings.md) | 결정 확정(2026-12-15) · B1 main 반영 | 24 부록 — 받는 때 · 울림 단계 · 급한 알림 확인 · 기기 상태, 결정 B-1~B-13 |
+| [Privacy Policy Update Draft](./planning/27-privacy-policy-draft.md) | 초안(2026-12-24) · 앱 반영 전 | 개인정보처리방침 보완 — 손님 메시지 AI · 번역 · 접속 기록 문안(ko · ja · en) · 확인할 것 |
 | [Self Check-in PRD](./product/44-self-checkin-prd.md) | Draft | Requirements (FR/NFR), personas, journeys, KPIs, risks, acceptance criteria |
 | [Self Check-in Staff Call](./product/46-self-checkin-staff-call.md) | Living | Tablet ↔ staff call on demand — decisions, states, API contract, LiveKit tokens, screens |
 | [Guest Messaging](./product/47-guest-messaging.md) | Living — 1~6단계 배포(2026-11-13) | OTA guest messages via Beds24 (webhook-first, credit budget, channel adapter), auto messages, waiting-time display, usage view, building info card, message → task |

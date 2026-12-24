@@ -17,12 +17,15 @@ import type { SlackIntegrationStatusView } from "@/lib/slack/integration";
 
 import type { ChannelDisplayTone } from "./display-rules";
 import { ServiceLogo, ServiceVia, ToneLabel, type IntegrationsCopy } from "./shared";
+import { channelListEmpty, type WebhookLogoKind } from "./webhook-display";
+import { WebhookLogo, WebhookName } from "./webhook-logo";
 
 /**
  * 설정 「연결」 목록(PMS 0-C-3) — PC 왼쪽 목록 · 모바일 첫 화면 공용. 서버 컴포넌트(상태 계산은 순수 규칙).
  * 묶음 두 개: 「알림 보내기」(Slack 업무일지 · 자동화 알림 · 운영 알림) · 「예약 · 가격」(Beds24 · PriceLabs 준비 중).
  * 줄마다 상태 점 + 낱말(문서 56 「상태 낱말」). PriceLabs 는 눌리지 않는 회색 줄.
  * 로고(문서 56 §14 1안): 줄 앞 28px 흰 로고 칸, 「알림 보내기」 제목 옆에 Slack 로고 · 이름 한 번 — 세 줄 설명엔 「Slack · 」 를 붙이지 않는다.
+ * 「알림 채널」 묶음은 Slack 채널과 웹훅이 같이 있어 제목 옆 Slack 표시를 두지 않는다(0-I D) — 줄마다 자기 로고가 있다.
  * 한쪽 상태만 못 읽었으면(slackFailed · beds24Failed) 그쪽 줄만 「불러오지 못함」 — 「연결 안 됨」으로 잘못 보이지 않게.
  */
 
@@ -40,6 +43,13 @@ export type ChannelListProps = {
   /** 「채널 추가」 — PC 는 링크, 모바일은 시트를 여는 단추. 바꿀 권한이 없으면 null. */
   addSlot: ReactNode;
   failed: boolean;
+  /** 웹훅 줄(0-I D) — Slack 채널 줄 아래에 같은 꼴로 그린다. 주소는 채널과 같은 `hrefBase` + id. 초안은 서버 쪽에서 이미 빠져 있다. */
+  webhooks?: {
+    /** 웹훅을 못 읽었다 — 줄 대신 「불러오지 못함」 한 줄을 그리고, 빈 상태는 그리지 않는다. */
+    failed: boolean;
+    rows: Array<{ id: string; name: string; logo: WebhookLogoKind; count: number; lastSent: string | null; stopped: boolean }>;
+    copy: { name: string; loadFailed: string; connected: string; stopped: string; rowCount: string; rowCountNone: string; lastSent: string; neverSent: string };
+  };
 };
 
 type Row = { key: string; item: IntegrationItem; kind: "slack" | "beds24"; title: string; hint: string; tone: IntegrationRowTone };
@@ -85,14 +95,12 @@ export function IntegrationsList({
         <section className="itg-group" aria-labelledby="itg-group-notify">
           <h2 id="itg-group-notify">
             {copy.channels.group}
-            {" "}
-            <ServiceVia kind="slack" name={copy.slackName} />
           </h2>
           {channels.failed ? (
             <p className="itg-alert" role="status">
               {copy.channels.loadFailed}
             </p>
-          ) : channels.rows.length === 0 ? (
+          ) : channelListEmpty({ channelRows: channels.rows.length, webhookRows: channels.webhooks?.rows.length ?? 0, webhooksFailed: channels.webhooks?.failed ?? false }) ? (
             <div className="itg-empty">
               <b>{copy.channels.empty}</b>
               <span>{copy.channels.emptyHint}</span>
@@ -116,6 +124,34 @@ export function IntegrationsList({
                 </Link>
               );
             })}
+            {channels.webhooks?.rows.map((row) => {
+              const on = channels.selectedId === row.id;
+              const wh = channels.webhooks!.copy;
+              return (
+                <Link className={`itg-row${on ? " on" : ""}`} href={`${channels.hrefBase}${row.id}`} aria-current={on ? "true" : undefined} key={row.id}>
+                  <WebhookLogo kind={row.logo} />
+                  <span className="itg-row__t">
+                    <WebhookName kind={row.logo} name={row.name} />
+                    <span>
+                      {row.count > 0 ? wh.rowCount.replace("{n}", String(row.count)) : wh.rowCountNone}
+                      {" · "}
+                      {row.lastSent ? wh.lastSent.replace("{when}", row.lastSent) : wh.neverSent}
+                    </span>
+                  </span>
+                  <span className={`itg-tone is-${row.stopped ? "failing" : "connected"}`}>{row.stopped ? wh.stopped : wh.connected}</span>
+                </Link>
+              );
+            })}
+            {channels.webhooks?.failed ? (
+              <div className="itg-row is-off" role="status">
+                <WebhookLogo kind="generic" />
+                <span className="itg-row__t">
+                  <b>{channels.webhooks.copy.name}</b>
+                  <span>{channels.webhooks.copy.loadFailed}</span>
+                </span>
+                <ToneLabel tone="load_failed" copy={copy} />
+              </div>
+            ) : null}
             <ListRow
               row={{ key: "manage", item: "slack", kind: "slack", title: copy.channels.manageSlack, hint: copy.channels.manageSlackHint, tone: rowTone(slackFailed, () => slackWorkspaceTone(slackView)) }}
               copy={copy}

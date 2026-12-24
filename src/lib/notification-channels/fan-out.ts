@@ -7,6 +7,9 @@ import "server-only";
  *   껐어도, 저장할 종류가 없어도 채널은 받는다.
  * - 회사가 그 사건의 기능을 꺼 두었으면 넣지 않는다(설정 화면에서 안 보이는 구독이 계속 보내지 않게).
  * - 여기서는 대기열에 넣기만 한다(보내기는 dispatch 크론 `runSlackQueue`). (회사, 채널, 사건, 키) 고유라 여러 번 불러도 채널마다 한 줄.
+ * - 제공자가 `webhook` 인 채널은 Slack 대기열이 아니라 웹훅 대기열(`notification_webhook_enqueue`)로 간다(0-I D · 56b §4).
+ *   구독 · 건물 · 조건 · 기능 꺼짐 판정은 같은 한 벌. 다른 점: 하루에 접지 않고 사건마다 한 줄 · 본문은 허용 칸으로만(`webhook-payload.ts`).
+ *   켜진(active) 웹훅은 보낼 줄, 멈춘 웹훅은 DB 가 「보내지 않음」 기록만, 아직 켠 적 없는 초안은 넣지 않는다.
  * - 던지지 않는다 — 채널 쪽 문제로 직원 알림이 막히면 안 된다.
  * - 회사 id 는 부르는 쪽이 정한 값만 쓰고, 모든 읽기 · 쓰기에 회사 조건을 직접 건다(서비스 롤).
  */
@@ -24,7 +27,23 @@ import {
   parseChannelConditions,
   type ChannelEventFacts,
 } from "@/lib/notification-channels/model";
+import {
+  WEBHOOK_PROVIDER,
+  buildWebhookBody,
+  webhookDedupeKey,
+  webhookEventCarriesBooking,
+  type WebhookBooking,
+} from "@/lib/notification-channels/webhook-payload";
+import {
+  AUTOMATION_RESERVATION_SELECT,
+  channelNameOf,
+  guestCountsOf,
+  originalAmountOf,
+  reservationNumberOf,
+  toAutomationReservation,
+} from "@/lib/automation/reservation-fields";
 import { tryReadOrganizationFeatures } from "@/lib/features";
+import { readOrgLocale } from "@/lib/org-locale";
 import { eventSource, reservationChannelOf, reservationNights } from "@/lib/notifications/settings-model";
 import { legacyReservationAmount } from "@/lib/ops-sales-summary";
 
@@ -74,28 +93,148 @@ function reservationIdOf(input: ChannelFanOutInput): string | null {
   return isUuid(fromPayload) ? fromPayload : null;
 }
 
+type ChannelRoute =
+  | { kind: "slack" }
+  /** 켜짐 · 멈춤 둘 다 — 보낼지 「보내지 않음」 기록만 남길지는 DB 함수가 가른다. */
+  | { kind: "webhook"; includeBookingDetails: boolean };
+
 /**
- * 연결이 아예 없는 채널 거르기(싼 읽기 두 개) — 회사가 받는 곳을 끊었는데 대기열만 쌓이지 않게.
- * Slack: 봇 토큰 비밀이나 그 자리의 회사 웹훅 비밀이 하나도 없으면 보낼 길이 없다. 정확한 판정(자리 상태 · 채널)은 보낼 때 다시 한다.
- * 읽기 오류는 「연결됨」으로 본다(일시 오류로 알림을 잃지 않는다).
+ * 채널마다 갈 길 — Slack 대기열 / 웹훅 대기열 / 없음(지도에 없음).
+ *
+ * - Slack: 연결이 아예 없는 채널은 뺀다(회사가 받는 곳을 끊었는데 대기열만 쌓이지 않게). 봇 토큰 비밀이나 그 자리의 회사 웹훅 비밀이
+ *   하나도 없으면 보낼 길이 없다. 정확한 판정(자리 상태 · 채널)은 보낼 때 다시 한다. 비밀 읽기 오류는 「연결됨」으로 본다.
+ * - 웹훅: 상태로 판단한다 — 초안(draft)과 상태 줄이 없는 채널은 뺀다. 켜짐 · 멈춤은 DB 함수가 가른다.
+ * - 읽기 오류(`degraded`) — 일시 오류로 Slack 알림을 잃지 않는다(웹훅이 없는 회사도 이 길을 탄다):
+ *   · 채널 표를 못 읽으면 웹훅 표만 따로 읽어 웹훅 채널을 가려내고, 나머지는 예전처럼 Slack 대기열로 보낸다. 웹훅은 그 사건에서 건너뛴다.
+ *   · 웹훅 표까지 못 읽으면 가려낼 수 없어 모두 Slack 대기열로 보낸다 — Slack 발송기가 보낼 때 채널의 제공자를 다시 읽어
+ *     Slack 이 아닌 줄은 보내지 않고 닫는다(`channel_provider_unknown`). 웹훅 주소로도, Slack 으로도 나가지 않는다.
+ *   · 채널은 읽었는데 웹훅 상태만 못 읽으면 Slack 채널은 그대로, 웹훅 채널만 건너뛴다.
  */
-async function connectedChannelIds(service: Service, organizationId: string, channelIds: readonly string[]): Promise<Set<string>> {
-  const all = new Set(channelIds);
-  try {
-    const [channels, secrets] = await Promise.all([
-      service.from("notification_channels").select("id, provider, provider_ref").eq("organization_id", organizationId).in("id", [...all]),
-      service.from("organization_secret_refs").select("purpose").eq("organization_id", organizationId).like("purpose", "slack.%"),
-    ]);
-    if (channels.error || secrets.error) return all;
-    const purposes = new Set((secrets.data ?? []).map((row) => row.purpose));
-    return new Set(
-      (channels.data ?? [])
-        .filter((c) => c.provider !== "slack" || purposes.has("slack.bot_token") || purposes.has(`slack.webhook.${c.provider_ref}`))
-        .map((c) => c.id),
-    );
-  } catch {
-    return all;
+async function loadChannelRoutes(
+  service: Service,
+  organizationId: string,
+  channelIds: readonly string[],
+): Promise<{ routes: Map<string, ChannelRoute>; degraded: boolean }> {
+  const ids = [...new Set(channelIds)];
+  const readChannels = () =>
+    service.from("notification_channels").select("id, provider, provider_ref, include_booking_details").eq("organization_id", organizationId).in("id", ids);
+  let channels = await readChannels();
+  if (channels.error) channels = await readChannels();
+  const routes = new Map<string, ChannelRoute>();
+  if (channels.error) {
+    const webhooks = await service.from("notification_webhooks").select("channel_id").eq("organization_id", organizationId).in("channel_id", ids);
+    const webhookIds = new Set(webhooks.error ? [] : (webhooks.data ?? []).map((row) => row.channel_id));
+    for (const id of ids) if (!webhookIds.has(id)) routes.set(id, { kind: "slack" });
+    return { routes, degraded: true };
   }
+
+  // 웹훅이 하나도 없는 회사(Slack 만 쓰는 회사)는 웹훅 표를 읽지 않는다.
+  const webhookIds = (channels.data ?? []).filter((c) => c.provider === WEBHOOK_PROVIDER).map((c) => c.id);
+  const webhookStatus = new Map<string, string>();
+  let degraded = false;
+  if (webhookIds.length > 0) {
+    const readWebhooks = () =>
+      service.from("notification_webhooks").select("channel_id, status").eq("organization_id", organizationId).in("channel_id", webhookIds);
+    let webhooks = await readWebhooks();
+    if (webhooks.error) webhooks = await readWebhooks();
+    if (webhooks.error) degraded = true;
+    else for (const row of webhooks.data ?? []) webhookStatus.set(row.channel_id, row.status);
+  }
+  const slack = (channels.data ?? []).filter((c) => c.provider === "slack");
+  let purposes: Set<string> | null = null;
+  if (slack.length > 0) {
+    try {
+      const secrets = await service.from("organization_secret_refs").select("purpose").eq("organization_id", organizationId).like("purpose", "slack.%");
+      if (!secrets.error) purposes = new Set((secrets.data ?? []).map((row) => row.purpose));
+    } catch {
+      purposes = null;
+    }
+  }
+  for (const c of channels.data ?? []) {
+    if (c.provider === WEBHOOK_PROVIDER) {
+      const status = webhookStatus.get(c.id);
+      if (status && status !== "draft") routes.set(c.id, { kind: "webhook", includeBookingDetails: c.include_booking_details === true });
+    } else if (c.provider === "slack") {
+      if (!purposes || purposes.has("slack.bot_token") || purposes.has(`slack.webhook.${c.provider_ref}`)) routes.set(c.id, { kind: "slack" });
+    }
+  }
+  return { routes, degraded };
+}
+
+/** 웹훅 본문의 예약 칸 — 그 회사의 예약만 읽는다. 못 읽거나 없으면 null(예약 칸 없이 간다). */
+async function loadWebhookBooking(service: Service, organizationId: string, reservationId: string): Promise<WebhookBooking | null> {
+  const res = await service
+    .from("reservations")
+    .select(AUTOMATION_RESERVATION_SELECT)
+    .eq("organization_id", organizationId)
+    .eq("id", reservationId)
+    .maybeSingle();
+  if (res.error || !res.data) return null;
+  const reservation = toAutomationReservation(res.data as unknown as Record<string, unknown>);
+  const guests = guestCountsOf(reservation.raw);
+  const reservationNumber = reservationNumberOf(reservation.raw, reservation.channelReservationId);
+  const channel = channelNameOf(reservation.raw, reservationNumber);
+  const current = legacyReservationAmount(reservation.raw as Parameters<typeof legacyReservationAmount>[0]);
+  return {
+    reservationNumber,
+    guestName: reservation.guestName || null,
+    amount: originalAmountOf(reservation.raw, current, reservation.lastKnownAmount),
+    adults: guests.adults,
+    children: guests.children,
+    checkInDate: reservation.checkIn || null,
+    checkOutDate: reservation.checkOut || null,
+    channel: channel === "-" ? null : channel,
+  };
+}
+
+/**
+ * 웹훅 채널들에 넣기 — 채널마다 `notification_webhook_enqueue` 한 번(한도 · 중복 · 멈춤 판정은 DB 한 곳).
+ * 본문은 넣는 순간의 「예약 정보 포함」으로 만들고, 보낼 때 그때 설정으로 한 번 더 거른다(`webhook-delivery.ts`).
+ */
+async function enqueueWebhooks(
+  service: Service,
+  input: ChannelFanOutInput,
+  targets: readonly { channelId: string; includeBookingDetails: boolean }[],
+): Promise<{ queued: number; failed: boolean }> {
+  const org = await readOrgLocale(service, input.organizationId);
+  const reservationId = webhookEventCarriesBooking(input.eventKey) && targets.some((t) => t.includeBookingDetails) ? reservationIdOf(input) : null;
+  const booking = reservationId ? await loadWebhookBooking(service, input.organizationId, reservationId) : null;
+  const occurredAt = new Date();
+  const dedupeKey = webhookDedupeKey(input);
+  let queued = 0;
+  let failed = false;
+  for (const target of targets) {
+    const body = buildWebhookBody({
+      eventKey: input.eventKey,
+      payload: input.payload,
+      occurredAt,
+      org,
+      includeBookingDetails: target.includeBookingDetails,
+      booking,
+    });
+    if (!body) {
+      console.error("[notification-channels] webhook body too large", { key: input.eventKey, channelId: target.channelId });
+      failed = true;
+      continue;
+    }
+    const call = () =>
+      service.rpc("notification_webhook_enqueue", {
+        p_organization_id: input.organizationId,
+        p_channel_id: target.channelId,
+        p_event_key: input.eventKey,
+        p_dedupe_key: dedupeKey,
+        p_payload: body as unknown as Json,
+      });
+    let res = await call();
+    if (res.error) res = await call();
+    if (res.error) {
+      console.error("[notification-channels] webhook enqueue failed", { key: input.eventKey, channelId: target.channelId, code: res.error.code ?? "unknown" });
+      failed = true;
+      continue;
+    }
+    if (res.data?.[0]?.result === "queued") queued += 1;
+  }
+  return { queued, failed };
 }
 
 /**
@@ -149,16 +288,22 @@ export async function fanOutToChannels(service: Service, input: ChannelFanOutInp
     if (scoped.length === 0) return NONE;
     if (!(await eventFeatureOn(service, input.organizationId, input.eventKey))) return NONE;
 
-    const connected = await connectedChannelIds(service, input.organizationId, scoped.map((sub) => sub.channelId));
-    const inScope = scoped.filter((sub) => connected.has(sub.channelId));
-    if (inScope.length < scoped.length) {
+    const { routes, degraded } = await loadChannelRoutes(service, input.organizationId, scoped.map((sub) => sub.channelId));
+    if (degraded) {
+      console.error("[notification-channels] channels read failed — webhooks skipped for this event", {
+        key: input.eventKey,
+        organizationId: input.organizationId,
+      });
+    }
+    const inScope = scoped.filter((sub) => routes.has(sub.channelId));
+    if (inScope.length < scoped.length && !degraded) {
       console.warn("[notification-channels] skipped_not_connected", {
         key: input.eventKey,
         organizationId: input.organizationId,
         channels: scoped.length - inScope.length,
       });
     }
-    if (inScope.length === 0) return NONE;
+    if (inScope.length === 0) return degraded ? { ...NONE, failed: true } : NONE;
 
     const conditioned = inScope.filter((sub) => sub.conditions === null || hasChannelConditions(sub.conditions)).length;
     const reservationId = conditioned > 0 ? reservationIdOf(input) : null;
@@ -172,8 +317,31 @@ export async function fanOutToChannels(service: Service, input: ChannelFanOutInp
         reason: reservationId ? "reservation_read_failed" : "no_reservation",
       });
     }
-    const matched = inScope.filter((sub) => sub.conditions !== null && matchesChannelConditions(sub.conditions, facts));
-    if (matched.length === 0) return NONE;
+    const allMatched = inScope.filter((sub) => sub.conditions !== null && matchesChannelConditions(sub.conditions, facts));
+    if (allMatched.length === 0) return degraded ? { ...NONE, failed: true } : NONE;
+
+    const webhookTargets: { channelId: string; includeBookingDetails: boolean }[] = [];
+    const matched: typeof allMatched = [];
+    for (const sub of allMatched) {
+      const route = routes.get(sub.channelId)!;
+      if (route.kind === "webhook") webhookTargets.push({ channelId: sub.channelId, includeBookingDetails: route.includeBookingDetails });
+      else matched.push(sub);
+    }
+    // 웹훅 쪽이 던져도 Slack 줄은 그대로 넣는다(반대도 같다 — 아래 Slack 쓰기 실패가 웹훅 결과를 지우지 않는다).
+    let webhook = { queued: 0, failed: degraded };
+    if (webhookTargets.length > 0) {
+      try {
+        const enqueued = await enqueueWebhooks(service, input, webhookTargets);
+        webhook = { queued: enqueued.queued, failed: enqueued.failed || degraded };
+      } catch (error) {
+        console.error("[notification-channels] webhook fan-out threw", {
+          key: input.eventKey,
+          error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        });
+        webhook = { queued: 0, failed: true };
+      }
+    }
+    if (matched.length === 0) return { queued: webhook.queued, matched: allMatched.length, failed: webhook.failed };
 
     const dedupeKey = channelDedupeKey({ ...input, dayKey: input.payload.dayKey });
     const payload = { ...input.payload, eventKey: input.eventKey } as Json;
@@ -204,7 +372,7 @@ export async function fanOutToChannels(service: Service, input: ChannelFanOutInp
         channels: matched.length,
         code: written.error.code ?? "unknown",
       });
-      return { queued: 0, matched: matched.length, failed: true };
+      return { queued: webhook.queued, matched: allMatched.length, failed: true };
     }
     // 같은 키의 줄이 「출처가 닫혀서」 건너뛴 채 남아 있으면 다시 살린다 — 닫혔다 다시 열린 사건이 채널에 다시 가게.
     // 실패한 줄 · 받는 곳이 없어 건너뛴 줄 · 보낸 줄은 건드리지 않는다 — 같은 키가 10분마다 다시 오는 경보가
@@ -232,7 +400,7 @@ export async function fanOutToChannels(service: Service, input: ChannelFanOutInp
       if (again.error) console.error("[notification-channels] queue revive failed", { key: input.eventKey, code: again.error.code ?? "unknown" });
       else revived = again.data?.length ?? 0;
     }
-    return { queued: (written.data?.length ?? 0) + revived, matched: matched.length, failed: false };
+    return { queued: (written.data?.length ?? 0) + revived + webhook.queued, matched: allMatched.length, failed: webhook.failed };
   } catch (error) {
     console.error("[notification-channels] fan-out threw", {
       key: input.eventKey,

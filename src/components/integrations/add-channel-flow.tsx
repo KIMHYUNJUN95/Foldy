@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, ChevronRight, Plus } from "lucide-react";
 
 import { applyChannelBundle, discardChannelSlot, registerNotificationChannel } from "@/actions/notification-channels";
 import { recheckSlackTarget, setSlackTargetChannel } from "@/actions/slack-integration";
@@ -15,12 +15,15 @@ import type { ChannelTargetRow } from "@/lib/integrations/channel-screen";
 import type { ChannelBundle } from "@/lib/notification-channels/model";
 import { notifyPaneMutated } from "@/lib/split-pane";
 
+import { AddWebhookFlow, type AddWebhookConfig } from "./add-webhook-flow";
 import { ServiceLogo, useResultToast, type IntegrationsCopy } from "./shared";
 import { ChannelPicker, InviteLine, errorText as slackErrorText } from "./slack-panel";
+import { listedWebhooks, webhookAddState } from "./webhook-display";
+import { WebhookLogo } from "./webhook-logo";
 
 /**
  * 설정 › 연결 › 「채널 추가」(0-I ①) — PC 오른쪽 패널 · 모바일 시트 공용.
- * 서비스(지금은 Slack 하나) → 채널 → 추천 묶음. 묶음은 추가할 때 한 번만 적용하고, 그 뒤로는 받을 알림을 자유롭게 바꾼다.
+ * 서비스(Slack · 웹훅) → Slack 이면 채널 → 추천 묶음, 웹훅이면 URL → 받을 알림(`AddWebhookFlow`). 묶음은 추가할 때 한 번만 적용하고, 그 뒤로는 받을 알림을 자유롭게 바꾼다.
  * Slack 채널을 새로 고르면 그 채널 전용 자리(`automation.ch_<id>`)에 먼저 연결한 뒤 알림 채널로 올린다.
  * 올리지 않고 그만두면(닫기 · 다른 채널 고르기 · 화면 떠나기) 그 자리를 다시 지운다 — 남겨 두면 주인 없는 연결이 쌓인다.
  */
@@ -38,9 +41,89 @@ export type AddChannelFlowProps = {
   slackHref: string;
   /** 추가 뒤 열 채널 상세 주소의 앞부분 — 뒤에 채널 id 를 붙인다. */
   detailBase: string;
+  /** 웹훅 길에 필요한 것 — 없으면(채널 설정을 못 읽음) 서비스 선택 없이 Slack 길만 연다. 웹훅만 못 읽었으면 `failed` 로 온다(줄은 보이고 막힌다). */
+  webhook?: AddWebhookConfig;
 };
 
-export function AddChannelFlow({ copy, slackLive, targets, takenSlackIds, bundles, eventTitles, slackHref, detailBase }: AddChannelFlowProps) {
+/** 첫 단계 — 서비스 선택. 웹훅이 회사 한도에 닿으면 웹훅 줄을 막고 까닭을 적는다. */
+export function AddChannelFlow(props: AddChannelFlowProps) {
+  const { copy, webhook, detailBase } = props;
+  const router = useRouter();
+  const open = useSplitPush();
+  const closeSheet = useBottomSheetClose();
+  const [service, setService] = useState<"slack" | "webhook" | null>(webhook ? null : "slack");
+
+  if (!webhook) return <SlackAddFlow {...props} />;
+  if (service === "slack") return <SlackAddFlow {...props} onBack={() => setService(null)} />;
+  if (service === "webhook") {
+    return (
+      <AddWebhookFlow
+        config={webhook}
+        copy={copy}
+        eventTitles={props.eventTitles}
+        onBack={() => setService(null)}
+        onDone={(id) => {
+          haptic("success");
+          notifyPaneMutated();
+          closeSheet();
+          router.refresh();
+          open(`${detailBase}${id}`);
+        }}
+      />
+    );
+  }
+
+  const wh = webhook.wh;
+  const blocked = webhookAddState(listedWebhooks(webhook.hooks).length, webhook.limit, webhook.failed);
+  const full = blocked.disabled;
+  return (
+    <div className="itg-detail itg-add">
+      <div>
+        <h2 className="itg-cond__h" style={{ fontSize: 20 }}>
+          {copy.channels.add}
+        </h2>
+        <p className="itg-note" style={{ marginTop: 4 }}>
+          {wh.serviceHint}
+        </p>
+      </div>
+      <div className="whk-svc">
+        <button className="itg-row" onClick={() => setService("slack")} type="button">
+          <ServiceLogo kind="slack" />
+          <span className="itg-row__t">
+            <b>{copy.slackName}</b>
+            <span>{wh.slackDesc}</span>
+          </span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+        <button aria-describedby={full ? "whk-limit" : undefined} className="itg-row" disabled={full} onClick={() => setService("webhook")} type="button">
+          <WebhookLogo kind="generic" />
+          <span className="itg-row__t">
+            <b>{wh.name}</b>
+            <span>{wh.webhookDesc}</span>
+          </span>
+          <ChevronRight aria-hidden="true" />
+        </button>
+      </div>
+      {full ? (
+        <p className="itg-note" id="whk-limit">
+          {blocked.reason === "load_failed" ? wh.errors.load_failed : wh.limitReason.replace("{n}", String(webhook.limit))}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function SlackAddFlow({
+  copy,
+  slackLive,
+  targets,
+  takenSlackIds,
+  bundles,
+  eventTitles,
+  slackHref,
+  detailBase,
+  onBack,
+}: AddChannelFlowProps & { onBack?: () => void }) {
   const ch = copy.channels;
   const router = useRouter();
   const open = useSplitPush();
@@ -221,6 +304,11 @@ export function AddChannelFlow({ copy, slackLive, targets, takenSlackIds, bundle
             <Link className="itg-btn is-sm is-pri" href={slackHref}>
               {ch.addOpenSlack}
             </Link>
+            {onBack ? (
+              <button className="itg-btn is-sm" onClick={onBack} type="button">
+                {ch.back}
+              </button>
+            ) : null}
           </div>
         </div>
       ) : step === "channel" ? (
@@ -267,6 +355,11 @@ export function AddChannelFlow({ copy, slackLive, targets, takenSlackIds, bundle
             <button className="itg-btn is-pri" disabled={!ref || pending} onClick={() => setStep("bundle")} type="button">
               {ch.next}
             </button>
+            {onBack ? (
+              <button className="itg-btn" disabled={pending} onClick={onBack} type="button">
+                {ch.back}
+              </button>
+            ) : null}
           </div>
         </>
       ) : (

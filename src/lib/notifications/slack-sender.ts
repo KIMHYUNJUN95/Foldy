@@ -223,8 +223,25 @@ export async function refillHandoffSlackQueue(service: Service): Promise<number>
     console.error("[notifications] slack refill read failed", { code: candidates.error.code ?? "unknown" });
     return 0;
   }
+  // Slack 대기열에는 Slack 채널만 — 웹훅 채널(제공자 `webhook`)의 넘김은 웹훅 대기열이 따로 맡는다.
+  const channelsByOrg = new Map<string, Set<string>>();
+  for (const row of candidates.data ?? []) {
+    const ids = channelsByOrg.get(row.organization_id) ?? new Set<string>();
+    ids.add(row.channel_id);
+    channelsByOrg.set(row.organization_id, ids);
+  }
+  const slackChannels = new Set<string>();
+  for (const [organizationId, ids] of channelsByOrg) {
+    const channels = await service.from("notification_channels").select("id").eq("organization_id", organizationId).eq("provider", "slack").in("id", [...ids]);
+    if (channels.error) {
+      console.error("[notifications] slack refill channels read failed", { organizationId, code: channels.error.code ?? "unknown" });
+      continue;
+    }
+    for (const row of channels.data ?? []) slackChannels.add(`${organizationId}:${row.id}`);
+  }
   let refilled = 0;
   for (const handoff of candidates.data ?? []) {
+    if (!slackChannels.has(`${handoff.organization_id}:${handoff.channel_id}`)) continue;
     // 내용 · 주소는 처음 넣을 때(`createHandoff` → `enqueueNotification`)와 같다 — 주소는 보낼 때 대시보드 주소로 바뀐다.
     const row = {
       payload: {

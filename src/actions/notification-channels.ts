@@ -69,12 +69,11 @@ import {
   isChannelLocale,
   isChannelProvider,
   isUuid,
-  parseChannelConditions,
   validateChannelConditions,
   type ChannelBundle,
-  type ChannelConditions,
   type ChannelProvider,
 } from "@/lib/notification-channels/model";
+import { CHANNEL_SUBSCRIPTION_COLUMNS, channelSubscriptionViews, type ChannelSubscriptionView as SharedSubscriptionView } from "@/lib/notification-channels/subscription-view";
 import { catalogEntry } from "@/lib/notifications/catalog";
 import { selfCheckinEnabled } from "@/lib/notifications/settings-core";
 import { RESERVATION_CHANNELS, eventAvailable, type ReservationChannel, type SettingGroup, type SourceFlags } from "@/lib/notifications/settings-model";
@@ -103,14 +102,7 @@ function logFailure(scope: string, error: unknown) {
   console.error(`[notification-channels] ${scope} failed`, detail);
 }
 
-export type ChannelSubscriptionView = {
-  eventKey: string;
-  buildingIds: string[];
-  /** 고른 건물이 모두 지워졌다 — 이 구독은 아무것도 보내지 않는다(「전체 건물」로 넓히지 않는다). 화면이 다시 고르게 한다. */
-  scopeLost: boolean;
-  locale: Locale | null;
-  conditions: ChannelConditions;
-};
+export type ChannelSubscriptionView = SharedSubscriptionView;
 export type NotificationChannelView = {
   id: string;
   provider: ChannelProvider;
@@ -205,7 +197,7 @@ export async function loadNotificationChannelSettings(): Promise<
         .order("created_at", { ascending: true }),
       service
         .from("notification_channel_subscriptions")
-        .select("channel_id, event_key, building_ids, locale, conditions")
+        .select(CHANNEL_SUBSCRIPTION_COLUMNS)
         .eq("organization_id", organizationId),
       readSlackIntegrationStatus(organizationId, false),
       readOrgLocale(service, organizationId),
@@ -224,20 +216,7 @@ export async function loadNotificationChannelSettings(): Promise<
       await Promise.all([...slackRefs].map(async (ref) => [ref, await hasSlackDestination(organizationId, ref, { allowEnv: false })] as const)),
     );
 
-    const subsByChannel = new Map<string, ChannelSubscriptionView[]>();
-    for (const s of subsRes.data ?? []) {
-      if (!isChannelEligibleEvent(s.event_key)) continue;
-      const list = subsByChannel.get(s.channel_id) ?? [];
-      list.push({
-        eventKey: s.event_key,
-        // 지워진 건물 id 는 빼고 보여 준다(보낼 때도 그 id 는 아무 사건과도 맞지 않는다).
-        buildingIds: (s.building_ids ?? []).filter((id) => catalog.byId.has(id)),
-        scopeLost: (s.building_ids ?? []).length > 0 && !(s.building_ids ?? []).some((id) => catalog.byId.has(id)),
-        locale: isChannelLocale(s.locale) ? s.locale : null,
-        conditions: parseChannelConditions(s.conditions) ?? {},
-      });
-      subsByChannel.set(s.channel_id, list);
-    }
+    const subsByChannel = channelSubscriptionViews(subsRes.data ?? [], (id) => catalog.byId.has(id));
 
     const channels: NotificationChannelView[] = rows.map((c) => ({
       id: c.id,
@@ -364,7 +343,7 @@ export async function removeNotificationChannel(channelId: string): Promise<{ ok
     await logChannel(session, "integration.channel_remove", channel.label, { provider: channel.provider, target: channel.provider_ref });
     // 채널은 지워졌다 — 그 채널만 쓰던 자리가 남지 않게 치운다. 여기서 실패해도 지우기는 끝난 것이다(자리는 다음 「채널 추가」가 다시 쓴다).
     try {
-      if (await slotFree(organizationId, channel.provider_ref)) await deleteSlot(organizationId, channel.provider_ref);
+      if (channel.provider === "slack" && (await slotFree(organizationId, channel.provider_ref))) await deleteSlot(organizationId, channel.provider_ref);
     } catch (error) {
       logFailure("remove slot cleanup", error);
     }

@@ -161,6 +161,19 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/notification-channels.ts#setChannelEvent": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-channels.ts#setNotificationChannelIncludeBooking": { bundle: "integrations", risk: "medium", stage: "Y6" },
 
+  // src/actions/notification-webhooks.ts
+  "src/actions/notification-webhooks.ts#activateNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#changeNotificationWebhookUrl": { bundle: "integrations", risk: "high", stage: "Y7" },
+  "src/actions/notification-webhooks.ts#createNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#listNotificationWebhookDeliveries": { bundle: "integrations", risk: "read", stage: "Y5-9" },
+  "src/actions/notification-webhooks.ts#loadNotificationWebhooks": { bundle: "integrations", risk: "read", stage: "Y5-9" },
+  "src/actions/notification-webhooks.ts#pauseNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#removeNotificationWebhook": { bundle: "integrations", risk: "high", stage: "Y7" },
+  "src/actions/notification-webhooks.ts#resendNotificationWebhookDelivery": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#resumeNotificationWebhookAfterTest": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#rotateNotificationWebhookSecret": { bundle: "integrations", risk: "medium", stage: "Y6" },
+  "src/actions/notification-webhooks.ts#sendNotificationWebhookTest": { bundle: "integrations", risk: "medium", stage: "Y6" },
+
   // src/actions/notification-settings.ts
   "src/actions/notification-settings.ts#followNotificationTarget": { bundle: "notifications", risk: "low", stage: "Y6" },
   "src/actions/notification-settings.ts#getNativeNotificationSettings": { bundle: "notifications", risk: "read", stage: "Y5-6" },

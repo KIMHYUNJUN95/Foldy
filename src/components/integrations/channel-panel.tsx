@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useCallback, useMemo, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 
 import {
@@ -61,6 +61,24 @@ import { ChannelPicker, InviteLine, errorText as slackErrorText } from "./slack-
 const RESERVATION_EVENT_KEYS = new Set<string>(RESERVATION_ALERT_EVENTS);
 const LOCALES: readonly Locale[] = ["ko", "ja", "en"];
 
+/**
+ * 웹훅(0-I D · 56b)이 같은 화면을 쓸 때 바꿔 끼우는 자리 — 받을 알림 · 건물 범위 · 조건은 Slack 채널과 **같은 코드**다.
+ * 바뀌는 것은 머리(로고 · 상태), Slack 전용 조작(채널 고르기 · 초대), 미리보기(메시지 대신 발송 데이터), 발송 언어(웹훅에는 없다)뿐.
+ */
+export type ChannelPanelWebhook = {
+  head: ReactNode;
+  /** 머리 바로 아래 — 중지 안내 · 테스트 발송 · 변경. */
+  top?: ReactNode;
+  /** 모바일 상세의 「받을 알림 N개 ›」 바로 아래 — 같은 카드 모양의 「발송 기록 ›」. */
+  afterEvents?: ReactNode;
+  /** 건물 범위 아래 — 서명 키 · 삭제. */
+  bottom?: ReactNode;
+  eventsHint: string;
+  includeHint: string;
+  includeConfirmBody: string;
+  preview: (input: { eventKey: string; id: string; includeBooking: boolean; checked: boolean }) => ReactNode;
+};
+
 export type ChannelPanelProps = {
   copy: IntegrationsCopy;
   channel: NotificationChannelView;
@@ -81,13 +99,20 @@ export type ChannelPanelProps = {
   currencyCode: string;
   localeTag: string;
   /** pc = 한 패널에 전부 · mobile = 줄인 상세(받을 알림은 다음 화면) · mobile-events = 「받을 알림」 화면. */
-  variant: "pc" | "mobile" | "mobile-events";
+  /** embed-events = 다른 화면(채널 추가의 마지막 단계) 안에 「받을 알림」 영역만. */
+  variant: "pc" | "mobile" | "mobile-events" | "embed-events";
   /** 연결 해제 뒤 돌아갈 목록 주소. */
   listHref: string;
   /** 모바일 상세의 「받을 알림 N개 ›」 가 여는 주소. */
   eventsHref?: string;
   /** 목록의 「채널 선택 필요」 줄에서 왔을 때 — 채널 고르기를 편 채로 연다. */
   openPicker?: boolean;
+  webhook?: ChannelPanelWebhook;
+  /**
+   * 결과 한 줄을 바깥(웹훅 상세 · 채널 추가)이 대신 띄울 때 — 넘기면 이 화면은 자기 것을 그리지 않는다.
+   * 한 화면에 결과 줄이 둘 겹치지 않게(「복사 실패」 위에 「저장했습니다」).
+   */
+  onToast?: (text: string, bad?: boolean) => void;
 };
 
 type Sub = ChannelSubscriptionView;
@@ -98,10 +123,13 @@ function freshSub(eventKey: string): Sub {
 }
 
 export function ChannelPanel(props: ChannelPanelProps) {
-  const { copy, channel, name, meta, eventGroups, eventTitles, groupTitles, buildings, canManage, variant, listHref, eventsHref } = props;
+  const { copy, channel, name, meta, eventGroups, eventTitles, groupTitles, buildings, canManage, variant, listHref, eventsHref, webhook } = props;
+  const centred = variant === "pc" || variant === "embed-events";
+  const includeConfirmBody = webhook?.includeConfirmBody ?? copy.channels.includeBookingConfirmBody;
   const ch = copy.channels;
   const router = useRouter();
-  const toast = useResultToast();
+  const ownToast = useResultToast();
+  const toast = props.onToast ? { show: props.onToast, node: null } : ownToast;
   const [subs, setSubs] = useState<Sub[]>(channel.subscriptions);
   const [busy, setBusy] = useState(0);
   const [editing, setEditing] = useState<string | null>(null);
@@ -336,11 +364,11 @@ export function ChannelPanel(props: ChannelPanelProps) {
   );
   // PC 는 가운데 확인 창, 모바일은 공용 바텀 시트.
   const includeConfirm =
-    variant === "pc" ? (
+    centred ? (
       <ConfirmModal
         body={
           <>
-            <span className="itg-modal__lead">{ch.includeBookingConfirmBody}</span>
+            <span className="itg-modal__lead">{includeConfirmBody}</span>
             {includeItems}
           </>
         }
@@ -355,7 +383,7 @@ export function ChannelPanel(props: ChannelPanelProps) {
       <BottomSheet ariaLabel={ch.includeBookingConfirmTitle} className="itg" onClose={() => setConfirmInclude(false)}>
         <div className="itg-sheet">
           <h2 className="itg-sheet__h">{ch.includeBookingConfirmTitle}</h2>
-          <p className="itg-sheet__p">{ch.includeBookingConfirmBody}</p>
+          <p className="itg-sheet__p">{includeConfirmBody}</p>
           {includeItems}
           <div className="itg-actions">
             <button className="itg-btn" onClick={() => setConfirmInclude(false)} type="button">
@@ -385,14 +413,14 @@ export function ChannelPanel(props: ChannelPanelProps) {
       onCancel={() => setEditing(null)}
       onSave={(conditions) => saveConditions(editingSub.eventKey, conditions)}
       title={eventTitles[editingSub.eventKey] ?? ch.eventUnnamed}
-      withBack={variant === "pc"}
+      withBack={centred}
     />
   ) : null;
 
   const events = (
     <section className="itg-sec">
       <h3>{ch.eventsTitle.replace("{n}", String(count))}</h3>
-      <p>{ch.eventsHint}</p>
+      <p>{webhook?.eventsHint ?? ch.eventsHint}</p>
       <div className="itg-evg">
         {eventGroups.map((group) => (
           <EventGroup
@@ -403,7 +431,9 @@ export function ChannelPanel(props: ChannelPanelProps) {
             currency={props.currencyCode}
             events={group.events}
             includeBooking={includeBooking}
+            includeHint={webhook?.includeHint ?? ch.includeBookingHint}
             includePending={includePending}
+            renderPreview={webhook?.preview}
             key={group.group}
             onIncludeBooking={onIncludeBooking}
             previewLocale={(sub) => (sub?.locale as Locale | null | undefined) ?? (language.mixed ? null : (language.locale as Locale | null)) ?? props.defaultLocale}
@@ -448,6 +478,17 @@ export function ChannelPanel(props: ChannelPanelProps) {
     );
   }
 
+  if (variant === "embed-events") {
+    return (
+      <>
+        {!canManage ? <p className="itg-note">{ch.readOnly}</p> : null}
+        {editor ?? events}
+        {includeConfirm}
+        {toast.node}
+      </>
+    );
+  }
+
   if (variant === "pc" && editor) {
     return (
       <div className="itg-detail">
@@ -477,6 +518,7 @@ export function ChannelPanel(props: ChannelPanelProps) {
 
   return (
     <div className="itg-detail">
+      {webhook ? webhook.head : (
       <div className="itg-hd">
         <ServiceLogo kind="slack" size="head" />
         <div>
@@ -494,9 +536,12 @@ export function ChannelPanel(props: ChannelPanelProps) {
           {props.workspaceName ? <p className="itg-hd__ws">{ch.workspace.replace("{name}", props.workspaceName)}</p> : null}
         </div>
       </div>
+      )}
 
       {!canManage ? <p className="itg-note">{ch.readOnly}</p> : null}
 
+      {webhook ? (webhook.top ?? null) : (
+      <>
       {meta.problem === "not_in_channel" ? (
         <div className="itg-alert is-info">
           <span>{copy.stateNotInChannel.replace("{channel}", name)}</span>
@@ -555,14 +600,19 @@ export function ChannelPanel(props: ChannelPanelProps) {
           </div>
         </BottomSheet>
       ) : null}
+      </>
+      )}
 
       {variant === "pc" ? (
         events
       ) : (
-        <Link className="itg-nav" href={eventsHref ?? listHref}>
-          <span>{ch.eventsTitle.replace("{n}", String(count))}</span>
-          <ChevronRight aria-hidden="true" size={18} />
-        </Link>
+        <>
+          <Link className="itg-nav" href={eventsHref ?? listHref}>
+            <span>{ch.eventsTitle.replace("{n}", String(count))}</span>
+            <ChevronRight aria-hidden="true" size={18} />
+          </Link>
+          {webhook?.afterEvents ?? null}
+        </>
       )}
 
       <section className="itg-sec">
@@ -600,6 +650,7 @@ export function ChannelPanel(props: ChannelPanelProps) {
             </>
           ) : null}
         </fieldset>
+        {webhook ? null : (
         <fieldset aria-busy={busy > 0 || undefined} className="itg-opt" disabled={!canManage || live.length === 0}>
           <legend>{ch.language}</legend>
           <div className="itg-opt__row">
@@ -618,8 +669,11 @@ export function ChannelPanel(props: ChannelPanelProps) {
           </div>
           {language.mixed ? <p className="itg-note">{ch.languageMixed}</p> : null}
         </fieldset>
+        )}
       </section>
 
+      {webhook ? (webhook.bottom ?? null) : (
+      <>
       {canManage ? (
         <div className="itg-actions">
           <button className="itg-btn is-sm is-danger" disabled={pending} onClick={() => setConfirmRemove(true)} type="button">
@@ -639,6 +693,8 @@ export function ChannelPanel(props: ChannelPanelProps) {
         pending={pending}
         title={ch.removeTitle}
       />
+      </>
+      )}
       {variant === "pc" ? includeConfirm : null}
       {toast.node}
     </div>
@@ -661,9 +717,11 @@ function EventGroup({
   channelName,
   currency,
   includeBooking,
+  includeHint,
   includePending,
   onIncludeBooking,
   previewLocale,
+  renderPreview,
 }: {
   copy: IntegrationsCopy;
   groupKey: string;
@@ -682,6 +740,9 @@ function EventGroup({
   onIncludeBooking: (value: boolean) => void;
   /** 그 알림이 나가는 언어 — 알림마다 다르면 그 값, 아니면 채널 언어, 없으면 회사 기본 언어. */
   previewLocale: (sub: Sub | undefined) => Locale;
+  includeHint: string;
+  /** 웹훅 — 메시지 미리보기 대신 발송 데이터 예시를 그린다. */
+  renderPreview?: ChannelPanelWebhook["preview"];
 }) {
   const ch = copy.channels;
   const [previewing, setPreviewing] = useState<string | null>(null);
@@ -707,7 +768,7 @@ function EventGroup({
             <div className="itg-sw">
               <span className="itg-sw__t" id={`${id}-include`}>
                 <b>{ch.includeBooking}</b>
-                <span>{ch.includeBookingHint}</span>
+                <span>{includeHint}</span>
               </span>
               <button
                 aria-busy={includePending || undefined}
@@ -755,7 +816,9 @@ function EventGroup({
                     </button>
                   </span>
                 </div>
-                {open ? (
+                {open && renderPreview ? (
+                  renderPreview({ eventKey: event.key, id: previewId, includeBooking, checked: Boolean(sub) })
+                ) : open ? (
                   <ChannelMessagePreview
                     channelName={channelName}
                     checked={Boolean(sub)}

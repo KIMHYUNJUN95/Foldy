@@ -5,6 +5,7 @@ import type { BuildingNames } from "@/lib/buildings/catalog-model";
 import { localizeBuildingName, localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
 import type { NotificationCategory, NotificationIconKey } from "@/lib/notifications/grouping";
 import { isN3NotificationPayload, type N3EventKey } from "@/lib/notifications/types";
+import { WEBHOOK_PROVIDER } from "@/lib/notification-channels/webhook-payload";
 
 /**
  * N3 새 사건(2순위 · 아침 요약)의 글 — `payload.eventKey` 로 가른다(저장 종류 enum 과 상관없이). 서버에서만 부른다(사전을 읽는다).
@@ -256,14 +257,17 @@ export function eventNotificationText(
         source: c.sAccess,
         event: payload.eventKey,
       });
-    case "integration.disconnected":
+    case "integration.disconnected": {
+      // 웹훅 자동 중지(56b W4)는 「다시 연결」이 아니라 URL 확인 → 테스트 발송으로 켠다.
+      const webhook = payload.provider === WEBHOOK_PROVIDER;
       return base({
-        title: c.integrationDisconnectedTitle,
-        object: c.integrationDisconnectedBody,
+        title: webhook ? c.webhookPausedTitle : c.integrationDisconnectedTitle,
+        object: webhook ? c.webhookPausedBody : c.integrationDisconnectedBody,
         icon: "flag",
         source: c.sIntegration,
         event: payload.eventKey,
       });
+    }
     case "integration.inventory_webhook_missing":
       return base({
         title: c.inventoryWebhookMissingTitle,

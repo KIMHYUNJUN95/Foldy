@@ -10,6 +10,7 @@ import {
 import { stayNeedsYear } from "@/lib/activity-log-detail-model";
 import type { Dictionary } from "@/lib/i18n";
 import { zonedDateOf } from "@/lib/zoned-date";
+import { WEBHOOK_PROVIDER } from "@/lib/notification-channels/webhook-payload";
 
 /**
  * 로그 화면(PC · 모바일) 공용 그리기 도우미 — 사전 · 건물 이름 · 회사 시간대로 한 줄을 글자로 바꾼다.
@@ -59,7 +60,34 @@ export function actorText(row: ActivityLogRow, d: ActivityDict): string {
   return activityActorText(row, { ...d, sources: d.sources as Record<string, string> });
 }
 
-export function actionText(row: Pick<ActivityLogRow, "action">, d: ActivityDict): string {
+/** 웹훅 줄의 이름 열쇠 — `integration.channel_*` + `metadata.provider = "webhook"` 일 때만(56b · 「무엇을 했는지」 = `metadata.setting`). */
+export function webhookActionKey(
+  row: { action: string; metadata?: Record<string, unknown> | null },
+): keyof ActivityDict["webhookActions"] | null {
+  const m = row.metadata;
+  if (!m || m.provider !== WEBHOOK_PROVIDER) return null;
+  if (row.action === "integration.channel_add") return "add";
+  if (row.action === "integration.channel_remove") return "remove";
+  if (row.action !== "integration.channel_event_update") return null;
+  switch (m.setting) {
+    case "webhook_status":
+      return m.status === "paused" ? "paused" : m.status === "active" ? "active" : null;
+    case "webhook_test":
+      return "test";
+    case "webhook_url":
+      return "url";
+    case "webhook_secret":
+      return "secret";
+    case "webhook_resend":
+      return "resend";
+    default:
+      return null;
+  }
+}
+
+export function actionText(row: Pick<ActivityLogRow, "action"> & { metadata?: Record<string, unknown> | null }, d: ActivityDict): string {
+  const webhook = webhookActionKey(row);
+  if (webhook) return d.webhookActions[webhook];
   return (d.actions as Record<string, string>)[row.action] ?? row.action;
 }
 

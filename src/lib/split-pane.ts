@@ -114,8 +114,8 @@ const FEATURE_DETAIL_PATTERNS = {
   users: /^\/mobile\/users\/(?!(?:invites|documents)(?:\/|$))[^/]+(\/permissions)?$/,
   /** 사용자 관리 › 서류(재류카드 R4, 2026-10-26) — 한 사람 서류 · 대신 올리기. */
   staffDocs: /^\/mobile\/users\/documents\/[^/]+$/,
-  /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 연결 하나 · 알림 채널 하나(0-I ①, 「받을 알림」은 칸 안에서 바뀐다). 문서 56. */
-  integrations: /^\/mobile\/settings\/integrations\/(slack|beds24|support-access|channels\/[^/]+(\/events)?)$/,
+  /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 연결 하나 · 알림 채널 하나(0-I ①, 「받을 알림」 · 웹훅 「발송 기록」(0-I D `/log`)은 칸 안에서 바뀐다). 문서 56 · 56b. */
+  integrations: /^\/mobile\/settings\/integrations\/(slack|beds24|support-access|channels\/[^/]+(\/(events|log))?)$/,
 } as const satisfies Record<string, RegExp>;
 
 export const SPLIT_DETAIL_PATTERNS = {

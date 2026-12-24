@@ -8140,6 +8140,195 @@ export type Database = {
         }
         Relationships: []
       }
+      notification_webhook_daily_counts: {
+        Row: {
+          delivery_count: number
+          local_day: string
+          organization_id: string
+          rejected_count: number
+        }
+        Insert: {
+          delivery_count?: number
+          local_day: string
+          organization_id: string
+          rejected_count?: number
+        }
+        Update: {
+          delivery_count?: number
+          local_day?: string
+          organization_id?: string
+          rejected_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_webhook_daily_counts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_webhook_deliveries: {
+        Row: {
+          attempts: number
+          channel_id: string
+          created_at: string
+          dedupe_key: string
+          event_key: string
+          id: string
+          is_resend: boolean
+          last_attempt_at: string | null
+          last_error: string | null
+          last_response_code: number | null
+          lease_expires_at: string | null
+          lease_token: string | null
+          next_attempt_at: string
+          organization_id: string
+          payload: Json
+          resend_of: string | null
+          sent_at: string | null
+          status: string
+          webhook_id: string
+        }
+        Insert: {
+          attempts?: number
+          channel_id: string
+          created_at?: string
+          dedupe_key: string
+          event_key: string
+          id?: string
+          is_resend?: boolean
+          last_attempt_at?: string | null
+          last_error?: string | null
+          last_response_code?: number | null
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          next_attempt_at?: string
+          organization_id: string
+          payload: Json
+          resend_of?: string | null
+          sent_at?: string | null
+          status?: string
+          webhook_id: string
+        }
+        Update: {
+          attempts?: number
+          channel_id?: string
+          created_at?: string
+          dedupe_key?: string
+          event_key?: string
+          id?: string
+          is_resend?: boolean
+          last_attempt_at?: string | null
+          last_error?: string | null
+          last_response_code?: number | null
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          next_attempt_at?: string
+          organization_id?: string
+          payload?: Json
+          resend_of?: string | null
+          sent_at?: string | null
+          status?: string
+          webhook_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_webhook_deliveries_channel_fkey"
+            columns: ["channel_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "notification_channels"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "notification_webhook_deliveries_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notification_webhook_deliveries_resend_of_fkey"
+            columns: ["resend_of"]
+            isOneToOne: false
+            referencedRelation: "notification_webhook_deliveries"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notification_webhooks: {
+        Row: {
+          activated_at: string | null
+          channel_id: string
+          created_at: string
+          failing_since: string | null
+          last_success_at: string | null
+          organization_id: string
+          pause_notified_at: string | null
+          paused_at: string | null
+          paused_reason: string | null
+          secret_last4: string | null
+          secret_rotated_at: string | null
+          service: string | null
+          status: string
+          updated_at: string
+          url_host: string
+          url_last4: string
+        }
+        Insert: {
+          activated_at?: string | null
+          channel_id: string
+          created_at?: string
+          failing_since?: string | null
+          last_success_at?: string | null
+          organization_id: string
+          pause_notified_at?: string | null
+          paused_at?: string | null
+          paused_reason?: string | null
+          secret_last4?: string | null
+          secret_rotated_at?: string | null
+          service?: string | null
+          status?: string
+          updated_at?: string
+          url_host: string
+          url_last4: string
+        }
+        Update: {
+          activated_at?: string | null
+          channel_id?: string
+          created_at?: string
+          failing_since?: string | null
+          last_success_at?: string | null
+          organization_id?: string
+          pause_notified_at?: string | null
+          paused_at?: string | null
+          paused_reason?: string | null
+          secret_last4?: string | null
+          secret_rotated_at?: string | null
+          service?: string | null
+          status?: string
+          updated_at?: string
+          url_host?: string
+          url_last4?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notification_webhooks_channel_fkey"
+            columns: ["channel_id", "organization_id"]
+            isOneToOne: true
+            referencedRelation: "notification_channels"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "notification_webhooks_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       push_subscriptions: {
         Row: {
           auth: string
@@ -12920,6 +13109,100 @@ export type Database = {
         Returns: { channel_id: string; conversation_id: string | null; id: string; organization_id: string; reason_code: string }[]
       }
       notification_slack_release: { Args: { p_ids: string[] }; Returns: number }
+      notification_webhook_claim: {
+        Args: { p_lease_seconds?: number; p_limit?: number; p_only?: string | null; p_per_webhook?: number }
+        Returns: {
+          attempts: number
+          channel_id: string
+          created_at: string
+          event_key: string
+          id: string
+          include_booking_details: boolean
+          lease_token: string
+          organization_id: string
+          payload: Json
+          provider_ref: string
+          secret_rotated_at: string | null
+          webhook_id: string
+        }[]
+      }
+      notification_webhook_cleanup: { Args: never; Returns: Json }
+      notification_webhook_close_open: { Args: { p_channel_id: string; p_error: string }; Returns: number }
+      notification_webhook_create: {
+        Args: {
+          p_display_name: string
+          p_include_booking_details?: boolean
+          p_organization_id: string
+          p_secret_last4?: string | null
+          p_service?: string | null
+          p_url_host: string
+          p_url_last4: string
+        }
+        Returns: { channel_id: string; provider_ref: string }[]
+      }
+      notification_webhook_daily_limit: { Args: never; Returns: number }
+      notification_webhook_drop_stale_drafts: { Args: { p_organization_id?: string | null }; Returns: number }
+      notification_webhook_enqueue: {
+        Args: {
+          p_channel_id: string
+          p_dedupe_key: string
+          p_event_key: string
+          p_organization_id: string
+          p_payload: Json
+          p_test?: boolean
+        }
+        Returns: { delivery_id: string | null; result: string; webhook_id: string | null }[]
+      }
+      notification_webhook_finish: {
+        Args: {
+          p_error?: string | null
+          p_id: string
+          p_lease_token: string
+          p_response_code?: number | null
+          p_retry_after_seconds?: number | null
+        }
+        Returns: string
+      }
+      notification_webhook_recheck: {
+        Args: { p_id: string; p_lease_token: string }
+        Returns: { include_booking_details: boolean; state: string }[]
+      }
+      notification_webhook_defer: {
+        Args: { p_delay_seconds?: number; p_id: string; p_lease_token: string }
+        Returns: string
+      }
+      notification_webhook_mark_pause_notified: {
+        Args: { p_channel_id: string; p_organization_id: string; p_paused_at: string }
+        Returns: boolean
+      }
+      notification_webhook_max_per_org: { Args: never; Returns: number }
+      notification_webhook_pending_pause_notices: {
+        Args: { p_limit?: number }
+        Returns: { channel_id: string; organization_id: string; paused_at: string; paused_reason: string }[]
+      }
+      notification_webhook_recent_stats: {
+        Args: { p_organization_id: string }
+        Returns: {
+          channel_id: string
+          failed_7d: number
+          last_failure_at: string | null
+          last_failure_code: number | null
+          last_failure_error: string | null
+          total_7d: number
+        }[]
+      }
+      notification_webhook_release_daily_slot: { Args: { p_organization_id: string }; Returns: undefined }
+      notification_webhook_resend: {
+        Args: { p_delivery_id: string; p_organization_id: string }
+        Returns: { delivery_id: string | null; result: string }[]
+      }
+      notification_webhook_retry_delay: { Args: { p_failed_attempts: number }; Returns: unknown }
+      notification_webhook_set_status: {
+        Args: { p_channel_id: string; p_organization_id: string; p_reason?: string | null; p_status: string }
+        Returns: string
+      }
+      notification_webhook_take_daily_slot: { Args: { p_organization_id: string }; Returns: boolean }
+      notification_webhook_tick: { Args: never; Returns: string }
       ops_add_operator: {
         Args: { p_email: string }
         Returns: Json

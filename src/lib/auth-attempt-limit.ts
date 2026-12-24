@@ -26,7 +26,8 @@ export type RateLimitAction =
   | "recruit"
   | "client_error"
   | "lock_notice"
-  | "app_google_login";
+  | "app_google_login"
+  | "webhook_test";
 
 export const LOGIN_RULES = {
   captchaAfter: 3,
@@ -53,6 +54,8 @@ export const RATE_LIMITS: Record<RateLimitAction, RateLimit> = {
   // 직원 앱 Google 로그인(`POST /api/app/v1/auth/google`, 202702090201) — IP 만 센다(키를 보내지 않음, perKey 는 쓰이지 않음).
   // 같은 숙소 직원들이 한 IP 를 쓰므로 비밀번호 로그인의 IP 한도와 같게 둔다. 성공한 로그인도 센다.
   app_google_login: { windowSeconds: LOGIN_RULES.ipWindowSeconds, keyKind: "user", perKey: 1, perIp: LOGIN_RULES.ipLimit },
+  // 웹훅 테스트 보내기(저장된 웹훅 · 저장 전 주소 모두) — 회사 단위 1분 5번. key = 회사 id, IP 는 보내지 않는다(perIp 는 쓰이지 않음).
+  webhook_test: { windowSeconds: 60, keyKind: "user", perKey: 5, perIp: 5 },
 };
 
 const HASH_LABEL = "foldy/auth-attempt-key/v1";

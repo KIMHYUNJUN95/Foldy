@@ -138,6 +138,9 @@ export const ORG_OWNED_TABLES = [
   "notification_sent_marks", // public
   "notification_slack_queue", // public
   "notification_usage_daily", // public
+  "notification_webhook_daily_counts", // public
+  "notification_webhook_deliveries", // public
+  "notification_webhooks", // public
   "notifications", // public
   "ops_manual_booking_requests", // public
   "ops_room_month_stats", // public

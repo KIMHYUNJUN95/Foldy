@@ -13,7 +13,17 @@ import "@/components/admin/settings/settings-white.css";
 import "@/components/integrations/integrations.css";
 import { requireAdminSession } from "@/lib/admin-session";
 import { getDictionary } from "@/lib/i18n";
-import { channelPanelDisplay, channelRowsDisplay, targetRowsDisplay } from "@/components/integrations/screen-display";
+import {
+  addWebhookConfig,
+  channelPanelDisplay,
+  channelRowsDisplay,
+  loadWebhookScreen,
+  targetRowsDisplay,
+  webhookPanelDisplay,
+  webhookListDisplay,
+  webhookMissText,
+} from "@/components/integrations/screen-display";
+import { WebhookPanel } from "@/components/integrations/webhook-panel";
 import { loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
@@ -57,6 +67,9 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
   const channelData = await loadChannelScreen(session, data.slack, data.slackFailed);
   const channelId = itemParam === "channel" ? firstParam(params.id) ?? null : null;
   const panel = channelPanelDisplay(channelData, channelId);
+  // 웹훅(0-I D)도 알림 채널 — 같은 주소(`?item=channel&id=`)로 열고, Slack 채널이 아니면 웹훅에서 찾는다.
+  const webhookData = await loadWebhookScreen(session, channelData);
+  const webhookPanel = panel ? null : webhookPanelDisplay(webhookData, channelData, channelId);
   const adding = itemParam === "add" && canManage && channelData.settings !== null;
   const BASE = "/admin/settings/integrations";
 
@@ -96,7 +109,8 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
                 rows: channelRowsDisplay(channelData),
                 needsChannelQuery: canManage ? "&change=1" : undefined,
                 hrefBase: `${BASE}?item=channel&id=`,
-                selectedId: panel?.channel.id ?? null,
+                selectedId: panel?.channel.id ?? webhookPanel?.hook.id ?? null,
+                webhooks: webhookListDisplay(webhookData, channelData),
                 failed: channelData.settings === null,
                 addSlot:
                   canManage && channelData.settings ? (
@@ -111,8 +125,10 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
           <aside className="stw-panel" key={`${selected ?? itemParam ?? "none"}:${focus ?? ""}:${channelId ?? ""}:${firstParam(params.change) ?? ""}`}>
             {panel ? (
               <ChannelPanel {...panel} copy={copy} listHref={BASE} openPicker={firstParam(params.change) === "1"} variant="pc" />
+            ) : webhookPanel ? (
+              <WebhookPanel {...webhookPanel} copy={copy} listHref={BASE} variant="pc" />
             ) : channelId ? (
-              <p className="itg-note">{copy.channels.notFound}</p>
+              <p className="itg-note">{webhookMissText(webhookData, copy.channels.notFound, channelData)}</p>
             ) : adding && channelData.settings ? (
               <AddChannelFlow
                 targets={targetRowsDisplay(channelData)}
@@ -123,6 +139,7 @@ export default async function AdminIntegrationsSettingsPage({ searchParams }: Pa
                 eventTitles={channelData.eventTitles}
                 slackHref={`${BASE}?item=slack`}
                 slackLive={channelData.slackLive}
+                webhook={addWebhookConfig(webhookData, channelData)}
               />
             ) : selected === "slack" ? (
               <SlackPanel

@@ -5,7 +5,7 @@ import { AddChannelButton } from "@/components/integrations/add-channel-flow";
 import { IntegrationsList } from "@/components/integrations/integrations-list";
 import "@/components/integrations/integrations.css";
 import { getDictionary } from "@/lib/i18n";
-import { channelRowsDisplay, targetRowsDisplay } from "@/components/integrations/screen-display";
+import { addWebhookConfig, channelRowsDisplay, loadWebhookScreen, targetRowsDisplay, webhookListDisplay } from "@/components/integrations/screen-display";
 import { loadChannelScreen } from "@/lib/integrations/channel-screen";
 import { loadIntegrationsScreen } from "@/lib/integrations/screen-data";
 import { getMobileNavBadges } from "@/lib/nav-badges";
@@ -30,6 +30,8 @@ export default async function MobileIntegrationsPage() {
     showSupportAccess ? loadSupportAccessView(session) : Promise.resolve(null),
   ]);
   const channelData = await loadChannelScreen(session, data.slack, data.slackFailed);
+  // 웹훅(0-I D) — 알림 채널 묶음의 줄 · 「채널 추가」의 웹훅 길.
+  const webhookData = await loadWebhookScreen(session, channelData);
   const canManage = session.capabilities.includes("integrations.manage");
   const supportPending = support?.ok ? support.view.pending.length : 0;
 
@@ -53,6 +55,7 @@ export default async function MobileIntegrationsPage() {
               needsChannelQuery: canManage ? "?change=1" : undefined,
               hrefBase: "/mobile/settings/integrations/channels/",
               failed: channelData.settings === null,
+              webhooks: webhookListDisplay(webhookData, channelData),
               addSlot:
                 canManage && channelData.settings ? (
                   <AddChannelButton
@@ -64,6 +67,7 @@ export default async function MobileIntegrationsPage() {
                     eventTitles={channelData.eventTitles}
                     slackHref="/mobile/settings/integrations/slack"
                     slackLive={channelData.slackLive}
+                    webhook={addWebhookConfig(webhookData, channelData)}
                   />
                 ) : null,
             }}

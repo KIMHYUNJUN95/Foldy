@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-4b main 반영(2026-12-24, 55d1307e) · Y5-5(요청 · 불만 · 리뷰) 구현(2026-12-24) · Y5-6 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) 구현(2026-12-24) · Y5-6b 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -228,6 +228,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - 이 표의 `searchOpsReservations` · `loadReservationDetail` 은 이미 도구(핵심 묶음)라 예정 목록이 아니라 등록부에 있다.
 > - **Y5-4a(2026-12-23)** — 예정에서 12개가 빠졌다: 4개는 도구의 액션(`listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`), 8개는 제외(대체 5 · 화면에서만 3). 전체 수는 그대로다. 목록 · 검색 · 대화 · 정해 둔 문구 도구 4개는 서버 액션이 아니라 그 본체(`src/lib/guest-messages/*`)를 가리킨다.
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
+> - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
 > - **Y5-5(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외로 갔다: `getGuestMessageLinkForTarget` = 대체(한 건 도구가 이어진 대화를 직접 읽는다 — 이 액션은 읽기 실패를 「없음」으로 돌려준다), `canCurrentUserProcessOrders` = 화면에서만(처리 단추를 보일지 정하는 보조). 새 도구 11개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/maintenance-reports.ts` · `lost-found.ts` · `order-requests.ts` · `complaints.ts` · `external-reviews.ts`)를 가리킨다. 그래서 수는 **도구 58 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47 · 예정 367 · 제외 237). 위험별 예정 수: 읽기 56 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 66 · 대체 49 · 나머지는 아래 줄과 같다.
 > - **Y5-4b 까지의 수(2026-12-24, 목록을 직접 셈)** — 서버 액션 **651개** = 도구 47 + 예정 369 + 제외 235. 626 에서 늘어난 것은 그 뒤 다른 작업이 더한 액션(설비 체크표 `knowledge-equipment.ts` 6개 등)이다. 위험별 예정 수: 읽기 58 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 65 · 대체 48 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
 
@@ -534,7 +535,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | confirmEmployeeLeaveBaselineAction (192) | admin/attendance/leave/actions.ts | **C** + `leave.approve`, 자기 것 안 됨 | 낮음 | |
 | approveLeaveRequestAction (80) · rejectLeaveRequestAction (112) · cancelApprovedLeaveAction (131) · createAdminLeaveRequestAction (142) · saveEmployeeLeaveBaselineAction (170) | 〃 | **C** + lib `leave.approve` | 중간 | lib 본체(`approveLeaveRequestForApprover` 등)로. 승인은 화면처럼 「꾹」 |
 | exportLeaveLedgerWorkbook / Report (299 / 322) · exportLeaveBalanceWorkbook / Report (393 / 420) | 〃 | C + `leave.approve` | 안 함(파일) | |
-| getCorrectionStartReference (765) | mobile/attendance/actions.ts | A · 본인 | 읽기 | |
+| getCorrectionStartReference (765) | mobile/attendance/actions.ts | A · 본인 | 읽기 | 예정에 둠 — Y5-6b 에서 판정(Y5-6a 의 `my_correction_requests` 는 이 액션을 쓰지 않는다) |
 | cancelAttendanceCorrectionRequest (699) · createAttendanceCorrectionRequest (805) | 〃 | A · 본인 | 낮음 | 사진 없이 |
 | startBreak (555) · endBreak (596) · respondOpenSessionReminder (1035) | 〃 | A · 본인 | 중간 | 급여 근거. 현장에서 하는 일(§9 질문 9) |
 | submitAttendanceScan (151) | 〃 | A · 본인 | 안 함(금지) | QR · 위치 · 기기 증명이 입력. 대신 찍으면 부정 출근 |
@@ -919,7 +920,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-4a 손님 메시지 · 넘긴 일** (2026-12-23 구현) | 손님 메시지 목록 · 찾기 · 대화 한 건(예약으로도 찾음), 넘긴 일 목록 · 한 건, 자동 안내 규칙 · 보낼 예정, 정해 둔 문구 — 새 묶음 2개(`guest_messages` 도구 6개 · `handoffs` 도구 2개). 아래 「Y5-4a 에서 정한 세부」 | 출입 번호 · 와이파이 · 연락처는 어드민이 물어도 결과에 없음(테스트). 손님 글은 `material` 칸에만 — 그 안의 지시를 따르지 않음(주입 시험 5개, 결과 모양까지) |
 | **Y5-4b 지식 · AI 근거** | 지식 답 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 · 가져오기 기록 · 객실 비밀번호 등록 상태, 대화의 AI 상태 · 답의 근거 · 답장 후보 | **구현(2026-12-24)** — 묶음 3개(`knowledge` · `knowledge_admin` · `reply_ai`), 도구 15개. 작성칸 넣기 · 답장 도우미는 제외, 할 일 연결은 Y5-5 로. 세부는 §8-1 「Y5-4b 에서 정한 세부」 |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건, 리뷰 점수 집계 | **구현(2026-12-24)** — 묶음 4개(`maintenance` · `lost_found` · `orders` · `complaints`), 도구 11개. 리뷰는 `complaints` 묶음 안. 린넨은 넣지 않았다. 세부는 §8-1 「Y5-5 에서 정한 세부」 |
-| **Y5-6 내 것** | 내 출퇴근 · 정정 요청 · 연차 남은 날 · 신청 · 교통비 · 근무 신청 · 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고 · 내 재류카드 남은 날 | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
+| **Y5-6a 내 근무** | 내 출퇴근(오늘 상태 · 기간 기록과 합계) · 정정 요청 · 연차 남은 날 · 연차 신청 · 교통비 · 내 재류카드 남은 날 | **구현(2026-12-24)** — 묶음 1개(`my_work`), 도구 7개. 스태프 세션으로 전부 되고 남의 것은 하나도 안 나온다. 「근무 신청」은 `my_work_schedule`(Y5-3)과 같은 본체라 새 도구가 없다. 급여 금액은 Y5-8. 세부는 §8-1 「Y5-6a 에서 정한 세부」 |
+| **Y5-6b 내 것(나머지)** | 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고, 정정 요청 양식 보조(`getCorrectionStartReference`) | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
 | **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | 계좌 번호 없음(테스트). 지원 보기에서 전부 막힘. 금액 표시 범위는 §9 질문 8 |
 | **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
@@ -1214,6 +1216,50 @@ Y5-5 에서 정한 세부(2026-12-24):
 - **확인하지 못한 것.** 실제 모델의 답 · 로컬 DB 를 실제 역할로 읽는 확인(리드가 한다). 결과 모양 · 권한 · 회사 조건 · 가리기 · 실패 구분은 가짜 DB 클라이언트 위에서 진짜 로더로 시험했다.
 - **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
 - **한계 — 기존 화면 과제(유라 밖, 고치지 않음).** 화면의 `getCanonicalPropertyName`(`src/lib/room-label-normalization.ts`)은 회사 1번 건물 이름의 부분 일치표라, 다른 회사에 「Kabukicho East / West」 처럼 그 낱말이 든 건물이 여럿이면 객실 목록 · `resolveRequestCatalogLocation` · 리뷰 방 이름표에서 한 이름으로 합쳐진다(제품 규칙 11). 유라는 위 규칙으로 피했지만 화면은 그대로다 — 이름표를 회사 데이터(건물 표의 다른 이름)로 옮기는 별도 과제다. 리뷰 집계 함수 안에서 방 이름이 합쳐지는 것도 같은 뿌리라 유라의 방별 줄에 그대로 보일 수 있다.
+
+Y5-6a 에서 정한 세부(2026-12-24):
+
+| 도구 (묶음 `my_work`) | 문(읽기 전에 확인) | 부르는 본체 | 유라에게 넘기는 칸 | 근거(모바일에서만) |
+| --- | --- | --- | --- | --- |
+| `my_attendance_today` | 로그인 + 회사 소속(`hasOrganizationContext`) — 화면 `/mobile/attendance` 와 같다. 권한 키는 보지 않는다 | `getCurrentOpenSession` · `getAttendanceTodaySummary` · `getAbandonedSessions` | 운영일 · 상태(안 함 · 근무 중 · 쉬는 중) · 출근 시각 · 쉬기 시작한 시각 · 오늘 일한 분 · 쉰 분(둘 다 지금 쉬는 시간까지 반영) · 아직 세는 중 표시 · 퇴근을 안 찍은 지난 날(10) + 나머지 수(`missedClockOutMore`) | `/mobile/attendance` |
+| `my_attendance_records` | 〃 (`/mobile/attendance/history`) | `getAttendanceHistory`(달마다) | 기간 · 합계(`daysWithRecords` 기록이 있는 날 수 · 일한 분 · 쉰 분 · 합계에 든 줄 수 · 빠진 줄 수 · 빠진 이유별 수와 분) · 달별 소계(기록이 있는 날 수 · 일한 분) · 줄(62): 날짜 · 상태 · 출근 · 퇴근 · 쉰 횟수와 분 · 일한 분 · 정정 상태 · 손으로 넣은 줄 표시 · 합계에서 빠진 이유(`excludedFromTotal`) | `/mobile/attendance/history?ym=` |
+| `my_correction_requests` | 〃 (`/mobile/attendance/correction/status`) | `attendance_correction_requests` 를 화면(`getCorrectionRequestView`)과 같은 조건(회사 + 본인)으로 직접 읽기 | 전체 수 · 줄(20): 상태 · 이유 · 대상 날짜 · 바라는 출근 · 퇴근 시각 · 낸 때 · 검토한 때(승인 · 반려 · 취소일 때만) · 사진 수 · 메모 · 검토 의견(승인 · 반려일 때만) · 검토한 사람 이름(승인 · 반려 · 취소일 때만) — 글 셋은 자료 칸 | `/mobile/attendance/correction/status` |
+| `my_leave_summary` | 〃 (`/mobile/attendance/leave`) | `getMyAnnualLeaveSummary` · `countMyPendingLeaveRequests` | 남은 날(음수 가능) · 받은 날 · 쓴 날 · 특별 휴가 남은 날 · 임시 표시 · 승인 대기 수 · 기한이 있는 묶음 목록(`bucketsWithExpiry` — 남은 날과 기한. 「곧 없어진다」 는 뜻이 아니다) · 다음에 받는 날. 잔여가 아직 안 잡혔으면 `not_set`(「0일」이 아니다) | `/mobile/attendance/leave` |
+| `my_leave_requests` | 〃 (`/mobile/attendance/leave/history`) | `listMyLeaveRequests` | 전체 수 · 작성 중 수 · 줄(20, 작성 중 포함): 종류(`leaveType`) · 빠지는 곳(`deductsFrom`) · 날짜 · 종일/오전/오후 · 날 수 · 상태 · 낸 때 · 뺀 날 수 · 사진 수 · 이유(자료 칸) | `/mobile/attendance/leave/history` |
+| `my_transport` | 〃 (`/mobile/attendance/transport`) | `getTransportReport` · `getTransportItems` · `readOrgLocale` | 달 · 있음 여부 · 상태 · 낸 때 · 검토한 때 · 합계와 `currencyCode` · 항목 수 · 영수증 없는 항목 수 · 항목(40): 날짜 · 금액 · 입력 방식 · 영수증 수 · 메모 · 행선지(자료 칸) · 돌려보낸 이유(돌려보냈을 때만) | `/mobile/attendance/transport?ym=` |
+| `my_residence_card` | 〃 (홈의 재류카드 띠와 같은 본체) | `loadOwnResidenceCardDaysLeft` | 상태(`ok` · `none` = 등록 없음 · `no_expiry` = 끝나는 날을 셀 수 없음) · 남은 날(음수 = 지남) | 없음(따로 여는 화면 주소가 없다) |
+
+- **본인 것만.** 회사와 사람은 세션에서만 온다. 사람을 고르는 입력(이름 · id)은 스키마에 없고, 모르는 열쇠가 하나라도 오면 조용히 무시하지 않고 읽기 전에 `invalid_input` 이다(남의 것을 물은 것일 수 있다). 설명마다 「묻는 사람 본인 것만 — 다른 사람의 답에 쓰지 말 것」을 적었고 결과마다 `whose: "self"` 가 있다. 등록부의 `capability` · `permissionSource` 는 `own` 이다. 지원 보기 세션에는 묶음이 없다(공용 규칙).
+- **문.** 여섯 화면 모두 직접 열어 확인했다 — 로그인 · 온보딩 뒤 `hasOrganizationContext` 하나뿐이고 역할 · 고용 형태 · 기능 스위치로 막지 않는다. 그래서 묶음의 `anyCapability` 는 비어 있고(스태프 포함 회사 사람 누구나) 대시보드 · 모바일 두 쪽에서 모두 읽는다. 화면이 모바일에만 있어 **근거 링크는 모바일에서만** 붙인다 — 대시보드에서는 근거 없이 답하고, 모바일에 `/admin` 링크를 붙이지 않는다.
+- **숨은 쓰기 없음(본체마다 확인).** `getCurrentOpenSession` · `getAttendanceTodaySummary` · `getAbandonedSessions` · `getAttendanceHistory` · `getMyAnnualLeaveSummary` · `countMyPendingLeaveRequests` · `listMyLeaveRequests` · `getTransportReport` · `getTransportItems` · `readOrgLocale` · `loadOwnResidenceCardDaysLeft` 는 모두 select 만 한다. 교통비 화면이 여는 `getOrCreateTransportReport`(정산서가 없으면 만든다)는 부르지 않는다 — 정산서가 없으면 `exists: false` 와 빈 「작성 중」으로 답한다. 시험이 도구 7개를 돌린 뒤 가짜 DB 의 쓰기 기록이 0 인지 본다.
+- **계산은 화면 본체 그대로.** 일한 시간 · 쉰 시간은 본체가 준 값이고 유라는 기간 합만 더한다(초를 먼저 더하고 분으로 내린다). 연차 남은 날 · 받은 날 · 기한이 있는 묶음(`bucketsWithExpiry` — 묶음마다 남은 날과 기한)도 본체 값 그대로다. 기한이 멀 수도 있어 「곧 없어진다」 는 뜻이 아니다. 교통비 합계는 화면처럼 항목 금액의 합이다.
+  - **합계는 근태 기록 화면의 달 줄과 같은 함수다(2026-12-24 고침).** 규칙을 순수 파일 `src/lib/attendance-month-total.ts`(`attendanceMonthTotal` · `attendanceExclusionReason`)로 옮겨 화면(`src/components/attendance/attendance-history.tsx`)과 유라가 같이 부른다 — 화면 표시는 그대로다. 시간 합계에는 정상으로 끝난 기록만 든다. 진행 중(`in_progress`) · 무효(`invalid`) · 퇴근 없음(`missing_clock_out`) · 확인 필요(`needs_review`) · 정정 관련(`correction` — 정정 대기 · 승인 · 거절 등 `isAbnormal` 인 나머지)은 빠진다. 날 수(`daysWithRecords`)는 화면처럼 **기록이 있는 날 전부**(빠진 줄의 날 포함)라 「일한 날」이 아니라 「기록이 있는 날」이다. 빠진 줄은 `totals.excluded` 에 이유별 수와 분으로 따로 싣고, 줄마다 `excludedFromTotal` 로 표시하며, `totalsNote` 가 「합계는 근태 기록 화면과 같고 빠진 것은 따로 말하라」고 적는다. 달별 소계도 같은 함수를 달마다 부른다. 처음 구현은 끝난 근무를 전부 더해 화면보다 큰 값을 냈다 — 본체를 대역하지 않는 시험(`yura-my-work-real.test.ts`)이 화면 식과 견준다.
+  - **오늘 근무는 홈 화면의 식이다.** 본체(`getAttendanceTodaySummary`)는 닫힌 쉬는 시간만 빼므로, 쉬는 중이면 유라가 홈 화면(`attendance-home.tsx`)처럼 진행 중인 쉬는 시간을 일한 시간에서 빼고 쉰 시간에 더한다(오늘 운영일의 열린 근무일 때만). 본체 lib 는 고치지 않았다.
+  - **휴가 종류.** 내부 값을 그대로 내지 않는다(내부 값 `annual` 은 「연차」가 아니라 경조 휴가다): `paid` → `paid_leave`(유급 · 연차, 남은 날에서 빠짐 `base`) · `special` → `special_leave`(특별, 보너스에서 빠짐 `bonus`) · `annual` → `family_event_leave`(경조, 안 빠짐 `none`) · `other` → `other_unpaid`(기타 무급, 안 빠짐 `none`). 도구 설명에 적었고, `deductsFrom` 이 남은 날 계산(`leaveUsagesFromRows`)과 같은 것을 시험으로 고정했다.
+  - **연차 신청 상태 입력.** 화면 상태 값 그대로 `all · requested · approved · rejected · cancelled · draft`(스키마 enum), 그리고 별칭 `pending`(= `requested`, 「대기」). 그 밖은 `invalid_input`.
+  - **기간.** 기본은 이번 달 1일 ~ 오늘, `from` · `to` 는 같이 줘야 하고 366일까지다(넘으면 `invalid_input`). 줄은 62개까지 + `recordsOmitted`, 합계와 달별 소계는 기간 전체다. 한 달에 100줄을 넘게 읽어야 하면 `readCapped` 로 알린다.
+- **날짜.** 근태의 「오늘」은 `attendanceOperatingDate`(운영일), 그 밖은 `tokyo-date` 도우미와 화면의 달 도우미(`transportMonthAllowed` — 화면이 여는 달만)다. 돈에는 통화 기호 · 이름을 적지 않고 회사 설정의 `currencyCode` 칸을 따로 싣는다.
+- **실패와 빈 결과.** 로더는 「확인 읽기 → 화면 본체」 순서다. 오늘 근무의 쉬는 시간도 확인한다 — 쉬는 시간 줄을 따로 읽어, 닫힌 쉬는 시간이 있는데 본체 요약의 쉰 시간이 0 이거나 열린 근무의 쉰 횟수가 실제 줄 수보다 적으면(본체가 쉬는 시간 읽기 실패를 삼킨 것) `failed` 다. 끝난 근무만 있어도, 끝난 근무와 열린 근무가 섞여도 돈다. 본체가 읽기 실패를 빈 결과로 바꾸는 곳은, 확인 읽기(수 세기)보다 본체가 적게 돌려주면 `failed` 로 던진다 — 「기록 없음」으로 답하지 않는다. 빈 회사 · 첫날 직원(기록 0건 · 연차 미설정 · 정산서 없음 · 재류카드 없음)은 실패가 아니라 정상 답이다(`not_set` · `exists: false` · `none`).
+- **넘기지 않는 것.** 위치 좌표 · 거리 · 기기 정보 · QR · IP · 근무지 이름 · 출퇴근 방법, 재류카드 번호 · 종류 · 사진 · 저장 경로(끝나는 날과 상태 칸만 고른다), 영수증 사진 주소(수만), 내부 사용자 id(검토한 사람은 이름만, 자료 칸으로), 급여 금액.
+- **가리기.** 직원 · 검토자가 쓴 글(정정 메모 · 검토 의견 · 검토한 사람 이름 · 연차 이유 · 교통비 메모 · 행선지 · 돌려보낸 이유)은 자료 칸 + `materialNote` 로 나가고 **자르기 전에** 가린다(300자, 이름은 한 줄로 정리해 80자). 가리는 함수는 요청 묶음과 **같은 것**이다 — `src/lib/ai-yura/chat/text-mask.ts`(`maskFree` · `hostOnlyUrls` · `maskShort`)를 `requests-loaders.ts` 와 `my-work-loaders.ts` 가 같이 쓴다(요청 묶음에 있던 함수를 그대로 옮겼고 동작은 바뀌지 않았다. 내 근무 쪽 사본 `maskShortLabels` 는 지웠다). 자유 글(정정 메모 · 검토 의견 · 연차 이유 · 교통비 메모 · 돌려보낸 이유 · 행선지 요약)은 `maskFree` — 글 속 주소는 **도메인만** 남기고(`https://files.example.com/share?token=…` → `files.example.com/…`) 공용 가리기를 거친다. 「Mr.Kim/Ms.Lee」 처럼 주소 꼴이 아닌 글은 그대로다. 교통비 행선지는 둘로 나눠 가린다: 건물 · 방 · 할 일 이름은 짧은 라벨이라 `maskShort` — 「201」 같은 평범한 방 번호는 보이고 등록된 비밀값 · 전화 · 메일은 가려진다. 요약(`contextSummary`)은 본인이 자유롭게 쓰는 글이라 `maskFree` 로 따로 — 「5599#」 「*3141#」 「201 / 3141」 「12345678」 같은 번호 모양도 가려진다. 결과의 `place` 는 두 글을 「 · 」 로 이은 것이다. 글 속 지시문 · 출입 번호 · 주소의 토큰이 나가지 않는 것을 시험으로 고정했다.
+- **다른 사람을 물었을 때.** 「김OO 연차 며칠 남았어?」 같은 질문은 낱말만으로 가를 수 없어 묶음이 실릴 수 있다. 그래서 도구 설명마다 「묻는 사람 본인 것 — 다른 사람 답에 쓰지 말고 본인 것만 볼 수 있다고 말할 것」을 적고, 결과마다 `whose: "self"` 와 같은 뜻의 `whoseNote` 를 싣는다.
+- **화면과 일부러 다르게 한 점(전부).**
+  - 근태 기록 화면은 한 달에 **60줄까지만 보인다**(화면의 읽기 상한). 유라는 100줄까지 읽으므로, 한 달 기록이 60줄을 넘으면 유라의 합계 · 날 수가 화면보다 크다(더 완전한 값). 그런 달이 있을 때만 결과에 `moreThanScreenShows: true` 가 붙는다(고정 문구 `totalsNote` 에는 넣지 않는다 — 해당할 때만 알린다).
+  - 합계의 쉰 분(`breakMinutes`)은 합계에 든 줄의 쉬는 시간만 더한다(화면의 달 줄에는 쉰 시간이 없다).
+  - 빠진 줄의 이유별 수와 분, 줄마다의 `excludedFromTotal` 은 화면에 없는 칸이다(화면은 줄에 표시만 한다).
+  - 쉰 분은 초 합계를 분으로 내린다 — 화면의 1분 반올림과 1분 다를 수 있다.
+  - 퇴근을 안 찍은 지난 날은 10개 + 나머지 수다(본체가 10개까지 준다).
+  - 재류카드 남은 날은 **물으면 항상** 답한다(화면은 임박 · 지났을 때만 띠를 보인다). 본인 카드의 끝나는 날뿐이다.
+  - 정정 요청은 화면의 최근 30일 · 20건 창 없이 **최신 20건 + 전체 수 · 나머지 수**다(「지난달에 낸 정정 어떻게 됐어?」에 답하려고).
+  - 연차 신청 목록은 화면처럼 작성 중(아직 안 낸 것)도 싣고 수(`draftCount`)를 따로 알린다. 종류는 화면 라벨이 아니라 뜻이 드러나는 값 + `deductsFrom` 이다. 화면에 돌려보낸 이유가 없어 여기에도 없다.
+  - 교통비 행선지는 화면이 따로 그리는 건물 · 방 · 할 일 · 요약 칸을 한 줄로 이어 자료 칸에 넣는다(비밀값은 가린다 — 화면은 그대로 보인다).
+  - 정정 요청의 검토 시각 · 검토한 사람 · 검토 의견이 나가는 상태는 화면과 **같다**(승인 · 반려 · 취소 / 승인 · 반려일 때만).
+  - 시간은 분으로 내려서 준다(화면은 시:분).
+- **「근무 신청」은 새 도구가 없다.** 그 화면은 `my_work_schedule`(Y5-3, `cleaning` 묶음)과 같은 본체(`loadMyShift`)를 읽는다. 「나 내일 어디 청소야?」는 청소 묶음이 답한다(묶음 고르기 시험으로 고정).
+- **묶음 낱말.** 출근 · 퇴근 · 근태 · 며칠 일했 · 정정 요청 · 연차 · 휴가 남 · 교통비 · 재류카드 / 出勤 · 退勤 · 勤怠 · 打刻 · 有給 · 交通費 · 在留カード / clock in · attendance · paid leave · time off · transport · residence card … 고정 질문(ko · ja · en)과 걸리면 안 되는 말(청소 일정 · 급여 · 손님 체크인)을 시험에 두었다. 같은 낱말이 다른 뜻인 질문 — 다른 사람들의 출근(「오늘 출근한 사람 누구야」), 결재할 것(「연차 승인 대기 몇 건이야?」), 손님 이야기(「손님이 교통비 물어봐」), 근무표 짜기 — 는 묶음의 `excludeKeywords`(`YuraBundle` 의 새 선택 칸: 걸리면 그 묶음의 낱말 점수가 0, 화면 점수는 그대로)로 고르지 않는다. **단, 질문에 묻는 사람 본인을 가리키는 말이 있으면 빼는 낱말을 보지 않는다**(묶음의 `excludeKeywordsYieldToSelf`, 판정은 `bundle-select.ts` 의 `yuraQuestionRefersToSelf`) — 「내 연차 아직 승인 대기야?」 「私の有給まだ承認待ち？」 「오늘 손님 많았는데 나 몇 시간 일했어?」 는 내 근무를 고른다. 본인 표시는 낱말 경계를 지킨다: ko 는 띄어 쓴 내 · 내가 · 나 · 나는 · 난 · 나도 · 나의 · 나한테 · 제 · 제가 · 저는 · 저도 · 저의 · 저한테(「안내」 「하나」 「나중」 「제출」 「저녁」 「내일」 은 아니다. 홑 「저」 · 「전」 은 「저 손님」 「전 직원」 과 가를 수 없어 뺐다), ja 는 私 · 自分 · 僕 · 俺 · わたし, en 은 낱말 I · my · mine · myself(「mystay」 는 아니다). 본인 표시가 있어도 본인 일이 아닌 말은 본인 표시로 치지 않는다: 본인 표시 바로 뒤가 손님(손님 · 고객 · 게스트 · guest · ゲスト · お客 — 「내 손님이 교통비 물어봐」 「my guest asks …」)이거나, 문장에 「승인할 · 결재할 · 말고 · 以外 · to approve」 가 있을 때(「내가 승인할 교통비 정산」 「나 말고 누가 출근했어?」). 다만 「신청한 · 申請した」 가 있으면 본인이 낸 것이라 본인으로 본다(「내가 신청한 연차 승인할 때까지 얼마나 걸려?」). 「내 근무 시간표 보여줘」 는 청소 묶음(`my_work_schedule`)도 함께 고른다(청소 묶음 ko 낱말 「근무 시간표」). 한계: 「Can I see who is clocked in?」 처럼 본인 표시가 있는 남의 질문은 내 근무도 같이 실린다(도구는 본인 것만 읽으므로 남의 자료가 나가지는 않는다). en 의 transport · commute 는 홑낱말이 아니라 구절로만 건다. 기존 묶음의 고정 질문은 모두 그대로 통과한다.
+- **액션 판정.** 예정 · 제외 목록은 건드리지 않았다(다른 작업이 `planned-actions.ts` 를 고치는 중). `getCorrectionStartReference` 는 예정(Y5-6)에 남고 Y5-6b 에서 판정한다. 새 화면 문구는 도구 이름 7줄 · 근거 종류 3개(근태 · 연차 · 교통비)뿐이고 `src/lib/yura-chat-i18n.ts` 에 ko · ja · en 으로 있다.
+- **화면 쪽에 남긴 문제(고치지 않음 — 로더의 확인 읽기로 피했다).** 읽기 실패를 빈 결과 · 없음으로 바꾸는 곳: `getAttendanceHistory`(세션 · 쉬는 시간 · 정정 상태) · `getAttendanceTodaySummary` · `getCurrentOpenSession` · `getAbandonedSessions` · `listMyLeaveRequests` · `countMyPendingLeaveRequests` · `listMyCorrectionRequests` · `getCorrectionRequestView` · `loadOwnResidenceCardDaysLeft`. 화면에서는 읽기 오류가 「기록 없음」으로 보인다. `getAttendanceTodaySummary` 는 운영일 도우미가 아니라 달력의 오늘을 직접 쓴다(자정 ~ 운영일 바뀌는 시각 사이에 오늘 합계가 운영일과 어긋날 수 있다).
+- **확인하지 못한 것.** 실제 모델의 답 · 로컬 DB 를 실제 역할로 읽는 확인(리드가 한다). 결과 모양 · 문 · 회사 조건 · 쓰기 없음은 가짜 DB 시험으로만 봤다.
 
 ### 8-2.- **한계.** `screenLocalTime` 의 도쿄 고정은 기존 열린 질문 그대로다.
 

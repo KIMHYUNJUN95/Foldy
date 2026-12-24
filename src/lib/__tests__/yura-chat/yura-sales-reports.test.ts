@@ -656,8 +656,8 @@ describe("낱말 고르기 — 실제 등록부에서 물을 만한 문장", () 
     expect(pick("Who is cleaning today?")).toEqual([]);
   });
 
-  // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5)도 회사 사람이면 누구에게나 있다 — 등록부 맨 뒤.
-  const REQUEST_KEYS = ["maintenance", "lost_found", "orders", "complaints"];
+  // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5) · 내 근무 묶음(Y5-6a)도 회사 사람이면 누구에게나 있다 — 등록부 맨 뒤.
+  const REQUEST_KEYS = ["maintenance", "lost_found", "orders", "complaints", "my_work"];
 
   it("매출 권한이 없는 사람에게는 무엇을 물어도 매출 묶음이 실리지 않는다", () => {
     for (const question of ["지난달 매출 얼마야?", "先月の売上はいくら？", "What was revenue last month?"]) {

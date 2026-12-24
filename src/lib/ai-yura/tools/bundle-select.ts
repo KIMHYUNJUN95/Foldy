@@ -45,11 +45,29 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /** 화면 주소가 그 화면이거나 그 아래인가 — 경로 경계로 본다(`/admin/cleaning` 이 `/admin/cleaning-assign` 에 맞지 않게). */
 const onScreen = (path: string | undefined, screen: string) => path !== undefined && (path === screen || path.startsWith(`${screen}/`) || path.startsWith(`${screen}?`));
 
+/**
+ * 질문이 묻는 사람 본인을 가리키는가 — 낱말의 경계를 지킨다(「안내」 「하나」 「나중」 「제출」 「저녁」 「내일」 「mystay」 는 아니다).
+ * ko: 띄어 쓴 「내 · 내가 · 나 · 나는 · 난 · 나도 · 나의 · 나한테 · 제 · 제가 · 저는 · 저도 · 저의 · 저한테」. 홑 「저」 · 「전」 은 「저 손님」 「전 직원」 과 가를 수 없어 뺀다.
+ * ja: 私 · 自分 · 僕 · 俺 · わたし(띄어쓰기가 없어 글자로 본다). en: 낱말 I · my · mine · myself.
+ */
+const SELF_KO = /(?:^|[\s,.?!~…「」"'(])(?:내|내가|나|나는|난|나도|나의|나한테|제|제가|저는|저도|저의|저한테)(?=$|[\s,.?!~…」"')])(?!\s*(?:손님|고객|게스트))/;
+const SELF_JA = /(?:私|自分|僕|俺|わたし)(?!の?(?:ゲスト|お客))/;
+const SELF_EN = /(?:^|[^a-z0-9])(?:i|my|mine|myself)(?![a-z0-9])(?!\s+guest)/;
+/** 본인 표시가 있어도 본인 일이 아닌 말 — 결재할 것 · 「나 말고」. 「신청한」 이 있으면 본인이 낸 것이다(「내가 신청한 연차 승인할 때까지」). */
+const NOT_OWN = /승인할|결재할|말고|以外|to approve/;
+const OWN_REQUEST = /신청한|申請した/;
+/** `question` 은 `normalize` 를 거친 글. 본인 표시 바로 뒤가 손님이면(「내 손님」 「my guest」) 본인 표시로 치지 않는다. */
+export const yuraQuestionRefersToSelf = (question: string) =>
+  (OWN_REQUEST.test(question) || !NOT_OWN.test(question)) && (SELF_KO.test(question) || SELF_JA.test(question) || SELF_EN.test(question));
+
 function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageContext | null): number {
-  let score = 0;
   // 한국어 · 일본어는 띄어쓰기에 기대지 않는다(조사 · 붙여 쓰기). 영어는 낱말의 앞에서만 맞춘다("rate" 가 "separate" 에 맞지 않게).
-  for (const word of [...bundle.keywords.ko, ...bundle.keywords.ja]) if (question.includes(normalize(word))) score += 1;
-  for (const word of bundle.keywords.en) if (new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalize(word))}`).test(question)) score += 1;
+  const hits = (words: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] }) =>
+    [...words.ko, ...words.ja].filter((word) => question.includes(normalize(word))).length +
+    words.en.filter((word) => new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalize(word))}`).test(question)).length;
+  // 빼는 낱말이 있으면 낱말로는 고르지 않는다(화면 점수는 남는다). 본인 것만 읽는 묶음은 본인을 가리키는 말이 있으면 빼는 낱말을 보지 않는다.
+  const excluded = bundle.excludeKeywords !== undefined && hits(bundle.excludeKeywords) > 0 && !(bundle.excludeKeywordsYieldToSelf && yuraQuestionRefersToSelf(question));
+  let score = excluded ? 0 : hits(bundle.keywords);
   if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += SCREEN_SCORE;
   return score;
 }

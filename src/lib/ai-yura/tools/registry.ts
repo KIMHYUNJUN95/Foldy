@@ -2,6 +2,7 @@ import { YURA_CLEANING_ASSIGN_BUNDLE, YURA_CLEANING_BUNDLE, YURA_LINEN_BUNDLE } 
 import { YURA_CORE_BUNDLE } from "./core-bundle";
 import { YURA_GUEST_MESSAGES_BUNDLE, YURA_HANDOFFS_BUNDLE } from "./guest-messages-bundle";
 import { YURA_KNOWLEDGE_ADMIN_BUNDLE, YURA_KNOWLEDGE_BUNDLE, YURA_REPLY_AI_BUNDLE } from "./knowledge-bundle";
+import { YURA_MY_WORK_BUNDLE } from "./my-work-bundle";
 import { YURA_COMPLAINTS_BUNDLE, YURA_LOST_FOUND_BUNDLE, YURA_MAINTENANCE_BUNDLE, YURA_ORDERS_BUNDLE } from "./requests-bundle";
 import { YURA_SALES_CALENDAR_BUNDLE } from "./sales-calendar-bundle";
 import { YURA_SALES_REPORTS_BUNDLE } from "./sales-reports-bundle";
@@ -32,6 +33,7 @@ export const YURA_BUNDLES: readonly YuraBundle[] = [
   YURA_LOST_FOUND_BUNDLE,
   YURA_ORDERS_BUNDLE,
   YURA_COMPLAINTS_BUNDLE,
+  YURA_MY_WORK_BUNDLE,
 ];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */

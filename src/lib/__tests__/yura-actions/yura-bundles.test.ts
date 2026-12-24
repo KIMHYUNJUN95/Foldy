@@ -130,9 +130,9 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     expect(loadable(session({ supportMode: { organizationId: ORG } }))).toEqual([]);
   });
   it("지금 등록부: 판매 권한이 있는 사람에게만 판매 묶음이 있다 — 매출 묶음은 매출 권한이 있어야 한다. 리넨 묶음(Y5-3)은 회사 사람이면 누구에게나 있다", () => {
-    // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5)도 회사 사람이면 누구에게나 있다 — 등록부 맨 뒤.
-    const open = ["maintenance", "lost_found", "orders", "complaints"];
-    const openOff = { maintenance: "off", lost_found: "off", orders: "off", complaints: "off" } as const;
+    // 수리 · 분실물 · 주문 · 불만 묶음(Y5-5) · 내 근무 묶음(Y5-6a)도 회사 사람이면 누구에게나 있다 — 등록부 맨 뒤.
+    const open = ["maintenance", "lost_found", "orders", "complaints", "my_work"];
+    const openOff = { maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off" } as const;
     const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
       keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
     expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen", ...open]);

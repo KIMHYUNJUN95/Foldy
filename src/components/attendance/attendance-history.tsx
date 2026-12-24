@@ -16,6 +16,7 @@ import type {
   AttendanceSessionView,
   AttendanceTodaySummary,
 } from "@/lib/attendance-history";
+import { attendanceMonthTotal, isFlaggedAttendanceSession } from "@/lib/attendance-month-total";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
 
 type AttendanceCopy = Dictionary["attendance"];
@@ -260,9 +261,8 @@ function rowTag(s: AttendanceSessionView, copy: AttendanceCopy): { text: string;
   return { text: parts.join(" · "), tone: "" };
 }
 
-function isFlaggedSession(s: AttendanceSessionView) {
-  return s.reviewState === "review_required" || s.isAbnormal || (!s.clockOutLabel && s.status !== "open" && s.status !== "invalid");
-}
+/** 표시되는 줄 · 달 합계 규칙은 `attendance-month-total.ts` 한 곳에 있다(유라의 「내 근무」 답과 같은 함수). */
+const isFlaggedSession = isFlaggedAttendanceSession;
 
 /** 진행 중 기록의 근무 시간 — 1분마다 다시 센다(출근 → 지금 − 끝난 휴게 − 진행 중 휴게). */
 function useLiveWorked(s: AttendanceSessionView | null): number | null {
@@ -407,13 +407,11 @@ export function AttendanceHistory({
     new Date(`${ym}-01T00:00:00Z`),
   );
   // 월 합계는 정상 기록만(검토 필요 · 무효 · 진행 중 제외) — 급여 화면의 인정 시간과 같은 기준.
-  const monthWorked = sessions
-    .filter((s) => s.status !== "open" && s.status !== "invalid" && !isFlaggedSession(s))
-    .reduce((acc, s) => acc + (s.workedSec ?? 0), 0);
+  const monthTotal = attendanceMonthTotal(sessions);
   const monthLine = copy.histMonthLine
     .replace("{month}", monthName)
-    .replace("{days}", String(marks.size))
-    .replace("{dur}", dur(monthWorked));
+    .replace("{days}", String(monthTotal.daysWithRecords))
+    .replace("{dur}", dur(monthTotal.workedSec));
 
   function pickDate(date: string) {
     setPickedDate(date);

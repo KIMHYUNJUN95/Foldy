@@ -49,6 +49,7 @@ import type { YuraCleaningRoom } from "../tools/types";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
 import { guestMessageLoaders } from "./guest-messages-loaders";
 import { knowledgeLoaders } from "./knowledge-loaders";
+import { myWorkLoaders } from "./my-work-loaders";
 import { requestsLoaders } from "./requests-loaders";
 import { screenLocalTime } from "./screen-time";
 
@@ -668,4 +669,5 @@ export const yuraToolLoaders: YuraToolLoaders = {
   ...guestMessageLoaders,
   ...knowledgeLoaders,
   ...requestsLoaders,
+  ...myWorkLoaders,
 };

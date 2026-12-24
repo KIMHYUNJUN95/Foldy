@@ -6,6 +6,7 @@ import type { AppSession } from "@/lib/session";
 import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
 import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
+import type { YuraMyWorkLoaders } from "./my-work-types";
 import type { YuraRequestsLoaders } from "./requests-types";
 
 /**
@@ -224,7 +225,8 @@ export type YuraToolLoaders = {
   linenReturns(session: AppSession, args: { surface: YuraSurface; from?: string; to?: string; property?: string }): Promise<YuraLinenSnapshot | null>;
 } & YuraGuestMessageLoaders &
   YuraKnowledgeLoaders &
-  YuraRequestsLoaders;
+  YuraRequestsLoaders &
+  YuraMyWorkLoaders;
 
 export type YuraCleaningRoom = {
   property: string;
@@ -374,6 +376,13 @@ export type YuraBundle = {
   allCapability?: readonly Capability[];
   /** 묶음 고르기의 첫 단계에 쓰는 낱말(소문자). 회사 고유 낱말은 넣지 않는다. */
   keywords: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
+  /**
+   * 이 낱말이 질문에 있으면 낱말 점수를 0 으로 본다(화면 점수는 그대로) — 같은 낱말이 다른 뜻으로 쓰이는 질문을 거른다
+   * (예: 「내 근무」 묶음에 「손님 교통비」 · 「오늘 출근한 사람」). 맞추는 방식은 `keywords` 와 같다. 모델은 여전히 `load_bundle` 로 실을 수 있다.
+   */
+  excludeKeywords?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
+  /** 질문에 묻는 사람 본인을 가리키는 말(내 · 제가 · 私の · my · I …)이 있으면 `excludeKeywords` 를 보지 않는다 — 본인 것만 읽는 묶음용(「내 연차 아직 승인 대기야?」). */
+  excludeKeywordsYieldToSelf?: boolean;
   surfaces: readonly YuraSurface[];
   /** 모델에게 보이는 한 줄 설명(「쓸 수 있는 묶음」 목록). */
   summary: string;

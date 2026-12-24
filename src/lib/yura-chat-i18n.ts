@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -88,6 +88,13 @@ export const YURA_CHAT_TOOL_NAMES = [
   "guest_reviews",
   "guest_review",
   "review_scores",
+  "my_attendance_today",
+  "my_attendance_records",
+  "my_correction_requests",
+  "my_leave_summary",
+  "my_leave_requests",
+  "my_transport",
+  "my_residence_card",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -267,6 +274,13 @@ export const yuraChatDictionary = {
       guest_reviews: "리뷰를 보는 중",
       guest_review: "리뷰 내용을 보는 중",
       review_scores: "리뷰 점수를 보는 중",
+      my_attendance_today: "내 출퇴근 상태를 보는 중",
+      my_attendance_records: "내 근무 기록을 보는 중",
+      my_correction_requests: "내 정정 요청을 보는 중",
+      my_leave_summary: "내 연차를 보는 중",
+      my_leave_requests: "내 연차 신청을 보는 중",
+      my_transport: "내 교통비를 보는 중",
+      my_residence_card: "내 재류카드 기한을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -301,6 +315,9 @@ export const yuraChatDictionary = {
       orders: "주문",
       complaints: "불만",
       reviews: "리뷰",
+      attendance: "근태",
+      leave: "연차",
+      transport: "교통비",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -454,6 +471,13 @@ export const yuraChatDictionary = {
       guest_reviews: "レビューを確認中",
       guest_review: "レビューの内容を確認中",
       review_scores: "レビューの点数を確認中",
+      my_attendance_today: "自分の出退勤状況を確認中",
+      my_attendance_records: "自分の勤務記録を確認中",
+      my_correction_requests: "自分の修正申請を確認中",
+      my_leave_summary: "自分の有給休暇を確認中",
+      my_leave_requests: "自分の休暇申請を確認中",
+      my_transport: "自分の交通費を確認中",
+      my_residence_card: "自分の在留カードの期限を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -488,6 +512,9 @@ export const yuraChatDictionary = {
       orders: "注文",
       complaints: "クレーム",
       reviews: "レビュー",
+      attendance: "勤怠",
+      leave: "有給休暇",
+      transport: "交通費",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -641,6 +668,13 @@ export const yuraChatDictionary = {
       guest_reviews: "Checking reviews",
       guest_review: "Checking the review",
       review_scores: "Checking review scores",
+      my_attendance_today: "Checking your attendance",
+      my_attendance_records: "Checking your work records",
+      my_correction_requests: "Checking your correction requests",
+      my_leave_summary: "Checking your paid leave",
+      my_leave_requests: "Checking your leave requests",
+      my_transport: "Checking your transport expenses",
+      my_residence_card: "Checking your residence card",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -675,6 +709,9 @@ export const yuraChatDictionary = {
       orders: "Orders",
       complaints: "Complaints",
       reviews: "Reviews",
+      attendance: "Attendance",
+      leave: "Leave",
+      transport: "Transport expenses",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

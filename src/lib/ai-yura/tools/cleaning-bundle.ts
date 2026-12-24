@@ -513,7 +513,7 @@ export const YURA_CLEANING_BUNDLE: YuraBundle = {
   keywords: {
     en: ["cleaning", "cleaned", "housekeeping", "my shift", "work schedule"],
     ja: ["清掃", "掃除", "勤務予定", "シフト"],
-    ko: ["청소", "객실 정비", "근무 일정", "시프트"],
+    ko: ["청소", "객실 정비", "근무 일정", "근무 시간표", "시프트"],
   },
   screens: ["/admin/cleaning", "/mobile/cleaning", "/mobile/shift"],
   summary: "Cleaning lookups: room-by-room cleaning list for a day, cleaning records (who, when, how long), and the asker's own cleaning work schedule.",

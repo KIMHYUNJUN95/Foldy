@@ -12,7 +12,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import type { AppSession } from "@/lib/session";
 import type { StaffSuggestionStatus } from "@/lib/suggestions";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { canManageAnySuggestion } from "@/lib/suggestions";
 
 // 조직 멤버 집합(활성 여부 무관)의 표시 이름을 memberships→profiles 로 해석한다.
@@ -88,7 +88,7 @@ function countBy(rows: { suggestion_id: string }[] | null | undefined): Map<stri
  * 예외 없이 빈 구간을 돌려준다.
  */
 export async function getSuggestionListData(session: AppSession): Promise<SuggestionListData> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const orgId = session.organization.id;
   const uid = session.user.id;
   // `suggestion.manage_any`(대표 · 전무 기본 · 개인 부여)는 회사의 건의를 전부 본다 — 내가 쓴 것 말고는 모두 「받은」 칸에
@@ -258,7 +258,7 @@ export async function getSuggestionDetail(
   session: AppSession,
   id: string,
 ): Promise<SuggestionDetail | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const orgId = session.organization.id;
   const uid = session.user.id;
 

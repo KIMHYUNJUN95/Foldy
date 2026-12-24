@@ -173,6 +173,9 @@ describe("selected-org RLS (c) 1차 표 사용자 클라이언트는 머리말 �
       const lines = readFileSync(join(ROOT, rel), "utf8").split("\n");
       lines.forEach((line, i) => {
         if (!line.includes("getSupabaseServerClient(")) return;
+        // 세션이 손에 없는 곳(요청당 캐시 도우미)은 확인된 회사 id 를 직접 싣는다 — getSessionSupabaseClient 가 하는 일과 같다.
+        // 값이 이름일 때만 — `organizationId: null` · `undefined` 는 머리말을 싣지 않으므로 받지 않는다.
+        if (/getSupabaseServerClient\(\{ organizationId(?:: (?!null\b|undefined\b)[A-Za-z_$][\w$.]*(?:\([\w$., ]*\))?)? \}\)/.test(line)) return;
         const marked = line.includes(NO_FIRST_WAVE_MARK) || (lines[i - 1] ?? "").includes(NO_FIRST_WAVE_MARK);
         expect(marked, `${rel}:${i + 1} — getSessionSupabaseClient(session) 을 쓴다`).toBe(true);
       });

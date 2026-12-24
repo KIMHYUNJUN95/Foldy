@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Capability } from "@/config/capabilities";
 import { REQUEST_IMAGE_USER_FOLDERS } from "@/lib/request-image-folders";
 import { requestImagesOwnedBy } from "@/lib/request-image-owners";
-import { getCurrentAppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getCurrentAppSession, type AppSession } from "@/lib/session";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
 /**
@@ -91,12 +91,14 @@ function storedUrlsFor(path: string): string[] {
  */
 async function visibleRowHasImage(
   folder: RowFolder,
+  session: AppSession,
   organizationId: string,
   path: string,
 ): Promise<boolean> {
   const urls = storedUrlsFor(path);
   if (urls.length === 0) return false;
-  const supabase = await getSupabaseServerClient();
+  // 고른 회사(= 경로의 회사, 호출 전에 세션 회사와 같은지 확인)를 머리말로 싣는다 — 「선택한 회사」 정책이 걸린다.
+  const supabase = await getSessionSupabaseClient(session);
   if (folder === "task-images") {
     return found(
       folder,
@@ -216,7 +218,7 @@ export async function GET(request: NextRequest) {
   const rowFolder = ROW_FOLDERS.has(folder) ? (folder as RowFolder) : null;
   if (rowFolder) {
     if (
-      !(await visibleRowHasImage(rowFolder, organizationId, path)) &&
+      !(await visibleRowHasImage(rowFolder, session, organizationId, path)) &&
       (await requestImagesOwnedBy(service, [path], userId)) !== true
     ) {
       return status(403);

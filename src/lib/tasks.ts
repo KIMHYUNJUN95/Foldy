@@ -7,6 +7,7 @@ import {
   getDisplayRoomLabel,
 } from "@/lib/room-label-normalization";
 import type { AppSession } from "@/lib/session";
+import { sessionOrganizationId, type OrganizationId } from "@/lib/org-scope/organization-id";
 import type { OrgTier } from "@/config/capabilities";
 import { memberTierLabel, memberTierTeamLabel, type MemberDescriptor } from "@/lib/member-descriptor";
 import { tierDescriptor } from "@/lib/member-tier-descriptor";
@@ -607,9 +608,9 @@ export function buildTaskScope(input: {
 }
 
 const loadTaskScope = cache(
-  async (userId: string, organizationId: string): Promise<TaskScope> => {
-    // selected-org: 1차 표를 읽지 않는 도우미 — 머리말 없는 클라이언트 그대로(문서 17 §3-4)
-    const supabase = await getSupabaseServerClient();
+  async (userId: string, organizationId: string, selected: OrganizationId | null): Promise<TaskScope> => {
+    // 고른 회사를 머리말로 싣는다 — tasks · task_participants 의 「선택한 회사」 정책(202702020101)이 이 읽기에도 걸린다.
+    const supabase = await getSupabaseServerClient({ organizationId: selected });
     // 참여 표(task_participants · project_participants)에는 organization_id 칸이 없다 — 두 회사에 소속된 사람의 행이
     // 다른 회사 것까지 섞이지 않게, 부모(tasks · projects)를 세션 조직으로 거르는 조인으로 좁힌다.
     const [partRes, projRes] = await Promise.all([
@@ -656,7 +657,7 @@ const loadTaskScope = cache(
 
 /** 세션 뷰어의 투두 가시 범위(요청당 메모이즈). */
 export function getTaskScope(session: AppSession): Promise<TaskScope> {
-  return loadTaskScope(session.user.id, session.organization.id);
+  return loadTaskScope(session.user.id, session.organization.id, sessionOrganizationId(session));
 }
 
 /** 현재 사용자에게 보이는 모든 업무(RLS 로 참여자 멤버십 범위). */

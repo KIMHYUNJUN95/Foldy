@@ -6,7 +6,7 @@ import { buildDailyReportText, type DailyReportDraft, type DailyReportItem } fro
 import { getFieldActivities } from "@/lib/field-activity";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import { sessionHasFeature } from "@/config/features";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 
 export type DailyReportResult =
   | ({ ok: true } & DailyReportDraft)
@@ -129,7 +129,7 @@ export async function generateDailyReport(date: string): Promise<DailyReportResu
   // 되돌려도 남거나 사라지는 게 뒤섞였다. 다시 열기는 **누가 했든** 그 완료를 지운다(동료가 「아직 아님」으로
   // 되돌린 일을 내 일지에 올리지 않는다). 마지막 사건이 «내가 한 완료»일 때만 내 일지에 넣는다.
   // 회차 날짜가 없는 예전 로그는 작업 하나를 한 칸으로 본다.
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const dayStart = new Date(`${day}T00:00:00+09:00`);
   const dayStartIso = dayStart.toISOString();
   const dayEndIso = new Date(dayStart.getTime() + 86_400_000).toISOString(); // +09:00 범위 == 도쿄 하루

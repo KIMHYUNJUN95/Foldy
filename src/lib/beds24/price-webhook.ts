@@ -53,9 +53,19 @@ type JsonRecord = Record<string, unknown>;
 export const PRICE_WEBHOOK_DEBOUNCE_MS = 20_000;
 const TRAILING_LOCK_TTL_MS = 55_000;
 
-/** 건물당 「지금 읽기」는 하나만 — 웹훅과 틱(`/api/beds24/tick`)이 같은 락을 쓴다. */
-export function priceWebhookRunLockName(externalPropertyId: string) {
-  return `price-webhook-run:${externalPropertyId}`;
+/**
+ * 건물당 「지금 읽기」는 하나만 — 웹훅과 틱(`/api/beds24/tick`)이 같은 락을 쓴다.
+ *
+ * 이름에 **회사 id** 가 들어간다. Beds24 숙소 번호는 회사(계정) 안에서만 하나뿐이라, 번호만 쓰면 같은 번호를 쓰는 두 회사가
+ * 서로의 읽기를 미루거나 건너뛴다. 이름을 만드는 곳은 이 함수와 `priceWebhookTrailingLockName` 둘뿐이다 — 직접 이어 붙이지 않는다.
+ */
+export function priceWebhookRunLockName(organizationId: string, externalPropertyId: string) {
+  return `price-webhook-run:${organizationId}:${externalPropertyId}`;
+}
+
+/** 건물당 「창이 끝나면 한 번 더」 예약은 하나만 — 「지금 읽기」와 같은 이유로 회사 id 가 들어간다. */
+export function priceWebhookTrailingLockName(organizationId: string, externalPropertyId: string) {
+  return `price-webhook-trailing:${organizationId}:${externalPropertyId}`;
 }
 
 /**
@@ -355,7 +365,7 @@ export async function processBeds24PriceWebhook(args: {
    * `baseMs` 는 창이 시작된 시각 — 마지막 동기화 시각, 또는 남이 지금 읽고 있으면 지금.
    */
   const scheduleTrailing = async (baseMs: number): Promise<PriceWebhookResult> => {
-    const lockName = `price-webhook-trailing:${externalPropertyId}`;
+    const lockName = priceWebhookTrailingLockName(organizationId, externalPropertyId);
     const lock = await acquireBeds24Lock(supabase, lockName, "price-webhook", TRAILING_LOCK_TTL_MS);
     if (!lock.acquired) {
       return { handled: true, skipped: true, reason: "debounced", externalPropertyId };
@@ -391,7 +401,7 @@ export async function processBeds24PriceWebhook(args: {
    * 오래됐다고 보고 각자 12개월을 다시 읽었다. 이제 하나만 읽고, 나머지는 「창이 끝나면 한 번 더」
    * 로 돌린다 — 읽는 도중에 들어온 변경을 그 읽기가 못 봤을 수 있기 때문이다.
    */
-  const runLockName = priceWebhookRunLockName(externalPropertyId);
+  const runLockName = priceWebhookRunLockName(organizationId, externalPropertyId);
   const runLock = await acquireBeds24Lock(supabase, runLockName, "price-webhook", TRAILING_LOCK_TTL_MS);
   if (!runLock.acquired) return scheduleTrailing(Date.now());
 

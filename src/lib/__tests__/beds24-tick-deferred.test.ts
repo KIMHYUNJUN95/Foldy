@@ -30,7 +30,7 @@ vi.mock("@/lib/beds24/sync-locks", () => ({
   getBeds24Cooldown: async () => ({ active: state.scope !== null && state.cooldownIn.has(state.scope), remainingSec: 0 }),
 }));
 vi.mock("@/lib/beds24/price-webhook", () => ({
-  priceWebhookRunLockName: (p: string) => `price_webhook:${p}`,
+  priceWebhookRunLockName: (o: string, p: string) => `price_webhook:${o}:${p}`,
   refreshBeds24Property: async (_db: unknown, organizationId: string, property: string) => {
     state.refreshed.push({ organizationId, property, scope: state.scope });
     return state.results[property] ?? { yielded: null, rows: 1, skipped: [] };

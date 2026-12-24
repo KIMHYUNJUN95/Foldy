@@ -3601,3 +3601,12 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_equipment_store_findings`: `beds24` 를 받으면 그 회사의 Beds24 자료를 통째로 바꾼다. 서명 · 실행 권한(service_role)은 그대로.
 - `equipment_fill_runs.fill_key`: 리스팅 줄은 `l3:` 로 시작한다. 그 앞머리가 없으면 다시 읽을 리스팅으로 센다.
 - `src/types/database.ts` 변경 없음(`source_kind` 의 `beds24` 는 다음 타입 갱신 때).
+
+## 2026-12-24 할 일 · 제안함 — 「선택한 회사」 정책 (`202702020101_selected_org_tasks_suggestions`, PMS 0-F 안 C 2차, **로컬 확인만 · 운영 적용 전**)
+
+- 표 · 칸 · 권한 · 함수 변화 없음. RESTRICTIVE 정책 `"org selected: <표>"` 10개를 더한다(기존 정책은 그대로 — 좁히기만 한다).
+- 회사 칸이 있는 표 8개: `tasks` · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `staff_suggestions` · `staff_suggestion_comments` · `staff_suggestion_events` · `staff_suggestion_references` — `organization_id = any((select selected_organization_ids()))`.
+- 회사 칸이 없는 자식 표 2개: `task_participants` · `task_updates` — 부모 `tasks` 의 회사로 같은 조건(`exists`).
+- 머리말 `x-foldy-org` 가 없는 요청은 지금과 같다. 설계 · 확인한 것 · 남은 표는 문서 17 §3-4.
+- 적용 · 되돌리기 · 읽기 전용 확인 SQL 은 마이그레이션 머리말에 있다. 앱 배포와 순서 무관.
+- `src/types/database.ts` 변경 없음.

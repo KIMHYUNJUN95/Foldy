@@ -1,5 +1,5 @@
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { canManageAnyTask, getProjectTasks, getTaskScope, type TaskRecord } from "@/lib/tasks";
 import type { Database } from "@/types/database";
 
@@ -68,7 +68,7 @@ function normalizeRole(role: string): ProjectRole {
 }
 
 async function resolveNames(
-  supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>,
+  supabase: Awaited<ReturnType<typeof getSessionSupabaseClient>>,
   ids: string[],
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
@@ -118,7 +118,7 @@ export function countOpenTasksByAuthor(
  * 프로젝트를 통과시키므로, 투두와 같은 규칙으로 앱에서 다시 좁힌다(2026-09-09).
  */
 export async function getVisibleProjects(session: AppSession): Promise<ProjectSummary[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   const scope = await getTaskScope(session);
   if (scope.projectIds.size === 0) return [];
   const { data, error } = await supabase
@@ -196,7 +196,7 @@ export async function getProjectDetail(
   session: AppSession,
   projectId: string,
 ): Promise<ProjectDetailData | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = await getSessionSupabaseClient(session);
   // 비참여 프로젝트는 «없음» — id 를 알아도 열리지 않는다(getTaskDetail 과 같은 판단).
   const scope = await getTaskScope(session);
   if (!scope.projectIds.has(projectId)) return null;

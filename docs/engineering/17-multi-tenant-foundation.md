@@ -251,6 +251,17 @@
   - **다음 차례 표(2차 후보)** — 로컬 DB 에서 RLS 켜짐 · `organization_id` 있음 · authenticated 읽기 권한(표 또는 칸) 있는 표 66개 중(2026-12-08 뽑음):
     - 먼저(개인 정보 · 돈): `annual_leave_requests` · `annual_leave_baselines` · `transport_reimbursement_reports` · `transport_reimbursement_items` · `transport_reimbursement_item_images` · `complaint_comments` · `guest_message_links` · `guest_message_saved_replies` · `guest_message_channel_state` · `guest_message_backfill_state` · `attendance_session_audits` · `attendance_trusted_devices` · `attendance_attempt_logs` · `attendance_export_logs` · `employment_type_history` · `room_daily_rates` · `price_change_logs` · `external_reviews` · `review_translations` · `audit_logs` · `notifications` · `bug_reports`
     - 나머지: `announcement_*`(4) · `attendance_open_session_reminders` · `attendance_qr_tokens` · `attendance_sites` · `auto_message_rules` · `auto_message_runs` · `beds24_*`(4) · `board_comments` · `board_posts` · `building_listing_links` · `buildings` · `cleaning_sessions` · `linen_items` · `linen_return_records` · `maintenance_reports` · `membership_permission_overrides` · `memberships` · `order_requests` · `organization_integrations` · `organization_slack_targets` · `projects` · `properties` · `property_operation_infos` · `room_block_snapshots` · `room_blocks` · `room_link_buildings` · `room_link_rooms` · `room_listing_links` · `rooms` · `staff_suggestion_*`(4) · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `tasks` · `teams`
+    - **2차 첫 묶음 — 할 일 · 제안함 10표(2026-12-24, `202702020101_selected_org_tasks_suggestions`, 브랜치 `fix/org-gaps` · 로컬 확인만 · 운영 적용 전).**
+      - 회사 칸이 있는 8표(`tasks` · `task_occurrence_order` · `task_occurrence_state` · `task_report_schedules` · `staff_suggestions` · `staff_suggestion_comments` · `_events` · `_references`)는 1차와 같은 정책
+        `"org selected: <표>"`(RESTRICTIVE · for all · to authenticated · using = with check = `organization_id = any((select selected_organization_ids()))`). 운영자 예외 갈래는 없다(0-G G2 뒤의 꼴).
+      - 회사 칸이 없는 자식 2표(`task_participants` · `task_updates`)는 부모로: `exists (select 1 from tasks t where t.id = <표>.task_id and t.organization_id = any((select selected_organization_ids())))`.
+      - 머리말 없는 요청 · 회사 1곳 사용자는 한 줄도 달라지지 않는다. 두 회사 소속자가 A 를 고르면 A 줄만, 소속이 아닌 회사 · 틀린 값은 0줄. 지운 할 일(`deleted_at`)은 RLS 가 가리지 않는 그대로.
+      - 되풀이 없음: `tasks` 정책은 자기 칸과 SECURITY DEFINER 도우미(`is_task_participant` · `is_project_participant`)만 본다 — 도우미는 자식 표 RLS 를 다시 타지 않는다.
+      - 이 10표에 사용자 역할은 SELECT 권한만 있다(쓰기는 서버 키) — `with check` 는 지금 닿지 않고, 쓰기 권한이 생기면 가드가 실패해 같이 검토한다.
+      - 앱: 머리말 없이 읽던 다섯 곳을 옮김 — `tasks.ts` `loadTaskScope`(세션 회사 id 를 직접 실음) · `actions/task-report.ts` · `projects.ts` 2곳 · `suggestions-queries.ts` 2곳 · `api/request-images` 의 행 확인.
+        효과가 없는 길은 1차와 같다(브라우저 · 실시간 구독 `live-sources.ts` · 저장소 · 서비스 롤).
+      - 가드 `selected-org-rls-tasks.test.ts`: 마이그레이션 모양 · 이 표를 읽는 파일에 머리말 없는 사용자 클라이언트가 없는지 · PGlite 로 A 선택 / B 선택 / 머리말 없음(`FOLDY_PGLITE_DIR`).
+      - 아직 아님: `projects` · `project_participants` · `project_sections`(할 일과 같은 화면이 읽는다 — 다음 묶음 후보).
     - 넣을 때마다: 그 표를 사용자 권한으로 읽는 서버 파일을 `getSessionSupabaseClient` 로 옮기고 가드 표 목록 · (c) 검사에 더한다. `memberships` 는 소속 판정 자체에 쓰이니 마지막에 따로 검토.
 
 ### 3-5. 서비스 롤 길

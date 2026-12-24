@@ -60,7 +60,7 @@ export async function refreshDeferredBeds24Properties(
 
     const scoped = await withBeds24OrganizationCredential(supabase, row.organization_id, async () => {
       // 웹훅이 지금 이 건물을 읽고 있으면 넘긴다 — 그 읽기가 끝나며 이 줄을 지운다.
-      const lockName = priceWebhookRunLockName(externalPropertyId);
+      const lockName = priceWebhookRunLockName(row.organization_id, externalPropertyId);
       const lock = await acquireBeds24Lock(supabase, lockName, "beds24-tick", REFRESH_LOCK_TTL_MS);
       if (!lock.acquired) return { outcome: { externalPropertyId, result: "busy" } as DeferredRefreshOutcome, stop: false };
       try {

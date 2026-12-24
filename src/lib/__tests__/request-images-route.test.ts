@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
     Array<Record<string, unknown> & { visibleTo: string[] }>
   >,
   rlsQueries: [] as string[],
+  /** 행 확인용 사용자 클라이언트가 머리말로 실은 회사. */
+  rlsClientOrgs: [] as string[],
   rlsError: false,
   bugs: [] as Array<{
     id: string;
@@ -114,7 +116,9 @@ vi.mock("@/lib/supabase/service", () => {
 });
 
 vi.mock("@/lib/supabase/server", () => ({
-  getSupabaseServerClient: async () => ({
+  // 행 확인은 고른 회사를 머리말로 싣는 세션 클라이언트로 읽는다(2026-12-24, 「선택한 회사」 정책 202702020101).
+  getSessionSupabaseClient: async (session: { organization: { id: string } }) => ({
+    selectedOrganizationId: (state.rlsClientOrgs.push(session.organization.id), session.organization.id),
     from: (table: string) => {
       state.rlsQueries.push(table);
       const filters: Filters = {};
@@ -194,6 +198,7 @@ beforeEach(() => {
   state.objects = [{ name: CORR_PATH, owner_id: OWNER }];
   state.rls = {};
   state.rlsQueries = [];
+  state.rlsClientOrgs = [];
   state.rlsError = false;
   state.bugs = [];
   state.corrections = [
@@ -455,6 +460,9 @@ describe("GET /api/request-images/[...path]", () => {
         expect(res.status, path).toBe(302);
         expect(res.headers.get("cache-control"), path).toBe("private, no-store");
       }
+      // 행 확인은 늘 세션 회사를 머리말로 실은 클라이언트로 — 머리말 없는 클라이언트면 「선택한 회사」 정책이 걸리지 않는다.
+      expect(state.rlsClientOrgs.length).toBeGreaterThan(0);
+      expect(new Set(state.rlsClientOrgs)).toEqual(new Set([ORG]));
     });
 
     it("지운(소프트 삭제) 할 일 · 지운 할 일의 메모 사진은 참여자여도 403", async () => {

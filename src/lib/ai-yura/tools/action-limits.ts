@@ -14,7 +14,6 @@ export const YURA_ACTION_LIMITS: Readonly<Record<string, YuraActionLimit>> = {
   "src/app/mobile/users/actions.ts#setMobileInviteActive": { note: "켜기는 스태프 단계 코드만(§5-7) · 회사 번호 입력은 세션 값으로만 채운다(§5-5)" },
 
   "src/actions/checkin/stays.ts#getCheckinStayDetail": { note: "서류 칸을 뺀다(§5-6)", secretOutput: true },
-  "src/actions/guest-messages-compose.ts#getComposerInserts": { note: "출입 코드 칸을 뺀다(§5-6)", secretOutput: true },
-  "src/actions/room-access-codes.ts#listRoomAccessCodes": { note: "있음 · 없음 · 끝 2자리만(§4)", secretOutput: true },
+  "src/actions/room-access-codes.ts#listRoomAccessCodes": { note: "등록 상태(방 값 · 건물 공용 · 없음)만 — 값도 끝 2자리도 넘기지 않는다(§4 · Y5-4b)", secretOutput: true },
   "src/app/admin/attendance/actions.ts#loadAdminTransportDetail": { note: "영수증 사진 주소를 뺀다(§5-6)", secretOutput: true },
 };

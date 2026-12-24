@@ -48,6 +48,7 @@ import { salesVacancyFromRows } from "../tools/sales-vacancy";
 import type { YuraCleaningRoom } from "../tools/types";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
 import { guestMessageLoaders } from "./guest-messages-loaders";
+import { knowledgeLoaders } from "./knowledge-loaders";
 import { screenLocalTime } from "./screen-time";
 
 export { screenLocalTime };
@@ -664,4 +665,5 @@ export const yuraToolLoaders: YuraToolLoaders = {
 
   // 손님 메시지 · 넘긴 일(Y5-4a) — `guest-messages-loaders.ts`.
   ...guestMessageLoaders,
+  ...knowledgeLoaders,
 };

@@ -72,6 +72,12 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/guest-messages-backfill.ts
   "src/actions/guest-messages-backfill.ts#getGuestMessageBackfillStatus": { note: "지난 메시지 가져오기 진행 표시용 — 화면에서만", reason: "screen_only" },
 
+  // src/actions/guest-messages-assist.ts
+  "src/actions/guest-messages-assist.ts#getReplyAssist": { note: "열기만 해도 바깥 모델 비용이 들고 DB 에 적는다 — 읽기 도구가 될 수 없다(51c Y5-4b)", reason: "screen_only" },
+
+  // src/actions/guest-messages-compose.ts
+  "src/actions/guest-messages-compose.ts#getComposerInserts": { note: "실제 출입 번호를 꺼내고 감사 기록이 남는다 — 정해 둔 문구는 saved_replies 도구가 답한다(51c Y5-4b)", reason: "secret" },
+
   // src/actions/guest-messages.ts
   "src/actions/guest-messages.ts#getGuestConversation": { note: "유라는 같은 본체를 코드 보기를 끄고 직접 읽음 — 이 액션은 어드민에게 가리지 않은 글을 줌(51c Y5-4a)", reason: "replaced" },
   "src/actions/guest-messages.ts#getGuestConversationRows": { note: "화면 다시 그리기용", reason: "screen_only" },
@@ -85,6 +91,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/knowledge-base.ts
   "src/actions/knowledge-base.ts#createDefaultKnowledgeTopics": { note: "처음 설정용", reason: "screen_only" },
   "src/actions/knowledge-base.ts#deleteKnowledgeItem": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 바로 지워짐(:568)", reason: "screen_only" },
+  "src/actions/knowledge-base.ts#getHandoffKbSuggestion": { note: "넘긴 일을 닫을 때 지식 후보 양식을 채우는 값 — 화면에서만(51c Y5-4b)", reason: "screen_only" },
   "src/actions/knowledge-base.ts#translatePastReplies": { note: "검토 패널의 근거 답장 번역 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
 
   // src/actions/knowledge-equipment.ts

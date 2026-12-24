@@ -1014,10 +1014,10 @@ describe("묶음 — 고르기 · 회사 스위치 · 비용", () => {
   const keysFor = (capabilities: string[], surface: "admin" | "mobile" = "admin", rows: Record<string, YuraBundleLevel> = {}) =>
     loadableYuraBundles({ levels: levels(rows), session: session(capabilities), surface }).map((bundle) => bundle.key);
 
-  it("등록부 맨 뒤에 손님 메시지 · 넘긴 일 순서로 있다(앞 묶음의 순서는 그대로)", () => {
-    expect(YURA_BUNDLES.map((bundle) => bundle.key).slice(-2)).toEqual(["guest_messages", "handoffs"]);
-    expect(YURA_BUNDLES.at(-2)).toBe(YURA_GUEST_MESSAGES_BUNDLE);
-    expect(YURA_BUNDLES.at(-1)).toBe(YURA_HANDOFFS_BUNDLE);
+  it("등록부에 손님 메시지 · 넘긴 일 순서로 있다(앞 묶음의 순서는 그대로 — 뒤에는 Y5-4b 묶음이 더해졌다)", () => {
+    expect(YURA_BUNDLES.map((bundle) => bundle.key).slice(6, 8)).toEqual(["guest_messages", "handoffs"]);
+    expect(YURA_BUNDLES[6]).toBe(YURA_GUEST_MESSAGES_BUNDLE);
+    expect(YURA_BUNDLES[7]).toBe(YURA_HANDOFFS_BUNDLE);
   });
 
   it("손님 메시지 묶음은 보기 권한, 넘긴 일 묶음은 보기 + 답하기가 있어야 보인다 — 스태프에게는 이름도 없다", () => {

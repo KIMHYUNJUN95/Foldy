@@ -85,9 +85,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/complaints.ts#updateComplaintCommentAction": { bundle: "complaints", risk: "low", stage: "Y6" },
 
   // src/actions/guest-conversation-ai.ts
-  "src/actions/guest-conversation-ai.ts#getConversationAiView": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/actions/guest-conversation-ai.ts#getConversationProvenance": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
-  "src/actions/guest-conversation-ai.ts#getEvidenceText": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-conversation-ai.ts#pauseConversationAi": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
   "src/actions/guest-conversation-ai.ts#resumeConversationAi": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
 
@@ -95,7 +92,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/guest-message-candidates.ts#addReplyCandidate": { bundle: "guest_messages", risk: "low", stage: "Y6" },
   "src/actions/guest-message-candidates.ts#applyGuestInfoReplyCandidate": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
   "src/actions/guest-message-candidates.ts#dismissReplyCandidate": { bundle: "guest_messages", risk: "low", stage: "Y6" },
-  "src/actions/guest-message-candidates.ts#getReplyCandidates": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-message-candidates.ts#restoreReplyCandidate": { bundle: "guest_messages", risk: "low", stage: "Y6" },
   "src/actions/guest-message-candidates.ts#runReplyCandidates": { bundle: "guest_messages", risk: "low", stage: "Y6" },
   "src/actions/guest-message-candidates.ts#undoAddReplyCandidate": { bundle: "guest_messages", risk: "low", stage: "Y6" },
@@ -103,19 +99,15 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/guest-message-tasks.ts
   "src/actions/guest-message-tasks.ts#createTaskFromGuestMessage": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
-  "src/actions/guest-message-tasks.ts#getGuestMessageLinkForTarget": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
+  "src/actions/guest-message-tasks.ts#getGuestMessageLinkForTarget": { bundle: "maintenance", risk: "read", stage: "Y5-5" },
 
   // src/actions/guest-messages-assist.ts
   "src/actions/guest-messages-assist.ts#draftGuestReply": { bundle: "guest_messages", risk: "low", stage: "Y6" },
-  "src/actions/guest-messages-assist.ts#getReplyAssist": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
   "src/actions/guest-messages-assist.ts#markAssistDiscarded": { bundle: "guest_messages", risk: "low", stage: "Y6" },
   "src/actions/guest-messages-assist.ts#markAssistWrong": { bundle: "guest_messages", risk: "low", stage: "Y6" },
 
   // src/actions/guest-messages-backfill.ts
   "src/actions/guest-messages-backfill.ts#startGuestMessageBackfill": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
-
-  // src/actions/guest-messages-compose.ts
-  "src/actions/guest-messages-compose.ts#getComposerInserts": { bundle: "guest_messages", risk: "read", stage: "Y5-4" },
 
   // src/actions/guest-messages-settings.ts
   "src/actions/guest-messages-settings.ts#checkGuestMessagesNow": { bundle: "guest_messages", risk: "medium", stage: "Y6" },
@@ -136,11 +128,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/knowledge-base.ts#createKnowledgeTopic": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#dismissKnowledgeCandidates": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#endKnowledgeItem": { bundle: "knowledge", risk: "low", stage: "Y6" },
-  "src/actions/knowledge-base.ts#getHandoffKbSuggestion": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-base.ts#getKnowledgeItem": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-base.ts#listExcludedReplies": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-base.ts#listKnowledgeBase": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-base.ts#listKnowledgeCandidates": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
   "src/actions/knowledge-base.ts#restoreExcludedReply": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#undoApproveKnowledgeCandidates": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#undoDismissKnowledgeCandidates": { bundle: "knowledge", risk: "low", stage: "Y6" },
@@ -149,23 +136,15 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   // src/actions/knowledge-equipment.ts
   "src/actions/knowledge-equipment.ts#addEquipmentLink": { bundle: "knowledge", risk: "medium", stage: "Y6" },
   "src/actions/knowledge-equipment.ts#createEquipmentKind": { bundle: "knowledge", risk: "low", stage: "Y6" },
-  "src/actions/knowledge-equipment.ts#getEquipmentGrid": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
   "src/actions/knowledge-equipment.ts#runEquipmentFill": { bundle: "knowledge", risk: "medium", stage: "Y6" },
   "src/actions/knowledge-equipment.ts#setEquipment": { bundle: "knowledge", risk: "medium", stage: "Y6" },
 
   // src/actions/knowledge-import.ts
   "src/actions/knowledge-import.ts#dismissImportedDifference": { bundle: "knowledge", risk: "low", stage: "Y6" },
-  "src/actions/knowledge-import.ts#getKnowledgeImportJob": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-import.ts#getKnowledgeImportStatus": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
-  "src/actions/knowledge-import.ts#listKnowledgeImportJobs": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
   "src/actions/knowledge-import.ts#runBeds24ImportNow": { bundle: "knowledge", risk: "medium", stage: "Y6" },
-
-  // src/actions/knowledge-reference-detail.ts
-  "src/actions/knowledge-reference-detail.ts#getReferenceSourceDetail": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
 
   // src/actions/knowledge-reference.ts
   "src/actions/knowledge-reference.ts#addReferenceLink": { bundle: "knowledge", risk: "medium", stage: "Y6" },
-  "src/actions/knowledge-reference.ts#listReferenceSources": { bundle: "knowledge", risk: "read", stage: "Y5-4" },
   "src/actions/knowledge-reference.ts#refreshReferenceNow": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-reference.ts#reportReferenceMask": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-reference.ts#resolveReferenceMaskReport": { bundle: "knowledge", risk: "medium", stage: "Y6" },
@@ -268,8 +247,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/reservation-messages.ts#sendReservationMessage": { bundle: "guest_messages", outside: "guest", risk: "high", stage: "Y7" },
 
   // src/actions/room-access-codes.ts
-  "src/actions/room-access-codes.ts#assignRoomAccessCode": { bundle: "room_codes", risk: "medium", stage: "Y6" },
-  "src/actions/room-access-codes.ts#listRoomAccessCodes": { bundle: "room_codes", risk: "read", stage: "Y5-4" },
+  "src/actions/room-access-codes.ts#assignRoomAccessCode": { bundle: "knowledge_admin", risk: "medium", stage: "Y6" },
 
   // src/actions/slack-integration.ts
   "src/actions/slack-integration.ts#createSlackChannel": { bundle: "integrations", outside: "channel", risk: "high", stage: "Y7" },

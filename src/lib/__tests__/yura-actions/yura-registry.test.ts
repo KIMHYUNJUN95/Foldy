@@ -42,7 +42,7 @@ describe("등록부", () => {
 
   it("권한 키가 정해진 도구는 모두, 그 키가 없으면 읽지 않고 no_permission", async () => {
     const gated = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => Array.isArray(tool.capability));
-    expect(gated).toHaveLength(30);
+    expect(gated).toHaveLength(45);
     for (const tool of gated) {
       expect(await runYuraTool(tool.name, { query: "kim" }, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }

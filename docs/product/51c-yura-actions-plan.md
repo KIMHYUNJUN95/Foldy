@@ -227,7 +227,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **「높음」 61 가운데 24개는 제외(화면에서만)로 옮겼다** — §9 질문 4 의 결정(예약 취소 · 본인 확인 끝내기 · 기기 끊기 · 업무 시간 밖 받는 사람 · 바로 지워지는 삭제 전부). 그래서 예정 목록의 높음은 37개다.
 > - 이 표의 `searchOpsReservations` · `loadReservationDetail` 은 이미 도구(핵심 묶음)라 예정 목록이 아니라 등록부에 있다.
 > - **Y5-4a(2026-12-23)** — 예정에서 12개가 빠졌다: 4개는 도구의 액션(`listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`), 8개는 제외(대체 5 · 화면에서만 3). 전체 수는 그대로다. 목록 · 검색 · 대화 · 정해 둔 문구 도구 4개는 서버 액션이 아니라 그 본체(`src/lib/guest-messages/*`)를 가리킨다.
-> - 위험별 예정 수: 읽기 97 · 낮음 155 · 중간 114 · 높음 37. 제외 이유별: 화면 57 · 대체 40 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 10.
+> - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
+> - **지금 코드의 수(2026-12-24, 목록을 직접 셈)** — 서버 액션 **651개** = 도구 47 + 예정 369 + 제외 235. 626 에서 늘어난 것은 그 뒤 다른 작업이 더한 액션(설비 체크표 `knowledge-equipment.ts` 6개 등)이다. 위험별 예정 수: 읽기 58 · 낮음 157 · 중간 117 · 높음 37. 제외 이유별: 화면 65 · 대체 48 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
 
 두 조사에 겹쳐 있던 22개(내 근무 6 · 판매 캘린더 설정 2 · AI 설정 14)는 운영 쪽에 한 번만 셌다. 「안 함」 187 가운데 절대 금지는 §5-7 의 목록이고, 나머지는 사진 · 파일 · 비밀값 · 화면 보조 · 같은 일의 다른 액션으로 대체다.
 
@@ -326,19 +327,20 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | loadReservationMessages (155) | reservation-messages.ts | 보기 | 읽기 | |
 | sendReservationMessage (258) | 〃 | 쓰기 | 높음 | 손님에게 나감 |
 | getConversationAccessCodes (32) | guest-messages-access-codes.ts | 보기 + (`manage` 또는 `property_info.edit`) | 안 함(비밀) | 출입 번호 |
-| getReplyAssist (49) | guest-messages-assist.ts | 쓰기 | 읽기 | |
+| getReplyAssist (49) | guest-messages-assist.ts | 쓰기 | 안 함(화면) | 열기만 해도 바깥 임베딩 비용이 들고 초안 기록이 DB 에 쓰인다(Y5-4b 판정) |
 | draftGuestReply (65) · markAssistWrong (101) · markAssistDiscarded (107) | 〃 | 쓰기 | 낮음 | 초안은 손님에게 안 나감. 모델 비용 듦 |
 | getGuestMessageBackfillStatus (100) | guest-messages-backfill.ts | `guest_messages.manage` | 읽기 | |
 | startGuestMessageBackfill (113) | 〃 | `manage` | 중간 | Beds24 읽기 크레딧 |
-| getComposerInserts (48) | guest-messages-compose.ts | 쓰기 | 읽기 | **코드 칸은 로더가 뺀다**(`secretOutput`) |
+| getComposerInserts (48) | guest-messages-compose.ts | 쓰기 | 안 함(비밀) | 실제 출입 번호를 꺼내고 꺼낸 기록이 남는다(Y5-4b 판정) |
 | checkGuestMessagesNow (37) | guest-messages-settings.ts | `manage` | 중간 | Beds24 크레딧 |
-| getReplyCandidates (106) | guest-message-candidates.ts | 보기 | 읽기 | |
+| getReplyCandidates (106) | guest-message-candidates.ts | 보기 + (`manage` 또는 `property_info.edit`) | 읽기 | 도구 `reply_candidates`(Y5-4b) |
 | runReplyCandidates (124) · addReplyCandidate (158) · undoAddReplyCandidate (176) · dismissReplyCandidate (194) · restoreReplyCandidate (207) · undoGuestInfoReplyCandidate (238) | 〃 | 보기 + 종류별(`manage` · `property_info.edit`) | 낮음 | 짝이 되는 되돌리기가 있음 |
 | applyGuestInfoReplyCandidate (220) | 〃 | 〃 | 중간 | AI 답장 근거가 바뀜 |
 | markGuestInfoCandidatesSaved (262) | 〃 | 〃 | 안 함(화면) | 화면 흐름용 |
-| getTaskFormContext (158) · getGuestMessageLinkForTarget (421) | guest-message-tasks.ts | 보기 | 읽기 | |
+| getTaskFormContext (158) · getGuestMessageLinkForTarget (421) | guest-message-tasks.ts | 보기 | 읽기 | 앞은 안 함(화면, Y5-4a). 뒤는 예정 — 수리 · 분실물 쪽에서 쓰므로 Y5-5 |
 | createTaskFromGuestMessage (233) | 〃 | 보기 + 종류별 만들기 권한(:240) | 중간 | 수리 · 분실물 · 불만 · 할 일이 생김(알림) |
-| getConversationProvenance (123) · getConversationAiView (151) · getEvidenceText (224) | guest-conversation-ai.ts | 보기 | 읽기 | |
+| getConversationAiView (151) · getEvidenceText (224) | guest-conversation-ai.ts | 보기 | 읽기 | 도구 묶음 `reply_ai`(Y5-4b) — `conversation_ai_state` · `reply_evidence_text` |
+| getConversationProvenance (123) | guest-conversation-ai.ts | 보기 | 읽기 | 도구 묶음 `reply_ai`(Y5-4b) — `conversation_reply_sources` 의 등록 줄(등록부는 액션 하나에 도구 하나). 실제 읽기는 같은 근거 목록을 담은 `getConversationAiView` 로 한다(§8-1 Y5-4b 표) |
 | pauseConversationAi (75) | 〃 | 멈춤 권한, 지원 보기 막힘(:43-48) | 중간 | 안전한 방향 |
 | resumeConversationAi (93) | 〃 | 다시 켜기 권한 | 높음 | 손님에게 자동 답이 다시 나감 |
 | saveGuestMessageSettings (65) | src/app/admin/messages/actions.ts | B + `manage` | 중간 | |
@@ -360,19 +362,20 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | sendAndCloseHandoff (228) | 높음 | 손님에게 나감 |
 | markHandoffSeen (203) | 안 함(화면) | 유라가 읽었다고 사람이 본 것이 아님 |
 
-### 4-11. 지식베이스 · 참고 자료 (34)
+### 4-11. 지식베이스 · 참고 자료 · 설비 체크표 (34 + 설비 6)
 
 `src/actions/knowledge-base.ts` 가드(:91) → `canDoKbAction`: 읽기 = 보기, 쓰기 = `reply`, 지우기 = `manage`. 읽기 말고는 지원 보기가 막힌다.
 
 | 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| listKnowledgeBase (111) · getKnowledgeItem (162) · listKnowledgeCandidates (177) · getHandoffKbSuggestion (903) | knowledge-base.ts | 읽기(마지막은 쓰기) | 읽기 | |
+| listKnowledgeBase (111) · getKnowledgeItem (162) · listKnowledgeCandidates (177) | knowledge-base.ts | 읽기 | 읽기 | 도구(Y5-4b) |
+| getHandoffKbSuggestion (903) | 〃 | 쓰기 | 안 함(화면) | 넘긴 일에서 지식 양식을 채우는 용도(Y5-4b 판정) |
 | endKnowledgeItem (496) · dismissKnowledgeCandidates (656) · undoApproveKnowledgeCandidates (701) · undoDismissKnowledgeCandidates (730) · createCandidateFromHandoff (814) · createKnowledgeTopic (985) | 〃 | 쓰기 | 낮음 | |
 | createKnowledgeItem (396) · updateKnowledgeItem (416) · approveKnowledgeCandidates (586) | 〃 | 쓰기 | 중간 | AI 답장 근거가 바뀜 |
 | approveKnowledgeItem (528) | 〃 | 쓰기 | 높음 | 승인하는 순간 손님 답장에 쓰이기 시작 |
 | deleteKnowledgeItem (560) | 〃 | 지우기(`manage`) | 높음 | 바로 지워짐(:568) |
 | createDefaultKnowledgeTopics (1008) | 〃 | 쓰기 | 안 함(화면) | 처음 설정용 |
-| listExcludedReplies | 〃 | 읽기 | 읽기 | 「검토 필요」 제외 내역(51a §10-17) |
+| listExcludedReplies | 〃 | 읽기 | 읽기 | 「검토 필요」 제외 내역(51a §10-17). 도구(Y5-4b) |
 | restoreExcludedReply | 〃 | 쓰기 | 낮음 | 제외한 답장 되돌리기 |
 | translatePastReplies | 〃 | 읽기 | 안 함(화면) | 검토 패널의 근거 답장 번역 |
 | getKnowledgeImportStatus (129) · listKnowledgeImportJobs (173) · getKnowledgeImportJob (186) | knowledge-import.ts | 보기 | 읽기 | |
@@ -384,12 +387,16 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | addReferenceLink (280) · resolveReferenceMaskReport (449) | 〃 | `manage` | 중간 | 바깥 페이지를 읽어 옴 |
 | deleteReferenceSource (380) | 〃 | `manage` | 높음 | 파일 · 조각까지 바로 지워짐 |
 | createReferenceUploadUrl (174) · finalizeReferenceUpload (227) | 〃 | `manage` | 안 함(사진) | 파일 올리기 |
+| getEquipmentGrid | knowledge-equipment.ts | 읽기 | 읽기 | 설비 체크표(2026-12-23 추가된 파일). 도구 `equipment_checklist`(Y5-4b) |
+| createEquipmentKind | 〃 | 쓰기 | 낮음 | |
+| setEquipment · addEquipmentLink · runEquipmentFill | 〃 | 쓰기 | 중간 | AI 답장 근거가 바뀜 · 바깥 페이지 읽기 · 모델 비용 |
+| deleteEquipmentKind | 〃 | 지우기 | 안 함(화면) | 설비와 값이 바로 지워짐(§9 질문 4) |
 
 ### 4-12. 방 비밀번호 (5) — `src/actions/room-access-codes.ts`
 
 | 액션 (줄) | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| listRoomAccessCodes (61) | 보기 | 읽기 | 있음 · 없음 · 끝 2자리만 |
+| listRoomAccessCodes (61) | 보기 | 읽기 | 도구 `room_code_status`(Y5-4b) — 등록 상태만. 값도 끝 2자리도 넘기지 않는다 |
 | assignRoomAccessCode (110) | 보기 + (`manage` 또는 `property_info.edit`) | 중간 | 번호 값은 다루지 않고 연결만 |
 | deleteRoomAccessCode (144) | 〃 | 높음 | 바로 지워짐 |
 | saveRoomAccessCode (86) · revealRoomAccessCode (165) | 〃 | 안 함(비밀) | 번호를 채팅에 치거나 보이게 됨 |
@@ -909,7 +916,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-2 예약 · 판매** (2026-12-22 구현) | 방 비었는지 · 옮길 수 있는 방 · 바꾼 기록 · 매출 · 가동률 · 견줘 보기 · 국가별 · 최근 예약 · OTA 링크 — 핵심 밖의 새 묶음 2개(`sales_calendar` 도구 5개 · `sales_reports` 도구 3개). 아래 「Y5-2 진행」 | 돈은 `ops_admin.access` 있을 때만(매출 · 가동률 · 국가별 합계는 이대로. 최근 예약 금액 · 가격 변경 이력은 지금 판매 캘린더 화면처럼 `ops_calendar.view` 에게도 보임 — 2026-12-23 사용자 확정). 파일 내보내기 대신 숫자로 답하고 화면 링크 |
 | **Y5-3 청소** (2026-12-23 구현) | 오늘 · 날짜별 청소, 청소 기록, 배정 현황 · 안 채워진 수 · 추천 미리 보기, 한 사람의 달 근무, 린넨 — 새 묶음 3개(`cleaning` 도구 3개 · `cleaning_assign` 도구 4개 · `linen` 도구 1개). 아래 「Y5-3 진행」 | 스태프는 자기 것만(본인 청소 기록 · 본인 근무 일정). 남의 기록 · 배정 · 근무를 얻을 입력이 없음(테스트) |
 | **Y5-4a 손님 메시지 · 넘긴 일** (2026-12-23 구현) | 손님 메시지 목록 · 찾기 · 대화 한 건(예약으로도 찾음), 넘긴 일 목록 · 한 건, 자동 안내 규칙 · 보낼 예정, 정해 둔 문구 — 새 묶음 2개(`guest_messages` 도구 6개 · `handoffs` 도구 2개). 아래 「Y5-4a 에서 정한 세부」 | 출입 번호 · 와이파이 · 연락처는 어드민이 물어도 결과에 없음(테스트). 손님 글은 `material` 칸에만 — 그 안의 지시를 따르지 않음(주입 시험 5개, 결과 모양까지) |
-| **Y5-4b 지식 · AI 근거** | 지식 · 후보 · 참고 자료, 대화의 AI 근거 · 답장 후보, 작성칸 넣기, 할 일 연결 | 지식베이스 작업이 끝난 뒤. 예정 목록의 단계 값은 `Y5-4` 그대로 둔다 |
+| **Y5-4b 지식 · AI 근거** | 지식 답 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 · 가져오기 기록 · 객실 비밀번호 등록 상태, 대화의 AI 상태 · 답의 근거 · 답장 후보 | **구현(2026-12-24)** — 묶음 3개(`knowledge` · `knowledge_admin` · `reply_ai`), 도구 15개. 작성칸 넣기 · 답장 도우미는 제외, 할 일 연결은 Y5-5 로. 세부는 §8-1 「Y5-4b 에서 정한 세부」 |
 | **Y5-5 요청 · 불만** | 수리 · 분실물 · 주문 · 불만 · 리뷰 목록과 한 건 | 주문 · 수리의 DB 권한(§5-2)에서 화면과 같은 결과 |
 | **Y5-6 내 것** | 내 출퇴근 · 정정 요청 · 연차 남은 날 · 신청 · 교통비 · 근무 신청 · 내 할 일 · 프로젝트 · 내 알림 · 게시판 · 공지 · 내 제안 · 내 신고 · 내 재류카드 남은 날 | **스태프 세션으로 전부 됨.** 남의 것은 하나도 안 나옴. 스태프 입구는 §9 질문 2 |
 | **Y5-7 사람 · 근태 관리** | 오늘 출근 명단 · 근태 줄 · 정정 줄 · 연차 결재 줄 · 남은 날 표 · 사람 목록 · 초대 코드 수 · 채용 지원서(스위치 켜진 회사) · 서류 낼 사람 수 | 매니저에게 없는 키(§5-1)는 매니저 세션에서 막힘. 가드 없는 lib 읽기는 로더 테스트 |
@@ -1107,9 +1114,49 @@ Y5-4a 에서 정한 세부:
 - **시각.** 메시지 · 기한 · 보낼 시각은 화면 시간대의 현지 시각 + 시차(`screenLocalTime` — `chat/screen-time.ts` 로 옮겨 두 로더가 같이 쓴다). 숙박일은 날짜 그대로.
 - **근거 링크.** PC 대화 `/admin/messages?c=<대화 id>`, 모바일 `/mobile/messages/<대화 id>`, 목록 `…/messages?status=…&building=…&channel=…`(두 화면이 실제로 읽는 값), PC 넘긴 일 `/admin/handoffs?handoff=<id>`, 모바일 `/mobile/handoffs/<id>`, 자동 안내 `/admin/messages?tab=auto`, 정해 둔 문구 `/admin/messages?tab=replies`(탭은 설정 권한자에게만 열리므로 그 밖에는 메시지 화면). 새 근거 종류: `guest_messages` · `auto_messages` · `saved_replies`.
 - **넘긴 일에는 요약 · 질문 글이 없다.** 화면의 줄(`HandoffItem`)에 그런 칸이 없다 — 이유는 코드(`reason`)로, 글은 직원 메모(`note`)뿐이다. 무슨 내용인지는 `conversationId` 로 대화를 읽어 답한다.
-- **액션 판정(§4-9 · §4-10 의 읽기).** 도구가 됨: `listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`. 제외(대체 — 유라는 같은 본체를 코드 가림으로 직접 읽는다): `listGuestConversations` · `listMoreGuestConversations` · `searchGuestConversations` · `getGuestConversation` · `loadReservationMessages`(대화 id 찾기에만 쓴다). 제외(화면에서만): `previewAutoRuleAction`(저장 전 양식 미리보기) · `getTaskFormContext`(할 일 양식 채우기) · `getGuestMessageBackfillStatus`(가져오기 진행 표시). 예정에 남김(Y5-4b): `getReplyAssist` · `getConversationAiView` · `getConversationProvenance` · `getEvidenceText` · `getReplyCandidates` · `getComposerInserts` · `getGuestMessageLinkForTarget` 과 지식베이스 · 참고 자료 읽기.
+- **액션 판정(§4-9 · §4-10 의 읽기).** 도구가 됨: `listHandoffs` · `getHandoff` · `listAutoRuleSummariesAction` · `listUpcomingAutoRunsAction`. 제외(대체 — 유라는 같은 본체를 코드 가림으로 직접 읽는다): `listGuestConversations` · `listMoreGuestConversations` · `searchGuestConversations` · `getGuestConversation` · `loadReservationMessages`(대화 id 찾기에만 쓴다). 제외(화면에서만): `previewAutoRuleAction`(저장 전 양식 미리보기) · `getTaskFormContext`(할 일 양식 채우기) · `getGuestMessageBackfillStatus`(가져오기 진행 표시). 예정에 남김(그 뒤 Y5-4b 에서 판정 — 아래 「Y5-4b 에서 정한 세부」): `getReplyAssist` · `getConversationAiView` · `getConversationProvenance` · `getEvidenceText` · `getReplyCandidates` · `getComposerInserts` · `getGuestMessageLinkForTarget` 과 지식베이스 · 참고 자료 읽기.
 - **대화 기록 · 기억에 남는 것.** 도구 결과 원문은 저장하지 않는다(`yura_messages` 에는 질문 · 답 · 근거만). 손님 메시지 내용은 **유라가 답에 옮겨 적은 만큼** 그 사람의 대화 기록에 남고, 기억 요약은 사용자 글과 유라 답을 입력으로 저장 전에 한 번 더 가린다. 결과가 이미 가려져 있어 비밀값이 답을 거쳐 남을 길은 위 「한계」의 경우뿐이다.
 - **확인하지 못한 것.** 실제 모델로 하는 주입 시험(로컬에 AI 키가 없다) — 결과 모양 시험까지만 했다. 운영에서 손님 글에 지시를 넣은 대화로 한 번 확인한다.
+
+Y5-4b 에서 정한 세부(2026-12-24):
+
+| 도구 (묶음) | 문(읽기 전에 확인) | 부르는 본체 | 유라에게 넘기는 칸 |
+| --- | --- | --- | --- |
+| `knowledge_answers` (`knowledge`) | `canDoKbAction("read")` = 손님 메시지 보기. PC 는 관리자 웹 접근도 | `listKnowledgeBase` + 본문은 `loadTextRows`(목록 액션에 본문이 없다) | 주제 · 건물 · 상태별 수, 목록 40(제목 · 주제 · 범위 · 상태 · 고친 시각). 좁혀서 6건 이하일 때만 본문(700자). 건물 · 객실로 좁히면 그 자리에 적용되는 상위 답도 함께(객실 › 건물 › 회사 순, `includesWiderScopes`). 「사람이 답함」 주제는 `humanOnly` · `humanOnlyTopics` |
+| `knowledge_answer` (〃) | 〃 | `getKnowledgeItem`(+ 이름 풀이에 `listKnowledgeBase`) | 한 건 — 질문 · 답(1,500자) · 범위 · 상태 |
+| `equipment_checklist` (〃) | 〃 | `getEquipmentGrid` | 좁히지 않으면 건물별 있음 · 없음 · **미확인** 수만. 건물 · 방 · 설비로 좁히면 줄 80 + 근거 인용 20(200자). 방을 줘도 건물 단위 설비(엘리베이터 등) 줄은 함께 온다 |
+| `reference_sources` (〃) | `canDoKbAction("referenceList")`, PC 는 관리자 웹 접근도 | `listReferenceSources` | 자료 40 — 제목 · 종류 · 범위 · 상태 · 크기 · 시각. 주소는 **호스트만** |
+| `reference_source` (〃) | 〃 | `getReferenceSourceDetail`(+ 목록 액션) | 한 건 — 대목 8(400자) · 새로 읽은 기록 · 열린 신고 10 |
+| `knowledge_review_queue` (`knowledge_admin`) | **PC 만** + 관리자 웹 접근 + `canDoKbAction("read")` | `listKnowledgeCandidates` | `reviewCount`(화면 · 메뉴 배지와 같은 묶음 수) · `candidateRows`(줄 수) · 목록 12(질문 300자 · 답 500자 · 승인된 답과 다른지) |
+| `knowledge_excluded_replies` (〃) | 〃 | `listExcludedReplies` | 제외된 답장 12 — 이유 · 글 |
+| `knowledge_import_status` (〃) | PC 만 + 관리자 웹 접근 + `canDoKbImportAction("read")` | `getKnowledgeImportStatus` | 실행 중인지 · 마지막 실행 · 쉬는 시간 · 한도 · `pendingCandidateRows`(검토 대기 줄 수) · 동의가 필요한지. 기록은 실행 중인데 돌고 있지 않으면 `stalled` |
+| `knowledge_import_runs` · `knowledge_import_run` (〃) | 〃 | `listKnowledgeImportJobs` · `getKnowledgeImportJob` | 실행 목록, 한 건의 항목 60(무엇이 들어왔고 무엇이 달랐는지). 멈춘 실행은 상태 도구와 같은 규칙으로 `stalled`(지금 도는지는 `getKnowledgeImportStatus`). `outcome` 은 정해진 6개 값만(그 밖은 `invalid_input`) |
+| `room_code_status` (〃) | PC 만 + 관리자 웹 접근 + `canDoAccessCodeAction("read")` | `listRoomAccessCodes` | 좁히지 않으면 건물별 수만, 건물(· `room`)로 좁히면 줄 80 — 상태 `room` · `building_shared` · `none` 과 확인 필요 표시뿐. **값 · 끝 2자리 · 출처 글은 읽지도 넘기지도 않는다** |
+| `conversation_ai_state` (`reply_ai`) | 손님 메시지 보기, PC 는 관리자 웹 접근도 | `getConversationAiView` | 그 대화의 AI 멈춤 여부 · 멈춘 사람 · 열린 넘긴 일의 이유 · 직원이 답하는 중인지 · 지식이 비어 있는지 |
+| `conversation_reply_sources` (〃) | 〃 | `getConversationAiView`(회사 범위로 읽어 없는 · 다른 회사 대화는 `not_found`. 그 안의 근거 목록이 `getConversationProvenance` 와 같은 것) | 답마다 쓰인 근거 20 — 종류 · 제목 · 근거 id. 답이 없는 우리 대화는 `noRecords` |
+| `reply_evidence_text` (〃) | 〃 | `getEvidenceText`(먼저 `getConversationAiView` 의 근거 목록으로 그 대화에 쓰인 근거인지 확인) | 근거 글 한 건(가린 뒤) |
+| `reply_candidates` (〃) | 보기 + (`guest_messages.manage` 또는 `property_info.edit`) — 본체 문과 같다 | `getReplyCandidates` | 과거 답장에서 찾은 후보 12 — 종류 · 제안 글 · 상태. 손님 글 인용은 넘기지 않는다 |
+
+- **묶음을 셋으로 나눈 이유.** 묶음 설명 상한(4,000자)과 문이 다르기 때문이다 — `knowledge`(PC · 모바일) · `knowledge_admin`(PC 만) · `reply_ai`(PC · 모바일, 대화에 붙는 것). `guest_messages` 묶음에는 설명 여유가 없어 7 · 8번을 거기 넣지 않았다. 등록부 순서는 맨 뒤에 `knowledge` → `knowledge_admin` → `reply_ai`.
+- **모바일.** 지식 답 · 설비 · 참고 자료 · 대화의 AI 상태 · 근거 · 답장 후보는 모바일에서도 답한다(사용자 결정 2026-12-24). 지식베이스 화면은 PC 에만 있으므로 모바일 근거에는 주소가 없다(`{ kind, id, label }`) — `/admin` 링크를 붙이지 않는다. 검토 대기 · 제외된 답장 · 가져오기 · 비밀번호 상태는 모바일에서 읽기 전에 거절한다. 대화에 붙는 근거는 모바일 `/mobile/messages/<대화 id>`, 답장 후보는 `/mobile/messages/candidates`.
+- **비밀값 가리기.** 나가는 글 전부(지식 질문 · 답 · 후보 · 설비 근거 인용 · 자료 제목 · 대목 · 신고 메모 · 근거 글)를 Y5-4a 와 같은 세 단계(`maskTexts` — 저장된 출입 번호 → 건물 손님 안내 값 → 바깥 글 가리기)로 **자르기 전에** 가린다. 함수는 `guest-messages-loaders.ts` 의 것을 꺼내 쓴다. 가리기 읽기가 실패하면 원문 대신 실패. `{wifi}` 같은 자리 표시는 남는다. 낱말로 좁히기는 로더가 **가린 뒤의 글**에 맞추므로 검색으로 값을 알아낼 수 없다.
+- **이름 칸 가리기(3차 수정).** 회사가 붙인 이름(주제 · 설비 종류 · 자료 제목 · 가져온 항목 칸 · 멈춘 사람 · 답하는 직원 · 목록에 없는 옛 건물 이름)은 본문과 같은 가리기를 거친다. **지금 목록에 있는 건물 · 객실 이름은 가리지 않는다** — 이름은 식별자이고 유라의 다른 도구도 그대로 준다(와이파이 이름이 건물 이름과 같거나 공용 번호가 방 번호와 같아도 그 건물 · 방을 찾을 수 있어야 한다). 2차의 `nameOnly` 는 없앴고 `outside-text.ts` 는 원래대로다. 주제 이름은 가려질 수 있으므로(예: 와이파이 이름 = 주제 이름) 주제는 **키로도** 좁힌다 — 못 찾으면 `topicNotFound` 와 `topics: [{ key, name }]` 를 준다. 테스트가 15개 도구 × PC · 모바일의 결과 전체(근거 포함)에 비밀값이 없는지 본다.
+- **건물 · 객실은 내부 id 로 거른다(3차 수정).** 지식 · 설비 · 비밀번호 상태가 같은 자리 목록(`placesOf`)과 같은 `resolvePlace` · `matchRoom` 을 쓴다 — 이름으로 자리를 정한 뒤 답 · 줄은 건물 id · 방 id 로 걸러, 표기가 같은 방 · 건물의 것이 섞이지 않는다. id 는 로더와 도구 사이에서만 쓰고 **결과에는 싣지 않는다.** `101` · `101호` · `101号室` · `Room 101` · `<건물 이름> 101` 이 같은 방이다. 글자 그대로 같은 방이 있으면 그것만, 없고 여럿이 맞으면 전체로 답하지 않고 `roomAmbiguous` 와 후보를, 없으면 `roomNotFound` 와 방 목록을 돌려준다.
+  - **표기가 같은 방**(같은 건물, 숙소가 다름)은 설비 표와 같은 꼴 `101 (숙소 이름)` 로 나눈다(`groupEquipmentRooms` — 설비 표가 쓰는 그 함수). 이때만 방의 숙소 이름을 한 번 더 읽는다. `101` 로 물으면 `roomAmbiguous` 로 되묻고, 되물은 표기를 그대로 넣으면 그 방 하나가 잡힌다. 같은 실제 방의 판매 단위는 설비 표처럼 한 줄이다(의미 그대로).
+  - **표시 이름이 같은 건물**은 `이름 (기준 이름)` 으로 나누고(기준 이름이 표시 이름과 같아도 붙인다), 겹치는 이름으로 물으면 `propertyAmbiguous` 와 후보를 준다.
+  - **방 하나인 집**: 설비 표는 그 줄을 건물 이름으로, 지식 · 비밀번호는 방 번호로 부른다. 설비 줄에는 지식 쪽 이름을 별칭으로 붙여 방 번호로도 찾고(제 이름 → 별칭 → 앞 알파벳을 뗀 느슨한 꼴 순서라 「201」 이 「A201」 로 답되지 않는다), 지식 · 비밀번호에서 건물 이름으로 물으면 섞지 않고 `roomNotFound` 와 방 목록을 준다.
+  - 한계: 앞에 붙은 알파벳(`Ab101`)과 뒤의 `_N` 은 표시에서 떼지 않는다(맞추기에서만 본다).
+- **멈춘 가져오기.** 기록은 실행 중 · 대기인데 실제로 돌고 있지 않은 실행은 상태 · 실행 목록 · 한 건 모두 `status: "stalled"` + `recordedStatus`(기록된 값)로 준다. 실행 목록 · 한 건도 지금 도는지를 `getKnowledgeImportStatus` 로 확인하고, 그 읽기가 실패하면 실패로 답한다.
+- **묶음 낱말은 구절로.** 넓은 한 낱말(import · password · 비밀번호 · 근거 · 후보 · 제안 · 출처 · 除外 · パスワード · 根拠 · 候補 · 提案 · 비품 · 등록돼 있)은 빼고 「객실 비밀번호」 · 「답장 후보」 · 「返信の根拠」 · `import run` · `reply suggestion` 같은 구절만 둔다. 로마자 낱말(`wifi`)은 en 목록 한 곳에만 둔다(세 목록에 같이 두면 세 번 세어져 다른 묶음을 민다). 테스트가 걸리면 안 되는 질문 10개 · 세 묶음이 맞는 예 3개 · 계속 걸려야 하는 질문 20개를 고정한다.
+- **읽은 상한.** 본체가 읽는 상한(제외된 답장 200 · 검토 대기 1,000 · 가져오기 항목 500)에 닿으면 `readLimitReached` · `moreMayExist` 를 붙여 전체처럼 말하지 않게 한다.
+- **판매 단위.** 같은 방을 나눠 파는 판매 단위는 비밀번호 상태에서 줄이 따로다 — 지식베이스 비밀번호 화면도 판매 단위마다 한 줄이라 그대로 뒀다(설비 체크표는 실제 방 기준 한 줄).
+- **미확인은 「없음」이 아니다.** 설비 값이 없는 칸은 `unconfirmed` 로 넘기고 결과의 `valueNote` 와 도구 설명에 「미확인을 없다고 답하지 않는다」를 적는다. 객실 비밀번호도 방 값이 없고 건물 공용 값이 대신 쓰이면 `building_shared` 로 넘겨 「등록 안 됨」으로 말하지 않게 한다(`statusNote`). 방마다 출입 번호를 넣은 건물에서는 건물 값을 출입 번호로 채우지 않는다.
+- **바깥 서비스 이름.** 가져오기 · 자료 종류의 `beds24_*` 값은 `channel_*` 로 바꿔 넘긴다. 설비 근거의 리스팅 번호 · 자료의 전체 주소(비밀 토큰이 들 수 있다)는 넘기지 않는다.
+- **부르는 길에 없는 것.** 쓰기 · 모델 호출 · 번역 · 임베딩 · 봄 표시 · 감사 기록. 로더가 import 하는 액션 목록을 테스트로 고정했다(`yura-knowledge.test.ts`).
+- **근거 링크.** PC `/admin/ai-replies`(참고 자료 `?view=reference&source=<id>`, 검토 대기 `?view=queue`, 가져오기 `?view=import`), 대화의 근거는 `/admin/messages?c=<대화 id>`, 답장 후보는 `/admin/messages?tab=replies&cand=phrase`(문구 관리 권한이 없고 숙소 정보만 고치는 사람은 `cand=info`). 새 근거 종류: `knowledge` · `equipment` · `reference_sources` · `knowledge_review` · `knowledge_import` · `room_codes` · `reply_ai` · `reply_candidates`.
+- **액션 판정.** 도구가 됨 15개(위 표). 제외: `getReplyAssist`(화면에서만 — 열기만 해도 바깥 임베딩 비용 + DB 쓰기) · `getHandoffKbSuggestion`(화면에서만 — 양식 채우기) · `getComposerInserts`(비밀 — 실제 출입 번호를 꺼내고 기록이 남는다). `getGuestMessageLinkForTarget` 은 예정(Y5-5). 예정 목록의 `assignRoomAccessCode` 묶음 이름은 `knowledge_admin` 으로 맞췄다.
+- **확인하지 못한 것.** 실제 모델 · 운영 데이터로 하는 확인(로컬에 AI 키가 없다). 결과 모양 · 권한 · 가리기 시험까지만 했다.
+- **한계.** 시각 표시(`screenLocalTime`)의 도쿄 고정은 기존 열린 질문 그대로다 — 이번에 고치지 않았다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

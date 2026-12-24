@@ -42,7 +42,7 @@ const SECRET_TALK_REACH = 3;
 /** 앞이나 뒤가 잘린 검색 조각에 날짜 · 시각 · 금액이 아닌 숫자가 이만큼 남으면 조각을 싣지 않는다. */
 const CUT_SNIPPET_DIGITS_MAX = 3;
 
-type MaskItem = string | null | undefined | { text: string | null | undefined; options: OutsideMaskOptions };
+export type MaskItem = string | null | undefined | { text: string | null | undefined; options: OutsideMaskOptions };
 const textOf = (item: MaskItem) => (typeof item === "object" && item !== null ? item.text : item) ?? "";
 const optionsOf = (item: MaskItem) => (typeof item === "object" && item !== null ? item.options : undefined);
 
@@ -50,7 +50,7 @@ const optionsOf = (item: MaskItem) => (typeof item === "object" && item !== null
  * 글 묶음을 한 번에 가린다(순서 유지). 빈 글은 그대로 두고, 가릴 글이 없으면 아무것도 읽지 않는다.
  * 읽기(건물 칸 · 저장소 함수)가 실패하면 던진다.
  */
-async function maskTexts(session: AppSession, items: readonly MaskItem[]): Promise<string[]> {
+export async function maskTexts(session: AppSession, items: readonly MaskItem[]): Promise<string[]> {
   const wanted = items.map(textOf);
   const filled = wanted.filter((text) => text !== "");
   if (filled.length === 0) return wanted;

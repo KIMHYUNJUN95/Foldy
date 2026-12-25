@@ -19,6 +19,8 @@ import {
   joinList,
   patchJob,
   sendingBlock,
+  stoppedText,
+  waitSentence,
   withBuilding,
   withConditions,
   groupTopics,
@@ -51,7 +53,7 @@ const ko = aiAutoReplyDictionary.ko;
 const thresholds = { minSamples: 30, minMatchPct: 85, maxReaskPct: 10 };
 
 function topic(patch: Partial<AutoReplyTopic>): AutoReplyTopic {
-  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "draft", samples: 40, matchPct: 97, reaskPct: 2, answeredBuildings: "all", ...patch };
+  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "draft", samples: 40, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
 }
 
 const openConditions: AutoReplyConditions = { schedule: { mode: "always" }, waitMinutes: 15, channels: ["airbnb", "booking"], stages: ["inquiry", "staying"] };
@@ -432,5 +434,57 @@ describe("사전 밖 이음 글자를 쓰지 않는다", () => {
     expect(ja.buildings.companyDefault).toBe("会社の既定");
     expect(ja.panel.companyDefault).toBe("会社の既定");
     expect(JSON.stringify(ja)).not.toContain("会社の基本");
+  });
+});
+
+describe("자동 발송이 멈춘 이유", () => {
+  // 도쿄 12월 25일 00:30 = UTC 12월 24일 15:30.
+  const now = new Date("2026-12-24T15:30:00Z");
+  const text = (patch: Partial<AutoReplyTopic>, locale: (typeof locales)[number] = "ko", timeZone = "Asia/Tokyo") =>
+    stoppedText(topic({ mode: "confirm", state: "low_match", matchPct: 78, ...patch }), { thresholds, timeZone, locale, now }, aiAutoReplyDictionary[locale].topics);
+  const today = { at: "2026-12-24T15:10:00Z", reason: "low_match" } as const;
+  const yesterday = { at: "2026-12-24T14:50:00Z", reason: "low_match" } as const;
+
+  it("직원 답변과 달라짐 — 회사 시간대로 오늘이면 「오늘」, 아니면 날짜", () => {
+    expect(text({ stopped: today })).toBe("직원 답변과 다른 답이 22%로 늘어 오늘 자동 발송을 멈췄어요");
+    expect(text({ stopped: yesterday })).toBe("직원 답변과 다른 답이 22%로 늘어 12월 24일 자동 발송을 멈췄어요");
+    expect(text({ stopped: yesterday }, "ko", "UTC")).toContain("오늘");
+  });
+
+  it("다시 묻는 일이 늘어남", () => {
+    expect(text({ state: "high_reask", reaskPct: 18, stopped: { ...today, reason: "high_reask" } })).toBe("고객이 다시 묻는 일이 18%로 늘어 오늘 자동 발송을 멈췄어요");
+  });
+
+  it("숫자가 없거나 지금은 기준 안이면 숫자 없는 문장 — 「3%로 늘어」라고 하지 않는다", () => {
+    expect(text({ matchPct: null, stopped: today })).toBe("직원 답변과 다른 답이 늘어 오늘 자동 발송을 멈췄어요");
+    expect(text({ state: "ready", matchPct: 97, stopped: today })).toBe("직원 답변과 다른 답이 늘어 오늘 자동 발송을 멈췄어요");
+    expect(text({ reaskPct: null, stopped: { ...today, reason: "high_reask" } })).toBe("고객이 다시 묻는 일이 늘어 오늘 자동 발송을 멈췄어요");
+  });
+
+  it("멈춘 적이 없거나 지금 자동 발송이면 없다", () => {
+    expect(text({ stopped: null })).toBeNull();
+    expect(text({ mode: "auto", stopped: today })).toBeNull();
+  });
+
+  it("일본어 · 영어 날짜", () => {
+    expect(text({ stopped: yesterday }, "ja")).toBe("スタッフの回答と異なる割合が22%に増えたため、12月24日に自動送信を停止しました");
+    expect(text({ stopped: yesterday }, "en")).toBe("Automatic sending stopped on December 24 because 22% of answers differed from staff");
+    expect(text({ stopped: today }, "en")).toContain("stopped today because");
+  });
+});
+
+describe("동의 창의 보내는 때", () => {
+  it("회사 설정 시간을 그대로, 0이면 기다리지 않는다는 문장", () => {
+    expect(waitSentence(15, ko.consent)).toBe("직원이 15분 동안 답하지 않으면 보내요");
+    expect(waitSentence(120, ko.consent)).toBe("직원이 2시간 동안 답하지 않으면 보내요");
+    expect(waitSentence(0, ko.consent)).toBe("고객 메시지가 오면 직원을 기다리지 않고 보내요");
+  });
+
+  it("영어는 단수 · 복수를 나눈다", () => {
+    const en = aiAutoReplyDictionary.en.consent;
+    expect(waitSentence(1, en)).toContain("1 minute,");
+    expect(waitSentence(15, en)).toContain("15 minutes,");
+    expect(waitSentence(60, en)).toContain("1 hour,");
+    expect(waitSentence(120, en)).toContain("2 hours,");
   });
 });

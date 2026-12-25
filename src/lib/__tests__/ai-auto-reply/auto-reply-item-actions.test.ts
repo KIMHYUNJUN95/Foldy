@@ -51,6 +51,7 @@ beforeEach(() => {
     {
       ai_auto_replies: [reply(R_WAIT, ORG, "auto", "waiting"), reply(R_CONFIRM, ORG, "confirm", "confirm"), reply(R_SHADOW, ORG, "shadow", "shadow"), reply(R_SENT, ORG, "auto", "sent"), reply(R_OTHER, ORG_B, "auto", "waiting")],
       ai_org_settings: [ORG, ORG_B].map((org) => ({ organization_id: org, enabled: true, auto_started_at: "2026-12-01T00:00:00.000Z", auto_paused_at: null })),
+      ai_consents: [ORG, ORG_B].map((org) => ({ id: `auto-${org}`, organization_id: org, kind: "auto_send_terms", text_version: "2026-12-25", signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })),
       ai_auto_policies: [
         { organization_id: ORG, topic_key: "parking", mode: "auto", building_id: null, channel: null },
         { organization_id: ORG, topic_key: "wifi", mode: "confirm", building_id: null, channel: null },
@@ -105,6 +106,25 @@ describe("대화 화면에 주는 것", () => {
     fake.tables.ai_org_settings[0].auto_started_at = null;
     expect(await actions.listConversationAutoReply(CONV)).toEqual({ ok: true, replies: [], active: false, autoTopics: [] });
   });
+  it("자동 발송 동의가 없는 회사 — 자동 발송 대기 답은 빼고 확인 대기만(다른 회사 동의는 소용없다)", async () => {
+    as("viewer");
+    fake.tables.ai_consents[0].revoked_at = "2026-12-20T00:00:00Z";
+    const one = await actions.listConversationAutoReply(CONV);
+    expect(one.ok && one.replies.map((each) => each.id)).toEqual([R_CONFIRM]);
+    const rows = await actions.listWaitingAutoReplies();
+    expect(rows.ok && rows.rows.map((each) => each.mode)).toEqual(["confirm"]);
+  });
+  it("동의는 필요할 때만 읽는다 — 시작 전 회사의 대화 · 자동 발송 대기 답이 없는 목록은 조회가 늘지 않는다", async () => {
+    as("viewer");
+    const from = vi.spyOn(fake.client as unknown as { from: (table: string) => unknown }, "from");
+    const consentReads = () => from.mock.calls.filter(([table]) => table === "ai_consents").length;
+    fake.tables.ai_auto_replies = fake.tables.ai_auto_replies.filter((each) => each.mode !== "auto");
+    await actions.listWaitingAutoReplies();
+    expect(consentReads()).toBe(0);
+    fake.tables.ai_org_settings[0].auto_started_at = null;
+    await actions.listConversationAutoReply(CONV);
+    expect(consentReads()).toBe(0);
+  });
   it("목록 표시 — 이 회사의 기다리는 답만, 글은 주지 않는다. 보기 권한 없으면 거절", async () => {
     as("viewer");
     const result = await actions.listWaitingAutoReplies();
@@ -129,6 +149,11 @@ describe("쓰기 권한", () => {
     expect(fake.writes).toHaveLength(0);
     expect(mocks.enqueue).not.toHaveBeenCalled();
   });
+});
+
+it("지금 보내기 — DB 가 동의 없음으로 거절하면 consent_required", async () => {
+  mocks.enqueue.mockResolvedValue({ ok: false, reason: "consent_required" });
+  expect(await actions.sendAutoReplyNow(R_WAIT)).toEqual({ ok: false, error: "consent_required" });
 });
 
 describe("cancelAutoReply", () => {

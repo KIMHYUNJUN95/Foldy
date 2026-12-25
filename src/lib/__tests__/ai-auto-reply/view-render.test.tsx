@@ -10,11 +10,12 @@ import { locales } from "@/lib/i18n";
 
 const copy = aiAutoReplyDictionary.ko;
 const noop = () => {};
+const NOW = new Date("2026-12-25T03:00:00Z");
 // 공용 드롭다운이 세션(표시 언어)을 읽는다.
 const conditions = (node: ReactNode) => renderToStaticMarkup(<SessionProvider initialSession={null}>{node}</SessionProvider>);
 
 function topic(patch: Partial<AutoReplyTopic>): AutoReplyTopic {
-  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "auto", samples: 41, matchPct: 97, reaskPct: 2, answeredBuildings: "all", ...patch };
+  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "auto", samples: 41, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
 }
 
 function view(patch: Partial<AutoReplyView> = {}): AutoReplyView {
@@ -23,6 +24,7 @@ function view(patch: Partial<AutoReplyView> = {}): AutoReplyView {
     canPause: true,
     aiOn: true,
     sendingOn: true,
+    autoSendAgreed: true,
     startedAt: "2027-02-01T00:00:00Z",
     pausedAt: null,
     timezone: "Asia/Tokyo",
@@ -72,7 +74,7 @@ describe("처음 시작 화면", () => {
 });
 
 describe("주제 보기", () => {
-  const html = renderToStaticMarkup(<TopicsView view={view()} copy={copy} editable onMode={noop} onOpenStaff={noop} />);
+  const html = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onOpenStaff={noop} />);
 
   it("묶음마다 실제 개수와 실제 숫자만 보여 준다", () => {
     expect(html).toContain("자동 발송할 수 있는 주제 <span>2</span>");
@@ -89,14 +91,42 @@ describe("주제 보기", () => {
   });
 
   it("보기만이면 방식 버튼이 잠기고 주제 추가가 없다", () => {
-    const readOnly = renderToStaticMarkup(<TopicsView view={view()} copy={copy} editable={false} onMode={noop} onOpenStaff={noop} />);
+    const readOnly = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable={false} onMode={noop} onOpenStaff={noop} />);
     expect(readOnly).not.toContain(copy.topics.editStaff);
     expect(readOnly.match(/class="dd__btn"[^>]*disabled=""/g)).toHaveLength(3);
   });
 
   it("비교가 없는 주제는 % 문구를 지어내지 않는다", () => {
-    const none = renderToStaticMarkup(<TopicsView view={view({ topics: [topic({ matchPct: null, samples: 0 })] })} copy={copy} editable onMode={noop} onOpenStaff={noop} />);
+    const none = renderToStaticMarkup(<TopicsView view={view({ topics: [topic({ matchPct: null, samples: 0 })] })} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onOpenStaff={noop} />);
     expect(none).not.toContain("같았어요");
+  });
+});
+
+describe("자동 발송이 멈춘 주제", () => {
+  const stopped = { at: "2026-12-25T01:00:00Z", reason: "low_match" } as const;
+  const render = (patch: Partial<AutoReplyTopic>, canFix = true) =>
+    renderToStaticMarkup(
+      <TopicsView view={view({ topics: [topic({ mode: "confirm", stopped, ...patch })] })} copy={copy} locale="ko" now={NOW} canFix={canFix} editable onMode={noop} onOpenStaff={noop} />,
+    );
+
+  it("준비 중이든 자동 발송할 수 있는 주제든 이유와 「답변 고치기」가 보인다", () => {
+    for (const state of ["low_match", "collecting", "ready"] as const) {
+      const html = render({ state, matchPct: 78 });
+      expect(html).toContain("직원 답변과 다른 답이 22%로 늘어 오늘 자동 발송을 멈췄어요");
+      expect(html).toMatch(/<a class="ar-link ar-fix" href="\/admin\/ai-replies">답변 고치기<span class="gm-sr-only"> 와이파이<\/span><\/a>/);
+    }
+  });
+
+  it("답변을 고칠 수 없는 사람에게는 이유만", () => {
+    const html = render({ state: "low_match", matchPct: 78 }, false);
+    expect(html).toContain("자동 발송을 멈췄어요");
+    expect(html).not.toContain("답변 고치기");
+  });
+
+  it("다시 자동 발송이면 평소 문구", () => {
+    const html = render({ mode: "auto" });
+    expect(html).not.toContain("멈췄어요");
+    expect(html).toContain("직원 답변과 97% 같았어요");
   });
 });
 

@@ -329,6 +329,7 @@ describe("본문 칸 이름 — 안쪽 이름(dayKey · operatingDate · timeLab
     expect(build("cleaning.overdue", { dayKey: "2030-01-10", roomCount: 3, buildingName: "Harbor House" })).toMatchObject({ date: "2030-01-10", roomCount: 3 });
     expect(build("integration.inventory_webhook_missing", { dayKey: "2030-01-10", hours: 6 })).toMatchObject({ date: "2030-01-10", hours: 6 });
     expect(build("integration.review_sync_failed", { dayKey: "2030-01-10", ageDays: 2 })).toMatchObject({ date: "2030-01-10", ageDays: 2 });
+    expect(build("guest_ai.auto_send_stopped", { dayKey: "2030-01-10", topicKey: "parking", topicName: { en: "secret" }, reason: "low_match", count: 2 })).toEqual({ date: "2030-01-10", topicKey: "parking", reason: "low_match", count: 2, timezone: "Pacific/Auckland", currency: "NZD" });
     expect(build("integration.translation_quota", { monthKey: "2030-01", limit: "500000" })).toMatchObject({ month: "2030-01", limit: "500000" });
   });
 

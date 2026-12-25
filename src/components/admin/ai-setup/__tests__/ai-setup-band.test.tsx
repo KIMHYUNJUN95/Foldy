@@ -21,7 +21,7 @@ const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   pausedByName: null,
   setupStep: 6,
   setupCompletedAt: "2026-12-16T01:00:00.000Z",
-  consents: { overseas_processing: live, past_conversation_use: live },
+  consents: { overseas_processing: live, past_conversation_use: live, auto_send_terms: none },
   profile: { guestDisplayName: "", tone: "polite", emoji: false, languages: ["en"], signature: {}, disclosureText: {} },
   profileSavedAt: null,
   disclosureDefaults: { en: "AI wrote this" },
@@ -53,7 +53,7 @@ describe("지식베이스 띠 — 해외 처리 동의", () => {
   });
 
   it.each(LOCALES)("%s — 기록이 없는 켜진 회사: 초안이 안 생긴다고 말하고 서명으로 보낸다", (locale) => {
-    const { html, c } = render(locale, { consents: { overseas_processing: none, past_conversation_use: live } });
+    const { html, c } = render(locale, { consents: { overseas_processing: none, past_conversation_use: live, auto_send_terms: none } });
     expect(html).toContain(c.consentTitle);
     expect(html).toContain(c.withdrawnStaff);
     expect(html).not.toContain(c.consentBody);
@@ -63,26 +63,26 @@ describe("지식베이스 띠 — 해외 처리 동의", () => {
   });
 
   it.each(LOCALES)("%s — 옛 판 동의: AI 는 돌고 있으니 「초안은 계속 만든다」", (locale) => {
-    const { html, c } = render(locale, { consents: { overseas_processing: older, past_conversation_use: live } });
+    const { html, c } = render(locale, { consents: { overseas_processing: older, past_conversation_use: live, auto_send_terms: none } });
     expect(html).toContain(c.consentOutdated);
     expect(html).not.toContain(c.withdrawnStaff);
   });
 
   it("옛 판 동의 + 한도에 걸림: 「계속 만든다」고 말하지 않는다", () => {
-    const { html, c } = render("ko", { capBlocked: "reached", consents: { overseas_processing: older, past_conversation_use: live } });
+    const { html, c } = render("ko", { capBlocked: "reached", consents: { overseas_processing: older, past_conversation_use: live, auto_send_terms: none } });
     expect(html).toContain(c.consentOutdatedCap);
     expect(html).not.toContain(c.consentOutdated);
   });
 
   it("기록이 없으면 한도에 걸려 있어도 「초안이 생기지 않는다」가 먼저", () => {
-    const { html, c } = render("ko", { capBlocked: "zero", consents: { overseas_processing: none, past_conversation_use: live } });
+    const { html, c } = render("ko", { capBlocked: "zero", consents: { overseas_processing: none, past_conversation_use: live, auto_send_terms: none } });
     expect(html).toContain(c.withdrawnStaff);
     expect(html).not.toContain(c.consentBodyCap);
   });
 });
 
 describe("지식베이스 띠 — 멈춘 데다 동의 기록도 없는 회사", () => {
-  const over = { paused: true, consents: { overseas_processing: none, past_conversation_use: live } };
+  const over = { paused: true, consents: { overseas_processing: none, past_conversation_use: live, auto_send_terms: none } };
 
   it.each(LOCALES)("%s — 어드민: 「다시 켜기」 대신 서명으로 가는 링크", (locale) => {
     const { html, c, s } = render(locale, over);

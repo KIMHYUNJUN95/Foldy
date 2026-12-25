@@ -40,7 +40,7 @@ import { isUuid } from "@/lib/ai/kb-model";
 import { loadKbTopics } from "@/lib/ai/kb-server";
 import { loadAiConsents } from "@/lib/ai/org-settings-server";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
-import { AI_DISCLOSURE_DEFAULTS, consentAllows, textMapOf } from "@/lib/ai/setup-model";
+import { AI_DISCLOSURE_DEFAULTS, consentAllows, textMapOf, type ConsentStates } from "@/lib/ai/setup-model";
 import { getOrgBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingDisplayName } from "@/lib/buildings/catalog-model";
 import { getDictionary, locales, type Locale } from "@/lib/i18n";
@@ -67,11 +67,17 @@ async function readSettings(service: Service, organizationId: string) {
   return must(await service.from("ai_org_settings").select(SETTINGS_COLUMNS).eq("organization_id", organizationId).maybeSingle(), "settings read").data;
 }
 
-/** 회사 AI 가 켜져 있고(멈춤 아님) 해외 처리 동의가 살아 있나 — 화면의 `aiOn`. 동의를 못 읽으면 던진다(모르면 켜짐으로 보지 않는다). */
-async function isAiOn(service: Service, organizationId: string, settings: { enabled: boolean; paused_at: string | null } | null): Promise<boolean> {
+type AiSwitch = { enabled: boolean; paused_at: string | null } | null;
+
+/** 회사 AI 가 켜져 있고(멈춤 아님) 해외 처리 동의가 살아 있나 — 화면의 `aiOn`. */
+function aiOnWith(settings: AiSwitch, consents: ConsentStates): boolean {
+  return settings?.enabled === true && !settings.paused_at && consentAllows(consents.overseas_processing, "live");
+}
+
+/** 위와 같다 — 꺼진 회사는 동의를 읽지 않는다. 동의를 못 읽으면 던진다(모르면 켜짐으로 보지 않는다). */
+async function isAiOn(service: Service, organizationId: string, settings: AiSwitch): Promise<boolean> {
   if (settings?.enabled !== true || settings.paused_at) return false;
-  const { overseas_processing } = await loadAiConsents(service, organizationId);
-  return consentAllows(overseas_processing, "live");
+  return aiOnWith(settings, await loadAiConsents(service, organizationId));
 }
 
 async function readTimezone(service: Service, organizationId: string): Promise<string> {
@@ -91,7 +97,7 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
     readTimezone(service, organizationId),
     loadKbTopics(service, organizationId, locale),
     // 회사의 주제 방식 줄(건물 · 채널 없음). 줄이 없으면 초안만.
-    service.from("ai_auto_policies").select("topic_key, mode").eq("organization_id", organizationId).is("building_id", null).is("channel", null),
+    service.from("ai_auto_policies").select("topic_key, mode, auto_stopped_at, auto_stopped_reason").eq("organization_id", organizationId).is("building_id", null).is("channel", null),
     service.rpc("ai_auto_quality", {
       p_organization_id: organizationId,
       p_since: new Date(now.getTime() - AUTO_REPLY_LIMITS.qualityDays * DAY_MS).toISOString(),
@@ -111,8 +117,8 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
   const today = zonedToday(timezone, now);
   const dayStart = zonedDayStart(today, timezone);
   const dayEnd = zonedDayEndExclusive(today, timezone);
-  const [aiOn, sendingOn, answered, handedOff] = await Promise.all([
-    isAiOn(service, organizationId, settings),
+  const [consents, sendingOn, answered, handedOff] = await Promise.all([
+    loadAiConsents(service, organizationId),
     aiAutoSendPlatformOn() ? isGuestMessageSendEnabledForOrg(service, organizationId) : false,
     service
       .from("guest_messages")
@@ -133,7 +139,7 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
   must(handedOff, "handoff count");
 
   const thresholds = thresholdsOf(settings);
-  const modeOf = new Map((policies.data ?? []).map((row) => [row.topic_key, row.mode]));
+  const policyOf = new Map((policies.data ?? []).map((row) => [row.topic_key, row]));
   const qualityOf = new Map<string, TopicQuality>(
     ((quality.data ?? []) as Array<{ topic_key: string; samples: number; same_count: number; reask_count: number; answered?: number | null }>).map((row) => [
       row.topic_key,
@@ -150,7 +156,8 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
     const topicQuality = qualityOf.get(topic.key) ?? { samples: 0, same: 0, reask: 0 };
     const answer = answerOf.get(topic.key) ?? null;
     const state = resolveTopicState({ staffOnly: product || topic.neverAuto, hasAnswer: answer !== null, quality: topicQuality, thresholds });
-    const stored = modeOf.get(topic.key);
+    const policy = policyOf.get(topic.key);
+    const stored = policy?.mode;
     return {
       key: topic.key,
       name: topic.name ?? defaultNames[topic.key] ?? topic.key,
@@ -160,6 +167,10 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
       samples: topicQuality.samples,
       ...qualityPercents(topicQuality),
       answeredBuildings: answer?.org_wide ? "all" : (answer?.building_ids ?? []),
+      stopped:
+        stored === "confirm" && state !== "staff_only" && policy?.auto_stopped_at && policy.auto_stopped_reason
+          ? { at: policy.auto_stopped_at, reason: policy.auto_stopped_reason }
+          : null,
     };
   });
 
@@ -169,8 +180,9 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
   return {
     canManage: viewer.canManage,
     canPause: viewer.canPause,
-    aiOn,
+    aiOn: aiOnWith(settings, consents),
     sendingOn,
+    autoSendAgreed: consentAllows(consents.auto_send_terms, "live"),
     startedAt: settings?.auto_started_at ?? null,
     pausedAt: settings?.auto_paused_at ?? null,
     timezone,
@@ -235,7 +247,7 @@ export async function startAutoReply(service: Service, actor: AutoReplyActor, pr
 
 /**
  * 주제 방식 바꾸기. 끄기 · 초안만은 언제나 된다. 직원 확인 후 발송 · 자동 발송은 항상 직원 주제면 거절(`not_ready`)하고,
- * 나머지(회사 AI · 시작 · 승인된 답변 · 최근 품질)는 DB 함수가 잠금 안에서 다시 확인한다.
+ * 나머지(회사 AI · 시작 · 승인된 답변 · 최근 품질 · 자동 발송 동의)는 DB 함수가 잠금 안에서 다시 확인한다.
  */
 export async function setTopicMode(service: Service, actor: AutoReplyActor, topicKey: unknown, mode: unknown, locale: Locale, now: Date = new Date()): Promise<Outcome> {
   if (typeof topicKey !== "string" || !TOPIC_KEY.test(topicKey) || !isAutoReplyMode(mode)) return "invalid";
@@ -254,7 +266,7 @@ export async function setTopicMode(service: Service, actor: AutoReplyActor, topi
     "topic mode",
   );
   if (result === "ok") return null;
-  if (result === "ai_off" || result === "not_started" || result === "not_ready") return result;
+  if (result === "ai_off" || result === "not_started" || result === "not_ready" || result === "consent_required") return result;
   throw new Error(`topic mode: ${result}`);
 }
 

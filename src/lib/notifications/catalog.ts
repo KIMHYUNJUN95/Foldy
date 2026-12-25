@@ -249,6 +249,8 @@ export const NOTIFICATION_CATALOG: readonly NotificationCatalogEntry[] = [
   p2("announcement.important", { kind: "audience" }, { legacyType: "announcement_activity" }),
   p2("integration.price_key_error", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p2("integration.translation_quota", cap(["guest_messages.manage"]), { legacyType: "integration_activity" }),
+  // 하루 한 번 품질 확인이 자동 발송 주제를 직원 확인으로 내림(51d §5-7) — 회사 날짜 하루 하나.
+  p2("guest_ai.auto_send_stopped", cap(["guest_messages.manage"]), { legacyType: "guest_message_activity" }),
   p2("integration.review_sync_failed", cap(["integrations.manage"]), { legacyType: "integration_activity" }),
   p2("platform_access.requested", { kind: "admin_tier" }, { locked: true, legacyType: "platform_access_activity" }),
   // 0-I ① — 예약 동기화 · 자동화 실패와 연결 상태 경고. 앱 안 알림은 잠금 기본(개인이 못 끔), 채널로도 걸 수 있다.
@@ -320,7 +322,7 @@ const INTEGRATION_STORED_KEYS = [
   "system.automation_failed",
   "system.health_alert",
 ] as const;
-const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled"] as const;
+const GUEST_MESSAGE_STORED_KEYS = ["guest_message.ai_handoff", "guest_message.new", "guest_message.stalled", "guest_ai.auto_send_stopped"] as const;
 const RESERVATION_STORED_KEYS = [
   "reservation.same_day_new",
   "reservation.same_day_cancel",

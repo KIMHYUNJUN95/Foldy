@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getAutoReplyView,
   saveAutoReplyBuilding,
@@ -12,6 +12,7 @@ import {
   setAutoReplyTopicMode,
   startAutoReply,
 } from "@/actions/ai-auto-reply";
+import { signAiConsents } from "@/actions/ai-setup";
 import { AI_SETTINGS_PATH } from "@/components/admin/ai-setup/ai-pause";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
 import type {
@@ -27,20 +28,24 @@ import type { AiAutoReplyCopy } from "@/lib/ai-auto-reply-i18n";
 import type { Locale } from "@/lib/i18n";
 import { BuildingPanel, StaffPanel, TimePanel } from "./auto-reply-panels";
 import { BuildingsView, ConditionsView, StartScreen, TopicsView } from "./auto-reply-sections";
+import { AutoSendConsentDialog } from "./auto-send-consent";
 import {
   AUTO_REPLY_TABS,
   buildingInput,
   changedPatch,
   createLatestSaver,
   fill,
+  hasOwnWait,
   headTitle,
   isEmptyPatch,
+  modeButtonId,
   patchJob,
   tabHref,
   withBuilding,
   withConditions,
   withStaffOnly,
   withTopicMode,
+  withoutStopped,
   type AutoReplyTab,
 } from "./auto-reply-view";
 
@@ -52,7 +57,7 @@ type PanelTarget = { kind: "building"; id: string } | { kind: "time" } | { kind:
 type Lens<V> = { read: (view: AutoReplyView) => V; write: (view: AutoReplyView, value: V) => AutoReplyView };
 
 /** 서버와 화면이 어긋났다는 뜻의 실패 — 전체를 다시 받아 맞춘다. */
-const STALE_ERRORS: readonly AutoReplyError[] = ["ai_off", "not_started", "not_ready", "not_found", "forbidden"];
+const STALE_ERRORS: readonly AutoReplyError[] = ["ai_off", "not_started", "not_ready", "consent_required", "not_found", "forbidden"];
 
 /**
  * AI 응대 관리 › 자동 응답(PC) — docs/product/51d.
@@ -78,6 +83,23 @@ export function AutoReplyConsole({
   const panelToken = useRef(0);
   const [starting, setStarting] = useState(false);
   const [staffPending, setStaffPending] = useState<Record<string, boolean>>({});
+  /** 자동 발송 동의 창 — 닫혀도 다음에 열 때까지 남겨 둔다(사라지는 움직임). 열려 있는지는 `consentOpen` 의 번호로 안다. */
+  const [consent, setConsent] = useState<{ topicKey: string; token: number } | null>(null);
+  const consentToken = useRef(0);
+  const consentOpen = useRef<number | null>(null);
+  // 화면을 떠나는 것도 창을 닫은 것이다 — 창의 close 이벤트가 오지 않아 여기서 지운다.
+  useEffect(
+    () => () => {
+      consentOpen.current = null;
+    },
+    [],
+  );
+  // 「오늘 멈췄어요」의 오늘 — 화면을 켜 둔 채 날이 바뀌어도 맞게.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const { toast, showToast, dismiss, setPaused } = useAdminToast();
 
   // 이벤트 처리 안에서만 읽고 쓴다 — 연달아 누른 두 번째 클릭이 첫 번째의 낙관적 값을 보고 다음 값을 계산하게.
@@ -140,7 +162,16 @@ export function AutoReplyConsole({
     lens: Lens<V>,
     value: V,
     send: () => Promise<AutoReplyResult<R>>,
-    options: { fromResult?: (result: R) => V; okToast?: string; errorText?: (error: AutoReplyError) => string | null } = {},
+    options: {
+      fromResult?: (result: R) => V;
+      okToast?: string;
+      errorText?: (error: AutoReplyError) => string | null;
+      /** 저장된 뒤 화면에 더할 것 — 서버가 확인한 값에도 같이 넣는다. */
+      onOk?: (view: AutoReplyView) => AutoReplyView;
+      /** 실패를 다른 곳에 알린다(동의 창). true 면 알림을 띄우지 않는다. */
+      onFail?: (error: AutoReplyError) => boolean;
+      done?: (error: AutoReplyError | null) => void;
+    } = {},
   ) {
     apply((current) => lens.write(current, value));
     saver.save<AutoReplyResult<R>>(key, {
@@ -149,6 +180,10 @@ export function AutoReplyConsole({
         if (result?.ok) {
           const settled = options.fromResult ? options.fromResult(result) : value;
           confirmed.current = lens.write(confirmed.current, settled);
+          if (options.onOk) {
+            confirmed.current = options.onOk(confirmed.current);
+            apply(options.onOk);
+          }
           if (last) {
             if (options.fromResult) apply((current) => lens.write(current, settled));
             if (options.okToast) showToast(options.okToast);
@@ -156,10 +191,13 @@ export function AutoReplyConsole({
         } else if (last) {
           apply((current) => lens.write(current, lens.read(confirmed.current)));
           const text = result ? options.errorText?.(result.error) : null;
-          if (text) showToast(text, false, ADMIN_TOAST_ERROR_MS);
+          if (options.onFail?.(result ? result.error : "failed")) {
+            // 부른 쪽이 알렸다.
+          } else if (text) showToast(text, false, ADMIN_TOAST_ERROR_MS);
           else showError(result ? result.error : null);
           if (result && STALE_ERRORS.includes(result.error)) refreshWanted.current = true;
         }
+        options.done?.(result?.ok ? null : (result?.error ?? "failed"));
         afterSettle(last);
       },
     });
@@ -195,7 +233,54 @@ export function AutoReplyConsole({
     );
   }
 
-  function setTopicMode(topicKey: string, mode: AutoReplyMode) {
+  function setAgreed(autoSendAgreed: boolean) {
+    confirmed.current = { ...confirmed.current, autoSendAgreed };
+    apply((current) => ({ ...current, autoSendAgreed }));
+  }
+
+  function openConsent(topicKey: string) {
+    const token = ++consentToken.current;
+    consentOpen.current = token;
+    setConsent({ topicKey, token });
+  }
+
+  function closeConsent(topicKey: string, token: number) {
+    if (consentOpen.current === token) consentOpen.current = null;
+    document.getElementById(modeButtonId(topicKey))?.focus();
+  }
+
+  /** 주제 방식 메뉴 — 자동 발송은 회사가 한 번 동의한 뒤에만 켠다(서버도 다시 막는다). */
+  function pickTopicMode(topicKey: string, mode: AutoReplyMode) {
+    if (mode === "auto" && !latest.current.autoSendAgreed) openConsent(topicKey);
+    else setTopicMode(topicKey, mode);
+  }
+
+  /**
+   * 「동의하고 켜기」 — 서명 → 켜기. 서명만 됐으면 다시 눌러도 켜기만 한다. 돌려주는 글은 창 안에 적을 이유.
+   * 서명을 기다리는 사이 **그 창**이 닫혔으면(Esc · 다시 열기 · 화면 떠남) 켜지 않는다 — 그 뒤에 고른 방식을 덮지 않게.
+   */
+  async function agreeAndTurnOn(topicKey: string, token: number): Promise<string | null> {
+    if (!latest.current.autoSendAgreed) {
+      const signed = await signAiConsents(["auto_send_terms"]).catch(() => null);
+      if (!signed?.ok) {
+        const text = signed?.error === "forbidden" ? copy.errors.forbidden : copy.errors.failed;
+        if (consentOpen.current !== token) showToast(text, false, ADMIN_TOAST_ERROR_MS);
+        return text;
+      }
+      // 켠 뒤(켜지 않으면 바로) 새로 받는다 — 서명 전에 떠난 「다시 받기」가 늦게 와도 버려져 동의 전으로 되돌리지 않는다.
+      refreshWanted.current = true;
+      setAgreed(true);
+      if (consentOpen.current !== token) {
+        void refresh();
+        return null;
+      }
+    }
+    const error = await new Promise<AutoReplyError | null>((resolve) => setTopicMode(topicKey, "auto", { token, resolve }));
+    return error && copy.errors[error];
+  }
+
+  /** `fromConsent` = 동의 창에서 켜는 중 — 창이 열려 있으면 실패를 창 안에만 알린다. */
+  function setTopicMode(topicKey: string, mode: AutoReplyMode, fromConsent?: { token: number; resolve: (error: AutoReplyError | null) => void }) {
     const lens: Lens<AutoReplyMode> = {
       read: (current) => current.topics.find((topic) => topic.key === topicKey)?.mode ?? "off",
       write: (current, value) => withTopicMode(current, topicKey, value),
@@ -203,6 +288,16 @@ export function AutoReplyConsole({
     commit(`topic:${topicKey}`, lens, mode, () => setAutoReplyTopicMode(topicKey, mode), {
       // 자동 발송 기준 문구는 「직원 확인 후 발송」 거절에 맞지 않는다.
       errorText: (error) => (error === "not_ready" && mode === "confirm" ? copy.topics.confirmRejected : null),
+      onOk: (current) => withoutStopped(current, topicKey),
+      onFail(error) {
+        // 그새 다른 사람이 동의를 거뒀다 — 다음에는 다시 묻는다.
+        if (error === "consent_required") setAgreed(false);
+        if (fromConsent) return consentOpen.current === fromConsent.token;
+        if (error !== "consent_required" || consentOpen.current !== null) return false;
+        openConsent(topicKey);
+        return true;
+      },
+      done: fromConsent?.resolve,
     });
   }
 
@@ -376,7 +471,17 @@ export function AutoReplyConsole({
       </div>
 
       {tab === "topics" ? (
-        <TopicsView view={view} copy={copy} editable={editable} onMode={setTopicMode} onOpenStaff={() => openPanel({ kind: "staff" })} />
+        <TopicsView
+          view={view}
+          copy={copy}
+          locale={locale}
+          now={now}
+          // 답변 쓰기 = `guest_messages.reply`(canDoKbAction "write") — 「모두 멈추기」와 같은 권한이다.
+          canFix={canPause}
+          editable={editable}
+          onMode={pickTopicMode}
+          onOpenStaff={() => openPanel({ kind: "staff" })}
+        />
       ) : tab === "buildings" ? (
         <BuildingsView
           view={view}
@@ -424,6 +529,17 @@ export function AutoReplyConsole({
       ) : null}
       {panel?.kind === "staff" ? (
         <StaffPanel topics={view.topics} pending={staffPending} copy={copy} editable={editable} onToggle={setStaffOnly} onClose={close} />
+      ) : null}
+      {consent ? (
+        <AutoSendConsentDialog
+          key={consent.token}
+          topicName={view.topics.find((topic) => topic.key === consent.topicKey)?.name ?? ""}
+          waitMinutes={view.conditions.waitMinutes}
+          ownWaits={hasOwnWait(view)}
+          copy={copy.consent}
+          onAgree={() => agreeAndTurnOn(consent.topicKey, consent.token)}
+          onClose={() => closeConsent(consent.topicKey, consent.token)}
+        />
       ) : null}
       {toastNode}
     </div>

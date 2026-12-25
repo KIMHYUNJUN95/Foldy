@@ -61,6 +61,7 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "integration.inventory_webhook_missing": "work",
   "integration.translation_quota": "work",
   "integration.review_sync_failed": "work",
+  "guest_ai.auto_send_stopped": "work",
   "guest_message.new": "work",
   "guest_message.stalled": "work",
   "guest_message.ai_handoff": "work",
@@ -105,6 +106,7 @@ const UNNAMED_OBJECT_EVENTS: ReadonlySet<N3EventKey> = new Set<N3EventKey>([
   "integration.inventory_webhook_missing",
   "integration.translation_quota",
   "integration.review_sync_failed",
+  "guest_ai.auto_send_stopped",
   "guest_message.new",
   "guest_message.stalled",
   "guest_message.ai_handoff",
@@ -292,6 +294,19 @@ export function eventNotificationText(
         source: c.sIntegration,
         event: payload.eventKey,
       });
+    case "guest_ai.auto_send_stopped": {
+      const defaults = dictionary.guestMessages.aiState.topics as Record<string, string>;
+      const stored = payload.topicName ?? {};
+      const topic = defaults[payload.topicKey] ?? stored[locale] ?? stored.en ?? Object.values(stored)[0] ?? payload.topicKey;
+      const why = payload.reason === "low_match" ? c.autoSendStoppedLowMatch : c.autoSendStoppedHighReask;
+      return base({
+        title: c.autoSendStoppedTitle,
+        object: payload.count > 1 ? fill(c.autoSendStoppedMany, { topic, n: payload.count - 1 }) : fill(why, { topic }),
+        icon: "flag",
+        source: c.sGuestMessage,
+        event: payload.eventKey,
+      });
+    }
     case "guest_message.new":
       return base({
         title: c.guestMessageNewTitle,

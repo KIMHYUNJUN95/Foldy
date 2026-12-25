@@ -747,6 +747,8 @@ export type Database = {
       ai_auto_policies: {
         Row: {
           auto_off_at: string | null
+          auto_stopped_at: string | null
+          auto_stopped_reason: "low_match" | "high_reask" | null
           building_id: string | null
           channel: string | null
           created_at: string
@@ -760,6 +762,8 @@ export type Database = {
         }
         Insert: {
           auto_off_at?: string | null
+          auto_stopped_at?: string | null
+          auto_stopped_reason?: "low_match" | "high_reask" | null
           building_id?: string | null
           channel?: string | null
           created_at?: string
@@ -773,6 +777,8 @@ export type Database = {
         }
         Update: {
           auto_off_at?: string | null
+          auto_stopped_at?: string | null
+          auto_stopped_reason?: "low_match" | "high_reask" | null
           building_id?: string | null
           channel?: string | null
           created_at?: string

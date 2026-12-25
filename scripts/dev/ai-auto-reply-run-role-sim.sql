@@ -122,6 +122,8 @@ select pg_temp.expect('4번째는 주지 않는다', (select count(*)::text from
 select pg_temp.expect('세 번 뒤 = gave_up(이유 failed)', (select string_agg(distinct status || '/' || array_to_string(reason_codes, ','), ' ') from public.ai_auto_replies where organization_id = pg_temp.v('orgC')), 'gave_up/failed');
 
 -- ── 큐 넣기(자동 길) ────────────────────────────────────────────────────────────
+-- 자동 발송 동의(202702110101) — 동의 자체의 시험은 ai-auto-send-consent-role-sim.sql.
+insert into public.ai_consents (organization_id, kind, text_version, signed_by) values (pg_temp.v('orgC'), 'auto_send_terms', 'sim', pg_temp.v('adminC'));
 update public.ai_auto_replies set status = 'waiting', mode = 'auto', body = 'stored {wifi}', body_lang = 'en', topic_key = 'wifi', send_at = now() - interval '1 minute', attempts = 1, reason_codes = '{}'
  where organization_id = pg_temp.v('orgC');
 select pg_temp.expect('스위치 꺼짐 = switch_off', pg_temp.enq('orgC', 'm1', 'auto', null, false), 'switch_off');

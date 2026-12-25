@@ -3665,3 +3665,8 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 - 서버 액션 `src/actions/ai-auto-reply.ts`: 설정 · 주제 끄기 = `guest_messages.manage`, 지금 보내기 · 보내지 않기 · 모두 멈추기 = `guest_messages.reply`, 보기 = `guest_messages.view`. 지원 모드는 읽기만.
 - 함수는 모두 anon · authenticated 실행 권한이 없다. 역할 시험: `scripts/dev/ai-auto-reply-role-sim.sql` · `ai-auto-reply-run-role-sim.sql` · `ai-auto-reply-run-concurrency.sh`.
+
+## 2026-12-25 AI 자동 발송 동의 (`202702110101`, 51d §5-7, **운영 적용 전**)
+
+- 새 표 · 새 정책 없음. 다시 정의한 함수의 권한은 그대로: `ai_auto_set_topic_mode` · `ai_auto_set_staff_only` · `ai_auto_reply_enqueue` · `ai_auto_reply_drop_stale` 은 service_role 만, `ai_consent_revoke` 는 authenticated · service_role.
+- 거두기는 세 종류 모두 본문에서 고른 회사 + `guest_messages.manage` 를 확인한다(`42501`). 매니저 · 스태프 · 다른 회사 어드민 · 익명 거절을 역할별로 확인했다(`scripts/dev/ai-auto-send-consent-role-sim.sql`).

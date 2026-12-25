@@ -3663,3 +3663,10 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_org_settings`: 시작 · 멈춤 시각, 기다리는 시간, 채널, 단계, 넘길 단어, 켤 때 기준, `auto_quality_checked_at`. `ai_auto_policies.mode` 값 추가 + `auto_off_at`(끈 지 10분 안 실행 취소).
 - 함수 `ai_auto_*` 는 모두 회사 인자를 받고 service_role 만 실행한다(`ai_auto_reply_started_orgs` 만 cron 이 회사 목록을 읽는 플랫폼 함수). `ai_run_reserve` 와 비용 합 함수는 `auto_send` 도 회사 월 한도에 넣는다.
 - 정기 실행 `guest-messages-ai`(1분) = `guest_messages_cron_fire('ai')`.
+
+## 2026-12-25 AI 자동 발송 동의 · 멈춘 이유 (`202702110101_ai_auto_send_consent`, 51d §5-7, **운영 적용 전**)
+
+- `ai_auto_policies` + `auto_stopped_at` · `auto_stopped_reason`(`low_match` · `high_reask`): 품질 확인이 자동 발송을 내린 때 · 이유. 둘 다 있거나 둘 다 없다(CHECK). 사람이 다시 정하면 비운다.
+- `ai_consents.kind = 'auto_send_terms'` 를 쓰기 시작한다(CHECK 에는 이미 있었다). 살아 있는 줄이 없으면 `ai_auto_set_topic_mode('auto')` · `ai_auto_reply_enqueue('auto')` 는 `consent_required`, `ai_auto_reply_drop_stale` 은 큐 줄을 `ai_consent_required` 로 닫는다.
+- `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
+- 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.

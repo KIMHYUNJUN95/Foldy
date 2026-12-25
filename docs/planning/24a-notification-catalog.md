@@ -96,6 +96,7 @@
 | `announcement.important` | 공지 대상 ∩ 볼 수 있는 사람 | 대상 | 가능 | `announcement.create/status` + 중요도 | 11 | **지금 있음 — 대상이 역할 이름 필터**(`create.ts:271-280` `.in("role")`) → 단계 · 고용 형태 · 팀으로(J4) ⚠ 0-J |
 | `integration.price_key_error` | `integrations.manage` | 전체 | 가능 | `price_job.failed/partial_failed` | 53 | 새 알림 · **N3 구현(회사 날짜 하루 한 번)** |
 | `integration.translation_quota` | `guest_messages.manage` | 전체 | 가능 | 번역 예산(`createTranslationBudget.reserve` 가 막힘) — **연결 묶음 1 구현(2026-12-15, 운영 반영(9e223750, 마이그레이션 202701020101))**: 리뷰 · 손님 번역 · 답장 미리보기 모두, 예산과 같은 도쿄 달 한 번(키 `translation_quota:<회사>:<도쿄 YYYY-MM>`, 그 달 줄이 있으면 받는 사람을 다시 읽지 않고 건너뜀, 회사 한도 · 플랫폼 한도 글 다름). **회사 시간대 달(4a, 2026-12-16, 커밋 전)**: 알림 키에 한도 종류를 넣어 종류마다 자기 달에 한 번 — 회사 한도 = 회사 시간대 달(`orgMonthBounds`, 키 `translation_quota:<회사>:<회사 YYYY-MM>:organization`), 플랫폼 공용 바닥 = 플랫폼 달(도쿄, 키 `…:<도쿄 YYYY-MM>:platform`). 두 달이 몇 시간 어긋나도 한 알림이 다른 알림을 삼키지 않는다. 회사 시간대를 못 읽거나 이상하면 플랫폼 달. **보냄 표시(4-b, 2026-12-16)**: `notification_sent_marks`(`translation_quota:<회사>:<달>:<한도 종류>`)를 먼저 봐서 보관 기간이 알림 줄을 지워도 그 달 다시 안 감 | 47 · 51 | 22 「번역 바닥선 경고」 |
+| `guest_ai.auto_send_stopped` | `guest_messages.manage` | 전체 | 가능 | 하루 한 번 품질 확인이 자동 발송 주제를 직원 확인으로 내림(`runAutoReplies`) — **구현(2026-12-25, 커밋 전)**: 회사 날짜 하루 하나(키 `auto_send_stopped:<회사>:<날짜>` + 보냄 표시), 저장 `guest_message_activity`, 실패하면 이틀 안의 다음 바퀴가 다시. PC `/admin/ai-replies/auto` · 모바일 `/mobile/messages` | 51d §5-7 | 고객 글 · 답 내용은 싣지 않음. 설정 목록에는 모든 회사에 나온다(번역 한도와 같음) |
 | `integration.review_sync_failed` | `integrations.manage` | 전체 | 가능 | 리뷰 건강 확인(`/api/beds24/reviews-sync/health`) — **연결 묶음 1 구현(2026-12-15, 운영 반영(9e223750, 마이그레이션 202701020101))**: 멈춘 회사마다 회사 날짜 하루 한 번(키 `review_sync_failed:<회사>:<날짜>`), 운영 Slack 은 그대로 | 25-complaint | 전역 env Slack 은 운영용으로 남김 |
 | `platform_access.requested` | 어드민 단계 · 운영자 아님 | 전체 | 🔒(어드민이 잠금 풀기 가능) | `platform_access.requested` | 17e | 새 키 안 만듦(승인이 단계 판정). 메일 사본은 N8 로 뺌 ⚠ 0-J · **연결 묶음 1(2026-12-15, 운영 반영(9e223750, 마이그레이션 202701020101)): `/ops` 콘솔 `requestOpsAccess` 가 RPC 성공 뒤 부른다(키 = 요청 id)** |
 
@@ -157,6 +158,7 @@
 | 급여 최종 승인 지연 | 새 크론 | `payroll_round_overdue` |
 | 멘션 | 할 일 · 게시판 액션 | `mention.created` |
 | 연동 자동 끊김 · 재고 웹훅 빠짐 | 새 크론(Beds24 health) | `integration.disconnected_detected` · `integration.inventory_webhook_missing` |
+| 자동 발송 주제 멈춤 | AI 자동 응답 하루 한 번 품질 확인 | `guest_ai.auto_send_stopped` |
 | 번역 한도 · 리뷰 동기화 실패 | 번역 예산 · 리뷰 health | `integration.translation_quota` · `integration.review_sync_failed` |
 
 새 로그 키는 `ACTIVITY_ACTIONS` · 사전 ko/ja/en · 문서 57 을 같이 고친다(N1).
@@ -195,6 +197,7 @@
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-25 | `guest_ai.auto_send_stopped` 추가(커밋 전, enum · 알림 표 변경 없음 — 저장 종류 `guest_message_activity`): 자동 발송을 멈춘 주제를 하루 하나로 알림(51d §5-7) |
 | 2026-12-17 | 고침 3개(main 반영, 마이그레이션 없음 — 자세히는 24 기록): 근무 중 0명일 때 푸시 · `attendance.abnormal_session` 두 번까지(지워도 다시 안 감 — 보냄 표시) · 손님 새 메시지 대화별 하루 한 줄 + 모바일 「더 보기」 |
 | 2026-12-16 | 묶음 4-b 결정 반영: 늦음 날짜 = 근태 운영일(배정 · 키 · 출근 기록) · 최근 30일 출근 기록 없는 회사 제외 · 체크아웃 확인 `checkin.view` 유지 · 재류카드 만료 단계 · 번역 한도 보냄 표시(`notification_sent_marks`). 시험 `notif-bundle4b-decisions.test.ts` |
 | 2026-12-16 | 묶음 4-b(커밋 `80596f48` · 운영 적용 2026-12-16 · 마이그레이션 `202701100101`): `checkout.completed`(직원 「체크아웃 확인함」 + Beds24 상태) · `attendance.late`(청소 배정 + 근무 조건 시작 + 회사 「알리기 시작」) 연결 · 개인 목록 `pending` 에서 뺌. 「새 예약」 개인 조건(채널 · 최소 숙박 수, `notification_preferences.filters`) · 회사 보관 기간(30/90/180/365, 기본 90). 시험 `notif-bundle4b.test.ts`. §3-3 각 줄 |

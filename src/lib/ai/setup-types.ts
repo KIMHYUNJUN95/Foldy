@@ -19,11 +19,18 @@ export const AI_SETUP_TOPIC_KEYS = [
 ] as const;
 export type AiSetupTopicKey = (typeof AI_SETUP_TOPIC_KEYS)[number];
 
+/** 세팅을 마치는 데 필요한 동의 둘. */
 export type AiSetupConsentKind = "overseas_processing" | "past_conversation_use";
-/** 글이 바뀌면 이 값을 올린다 → 다시 동의(결정 4). */
-export const AI_CONSENT_VERSIONS: Record<AiSetupConsentKind, string> = {
+/** 받는 동의 전부. `auto_send_terms`(자동 발송)는 주제를 처음 「자동 발송」으로 바꿀 때 받는다 — 세팅에는 필요 없다(51d §5-7). */
+export type AiConsentKind = AiSetupConsentKind | "auto_send_terms";
+/**
+ * 글이 바뀌면 이 값을 올린다 → 다시 동의(결정 4).
+ * `auto_send_terms` 판을 올리기 전에 설정 › AI 의 이 줄에 다시 동의 버튼부터 만들 것 — 지금은 다시 동의할 곳이 없다(51d §5-8).
+ */
+export const AI_CONSENT_VERSIONS: Record<AiConsentKind, string> = {
   overseas_processing: "2026-12-16",
   past_conversation_use: "2026-12-16",
+  auto_send_terms: "2026-12-25",
 };
 
 export type AiSetupTone = "polite" | "friendly";
@@ -51,7 +58,7 @@ export type AiSetupState = {
   setupCompletedAt: string | null;
   /** 지금 판 글에 유효한 동의가 있나. `withdrawn` = 거둔 기록이 있고 살아 있는 동의가 없음(한 번도 동의하지 않은 것과 다르다). */
   consents: Record<
-    AiSetupConsentKind,
+    AiConsentKind,
     {
       signed: boolean;
       signedAt: string | null;

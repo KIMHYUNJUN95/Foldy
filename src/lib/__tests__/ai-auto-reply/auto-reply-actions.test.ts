@@ -105,10 +105,11 @@ const rpc: Parameters<typeof createFakeSupabase>[1] = {
         const minMatch = Number(row.auto_min_match_pct ?? 85);
         const maxReask = Number(row.auto_max_reask_pct ?? 10);
         if (mine.length < minSamples || same * 100 < minMatch * mine.length || reask * 100 > maxReask * mine.length) return { data: "not_ready", error: null };
+        if (!tables.ai_consents.some((item) => item.organization_id === org && item.kind === "auto_send_terms" && !item.revoked_at)) return { data: "consent_required", error: null };
       }
     }
     const existing = tables.ai_auto_policies.find((item) => item.organization_id === org && item.topic_key === key && !item.building_id && !item.channel);
-    if (existing) existing.mode = args.p_mode;
+    if (existing) Object.assign(existing, { mode: args.p_mode, auto_stopped_at: null, auto_stopped_reason: null });
     else tables.ai_auto_policies.push({ organization_id: org, topic_key: key, building_id: null, channel: null, mode: args.p_mode });
     return { data: "ok", error: null };
   },
@@ -130,6 +131,7 @@ const building = (id: string, org: string, name: string, status = "active"): Row
 const consent = (org: string, revoked: string | null = null): Row => ({
   id: `consent-${org}`, organization_id: org, kind: "overseas_processing", text_version: AI_CONSENT_VERSIONS.overseas_processing, signed_at: "2026-12-01T00:00:00Z", signed_by: USER, revoked_at: revoked, revoked_by: null,
 });
+const autoConsent = (org: string, more: Row = {}): Row => ({ ...consent(org), id: `auto-${org}`, kind: "auto_send_terms", text_version: AI_CONSENT_VERSIONS.auto_send_terms, ...more });
 const settings = (org: string, more: Row = {}): Row => ({
   organization_id: org, enabled: true, paused_at: null, disclosure_text: null, schedule: {}, auto_started_at: null, auto_paused_at: null, auto_wait_minutes: 15,
   auto_channels: ["airbnb", "booking"], auto_stages: ["before_checkin", "staying"], auto_handoff_words: [], auto_min_samples: 30, auto_min_match_pct: 85, auto_max_reask_pct: 10, ...more,
@@ -153,7 +155,7 @@ beforeEach(() => {
       ],
       buildings: [building(B1, ORG, "하나"), building(B2, ORG, "두리"), building(B_OLD, ORG, "보관", "archived"), building(B_OTHER, ORG_B, "Other")],
       ai_org_settings: [settings(ORG), settings(ORG_B)],
-      ai_consents: [consent(ORG), consent(ORG_B)],
+      ai_consents: [consent(ORG), consent(ORG_B), autoConsent(ORG)],
       ai_auto_policies: [],
       ai_auto_building_settings: [],
       ai_auto_samples: [],
@@ -379,6 +381,33 @@ describe("주제 방식", () => {
       expect(await topicOf("wifi")).toMatchObject({ mode: "auto", answeredBuildings: "all" });
       expect(fake.tables.ai_auto_policies).toEqual([expect.objectContaining({ organization_id: ORG, topic_key: "wifi", building_id: null, channel: null, mode: "auto" })]);
       expect(mocks.log).toHaveBeenCalledWith(expect.objectContaining({ action: "guest_ai.auto_topic_mode", targetLabel: "wifi: auto" }));
+    });
+
+    it("자동 발송 동의가 없거나 거뒀으면 consent_required — 기준 미달이면 그 이유가 먼저, 옛 판은 통과, 다른 회사 동의는 소용없다", async () => {
+      const auto = () => actions.setAutoReplyTopicMode("wifi", "auto");
+      const consents = (...rows: Row[]) => { fake.tables.ai_consents = [consent(ORG), consent(ORG_B), ...rows]; };
+      consents(autoConsent(ORG_B));
+      expect((await view()).autoSendAgreed).toBe(false);
+      expect(await auto()).toEqual({ ok: false, error: "not_ready" });
+      fake.tables.knowledge_items.push(answer(ORG, "wifi"));
+      addSamples(ORG, "wifi", 40, 40, 0);
+      expect(await auto()).toEqual({ ok: false, error: "consent_required" });
+      expect(await actions.setAutoReplyTopicMode("wifi", "confirm")).toEqual({ ok: true });
+      consents(autoConsent(ORG, { revoked_at: "2026-12-20T00:00:00Z" }));
+      expect((await view()).autoSendAgreed).toBe(false);
+      expect(await auto()).toEqual({ ok: false, error: "consent_required" });
+      consents(autoConsent(ORG, { text_version: "2020-01-01" }));
+      expect((await view()).autoSendAgreed).toBe(true);
+      expect(await auto()).toEqual({ ok: true });
+    });
+
+    it("멈춘 이유 — 품질 확인이 내린 주제에만 보이고, 사람이 다시 정하면 사라진다", async () => {
+      const at = "2026-12-20T00:00:00.000Z";
+      fake.tables.ai_auto_policies.push({ organization_id: ORG, topic_key: "wifi", building_id: null, channel: null, mode: "confirm", auto_stopped_at: at, auto_stopped_reason: "high_reask" });
+      expect((await topicOf("wifi")).stopped).toEqual({ at, reason: "high_reask" });
+      expect((await topicOf("parking")).stopped).toBeNull();
+      expect(await actions.setAutoReplyTopicMode("wifi", "confirm")).toEqual({ ok: true });
+      expect((await topicOf("wifi")).stopped).toBeNull();
     });
 
     it("90일보다 오래된 비교 · 다른 회사의 비교 · 다른 회사의 답변은 세지 않는다", async () => {

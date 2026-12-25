@@ -61,6 +61,7 @@ export const WEBHOOK_EVENT_FIELDS: Readonly<Record<string, Fields>> = {
   "guest_message.stalled": { minutes: "number" },
   "guest_message.ai_handoff": { reasonCode: "text" },
   "board.reported": { targetType: "text" },
+  "guest_ai.auto_send_stopped": { dayKey: "date", topicKey: "text", reason: "text", count: "number" },
   "integration.disconnected": { provider: "text" },
   "integration.inventory_webhook_missing": { dayKey: "date", hours: "number" },
   "integration.translation_quota": { monthKey: "text", limit: "text" },

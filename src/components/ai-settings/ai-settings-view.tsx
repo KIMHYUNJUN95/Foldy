@@ -24,7 +24,7 @@ import {
 } from "@/lib/ai/ai-settings-model";
 import {
   AI_CONSENT_VERSIONS,
-  type AiSetupConsentKind,
+  type AiConsentKind,
   type AiSetupState,
 } from "@/lib/ai/setup-types";
 import type { Dictionary } from "@/lib/i18n";
@@ -73,13 +73,17 @@ type Props = {
   yura: AiSettingsYura | null;
   onMemory: (enabled: boolean) => void;
   onPause: (paused: boolean) => void;
-  onRevoke: (kind: AiSetupConsentKind) => void;
+  onRevoke: (kind: AiConsentKind) => void;
 };
 
-const KINDS: AiSetupConsentKind[] = [
+const KINDS: AiConsentKind[] = [
   "overseas_processing",
   "past_conversation_use",
+  "auto_send_terms",
 ];
+
+/** 거두지 않은 동의(옛 판도) — 서버가 자동 발송을 허락하는 기준과 같다. */
+const consentLive = (consent: { signed: boolean; outdated: boolean }) => consent.signed || consent.outdated;
 
 function monthDay(year: number, month: number, localeTag: string): string {
   return new Intl.DateTimeFormat(localeTag, {
@@ -194,7 +198,7 @@ function Header({
   const pc = variant === "pc";
   const text: { title: string; body: string } =
     status === "on"
-      ? { title: s.onTitle, body: s.onBody }
+      ? { title: s.onTitle, body: consentLive(state.consents.auto_send_terms) ? s.onBodyAuto : s.onBody }
       : status === "capZero"
         ? { title: s.capZeroTitle, body: s.capZeroBody }
         : status === "capReached"
@@ -476,15 +480,15 @@ function Consents({
   localeTag: string;
   timeZone: string | null;
   saving: boolean;
-  onRevoke: (kind: AiSetupConsentKind) => void;
+  onRevoke: (kind: AiConsentKind) => void;
   variant: "pc" | "mobile";
 }) {
   const s = copy.s;
   const c = copy.setup.consent;
   const ask = copy.setup.ask;
-  const [open, setOpen] = useState<AiSetupConsentKind | null>(null);
+  const [open, setOpen] = useState<AiConsentKind | null>(null);
   const rows: Record<
-    AiSetupConsentKind,
+    AiConsentKind,
     { title: string; body: string; full: string[] }
   > = {
     overseas_processing: {
@@ -497,8 +501,13 @@ function Consents({
       body: c.bBody,
       full: [c.bFull1, c.bFull2, c.bFull3],
     },
+    auto_send_terms: {
+      title: c.cTitle,
+      body: c.cBody,
+      full: [c.cFull1, c.cFull2, c.cFull3, c.cFull4, c.cFull5],
+    },
   };
-  const askRows: Record<AiSetupConsentKind, ConfirmRow[]> = {
+  const askRows: Record<AiConsentKind, ConfirmRow[]> = {
     overseas_processing: [
       { term: ask.stops, lines: [ask.seaStops, ask.seaTranslate] },
       { term: ask.stays, lines: [ask.staysBody] },
@@ -509,10 +518,16 @@ function Consents({
       { term: ask.stops, lines: [ask.pastStops] },
       { term: ask.stays, lines: [ask.pastStays] },
     ],
+    auto_send_terms: [
+      { term: ask.stops, lines: [ask.autoStops, ask.autoChanges] },
+      { term: ask.stays, lines: [ask.autoStays] },
+      { term: ask.again, lines: [ask.autoAgain] },
+    ],
   };
   const askTitle = {
     overseas_processing: ask.seaTitle,
     past_conversation_use: ask.pastTitle,
+    auto_send_terms: ask.autoTitle,
   };
 
   return (
@@ -523,6 +538,10 @@ function Consents({
         const row = rows[kind];
         const consent = state.consents[kind];
         const event = latestConsentEvent(consent);
+        // 자동 발송 동의는 주제를 켤 때 받는다 — 기록이 생기기 전에는 여기서 묻지 않는다.
+        if (kind === "auto_send_terms" && event.event === "none") return null;
+        // 옛 판이어도 자동 발송은 계속 나가므로 거둘 수 있어야 한다.
+        const canRevoke = kind === "auto_send_terms" ? consentLive(consent) : consent.signed;
         const time = kbImportTime(event.at, localeTag, timeZone);
         const who =
           event.event === "signed"
@@ -573,7 +592,7 @@ function Consents({
                 {open === kind ? c.fullClose : c.full}
                 <span className="gm-sr-only"> {row.title}</span>
               </button>
-              {access.revoke && consent.signed ? (
+              {access.revoke && canRevoke ? (
                 <ConfirmButton
                   label={c.withdraw}
                   srLabel={row.title}

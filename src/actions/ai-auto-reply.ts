@@ -15,7 +15,9 @@ import { canDoAutoReplyAction, type AutoReplyAction } from "@/lib/ai/auto-reply-
 import { enqueueAutoReply } from "@/lib/ai/auto-reply-run";
 import { aiAutoSendPlatformOn } from "@/lib/ai/decide-server";
 import { loadTopicNames } from "@/lib/ai/kb-search";
+import { loadAiConsents } from "@/lib/ai/org-settings-server";
 import { loadRunProvenance } from "@/lib/ai/provenance-server";
+import { consentAllows } from "@/lib/ai/setup-model";
 import { fillAssistPlaceholders } from "@/lib/guest-messages/ai-assist-model";
 import {
   loadAutoReplyView,
@@ -233,12 +235,19 @@ function kickOutbox(auth: Auth) {
 function enqueueError(reason: string): AutoReplyItemError {
   if (reason === "not_found") return "not_found";
   if (reason === "switch_off") return "send_off";
-  if (reason === "ai_off" || reason === "not_started" || reason === "secret_unfilled" || reason === "too_long") return reason;
+  if (reason === "ai_off" || reason === "not_started" || reason === "consent_required" || reason === "secret_unfilled" || reason === "too_long") return reason;
   if (reason === "auto_paused" || reason === "conversation_paused") return "paused";
   if (reason === "staff_replied" || reason === "new_guest_message") return "superseded";
   if (reason === "no_body") return "invalid";
   // already_done · not_due 등.
   return "already_done";
+}
+
+const isWaitingAuto = (row: { mode: string | null; status: string }) => row.mode === "auto" && row.status === "waiting";
+
+/** 자동 발송 동의가 살아 있나 — 자동 발송 대기 답이 있을 때만 부른다(메시지함 조회를 늘리지 않게). */
+async function autoSendAgreed(auth: Auth): Promise<boolean> {
+  return consentAllows((await loadAiConsents(auth.service, auth.actor.organizationId)).auto_send_terms, "live");
 }
 
 /**
@@ -257,8 +266,8 @@ export async function listConversationAutoReply(conversationId: string): Promise
     if (settings.error) throw new Error(`auto reply settings read failed: ${settings.error.code ?? "unknown"}`);
     // 시작하지 않은 회사는 여기서 끝난다 — 메시지함을 여는 값이 늘지 않게.
     if (!settings.data?.auto_started_at) return { ok: true as const, replies: [], active: false, autoTopics: [] };
-    // 회사 AI · 자동 응답이 멈춰 있으면 자동 발송 대기 답은 나가지 않는다 — 「곧 AI가 보내요」라고 말하지 않게 빼고 준다.
-    const sending = settings.data.enabled !== false && !settings.data.paused_at && !settings.data.auto_paused_at;
+    // 회사 AI · 자동 응답이 멈췄거나 자동 발송 동의가 없으면 자동 발송 대기 답은 나가지 않는다 — 「곧 AI가 보내요」라고 말하지 않게 빼고 준다.
+    const running = settings.data.enabled !== false && !settings.data.paused_at && !settings.data.auto_paused_at;
     const [list, policies] = await Promise.all([
       auth.service
         .from("ai_auto_replies")
@@ -280,6 +289,7 @@ export async function listConversationAutoReply(conversationId: string): Promise
     if (list.error) throw new Error(`auto reply list failed: ${list.error.code ?? "unknown"}`);
     if (policies.error) throw new Error(`auto reply policies failed: ${policies.error.code ?? "unknown"}`);
     const rows = list.data ?? [];
+    const sending = running && rows.some(isWaitingAuto) && (await autoSendAgreed(auth));
     const runIds = rows.map((row) => row.ai_run_id).filter((id): id is string => Boolean(id));
     // 근거 칩은 덤이다 — 읽지 못해도 답은 보여 준다.
     const [runs, names] =
@@ -292,7 +302,7 @@ export async function listConversationAutoReply(conversationId: string): Promise
     const replies: ConversationAutoReply[] = [];
     for (const row of rows) {
       if (!row.body || (row.mode !== "auto" && row.mode !== "confirm")) continue;
-      if (row.mode === "auto" && row.status === "waiting" && !sending) continue;
+      if (isWaitingAuto(row) && !sending) continue;
       if (row.status !== "waiting" && row.status !== "confirm" && row.status !== "queued" && row.status !== "uncertain") continue;
       replies.push({
         id: row.id,
@@ -333,8 +343,9 @@ export async function listWaitingAutoReplies(): Promise<AutoReplyItemResult<{ ro
         .limit(300),
     ]);
     if (settings.error) throw new Error(`auto reply settings read failed: ${settings.error.code ?? "unknown"}`);
-    const sending = settings.data !== null && settings.data.enabled !== false && !settings.data.paused_at && !settings.data.auto_paused_at;
+    const running = settings.data !== null && settings.data.enabled !== false && !settings.data.paused_at && !settings.data.auto_paused_at;
     if (error) throw new Error(`auto reply waiting list failed: ${error.code ?? "unknown"}`);
+    const sending = running && (data ?? []).some((row) => row.mode === "auto") && (await autoSendAgreed(auth));
     const rows: AutoReplyWaitingRow[] = [];
     for (const row of data ?? []) {
       if ((row.mode === "auto" && sending) || row.mode === "confirm") rows.push({ conversationId: row.conversation_id, guestSentAt: row.guest_sent_at, mode: row.mode });

@@ -69,6 +69,8 @@ function resolveN3AdminHref(source: AdminNotificationSource | undefined): string
       return "/admin/settings/integrations";
     case "integration.translation_quota":
       return "/admin/messages";
+    case "guest_ai.auto_send_stopped":
+      return "/admin/ai-replies/auto";
     case "guest_message.new":
     case "guest_message.stalled": {
       const conversationId = id("conversationId");

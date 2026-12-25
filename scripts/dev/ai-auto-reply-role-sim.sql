@@ -117,7 +117,9 @@ select pg_temp.expect('새 설정 줄 기본값', (
     from public.ai_org_settings where organization_id = pg_temp.v('orgC')), '15/airbnb,booking/before_checkin,staying/0/30/85/10/2/true/true');
 select pg_temp.expect('켜짐 + 동의 없음: 시작 = ai_off', public.ai_auto_start(pg_temp.v('orgC'), pg_temp.v('adminC'), '{}'::jsonb, 15, now()), 'ai_off');
 insert into public.ai_consents (organization_id, kind, text_version, signed_by) values
-  (pg_temp.v('orgC'), 'overseas_processing', 'sim', pg_temp.v('adminC')), (pg_temp.v('orgD'), 'overseas_processing', 'sim', pg_temp.v('adminD'));
+  (pg_temp.v('orgC'), 'overseas_processing', 'sim', pg_temp.v('adminC')), (pg_temp.v('orgD'), 'overseas_processing', 'sim', pg_temp.v('adminD')),
+  -- 자동 발송 동의(202702110101) — 동의 자체의 시험은 ai-auto-send-consent-role-sim.sql.
+  (pg_temp.v('orgC'), 'auto_send_terms', 'sim', pg_temp.v('adminC'));
 
 -- ── 시작 전 ───────────────────────────────────────────────────────────────────
 select pg_temp.expect('시작 전: 직원 확인 후 발송 · 자동 발송 = not_started', public.ai_auto_set_topic_mode(pg_temp.v('orgC'), 'wifi', 'confirm', pg_temp.v('adminC'), now(), 90)

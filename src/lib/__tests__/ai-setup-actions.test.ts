@@ -159,7 +159,7 @@ describe("상태 · 동의", () => {
     expect(fake.tables.ai_consents).toHaveLength(3);
     expect(fake.tables.ai_consents.filter((row) => row.text_version === AI_CONSENT_VERSIONS.overseas_processing && row.kind === "overseas_processing")).toHaveLength(1);
     expect(mocks.log).toHaveBeenCalledTimes(2);
-    expect(await actions.signAiConsents(["auto_send_terms"] as never)).toEqual({ ok: false, error: "invalid" });
+    expect(await actions.signAiConsents(["nope"] as never)).toEqual({ ok: false, error: "invalid" });
     expect(await actions.signAiConsents([])).toEqual({ ok: false, error: "invalid" });
   });
 
@@ -208,8 +208,25 @@ describe("동의 거두기(51a §12-4)", () => {
     expect(mocks.setPaused).not.toHaveBeenCalled();
   });
 
+  it("자동 발송 동의 — 어드민이 서명 · 거두고, 세팅을 마치는 조건은 바뀌지 않는다", async () => {
+    fakeRevoke();
+    as("manager");
+    expect(await actions.signAiConsents(["auto_send_terms"])).toEqual(forbidden);
+    expect(await actions.revokeAiConsent("auto_send_terms")).toEqual(forbidden);
+    as("admin");
+    expect(await actions.signAiConsents(["auto_send_terms"])).toMatchObject({
+      ok: true,
+      state: { consents: { auto_send_terms: { signed: true, signedByName: "Tester", textVersion: "2026-12-25" }, overseas_processing: { signed: false } } },
+    });
+    expect(fake.tables.ai_consents).toEqual([expect.objectContaining({ organization_id: ORG, kind: "auto_send_terms", text_version: "2026-12-25", signed_by: USER })]);
+    expect(await actions.finishAiSetup()).toMatchObject({ ok: false, error: "consent_required" });
+    expect(await actions.revokeAiConsent("auto_send_terms")).toMatchObject({ ok: true, state: { consents: { auto_send_terms: { signed: false, withdrawn: true, revokedByName: "Tester" } } } });
+    expect(mocks.setPaused).toHaveBeenCalledWith("ai_consent_revoke", { p_organization_id: ORG, p_kind: "auto_send_terms" });
+    expect(mocks.log.mock.calls.map(([entry]) => entry.action)).toEqual(["guest_ai.consent_sign", "guest_ai.consent_revoke"]);
+  });
+
   it("모르는 종류는 invalid, DB 가 거부하면 forbidden, 그 밖의 오류는 failed(기록 없음)", async () => {
-    expect(await actions.revokeAiConsent("auto_send_terms" as never)).toEqual({ ok: false, error: "invalid" });
+    expect(await actions.revokeAiConsent("nope" as never)).toEqual({ ok: false, error: "invalid" });
     expect(mocks.setPaused).not.toHaveBeenCalled();
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     mocks.setPaused.mockResolvedValueOnce({ data: null, error: { code: "42501" } });

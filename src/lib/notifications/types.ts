@@ -288,6 +288,16 @@ export type N3NotificationPayload =
   | { eventKey: "integration.inventory_webhook_missing"; dayKey: string; hours: number }
   | { eventKey: "integration.translation_quota"; monthKey: string; limit: "organization" | "platform" }
   | { eventKey: "integration.review_sync_failed"; dayKey: string; ageDays: number }
+  | {
+      eventKey: "guest_ai.auto_send_stopped";
+      dayKey: string;
+      /** 대표 주제. 기본 주제는 이름 없이(보는 사람 언어로 그린다), 회사가 만든 주제는 저장된 언어별 이름. */
+      topicKey: string;
+      topicName: Record<string, string> | null;
+      reason: "low_match" | "high_reask";
+      /** 그날 멈춘 주제 수(1 이상). */
+      count: number;
+    }
   | { eventKey: "guest_message.new"; conversationId: string }
   | { eventKey: "guest_message.stalled"; conversationId: string; minutes: number }
   | { eventKey: "guest_message.ai_handoff"; handoffId: string; reasonCode: string; conversationId: string | null }
@@ -409,6 +419,7 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "integration.inventory_webhook_missing",
   "integration.translation_quota",
   "integration.review_sync_failed",
+  "guest_ai.auto_send_stopped",
   "guest_message.new",
   "guest_message.stalled",
   "guest_message.ai_handoff",
@@ -480,6 +491,16 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.monthKey) && (p.limit === "organization" || p.limit === "platform");
     case "integration.review_sync_failed":
       return str(p.dayKey) && num(p.ageDays);
+    case "guest_ai.auto_send_stopped":
+      return (
+        str(p.dayKey) &&
+        str(p.topicKey) &&
+        p.topicKey !== "" &&
+        (p.reason === "low_match" || p.reason === "high_reask") &&
+        num(p.count) &&
+        (p.count as number) >= 1 &&
+        (p.topicName === null || (typeof p.topicName === "object" && !Array.isArray(p.topicName)))
+      );
     case "guest_message.new":
       return str(p.conversationId);
     case "guest_message.stalled":

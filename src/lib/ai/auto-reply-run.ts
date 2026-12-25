@@ -36,8 +36,8 @@ import {
   type DecisionContext,
   type GatheredEvidence,
 } from "@/lib/ai/decide-server";
-import { canSendOverseas, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
-import { AI_DISCLOSURE_DEFAULTS, textMapOf } from "@/lib/ai/setup-model";
+import { canSendOverseas, loadAiConsents, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
+import { AI_DISCLOSURE_DEFAULTS, consentAllows, textMapOf } from "@/lib/ai/setup-model";
 import { MASK, fillAssistPlaceholders, hasUnfilledPlaceholder, stripWifiLabelBeforeToken } from "@/lib/guest-messages/ai-assist-model";
 import { buildGuestInserts, emptyGuestInfo, isGuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
@@ -45,6 +45,7 @@ import { MAX_REPLY_CHARS, normalizeGuestLanguage } from "@/lib/guest-messages/in
 import { planMediaCopy } from "@/lib/guest-messages/message-media";
 import { syncAiReplyResults } from "@/lib/guest-messages/outbox-runner";
 import { getDictionary } from "@/lib/i18n";
+import { notifyAutoSendStopped } from "@/lib/notifications/sources/auto-send-stopped";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 
 type Service = SupabaseClient<Database>;
@@ -489,7 +490,7 @@ export async function enqueueAutoReply(
 /** DB 함수가 줄을 그대로 둔 거절 — 지금은 보낼 수 없는 조건이라 비교만 하는 줄로 내린다. */
 const ENQUEUE_TO_SHADOW: ReadonlySet<string> = new Set(["switch_off", "not_started", "ai_off", "auto_paused", "conversation_paused"]);
 
-type Sent = "queued" | "shadow" | "handoff" | "skipped";
+type Sent = "queued" | "confirm" | "shadow" | "handoff" | "skipped";
 
 /** 때가 된 `waiting` 줄 하나 — 모든 조건을 처음부터 다시 본다(운영 시간은 지금으로). */
 async function sendOne(service: Service, organizationId: string, row: ReplyRow, env: Env): Promise<Sent> {
@@ -497,6 +498,18 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
   const toShadow = async (reasons: string[]): Promise<Sent> => {
     await moveRow(service, organizationId, row.id, "waiting", { mode: "shadow", status: "shadow", reason_codes: reasons });
     return "shadow";
+  };
+  /**
+   * 자동 발송 동의가 없다(답을 만드는 중 거둠) — 거둘 때 DB 가 기다리던 답을 옮기는 것과 같은 모양으로 직원 확인에 올린다.
+   * 그사이 직원이 답했으면 닫고, 직원 · 다른 바퀴가 먼저 옮긴 줄은 그대로 둔다.
+   */
+  const toConfirm = async (): Promise<Sent> => {
+    if (await staffRepliedAfter(service, organizationId, row)) {
+      await moveRow(service, organizationId, row.id, "waiting", { status: "skipped", reason_codes: ["staff_replied"] });
+      return "skipped";
+    }
+    const moved = await moveRow(service, organizationId, row.id, "waiting", { status: "confirm", mode: "confirm", send_at: null, reason_codes: [...row.reason_codes, "consent_required"] });
+    return moved ? "confirm" : "skipped";
   };
   if (!row.body || !row.send_at) return toShadow(["no_answer"]);
   if (now.getTime() - Date.parse(row.send_at) > AUTO_REPLY_RUN.staleMs) return toShadow(["stale"]);
@@ -513,9 +526,15 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
   const gathered = await gatherDecisionEvidence(service, context, { ...judged, lang: row.body_lang });
   // 설비 확인은 답을 만들 때 모델이 고른 설비 키로 이미 했다(그 키는 저장하지 않는다) — 여기서는 근거 · 정책 · 조건을 다시 본다.
   const { decision } = await judgeDecision(service, context, { ...judged, model: { confident: true, checks: [], body: row.body } }, { hits: gathered.hits, referenceHits: gathered.referenceHits });
-  if (decision.action !== "auto") return toShadow(decision.reasons);
+  // 동의를 거두면 주제도 함께 「직원 확인」이 되어 큐에 넣기 전에 여기서 걸린다 — 막는 이유가 그것뿐일 때만 직원 확인으로.
+  const consentGone =
+    decision.action === "draft" &&
+    decision.reasons.every((reason) => CONFIRM_OK.has(reason)) &&
+    !consentAllows((await loadAiConsents(service, organizationId)).auto_send_terms, "live");
+  if (decision.action !== "auto" && !consentGone) return toShadow(decision.reasons);
   // 기다리는 사이 답변 내용이 바뀌었다 — 옛 내용으로 답하지 않는다.
   if (row.evidence_hash !== evidenceFingerprint(decision, gathered)) return toShadow(["answer_changed"]);
+  if (consentGone) return toConfirm();
 
   const outcome = await enqueueAutoReply(service, organizationId, { reply: row, path: "auto", actorId: null, includeEntry: true, autoEnabled: env.platformOn && env.orgSendOn, now, context });
   if (outcome.ok) return "queued";
@@ -527,6 +546,7 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
     }
     return "handoff";
   }
+  if (outcome.reason === "consent_required") return toConfirm();
   if (outcome.reason === "too_long" || outcome.reason === "no_body" || ENQUEUE_TO_SHADOW.has(outcome.reason)) return toShadow([outcome.reason]);
   // staff_replied · new_guest_message 는 DB 함수가 줄을 닫았다. not_due · already_done 은 그대로 둔다.
   return "skipped";
@@ -591,23 +611,29 @@ export async function demoteLowQualityTopics(service: Service, organizationId: s
     qualityOf.set(row.topic_key, { samples: Number(row.samples), same: Number(row.same_count), reask: Number(row.reask_count), answered: Number(row.answered ?? row.samples) });
   }
   const topics = [...new Set((policies.data ?? []).map((row) => row.topic_key))].filter((key) => key !== "*");
-  const demoted: Array<{ topicKey: string; why: "low_match" | "high_reask" }> = [];
+  // 이유별로 한 번에 내린다 — 하나씩 내리면 그사이 겹친 바퀴의 알림(`notifyAutoSendStopped`)이 먼저 내려간 것만 센다.
+  const stopping: Record<"low_match" | "high_reask", string[]> = { low_match: [], high_reask: [] };
   for (const topicKey of topics) {
     const stats = qualityOf.get(topicKey);
     const why = stats ? qualityDemotes(stats, thresholds) : null;
-    if (!why) continue;
+    if (why) stopping[why].push(topicKey);
+  }
+  const demoted: Array<{ topicKey: string; why: "low_match" | "high_reask" }> = [];
+  for (const why of ["low_match", "high_reask"] as const) {
+    if (stopping[why].length === 0) continue;
     const changed = await service
       .from("ai_auto_policies")
-      .update({ mode: "confirm" })
+      .update({ mode: "confirm", auto_stopped_at: now.toISOString(), auto_stopped_reason: why })
       .eq("organization_id", organizationId)
-      .eq("topic_key", topicKey)
+      .in("topic_key", stopping[why])
       .eq("mode", "auto")
       .select("topic_key");
     if (changed.error) {
       console.error("[ai-auto-reply] demote failed", changed.error.code ?? "unknown");
       continue;
     }
-    if ((changed.data ?? []).length > 0) demoted.push({ topicKey, why });
+    // 건물 · 채널 줄이 따로 있으면 같은 주제가 여러 번 온다.
+    for (const topicKey of new Set((changed.data ?? []).map((row) => row.topic_key))) demoted.push({ topicKey, why });
   }
   if (demoted.length > 0) {
     await logSystemActivities(
@@ -716,6 +742,8 @@ export async function runAutoReplies(service: Service, organizationId: string, d
     await guard("demote", async () => {
       out.demoted = await demoteLowQualityTopics(service, organizationId, settings.data!, now);
     });
+    // 내린 주제 알리기 — 저장된 멈춘 때를 보므로, 여기서 실패해도 다음 바퀴가 다시 한다.
+    await guard("stopped notice", async () => notifyAutoSendStopped(service, organizationId, now));
   }
   return out;
 }

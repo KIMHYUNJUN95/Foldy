@@ -27,7 +27,7 @@ import {
 import {
   AI_DISCLOSURE_DEFAULTS,
   AI_PROFILE_DEFAULT,
-  AI_SETUP_CONSENT_KINDS,
+  AI_CONSENT_KINDS,
   bothConsentsSigned,
   canDoAiSetupAction,
   consentAllows,
@@ -45,7 +45,7 @@ import {
   type AiPastEstimateResult,
   type AiPastImportResult,
   type AiPastRange,
-  type AiSetupConsentKind,
+  type AiConsentKind,
   type AiSetupErrorKey,
   type AiSetupFailure,
   type AiSettingsPageResult,
@@ -156,11 +156,11 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
 
   const pausedBy = row?.paused_at ? (row.paused_by ?? null) : null;
   const signerIds = [
-    ...new Set([...AI_SETUP_CONSENT_KINDS.flatMap((kind) => [consents[kind].signedBy, consents[kind].revokedBy]), pausedBy].filter((id): id is string => id !== null)),
+    ...new Set([...AI_CONSENT_KINDS.flatMap((kind) => [consents[kind].signedBy, consents[kind].revokedBy]), pausedBy].filter((id): id is string => id !== null)),
   ];
   const signers = signerIds.length > 0 ? must(await service.from("profiles").select("id, name").in("id", signerIds), "signers read").data ?? [] : [];
   const nameOf = new Map(signers.map((signer) => [signer.id, signer.name]));
-  const consentView = (kind: AiSetupConsentKind) => {
+  const consentView = (kind: AiConsentKind) => {
     const { signed, outdated, signedAt, signedBy, withdrawn, revokedAt, revokedBy, textVersion } = consents[kind];
     return {
       signed,
@@ -184,7 +184,7 @@ async function loadState(auth: Auth): Promise<AiSetupState> {
     pausedByName: (pausedBy && nameOf.get(pausedBy)) || null,
     setupStep: row?.setup_step ?? 0,
     setupCompletedAt: completedAt,
-    consents: { overseas_processing: consentView("overseas_processing"), past_conversation_use: consentView("past_conversation_use") },
+    consents: { overseas_processing: consentView("overseas_processing"), past_conversation_use: consentView("past_conversation_use"), auto_send_terms: consentView("auto_send_terms") },
     profile: row?.profile_saved_at
       ? {
           guestDisplayName: row.guest_display_name ?? "",
@@ -236,9 +236,9 @@ export async function getAiSettingsPage(): Promise<AiSettingsPageResult> {
 }
 
 /** 지금 판 글에 동의 — 판은 서버가 정한다. 이미 지금 판에 동의했으면 새 줄을 만들지 않는다. */
-export async function signAiConsents(kinds: AiSetupConsentKind[]): Promise<AiSetupStateResult> {
+export async function signAiConsents(kinds: AiConsentKind[]): Promise<AiSetupStateResult> {
   return guarded("manage", "consent", async (auth) => {
-    if (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every((kind) => AI_SETUP_CONSENT_KINDS.includes(kind))) return fail("invalid");
+    if (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every((kind) => AI_CONSENT_KINDS.includes(kind))) return fail("invalid");
     const states = await loadAiConsents(auth.service, auth.organizationId);
     for (const kind of new Set(kinds)) {
       if (states[kind].signed) continue;
@@ -258,11 +258,12 @@ export async function signAiConsents(kinds: AiSetupConsentKind[]): Promise<AiSet
 
 /**
  * 동의 거두기(어드민만) — DB 함수 하나가 한 트랜잭션으로: 거둔 때 · 사람을 남기고, 해외 처리면 회사 AI 를 멈추고,
- * 지난 대화면 거기서 만든 자료 · 승인 전 후보를 지우고 도는 가져오기를 닫는다(51a §12-4). 두 번 눌러도 같다.
+ * 지난 대화면 거기서 만든 자료 · 승인 전 후보를 지우고 도는 가져오기를 닫는다(51a §12-4). 자동 발송이면 자동 발송 주제와 기다리던
+ * 자동 답만 직원 확인으로 바꾼다(51d §5-7). 두 번 눌러도 같다.
  */
-export async function revokeAiConsent(kind: AiSetupConsentKind): Promise<AiSetupStateResult> {
+export async function revokeAiConsent(kind: AiConsentKind): Promise<AiSetupStateResult> {
   return guarded("manage", "consent revoke", async (auth) => {
-    if (!AI_SETUP_CONSENT_KINDS.includes(kind)) return fail("invalid");
+    if (!AI_CONSENT_KINDS.includes(kind)) return fail("invalid");
     const client = await getSessionSupabaseClient(auth.session);
     const revoke = () => client.rpc("ai_consent_revoke", { p_organization_id: auth.organizationId, p_kind: kind });
     let { data, error } = await revoke();

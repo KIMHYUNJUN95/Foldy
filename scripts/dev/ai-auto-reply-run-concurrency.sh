@@ -26,6 +26,7 @@ begin;
 insert into public.organizations (id, name, timezone, currency_code, country_code, default_locale)
 values ('$ORG', 'sim concurrency', 'Pacific/Auckland', 'NZD', 'NZ', 'en');
 insert into public.ai_org_settings (organization_id, enabled, auto_started_at) values ('$ORG', true, now() - interval '1 hour');
+insert into public.ai_consents (organization_id, kind, text_version) values ('$ORG', 'auto_send_terms', 'sim');
 insert into public.guest_conversations (id, organization_id, provider, provider_booking_id)
 select gen_random_uuid(), '$ORG', 'beds24', 'sim-conc-' || g from generate_series(1, $N) g;
 insert into public.guest_messages (organization_id, conversation_id, provider, direction, body, sent_at)

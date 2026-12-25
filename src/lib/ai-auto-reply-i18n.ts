@@ -7,6 +7,7 @@ import type {
   AutoReplyPreset,
   AutoReplyStage,
 } from "@/lib/ai/auto-reply-types";
+import { autoSendTerms } from "@/lib/ai-auto-send-terms-i18n";
 import type { Locale } from "@/lib/i18n";
 
 // AI 응대 관리 › 자동 응답(PC) 문구 — docs/product/51d. `{n}` · `{name}` 같은 자리는 화면에서 채운다. 함수 값은 두지 않는다.
@@ -37,6 +38,8 @@ export type AutoReplyThreadCopy = {
   topicOffToast: string;
   topicOnToast: string;
   topicFailed: string;
+  /** 실행 취소로 다시 켜려는데 자동 발송 동의가 없다. */
+  topicConsent: string;
   undo: string;
   cancelled: string;
   sent: string;
@@ -89,6 +92,14 @@ export type AiAutoReplyCopy = {
     progressAria: string;
     lowMatch: string;
     highReask: string;
+    /** 자동 발송을 멈춘 이유 — `{day}` 자리에 stoppedToday(오늘) 또는 stoppedDay(날짜). NoPct = 지금 숫자로는 말할 수 없을 때. */
+    stoppedLow: string;
+    stoppedLowNoPct: string;
+    stoppedReask: string;
+    stoppedReaskNoPct: string;
+    stoppedToday: string;
+    stoppedDay: string;
+    fixAnswer: string;
     addAnswer: string;
     editStaff: string;
     modeAria: string;
@@ -100,6 +111,30 @@ export type AiAutoReplyCopy = {
     lockHighReask: string;
     empty: string;
     staffNone: string;
+  };
+  /** 자동 발송 동의 창 — 처음 한 번. `{name}` = 주제 이름, `{time}` = 회사의 직원을 기다리는 시간. */
+  consent: {
+    title: string;
+    when: string;
+    whenWait: string;
+    whenNow: string;
+    /** 기다리는 시간을 따로 정한 건물이 있을 때 덧붙이는 줄. */
+    whenOwn: string;
+    minutes: string;
+    minutesOne: string;
+    hours: string;
+    hoursOne: string;
+    note: string;
+    noteBody: string;
+    stop: string;
+    stopBody: string;
+    check: string;
+    once: string;
+    full: string;
+    fullClose: string;
+    terms: readonly string[];
+    cancel: string;
+    agree: string;
   };
   staffPanel: { kicker: string; title: string; body: string; fixed: string; fixedNote: string };
   buildings: {
@@ -243,6 +278,13 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       progressAria: "{name} 비교",
       lowMatch: "직원 답변과 다른 경우가 많아요",
       highReask: "답을 받고 다시 묻는 고객이 많아요",
+      stoppedLow: "직원 답변과 다른 답이 {pct}%로 늘어 {day} 자동 발송을 멈췄어요",
+      stoppedLowNoPct: "직원 답변과 다른 답이 늘어 {day} 자동 발송을 멈췄어요",
+      stoppedReask: "고객이 다시 묻는 일이 {pct}%로 늘어 {day} 자동 발송을 멈췄어요",
+      stoppedReaskNoPct: "고객이 다시 묻는 일이 늘어 {day} 자동 발송을 멈췄어요",
+      stoppedToday: "오늘",
+      stoppedDay: "{date}",
+      fixAnswer: "답변 고치기",
       addAnswer: "답변 등록",
       editStaff: "주제 추가",
       modeAria: "{name} 응답 방식: {mode}",
@@ -254,6 +296,28 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       lockHighReask: "다시 묻는 고객이 {pct}% 이하여야 고를 수 있어요",
       empty: "아직 주제가 없어요. 지식베이스에 답변을 등록하면 여기에 나와요.",
       staffNone: "없음",
+    },
+    consent: {
+      title: "{name} 답변을 AI가 자동으로 보낼까요?",
+      when: "보내는 때",
+      whenWait: "직원이 {time} 동안 답하지 않으면 보내요",
+      whenNow: "고객 메시지가 오면 직원을 기다리지 않고 보내요",
+      whenOwn: "시간을 따로 정한 건물은 그 시간을 따라요",
+      minutes: "{n}분",
+      minutesOne: "{n}분",
+      hours: "{n}시간",
+      hoursOne: "{n}시간",
+      note: "확인할 점",
+      noteBody: "AI 답이 틀릴 수 있어요. 보낸 답은 회사가 책임져요",
+      stop: "멈추기",
+      stopBody: "주제마다 끄거나 한 번에 모두 멈출 수 있어요",
+      check: "직원 확인 없이 고객에게 보내는 것에 동의해요",
+      once: "한 번 동의하면 다른 주제에도 적용돼요",
+      full: "전문 보기",
+      fullClose: "접기",
+      terms: autoSendTerms.ko,
+      cancel: "취소",
+      agree: "동의하고 켜기",
     },
     staffPanel: {
       kicker: "주제",
@@ -355,6 +419,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       ai_off: "회사 AI가 꺼져 있거나 동의가 없어서 바꿀 수 없어요.",
       not_started: "자동 응답을 먼저 시작해 주세요.",
       not_ready: "이 주제는 아직 자동 발송 기준에 못 미쳐요.",
+      consent_required: "자동 발송 동의가 없어서 켤 수 없어요.",
       not_found: "찾을 수 없어요. 화면을 새로 고쳐 주세요.",
       failed: "저장하지 못했어요. 잠시 뒤 다시 해 주세요.",
     },
@@ -382,6 +447,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       topicOffToast: "「{topic}」 자동 발송을 껐어요.",
       topicOnToast: "「{topic}」 자동 발송을 다시 켰어요.",
       topicFailed: "바꾸지 못했어요. AI 응대 관리에서 확인해 주세요.",
+      topicConsent: "자동 발송 동의가 없어서 다시 켜지 못했어요. AI 응대 관리에서 동의한 뒤 켜 주세요.",
       undo: "실행 취소",
       cancelled: "AI 답변을 보내지 않아요.",
       sent: "AI 답변을 보내고 있어요.",
@@ -394,6 +460,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         send_off: "메시지 발송이 꺼져 있어서 보낼 수 없어요.",
         ai_off: "회사 AI가 꺼져 있어서 보낼 수 없어요.",
         not_started: "자동 응답을 아직 시작하지 않았어요.",
+        consent_required: "자동 발송 동의가 없어서 보낼 수 없어요.",
         paused: "AI가 멈춰 있어서 보낼 수 없어요.",
         superseded: "그사이 새 메시지가 있어서 보내지 않았어요. 대화를 확인해 주세요.",
         secret_unfilled: "비밀번호나 와이파이 정보를 채우지 못해서 보내지 않았어요. 직접 답해 주세요.",
@@ -457,6 +524,13 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       progressAria: "{name}の比較",
       lowMatch: "スタッフの回答と異なることが多いです",
       highReask: "回答後に聞き直すゲストが多いです",
+      stoppedLow: "スタッフの回答と異なる割合が{pct}%に増えたため、{day}自動送信を停止しました",
+      stoppedLowNoPct: "スタッフの回答と異なることが増えたため、{day}自動送信を停止しました",
+      stoppedReask: "ゲストが聞き直す割合が{pct}%に増えたため、{day}自動送信を停止しました",
+      stoppedReaskNoPct: "ゲストが聞き直すことが増えたため、{day}自動送信を停止しました",
+      stoppedToday: "本日",
+      stoppedDay: "{date}に",
+      fixAnswer: "回答を修正",
       addAnswer: "回答を登録",
       editStaff: "トピックを追加",
       modeAria: "{name}の応答方法: {mode}",
@@ -468,6 +542,28 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       lockHighReask: "聞き直すゲストが{pct}%以下になると選べます",
       empty: "トピックはまだありません。ナレッジベースに回答を登録すると、ここに表示されます。",
       staffNone: "なし",
+    },
+    consent: {
+      title: "{name}の回答をAIが自動で送信しますか？",
+      when: "送信のタイミング",
+      whenWait: "スタッフが{time}返信しないと送信します",
+      whenNow: "ゲストのメッセージが届くと、スタッフを待たずに送信します",
+      whenOwn: "時間を個別に設定した建物は、その時間に従います",
+      minutes: "{n}分間",
+      minutesOne: "{n}分間",
+      hours: "{n}時間",
+      hoursOne: "{n}時間",
+      note: "注意点",
+      noteBody: "AIの回答は間違うことがあります。送信した回答の責任は会社にあります",
+      stop: "停止",
+      stopBody: "トピックごとにオフにすることも、まとめて停止することもできます",
+      check: "スタッフの確認なしでゲストに送信することに同意します",
+      once: "一度同意すると、ほかのトピックにも適用されます",
+      full: "全文を見る",
+      fullClose: "閉じる",
+      terms: autoSendTerms.ja,
+      cancel: "キャンセル",
+      agree: "同意してオンにする",
     },
     staffPanel: {
       kicker: "トピック",
@@ -569,6 +665,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       ai_off: "会社のAIがオフになっているか同意がないため、変更できません。",
       not_started: "先に自動応答を開始してください。",
       not_ready: "このトピックはまだ自動送信の基準に達していません。",
+      consent_required: "自動送信への同意がないため、オンにできません。",
       not_found: "見つかりません。画面を再読み込みしてください。",
       failed: "保存できませんでした。しばらくしてからもう一度お試しください。",
     },
@@ -596,6 +693,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       topicOffToast: "「{topic}」の自動送信をオフにしました。",
       topicOnToast: "「{topic}」の自動送信をオンに戻しました。",
       topicFailed: "変更できませんでした。AI応答管理でご確認ください。",
+      topicConsent: "自動送信への同意がないため、オンに戻せませんでした。AI応答管理で同意してからオンにしてください。",
       undo: "元に戻す",
       cancelled: "AIの回答は送信しません。",
       sent: "AIの回答を送信しています。",
@@ -608,6 +706,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         send_off: "メッセージ送信がオフのため送信できません。",
         ai_off: "会社のAIがオフのため送信できません。",
         not_started: "自動応答がまだ開始されていません。",
+        consent_required: "自動送信への同意がないため送信できません。",
         paused: "AIが停止中のため送信できません。",
         superseded: "新しいメッセージがあるため送信しませんでした。会話をご確認ください。",
         secret_unfilled: "暗証番号やWi-Fi情報を入力できず、送信しませんでした。直接返信してください。",
@@ -671,6 +770,13 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       progressAria: "{name} comparisons",
       lowMatch: "Often differs from staff answers",
       highReask: "Guests often ask again after the answer",
+      stoppedLow: "Automatic sending stopped {day} because {pct}% of answers differed from staff",
+      stoppedLowNoPct: "Automatic sending stopped {day} because more answers differed from staff",
+      stoppedReask: "Automatic sending stopped {day} because {pct}% of guests asked again",
+      stoppedReaskNoPct: "Automatic sending stopped {day} because more guests asked again",
+      stoppedToday: "today",
+      stoppedDay: "on {date}",
+      fixAnswer: "Edit answer",
       addAnswer: "Add answers",
       editStaff: "Add topics",
       modeAria: "{name} reply mode: {mode}",
@@ -682,6 +788,28 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       lockHighReask: "Available once repeat questions drop to {pct}% or less",
       empty: "No topics yet. Add answers in the knowledge base and they will show up here.",
       staffNone: "None",
+    },
+    consent: {
+      title: "Let AI send “{name}” answers automatically?",
+      when: "When it sends",
+      whenWait: "If staff don't reply within {time}, AI sends it",
+      whenNow: "As soon as a guest writes, without waiting for staff",
+      whenOwn: "Buildings with their own wait time follow that instead",
+      minutes: "{n} minutes",
+      minutesOne: "{n} minute",
+      hours: "{n} hours",
+      hoursOne: "{n} hour",
+      note: "Good to know",
+      noteBody: "AI can be wrong. Your company is responsible for the replies it sends",
+      stop: "Stopping",
+      stopBody: "Turn off one topic or pause everything at once",
+      check: "I agree to AI replying to guests without staff review",
+      once: "Your consent covers other topics too",
+      full: "Full terms",
+      fullClose: "Close",
+      terms: autoSendTerms.en,
+      cancel: "Cancel",
+      agree: "Agree and turn on",
     },
     staffPanel: {
       kicker: "Topics",
@@ -783,6 +911,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       ai_off: "This can't be changed because company AI is off or consent is missing.",
       not_started: "Start auto-reply first.",
       not_ready: "This topic doesn't meet the bar for automatic sending yet.",
+      consent_required: "This can't be turned on because there's no consent to automatic sending.",
       not_found: "Not found. Please refresh the page.",
       failed: "Couldn't save. Please try again shortly.",
     },
@@ -810,6 +939,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       topicOffToast: "Automatic sending is off for “{topic}”.",
       topicOnToast: "Automatic sending is back on for “{topic}”.",
       topicFailed: "Couldn't change it. Check AI Response Management.",
+      topicConsent: "Couldn't turn it back on because there's no consent to automatic sending. Agree in AI Response Management first.",
       undo: "Undo",
       cancelled: "The AI reply won't be sent.",
       sent: "Sending the AI reply.",
@@ -822,6 +952,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         send_off: "Message sending is off, so this can't be sent.",
         ai_off: "Company AI is off, so this can't be sent.",
         not_started: "Auto-reply hasn't been started yet.",
+        consent_required: "This can't be sent because there's no consent to automatic sending.",
         paused: "AI is paused, so this can't be sent.",
         superseded: "There's a newer message, so this wasn't sent. Please check the conversation.",
         secret_unfilled: "The door code or Wi-Fi details couldn't be filled in, so this wasn't sent. Please reply yourself.",

@@ -183,10 +183,10 @@ export function useAutoReplyThread({
   const setTopic = (topicKey: string, name: string, mode: "draft" | "auto") => {
     if (!conversationId) return;
     startTransition(async () => {
-      const result = await setAutoReplyTopicMode(topicKey, mode).catch(() => ({ ok: false as const }));
+      const result = await setAutoReplyTopicMode(topicKey, mode).catch(() => ({ ok: false as const, error: "failed" as const }));
       // 회사 전체 설정이라 그사이 다른 대화로 옮겼어도 결과를 알린다.
       const say = (text: string) => text.replace("{topic}", name);
-      if (!result.ok) notify(copy.topicFailed);
+      if (!result.ok) notify(result.error === "consent_required" ? copy.topicConsent : copy.topicFailed);
       else if (mode === "draft") notify(say(copy.topicOffToast), { label: copy.undo, onAction: () => setTopic(topicKey, name, "auto") });
       else notify(say(copy.topicOnToast));
       if (current.current) load(current.current);

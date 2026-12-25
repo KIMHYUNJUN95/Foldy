@@ -26,6 +26,7 @@ export type SettingGroup = (typeof SETTING_GROUPS)[number];
 
 const GROUP_PREFIX: readonly [string, SettingGroup][] = [
   ["guest_message.", "guest"],
+  ["guest_ai.", "guest"],
   ["checkin.", "guest"],
   ["checkout.", "guest"],
   ["cleaning.", "cleaning"],

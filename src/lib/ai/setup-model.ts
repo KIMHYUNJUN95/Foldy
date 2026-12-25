@@ -2,7 +2,7 @@
  * AI 세팅 마법사 순수 규칙(51a §12-3) — 권한 · 동의 판 · 단계 · 말투 값 · 지난 대화 기간. DB 를 부르지 않는다.
  */
 import type { Capability } from "@/config/capabilities";
-import { AI_CONSENT_VERSIONS, AI_SETUP_SKIPPABLE_STEPS, type AiSetupConsentKind, type AiSetupErrorKey, type AiSetupProfile, type AiSetupStep } from "@/lib/ai/setup-types";
+import { AI_CONSENT_VERSIONS, AI_SETUP_SKIPPABLE_STEPS, type AiConsentKind, type AiSetupConsentKind, type AiSetupErrorKey, type AiSetupProfile, type AiSetupStep } from "@/lib/ai/setup-types";
 import { addDaysKey } from "@/lib/japan-holidays";
 
 // ── 권한 ────────────────────────────────────────────────────────
@@ -24,7 +24,10 @@ export function canDoAiSetupAction(action: AiSetupAction, capabilities: readonly
 
 // ── 동의 ────────────────────────────────────────────────────────
 
-export const AI_SETUP_CONSENT_KINDS = Object.keys(AI_CONSENT_VERSIONS) as AiSetupConsentKind[];
+/** 세팅 · 가져오기가 보는 동의 둘. 자동 발송 동의는 넣지 않는다 — 넣으면 세팅을 마치지 못한다. */
+export const AI_SETUP_CONSENT_KINDS: readonly AiSetupConsentKind[] = ["overseas_processing", "past_conversation_use"];
+/** 서명하고 거둘 수 있는 동의 전부. */
+export const AI_CONSENT_KINDS: readonly AiConsentKind[] = [...AI_SETUP_CONSENT_KINDS, "auto_send_terms"];
 
 export type ConsentRow = { id?: string; kind: string; text_version: string; signed_at: string; signed_by: string | null; revoked_at?: string | null; revoked_by?: string | null };
 export type ConsentState = {
@@ -40,7 +43,7 @@ export type ConsentState = {
   /** 마지막 기록(살아 있는 동의, 없으면 거둔 동의)의 약관 판. 기록이 없으면 null. */
   textVersion: string | null;
 };
-export type ConsentStates = Record<AiSetupConsentKind, ConsentState>;
+export type ConsentStates = Record<AiConsentKind, ConsentState>;
 
 /**
  * 사람이 누른 가져오기를 지금 하면 안 되는 이유 — **동의가 먼저, 그다음 멈춤 · 꺼짐**(동의를 거둔 회사에 「먼저 켜 주세요」라고 하지 않게).
@@ -67,7 +70,7 @@ export function importBlocker(
 
 /** 동의 줄(거둔 것 포함) → 종류별 상태. 지금 판이 있어야 signed, 옛 판만 있으면 outdated(다시 동의). */
 export function consentStates(rows: readonly ConsentRow[]): ConsentStates {
-  const stateOf = (kind: AiSetupConsentKind): ConsentState => {
+  const stateOf = (kind: AiConsentKind): ConsentState => {
     const mine = rows.filter((row) => row.kind === kind);
     const active = mine.filter((row) => !row.revoked_at);
     const current = active.find((row) => row.text_version === AI_CONSENT_VERSIONS[kind]);
@@ -85,7 +88,7 @@ export function consentStates(rows: readonly ConsentRow[]): ConsentStates {
       textVersion: (row ?? revoked)?.text_version ?? null,
     };
   };
-  return { overseas_processing: stateOf("overseas_processing"), past_conversation_use: stateOf("past_conversation_use") };
+  return { overseas_processing: stateOf("overseas_processing"), past_conversation_use: stateOf("past_conversation_use"), auto_send_terms: stateOf("auto_send_terms") };
 }
 
 /**

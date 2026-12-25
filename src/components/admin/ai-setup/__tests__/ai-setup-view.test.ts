@@ -62,7 +62,7 @@ const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   pausedByName: null,
   setupStep: 0,
   setupCompletedAt: null,
-  consents: { overseas_processing: consent(true), past_conversation_use: consent(true) },
+  consents: { overseas_processing: consent(true), past_conversation_use: consent(true), auto_send_terms: consent(false) },
   profile: { guestDisplayName: "", tone: "polite", emoji: false, languages: ["en"], signature: {}, disclosureText: {} },
   profileSavedAt: null,
   disclosureDefaults: { en: "AI wrote this" },
@@ -79,11 +79,11 @@ const state = (over: Partial<AiSetupState> = {}): AiSetupState => ({
   capBlocked: null,
   ...over,
 });
-const unsigned = { overseas_processing: consent(true), past_conversation_use: consent(false) };
-const outdated = { overseas_processing: consent(true, true), past_conversation_use: consent(true) };
-const overseasMissing = { overseas_processing: consent(false), past_conversation_use: consent(true) };
-const overseasWithdrawn = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true) };
-const pastWithdrawn = { overseas_processing: consent(true), past_conversation_use: consent(false, false, true) };
+const unsigned = { overseas_processing: consent(true), past_conversation_use: consent(false), auto_send_terms: consent(false) };
+const outdated = { overseas_processing: consent(true, true), past_conversation_use: consent(true), auto_send_terms: consent(false) };
+const overseasMissing = { overseas_processing: consent(false), past_conversation_use: consent(true), auto_send_terms: consent(false) };
+const overseasWithdrawn = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true), auto_send_terms: consent(false) };
+const pastWithdrawn = { overseas_processing: consent(true), past_conversation_use: consent(false, false, true), auto_send_terms: consent(false) };
 
 // DecisionReason 이 늘면 여기서 tsc 가 막는다 → 세 언어 문장도 같이 넣게.
 const REASONS: Record<DecisionReason, true> = {
@@ -471,7 +471,7 @@ describe("mergeProfileForm — 다른 어드민이 먼저 저장한 2단계", ()
 
 describe("이미 켠 회사의 6단계 안내", () => {
   const on = { enabled: true, setupCompletedAt: "x" };
-  const gone = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true) };
+  const gone = { overseas_processing: consent(false, false, true), past_conversation_use: consent(true), auto_send_terms: consent(false) };
   it("동의가 빠져 시험 채팅이 막혔으면 써 볼 수 있다고 말하지 않는다", () => {
     expect(enabledHintKey(state({ ...on, paused: true, consents: gone }))).toBe("pausedOnly");
     expect(enabledHintKey(state({ ...on, paused: false, consents: gone }))).toBe("alreadyOnOnly");

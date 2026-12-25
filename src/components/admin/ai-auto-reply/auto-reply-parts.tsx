@@ -70,6 +70,7 @@ export type ArModeOption = { value: AutoReplyMode; name: string; desc: string; l
  * 공용 <AdmDropdown> 은 잠긴 옵션을 못 그려서, 그 파일이 내보내는 조각으로 `.dd__menu` 를 직접 그린다.
  */
 export function ArModeSelect({
+  id,
   value,
   options,
   buttonLabel,
@@ -77,6 +78,8 @@ export function ArModeSelect({
   disabled = false,
   onChange,
 }: {
+  /** 버튼의 id — 다른 창이 닫힌 뒤 초점을 돌려줄 때 찾는다. */
+  id?: string;
   value: AutoReplyMode;
   options: ArModeOption[];
   buttonLabel: string;
@@ -149,6 +152,7 @@ export function ArModeSelect({
     <div className={`dd ar-mode${open ? " open" : ""}`} ref={rootRef} onKeyDown={onKeyDown}>
       <button
         type="button"
+        id={id}
         ref={btnRef}
         className="dd__btn"
         data-auto={value === "auto" || undefined}

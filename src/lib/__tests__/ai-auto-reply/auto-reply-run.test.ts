@@ -6,13 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
 vi.mock("server-only", () => ({}));
-const { openOrMergeHandoff, logSystemActivities } = vi.hoisted(() => ({ openOrMergeHandoff: vi.fn(), logSystemActivities: vi.fn() }));
+const { openOrMergeHandoff, logSystemActivities, enqueueNotification } = vi.hoisted(() => ({ openOrMergeHandoff: vi.fn(), logSystemActivities: vi.fn(), enqueueNotification: vi.fn() }));
+vi.mock("@/lib/notifications/enqueue", () => ({ enqueueNotification }));
 vi.mock("@/lib/ai-handoffs/server", () => ({ openOrMergeHandoff }));
 vi.mock("@/lib/activity-log", () => ({ logSystemActivities, logActivityAfterResponse: vi.fn() }));
 vi.mock("@/lib/ai/providers/embeddings", () => ({ embedTexts: async (texts: readonly unknown[]) => texts.map(() => [0.1, 0.2]) }));
 
 import { runAutoReplies } from "@/lib/ai/auto-reply-run";
-import { AI_SETUP_CONSENT_KINDS } from "@/lib/ai/setup-model";
+import { resetAutoSendStoppedMemo } from "@/lib/notifications/sources/auto-send-stopped";
+import { AI_CONSENT_KINDS } from "@/lib/ai/setup-model";
 import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -40,7 +42,7 @@ const settingsRow = (org: string, extra: Row = {}): Row => ({
   auto_stages: ["inquiry", "before_checkin", "staying", "after_checkout"], auto_handoff_words: [], auto_min_samples: 30, auto_min_match_pct: 85, auto_max_reask_pct: 10, disclosure_text: {}, ...extra,
 });
 const liveConsents = (...orgs: string[]) =>
-  orgs.flatMap((organization_id) => AI_SETUP_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })));
+  orgs.flatMap((organization_id) => AI_CONSENT_KINDS.map((kind) => ({ id: `${organization_id}-${kind}`, organization_id, kind, text_version: AI_CONSENT_VERSIONS[kind], signed_at: "2026-12-01T00:00:00Z", signed_by: null, revoked_at: null, revoked_by: null })));
 const conversation = (id: string, org: string, extra: Row = {}): Row => ({
   id, organization_id: org, channel: "airbnb", check_in_date: "2026-12-20", check_out_date: "2026-12-23", ai_paused_until: null, last_guest_at: null,
   property_id: org === ORG ? "prop-1" : null, room_id: null, reservation_id: org === ORG ? "res-1" : null, guest_name: null, guest_language: "en", room_label: null, property_name: null, ai_disclosed_at: null, ...extra,
@@ -72,9 +74,12 @@ beforeEach(() => {
   openOrMergeHandoff.mockReset();
   openOrMergeHandoff.mockResolvedValue({ id: "h1", created: true, count: 1, incidentKey: "k" });
   logSystemActivities.mockReset();
+  enqueueNotification.mockReset();
+  enqueueNotification.mockResolvedValue({ status: "queued", failed: 0 });
+  resetAutoSendStoppedMemo();
   service = createFakeSupabase(
     {
-      organizations: [{ id: ORG, name: "A", timezone: "Asia/Tokyo", status: "active" }, { id: ORG_B, name: "B", timezone: "Asia/Tokyo", status: "active" }],
+      organizations: [{ id: ORG, name: "A", timezone: "Asia/Tokyo", currency_code: "JPY", country_code: "JP", default_locale: "ko", status: "active" }, { id: ORG_B, name: "B", timezone: "Asia/Tokyo", status: "active" }],
       organization_settings: [{ organization_id: ORG, guest_ai_monthly_cap_micro_usd: 50_000_000, translation_monthly_char_cap: 0, recruit_ingest_enabled: false, guest_messages_send_enabled: true, beds24_webhook_capture_messages: false, checkin_kiosk_require_mrz: false, ai_business_description: null }],
       buildings: [{ id: BLD, organization_id: ORG, name: "A" }],
       properties: [{ id: "prop-1", organization_id: ORG, building_id: BLD }],
@@ -88,6 +93,7 @@ beforeEach(() => {
       ai_auto_policies: [{ organization_id: ORG, topic_key: TOPIC, building_id: null, channel: null, mode: "auto" }],
       ai_consents: liveConsents(ORG, ORG_B),
       knowledge_topics_custom: [],
+      notification_sent_marks: [],
       knowledge_items: [{ id: "k-park", organization_id: ORG, topic_key: TOPIC, scope: "org", building_id: null, room_id: null, status: "approved", audience: "booked", body: "Coin parking next door." }],
       knowledge_item_texts: [],
       knowledge_candidates: [],
@@ -166,6 +172,7 @@ beforeEach(() => {
         if (auto) {
           if (!args.p_auto_enabled) return one("switch_off");
           if (org.auto_paused_at) return one("auto_paused");
+          if (!tables.ai_consents.some((each) => each.organization_id === args.p_organization_id && each.kind === "auto_send_terms" && !each.revoked_at)) return one("consent_required");
           if (conv.ai_paused_until && t(conv.ai_paused_until) > t(args.p_now)) return one("conversation_paused");
           if (!args.p_actor && t(row.send_at) > t(args.p_now)) return one("not_due");
         }
@@ -642,5 +649,160 @@ describe("안전 검사에서 찾은 것", () => {
       await run();
     }
     expect(compare.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("자동 발송 동의(51d §5-7)", () => {
+  const withdraw = () => {
+    for (const row of service.tables.ai_consents) if (row.kind === "auto_send_terms") row.revoked_at = iso(T0 - 1_000);
+  };
+  const policy = () => service.tables.ai_auto_policies.find((row) => row.topic_key === TOPIC)!;
+  /** 이 DB 함수를 부르기 바로 전에 일어나는 일(다른 사람 · 다른 바퀴). */
+  const beforeRpc = (target: string, act: () => void) => {
+    const original = service.client.rpc.bind(service.client) as (name: string, args: Row) => unknown;
+    (service.client as { rpc: unknown }).rpc = (name: string, args: Row) => {
+      if (name === target) act();
+      return original(name, args);
+    };
+  };
+  /** 답을 만들고 판정한 뒤, 줄을 저장하기 전. */
+  const whileMaking = (act: () => void) => beforeRpc("ai_auto_reply_mark_reask", act);
+  const toConfirm = { status: "confirm", mode: "confirm", send_at: null, body: "Yes, there is coin parking next door." };
+
+  it("큐에 넣을 때 동의가 없으면 보내지 않고 직원 확인으로 옮긴다 — 다시 시도하지 않는다", async () => {
+    withdraw();
+    ask();
+    expect(await run()).toMatchObject({ waiting: 1, confirm: 1, shadow: 0, queued: 0 });
+    expect(replies()[0]).toMatchObject({ ...toConfirm, reason_codes: ["consent_required"] });
+    nowMs += 60_000;
+    expect(await run()).toMatchObject({ confirm: 0, queued: 0 });
+    expect(outbox()).toHaveLength(0);
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+  });
+
+  it("답을 만드는 중 거두면(주제도 직원 확인으로 바뀜) 늦게 생긴 대기 답도 직원 확인으로 간다", async () => {
+    whileMaking(() => {
+      withdraw();
+      policy().mode = "confirm";
+    });
+    ask();
+    expect(await run()).toMatchObject({ waiting: 1, confirm: 1, shadow: 0, queued: 0 });
+    expect(replies()[0]).toMatchObject({ ...toConfirm, reason_codes: ["consent_required"] });
+    expect(outbox()).toHaveLength(0);
+  });
+
+  it("거둔 것이 아니라 주제만 바뀌었으면 예전처럼 비교만 한다", async () => {
+    whileMaking(() => {
+      policy().mode = "confirm";
+    });
+    ask();
+    await run();
+    expect(replies()[0]).toMatchObject({ status: "shadow", reason_codes: ["policy_not_auto"] });
+  });
+
+  it("거두었어도 다른 막는 이유(모두 멈춤)가 있으면 비교만 한다", async () => {
+    whileMaking(() => {
+      withdraw();
+      policy().mode = "confirm";
+      settings().auto_paused_at = iso(nowMs);
+    });
+    ask();
+    await run();
+    expect(replies()[0].status).toBe("shadow");
+    expect(replies()[0].reason_codes).toContain("auto_paused");
+  });
+
+  it("그사이 직원이 처리한 줄은 건드리지 않는다", async () => {
+    withdraw();
+    const original = service.client.rpc.bind(service.client) as (name: string, args: Row) => Promise<unknown>;
+    (service.client as { rpc: unknown }).rpc = async (name: string, args: Row) => {
+      const result = await original(name, args);
+      if (name === "ai_auto_reply_enqueue") Object.assign(replies()[0], { status: "confirmed", reason_codes: ["by_staff"] });
+      return result;
+    };
+    ask();
+    expect(await run()).toMatchObject({ confirm: 0, shadow: 0, skipped: 1 });
+    expect(replies()[0]).toMatchObject({ status: "confirmed", mode: "auto", reason_codes: ["by_staff"] });
+  });
+
+  it("그사이 직원이 채널에서 답했으면 초안을 올리지 않고 닫는다", async () => {
+    withdraw();
+    beforeRpc("ai_auto_reply_enqueue", () => addMessage("host", "We have parking.", nowMs - 1_000));
+    ask();
+    expect(await run()).toMatchObject({ confirm: 0, skipped: 1 });
+    expect(replies()[0]).toMatchObject({ status: "skipped", reason_codes: ["staff_replied"] });
+  });
+});
+
+describe("하루 한 번 내리기 · 멈춤 알림", () => {
+  const policy = (key: string) => service.tables.ai_auto_policies.find((row) => row.topic_key === key)!;
+  let quality: Row[];
+  beforeEach(() => {
+    quality = [{ topic_key: TOPIC, samples: 40, same_count: 20, reask_count: 1, answered: 40 }];
+    const original = service.client.rpc.bind(service.client) as (name: string, args: Row) => unknown;
+    (service.client as { rpc: unknown }).rpc = (name: string, args: Row) => (name === "ai_auto_quality" ? Promise.resolve({ data: quality, error: null }) : original(name, args));
+    settings().auto_quality_checked_at = null;
+  });
+
+  it("내린 때 · 이유를 함께 저장하고, 그날 여러 개여도 알림은 하나", async () => {
+    service.tables.ai_auto_policies.push({ organization_id: ORG, topic_key: "wifi", building_id: null, channel: null, mode: "auto" });
+    quality.push({ topic_key: "wifi", samples: 40, same_count: 40, reask_count: 20, answered: 40 });
+    expect(await run()).toMatchObject({ demoted: 2, failed: 0 });
+    expect(policy(TOPIC)).toMatchObject({ mode: "confirm", auto_stopped_at: iso(T0), auto_stopped_reason: "low_match" });
+    expect(policy("wifi")).toMatchObject({ mode: "confirm", auto_stopped_at: iso(T0), auto_stopped_reason: "high_reask" });
+    expect(enqueueNotification).toHaveBeenCalledTimes(1);
+    expect(enqueueNotification.mock.calls[0][1]).toEqual({
+      organizationId: ORG, eventKey: "guest_ai.auto_send_stopped", href: "/mobile/messages", sourceType: "organization", sourceId: ORG,
+      dedupeKey: `auto_send_stopped:${ORG}:2026-12-15`,
+      payload: { dayKey: "2026-12-15", topicKey: TOPIC, topicName: null, reason: "low_match", count: 2 },
+    });
+    nowMs += 60_000;
+    await run();
+    resetAutoSendStoppedMemo(); // 다른 서버
+    await run();
+    expect(enqueueNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it("같은 이유의 주제는 한 번에 내린다 — 주제가 많아도 저장은 이유 수만큼, 기록은 주제마다", async () => {
+    for (const key of ["wifi", "luggage", "checkin_time", "trash"]) service.tables.ai_auto_policies.push({ organization_id: ORG, topic_key: key, building_id: null, channel: null, mode: "auto" });
+    service.tables.ai_auto_policies.push({ organization_id: ORG, topic_key: "wifi", building_id: BLD, channel: null, mode: "auto" }, { organization_id: ORG_B, topic_key: "wifi", building_id: null, channel: null, mode: "auto" });
+    quality.push({ topic_key: "wifi", samples: 40, same_count: 20, reask_count: 1, answered: 40 }, { topic_key: "luggage", samples: 40, same_count: 40, reask_count: 20, answered: 40 }, { topic_key: "checkin_time", samples: 40, same_count: 40, reask_count: 20, answered: 40 });
+    expect(await run()).toMatchObject({ demoted: 4 });
+    const writes = service.writes.filter((write) => write.table === "ai_auto_policies" && write.op === "update");
+    expect(writes).toHaveLength(2);
+    expect(policy("trash").mode).toBe("auto");
+    expect(service.tables.ai_auto_policies.find((row) => row.organization_id === ORG_B)!.mode).toBe("auto");
+    const logged = logSystemActivities.mock.calls[0][0] as Array<{ metadata: Row }>;
+    expect(logged.map((item) => item.metadata).sort((a, b) => String(a.topic_key).localeCompare(String(b.topic_key)))).toEqual([
+      { topic_key: "checkin_time", reason: "high_reask" }, { topic_key: "luggage", reason: "high_reask" }, { topic_key: TOPIC, reason: "low_match" }, { topic_key: "wifi", reason: "low_match" },
+    ]);
+    expect(enqueueNotification.mock.calls[0][1]).toMatchObject({ payload: { count: 4 } });
+  });
+
+  it("내린 주제가 없으면 알리지 않는다", async () => {
+    quality[0].same_count = 40;
+    expect(await run()).toMatchObject({ demoted: 0 });
+    expect(policy(TOPIC).auto_stopped_at ?? null).toBeNull();
+    expect(enqueueNotification).not.toHaveBeenCalled();
+  });
+
+  it("알림이 실패해도 내리기 · 한 바퀴는 끝나고, 다음 바퀴가 다시 알린다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    enqueueNotification.mockRejectedValueOnce(new Error("db down")).mockResolvedValueOnce({ status: "queued", failed: 1 });
+    expect(await run()).toMatchObject({ ran: true, demoted: 1 });
+    expect(policy(TOPIC).mode).toBe("confirm");
+    for (let i = 0; i < 3; i += 1) {
+      nowMs += 60_000;
+      await run();
+    }
+    // 던짐 → 일부 실패 → 성공, 그 뒤로는 부르지 않는다.
+    expect(enqueueNotification).toHaveBeenCalledTimes(3);
+  });
+
+  it("알리기 전에 사람이 다시 정했거나 이틀이 지났으면 알리지 않는다", async () => {
+    Object.assign(policy(TOPIC), { mode: "confirm", auto_stopped_at: iso(T0 - 3 * 86_400_000), auto_stopped_reason: "low_match" });
+    settings().auto_quality_checked_at = iso(T0);
+    await run();
+    expect(enqueueNotification).not.toHaveBeenCalled();
   });
 });

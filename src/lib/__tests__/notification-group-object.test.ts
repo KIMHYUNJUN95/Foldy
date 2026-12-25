@@ -73,6 +73,7 @@ const EVENT_CASES: Record<N3EventKey, Case[]> = {
   "integration.translation_quota": [[{ monthKey: "2026-12", limit: "organization" }, false]],
   "integration.review_sync_failed": [[{ dayKey: D, ageDays: 2 }, false]],
   "guest_message.new": [[{ conversationId: "c" }, false]],
+  "guest_ai.auto_send_stopped": [[{ dayKey: D, topicKey: "parking", topicName: null, reason: "low_match", count: 1 }, false]],
   "guest_message.stalled": [[{ conversationId: "c", minutes: 10 }, false]],
   "guest_message.ai_handoff": [[{ handoffId: "h", reasonCode: "other", conversationId: null }, false]],
   "checkin.device_offline": [

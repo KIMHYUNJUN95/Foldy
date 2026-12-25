@@ -21,6 +21,7 @@ import {
   type AutoReplyView,
 } from "@/lib/ai/auto-reply-types";
 import type { AiAutoReplyCopy } from "@/lib/ai-auto-reply-i18n";
+import type { Locale } from "@/lib/i18n";
 import { ArCheck, ArModeSelect, ArRadioCard, ArRow, ArSwitch, type ArModeOption } from "./auto-reply-parts";
 import {
   addHandoffWord,
@@ -34,7 +35,9 @@ import {
   groupTopics,
   isComposingKey,
   joinList,
+  modeButtonId,
   scheduleText,
+  stoppedText,
   toggleIn,
   waitChoices,
   waitText,
@@ -130,19 +133,36 @@ function TopicRow({
   topic,
   view,
   copy,
+  locale,
+  now,
+  canFix,
   editable,
   onMode,
 }: {
   topic: AutoReplyTopic;
   view: AutoReplyView;
   copy: AiAutoReplyCopy;
+  locale: Locale;
+  now: Date;
+  canFix: boolean;
   editable: boolean;
   onMode: (topicKey: string, mode: AutoReplyMode) => void;
 }) {
   const t = copy.topics;
   const progress = compareProgress(topic.samples, view.thresholds.minSamples);
+  const stopped = stoppedText(topic, { thresholds: view.thresholds, timeZone: view.timezone, locale, now }, t);
   const desc =
-    topic.state === "ready" ? (
+    stopped !== null ? (
+      <>
+        {stopped}
+        {canFix ? (
+          <Link className="ar-link ar-fix" href={KB_PATH}>
+            {t.fixAnswer}
+            <span className="gm-sr-only"> {topic.name}</span>
+          </Link>
+        ) : null}
+      </>
+    ) : topic.state === "ready" ? (
       topic.matchPct === null ? null : (
         fill(t.matched, { pct: topic.matchPct })
       )
@@ -168,6 +188,7 @@ function TopicRow({
   return (
     <ArRow title={topic.name} desc={desc}>
       <ArModeSelect
+        id={modeButtonId(topic.key)}
         value={topic.mode}
         options={modeOptions(topic, view, copy)}
         buttonLabel={fill(t.modeAria, { name: topic.name, mode: copy.modes[topic.mode].name })}
@@ -182,12 +203,20 @@ function TopicRow({
 export function TopicsView({
   view,
   copy,
+  locale,
+  now,
+  canFix,
   editable,
   onMode,
   onOpenStaff,
 }: {
   view: AutoReplyView;
   copy: AiAutoReplyCopy;
+  locale: Locale;
+  /** 「오늘 멈췄어요」를 정하는 지금. */
+  now: Date;
+  /** 지식베이스 답변을 고칠 수 있는 사람 — 멈춘 주제에 「답변 고치기」를 보인다. */
+  canFix: boolean;
   editable: boolean;
   onMode: (topicKey: string, mode: AutoReplyMode) => void;
   onOpenStaff: () => void;
@@ -215,7 +244,7 @@ export function TopicsView({
           </h3>
           <div className="ar-rows">
             {groups.ready.map((topic) => (
-              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} editable={editable} onMode={onMode} />
+              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} />
             ))}
           </div>
         </section>
@@ -227,7 +256,7 @@ export function TopicsView({
           </h3>
           <div className="ar-rows">
             {groups.preparing.map((topic) => (
-              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} editable={editable} onMode={onMode} />
+              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} />
             ))}
           </div>
         </section>

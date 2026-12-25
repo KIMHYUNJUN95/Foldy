@@ -138,10 +138,7 @@ AI 가 보낸 답은 비교할 직원 답이 없으므로 `verdict` 없이 `reas
 - 비교: 그대로 보낸 확인 답은 바로 같음. 고친 답 · 따로 쓴 답은 비교 작업이 판정한다. 48시간 안에 비교하지 못하면 표본 없이 닫는다.
 - 활동 로그: `guest_ai.auto_sent` · `auto_reply_cancel` · `auto_reply_send_now` · `auto_reply_confirm_send` · `auto_topic_demoted`. 글 · 주제 · 고객 글은 넣지 않는다.
 
-**아직 없는 것**
-
-- 주제를 내렸을 때 어드민 알림 — 새 알림 종류가 필요해 만들지 않았다(활동 로그 `auto_topic_demoted` 만). 알림 문서 `docs/planning/24` 기준으로 따로 정한다.
-- 51a 의 `auto_send_terms` 동의 — 서명 받는 화면 · 확인하는 곳이 없다. 자동 발송을 켜는 조건에 넣을지는 플랫폼 스위치를 켜기 전에 정한다.
+주제를 내렸을 때의 알림과 자동 발송 동의(`auto_send_terms`)는 2026-12-25 에 정했다 → §5-7.
 
 **시험** — `src/lib/__tests__/ai-auto-reply/auto-reply-run.test.ts`(흐름) · `auto-reply-item-actions.test.ts`(액션) · `auto-reply-outbox.test.ts`(발송 큐) · `scripts/dev/ai-auto-reply-run-role-sim.sql`(실제 DB 에서 역할별, 거래 + rollback) · `scripts/dev/ai-auto-reply-run-concurrency.sh`(두 연결 동시).
 
@@ -168,7 +165,37 @@ AI 가 보낸 답은 비교할 직원 답이 없으므로 `verdict` 없이 `reas
 1. 확인: `select count(*) from ai_org_settings where schedule <> '{}'` 가 0.
 2. `202702080101` → `202702080102` → 앱 배포. 한가한 시간에 한다(`guest_messages` · `guest_message_outbox` · `ai_runs` 에 잠깐 쓰기 잠금).
 3. 배포한 뒤에도 `GUEST_AI_AUTO_SEND_ENABLED` 는 끈 채로 둔다. 회사가 「시작하기」를 누르면 비교만 한다.
-4. 스위치를 켜기 전에: 두 회사 분리 시험(0-F — 자동 응답은 끝, §8) · Airbnb/Beds24 자동 답장 규칙 확인(끝, §7. Beds24 문의는 하지 않기로 함 — 2026-12-25 사용자) · 주제 내림 알림 · `auto_send_terms` 동의 여부 결정.
+4. 스위치를 켜기 전에: `202702110101` → 앱 배포(§5-7) · 두 회사 분리 시험(0-F — 자동 응답은 끝, §8) · Airbnb/Beds24 자동 답장 규칙 확인(끝, §7. Beds24 문의는 하지 않기로 함 — 2026-12-25 사용자).
+
+### 5-7. 자동 발송 동의 · 멈춤 알림 (2026-12-25 사용자 확정, `202702110101_ai_auto_send_consent` — 운영 적용 전)
+
+**동의(`auto_send_terms`, 판 `2026-12-25`)**
+
+- 회사가 주제를 처음 「자동 발송」으로 바꿀 때 받는다. 화면이 `signAiConsents(["auto_send_terms"])` → `setAutoReplyTopicMode(주제, "auto")` 를 차례로 부른다. 권한은 둘 다 `guest_messages.manage`.
+- **거두지 않은 동의가 없으면 켜지지도 나가지도 않는다**(옛 판도 통과). 마지막 문은 DB: 켜기 `ai_auto_set_topic_mode`(다른 이유가 있으면 그 이유 먼저) · 큐에 넣기 `ai_auto_reply_enqueue`(`auto` 길) · 보내기 직전 `ai_auto_reply_drop_stale`. 결과 이름은 `consent_required`.
+- 직원 확인 후 발송 · 초안 · 비교는 이 동의와 상관없다. 세팅 마치기 · 가져오기도 요구하지 않는다(`AI_SETUP_CONSENT_KINDS` 는 둘 그대로, 전부는 `AI_CONSENT_KINDS`).
+- **거두면**(`ai_consent_revoke`) 한 트랜잭션에서 자동 발송 주제가 모두 「직원 확인 후 발송」이 되고, 기다리던 자동 답도 직원 확인으로 넘어간다(보낼 시각 없음, 이유 `consent_required`). 답을 만드는 중에 거둬 늦게 생긴 대기 답도, 다른 막는 이유가 없으면 보낼 때 직원 확인으로 옮긴다(그사이 직원이 답했으면 닫는다). 이미 큐에 들어간 답은 보내기 직전에 취소되고 `skipped`로 닫힌다. 자료 삭제 · 회사 AI 멈춤 · 가져오기 취소는 없다. 다시 동의해도 저절로 켜지지 않는다(10분 안이면 「실행 취소」 기준으로 켤 수 있다).
+- 동시에 돌 때: AI 가 보내는 길은 동의 잠금(`ai_consent:<회사>`)을 함께(shared), 거두기는 혼자(exclusive) 잡는다. 이미 재확인을 지나 채널로 보내는 중인 글은 멈출 수 없다(「모두 멈추기」와 같다).
+
+**멈춘 이유 · 알림**
+
+- 품질 확인이 주제를 내리면 `ai_auto_policies.auto_stopped_at` · `auto_stopped_reason`(`low_match` · `high_reask`)을 함께 적는다. 화면은 `AutoReplyTopic.stopped`. 사람이 방식을 다시 정하거나 항상 직원으로 돌리면 지운다.
+- 알림 `guest_ai.auto_send_stopped`(24a): `guest_messages.manage` 에게 **회사 날짜 하루 하나**(여러 주제면 「{주제} 외 N개」). PC → `/admin/ai-replies/auto`, 모바일 → `/mobile/messages`. 고객 글 · 답 내용은 싣지 않는다.
+- 알림은 저장된 멈춘 때를 보고 만든다(`src/lib/notifications/sources/auto-send-stopped.ts`). 실패해도 내리기는 그대로이고, 이틀 안의 다음 바퀴가 다시 보낸다. 할 일이 없는 회사는 늦어도 다음 날 품질 확인 때.
+
+**올리는 순서** — 적용 전 확인 쿼리(파일 머리 주석)가 0줄인지 본다 → 마이그레이션 → 앱. 옛 앱이 먼저 돌아도 자동 답이 더 나가는 일은 없다(켜기가 「실패」로 보일 뿐).
+
+**시험** — `auto-reply-actions` · `auto-reply-run` · `auto-reply-item-actions` · `ai-setup-*` · `auto-send-stopped-notification` · `scripts/dev/ai-auto-send-consent-role-sim.sql`(실제 DB, 역할별, rollback).
+
+### 5-8. 자동 발송 동의 · 멈춘 주제 화면 (2026-12-25)
+
+- **동의 창**: 회사가 처음 「자동 발송」을 고르면 열린다. 체크해야 「동의하고 켜기」가 풀리고, 서명한 뒤 켠다. 취소하면 방식은 그대로다. 서명을 기다리는 사이 창이 닫혔으면 동의만 남기고 켜지 않는다.
+- 서명만 되고 켜기가 실패하면 창에 이유를 적고 다음에는 다시 묻지 않는다. 다른 사람이 동의를 거뒀으면(`consent_required`) 창이 다시 열린다.
+- 「보내는 때」는 회사의 기다리는 시간이다. 켜진 건물 중 다른 시간을 쓰는 곳이 있으면 「시간을 따로 정한 건물은 그 시간을 따라요」를 덧붙인다.
+- **멈춘 주제 줄**: 묶음과 상관없이 이유 · 날짜(회사 시간대) · 「답변 고치기」(`guest_messages.reply`)를 보인다. 방식을 다시 정하면 사라진다. 지금 숫자가 기준 안이면 % 없이 적는다.
+- **설정 › AI**: 자동 발송 동의 줄은 서명하거나 거둔 기록이 있을 때만 보인다. 회사 AI 상태나 「다시 동의」 안내에는 영향이 없다.
+- 전문 5줄은 `src/lib/ai-auto-send-terms-i18n.ts` 한 곳에 있다(동의 창 · 설정 공용).
+- **판을 올리기 전에 설정 › AI의 이 줄에 다시 동의 버튼부터 만들 것** — 지금은 옛 판 동의를 새 판으로 바꿀 곳이 없다.
 
 ## 6. G-3 — 대화 화면 (2026-12-24)
 

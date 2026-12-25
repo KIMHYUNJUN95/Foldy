@@ -240,6 +240,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "integration.translation_quota": { eventKey: "integration.translation_quota", monthKey: "2026-12", limit: "organization" },
   "integration.review_sync_failed": { eventKey: "integration.review_sync_failed", dayKey: "2026-12-15", ageDays: 3 },
   "guest_message.new": { eventKey: "guest_message.new", conversationId: "c" },
+  "guest_ai.auto_send_stopped": { eventKey: "guest_ai.auto_send_stopped", dayKey: "2026-12-15", topicKey: "parking", topicName: null, reason: "low_match", count: 1 },
   "guest_message.stalled": { eventKey: "guest_message.stalled", conversationId: "c", minutes: 10 },
   "checkin.device_offline": { eventKey: "checkin.device_offline", deviceId: "d", deviceName: "Lobby", buildingName: "Harbor A", lastSeenAt: "2026-12-15T01:00:00Z" },
   "reservation.same_day_new": { eventKey: "reservation.same_day_new", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-15" },
@@ -348,6 +349,34 @@ describe("N3 대시보드 주소", () => {
     expect(
       resolveAdminNotificationHref("/mobile/x", { payload: { ...SAMPLES["leave.requested"], requestId: "a/b?c" } }),
     ).toBe("/admin/attendance/leave");
+  });
+});
+
+describe("guest_ai.auto_send_stopped — 자동 발송을 멈춘 주제", () => {
+  const text = (locale: Locale, more: Record<string, unknown> = {}) => eventNotificationText({ ...SAMPLES["guest_ai.auto_send_stopped"], ...more }, locale, {})!;
+  it("제목 · 이유 · 여러 개 — 제품 기본 주제는 받는 사람 언어로", () => {
+    expect(text("ko").title).toBe("자동 발송을 멈춘 주제가 있어요");
+    expect(text("ko").object).toBe("주차 · 직원 답변과 달라졌어요");
+    expect(text("ko", { reason: "high_reask" }).object).toBe("주차 · 손님이 다시 묻는 일이 늘었어요");
+    expect(text("ko", { count: 3 }).object).toBe("주차 외 2개");
+    expect(text("ja").object).toContain("駐車場");
+    expect(text("en").object).toContain("Parking");
+    expect(text("en", { count: 2 }).object).toBe("Parking and 1 more");
+  });
+  it("회사가 만든 주제는 저장된 이름 — 그 언어가 없으면 있는 이름으로", () => {
+    const custom = { topicKey: "c_pool", topicName: { ko: "수영장", en: "Pool" } };
+    expect(text("ko", custom).object).toMatch(/^수영장 · /);
+    expect(text("ja", custom).object).toMatch(/^Pool · /);
+    expect(text("ja", { ...custom, topicName: { ko: "수영장" } }).object).toMatch(/^수영장 · /);
+  });
+  it("PC 는 자동 발송 화면, 받는 사람은 손님 메시지를 관리하는 사람만", () => {
+    expect(resolveAdminNotificationHref("/mobile/messages", { type: "guest_message_activity", payload: SAMPLES["guest_ai.auto_send_stopped"] })).toBe("/admin/ai-replies/auto");
+    const e = entry("guest_ai.auto_send_stopped");
+    expect(ids(planRecipients({ entry: e }, ctx()))).toEqual(["admin"]);
+    expect(e.legacyType).toBe("guest_message_activity");
+  });
+  it("모양이 틀린 것은 그리지 않는다", () => {
+    for (const bad of [{ reason: "other" }, { count: 0 }, { topicKey: "" }, { topicName: "x" }]) expect(isN3NotificationPayload({ ...SAMPLES["guest_ai.auto_send_stopped"], ...bad })).toBe(false);
   });
 });
 

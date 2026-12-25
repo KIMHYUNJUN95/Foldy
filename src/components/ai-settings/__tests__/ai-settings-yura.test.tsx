@@ -25,7 +25,7 @@ const STATE: AiSettingsViewState = {
   pausedByName: null,
   setupStep: 6,
   capBlocked: null,
-  consents: { overseas_processing: consent, past_conversation_use: consent },
+  consents: { overseas_processing: consent, past_conversation_use: consent, auto_send_terms: { ...consent, signed: false, signedAt: null, signedByName: null, textVersion: null } },
 };
 const LOCALES = ["ko", "ja", "en"] as const;
 const LOCALE_TAG = { ko: "ko-KR", ja: "ja-JP", en: "en-US" } as const;

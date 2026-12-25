@@ -38,6 +38,10 @@ export type AutoReplyTopicState =
   /** 항상 직원이 답함. */
   | "staff_only";
 
+/** low_match = 직원 답변과 달라짐 · high_reask = 고객이 다시 묻는 일이 늘어남. */
+export type AutoReplyStopReason = "low_match" | "high_reask";
+export type AutoReplyTopicStop = { at: string; reason: AutoReplyStopReason };
+
 export type AutoReplyTopic = {
   key: string;
   name: string;
@@ -51,6 +55,8 @@ export type AutoReplyTopic = {
   reaskPct: number | null;
   /** 승인된 답변이 있는 건물. 회사 공통 답변이 있으면 "all". */
   answeredBuildings: "all" | string[];
+  /** 하루 한 번 품질 확인이 자동 발송을 「직원 확인 후 발송」으로 내린 때 · 이유. 사람이 방식을 다시 정하면 null. */
+  stopped: AutoReplyTopicStop | null;
 };
 
 export type AutoReplyConditions = {
@@ -80,6 +86,8 @@ export type AutoReplyView = {
   aiOn: boolean;
   /** 자동 발송이 실제로 나갈 수 있음(플랫폼 스위치 + 회사 메시지 발송). false 면 비교만 한다. */
   sendingOn: boolean;
+  /** 자동 발송 동의(`auto_send_terms`)가 살아 있음 — 거두지 않았으면 옛 판도 참. false 면 주제를 「자동 발송」으로 바꾸기 전에 동의를 받는다. */
+  autoSendAgreed: boolean;
   startedAt: string | null;
   pausedAt: string | null;
   timezone: string;
@@ -94,7 +102,7 @@ export type AutoReplyView = {
   today: { answered: number; handedOff: number };
 };
 
-export type AutoReplyError = "forbidden" | "invalid" | "ai_off" | "not_started" | "not_ready" | "not_found" | "failed";
+export type AutoReplyError = "forbidden" | "invalid" | "ai_off" | "not_started" | "not_ready" | "consent_required" | "not_found" | "failed";
 export type AutoReplyResult<T = object> = ({ ok: true } & T) | { ok: false; error: AutoReplyError };
 
 /** 건물 설정의 저장할 수 있는 칸. 저장은 **바뀐 칸만** 보낸다(`Partial`) — 두 사람이 다른 칸을 고쳐도 서로 덮지 않는다. */
@@ -105,6 +113,7 @@ export type AutoReplyBuildingInput = Omit<AutoReplyBuilding, "id" | "name">;
  *   getAutoReplyView(): AutoReplyResult<{ view: AutoReplyView }>
  *   startAutoReply(preset: AutoReplyPreset): AutoReplyResult<{ view: AutoReplyView }>
  *   setAutoReplyTopicMode(topicKey: string, mode: AutoReplyMode): AutoReplyResult
+ *     "auto" 는 자동 발송 동의가 있어야 한다 — 없으면 `consent_required`(먼저 `signAiConsents(["auto_send_terms"])`).
  *   setAutoReplyStaffOnlyTopic(topicKey: string, staffOnly: boolean): AutoReplyResult
  *   saveAutoReplyBuilding(buildingId: string, patch: Partial<AutoReplyBuildingInput>): AutoReplyResult
  *   saveAutoReplyConditions(patch: Partial<AutoReplyConditions>): AutoReplyResult
@@ -161,6 +170,8 @@ export type AutoReplyItemError =
   | "send_off"
   | "ai_off"
   | "not_started"
+  /** 회사가 자동 발송 동의를 하지 않았거나 거둠. */
+  | "consent_required"
   | "paused"
   | "superseded"
   | "secret_unfilled"

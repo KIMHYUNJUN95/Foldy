@@ -3,13 +3,18 @@ import { TIER_CAPABILITIES } from "@/config/capabilities";
 import { AI_TEST_DEFAULT_QUESTIONS } from "@/lib/ai/test-questions";
 import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
 import {
+  AI_CONSENT_KINDS,
   AI_DISCLOSURE_DEFAULTS,
+  AI_SETUP_CONSENT_KINDS,
+  bothConsentsSigned,
   canDoAiSetupAction,
   consentAllows,
   consentStates,
   finishBlocker,
+  importBlocker,
   normalizeSetupProfile,
   resolvePastRange,
+  setupConsentsOk,
   stepBlocker,
 } from "@/lib/ai/setup-model";
 import { AI_CONSENT_VERSIONS } from "@/lib/ai/setup-types";
@@ -37,6 +42,22 @@ describe("동의 · 단계 규칙", () => {
     expect(states.overseas_processing).toMatchObject({ signed: false, outdated: true });
     expect(states.past_conversation_use).toMatchObject({ signed: true, outdated: false, signedBy: "u1" });
     expect(consentStates([]).overseas_processing).toMatchObject({ signed: false, outdated: false, signedAt: null });
+  });
+  it("자동 발송 동의는 세팅 · 가져오기가 요구하지 않는다 — 셋째 동의가 없어도 · 거둬도 그대로", () => {
+    expect(AI_SETUP_CONSENT_KINDS).toEqual(["overseas_processing", "past_conversation_use"]);
+    expect(AI_CONSENT_KINDS).toEqual(["overseas_processing", "past_conversation_use", "auto_send_terms"]);
+    const two = AI_SETUP_CONSENT_KINDS.map((kind) => row(kind, AI_CONSENT_VERSIONS[kind]));
+    const revoked = { ...row("auto_send_terms", AI_CONSENT_VERSIONS.auto_send_terms), revoked_at: "2026-12-26T00:00:00Z", revoked_by: "u1" };
+    for (const rows of [two, [...two, revoked]]) {
+      const states = consentStates(rows);
+      expect(bothConsentsSigned(states)).toBe(true);
+      expect(setupConsentsOk(states, false)).toBe(true);
+      for (const kind of ["past", "beds24"] as const) expect(importBlocker(kind, states, null)).toBeNull();
+      expect(states.auto_send_terms.signed).toBe(false);
+    }
+    expect(consentStates([...two, revoked]).auto_send_terms).toMatchObject({ withdrawn: true, revokedBy: "u1" });
+    // 셋째만 있어도 세팅은 통과하지 않는다.
+    expect(bothConsentsSigned(consentStates([row("auto_send_terms", AI_CONSENT_VERSIONS.auto_send_terms)]))).toBe(false);
   });
   const ready = { current: 1, consentsOk: true, profileSaved: true };
   it("1 · 2 · 6 은 건너뛸 수 없고 3 · 4 · 5 는 건너뛸 수 있다", () => {

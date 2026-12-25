@@ -59,6 +59,7 @@ Zapier 의 받기 주소는 서명을 확인하지 않고 늘 200 을 준다. �
 | `integration.disconnected` | provider |
 | `integration.inventory_webhook_missing` | date, hours |
 | `integration.translation_quota` | month, limit |
+| `guest_ai.auto_send_stopped` | date, topicKey, reason(low_match · high_reask), count |
 | `integration.review_sync_failed` | date, ageDays |
 | `integration.price_key_error` | partial, failed, total |
 | `system.automation_failed` · `health_alert` | kind |

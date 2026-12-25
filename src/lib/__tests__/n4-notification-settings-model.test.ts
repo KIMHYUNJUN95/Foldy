@@ -22,6 +22,7 @@ const FLAGS_EMPTY = { features: [] as const, selfCheckin: false, guestAi: false 
 describe("묶음 · 기능 꺼진 알림 숨기기", () => {
   it("사건 키 → 묶음", () => {
     expect(settingGroupOf("guest_message.new")).toBe("guest");
+    expect(settingGroupOf("guest_ai.auto_send_stopped")).toBe("guest");
     expect(settingGroupOf("checkin.staff_call")).toBe("guest");
     expect(settingGroupOf("cleaning.assignment_changed")).toBe("cleaning");
     expect(settingGroupOf("maintenance.urgent")).toBe("maintenance");

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { AiSettingsView, type AiSettingsViewState } from "@/components/ai-settings/ai-settings-view";
+import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
 import { getDictionary } from "@/lib/i18n";
 import { getYuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
@@ -17,6 +18,8 @@ const consent = (over: Partial<AiSettingsViewState["consents"]["overseas_process
   ...over,
 });
 
+const NEVER = consent({ signed: false, signedAt: null, signedByName: null, textVersion: null });
+
 const state = (over: Partial<AiSettingsViewState> = {}): AiSettingsViewState => ({
   enabled: true,
   paused: false,
@@ -24,7 +27,7 @@ const state = (over: Partial<AiSettingsViewState> = {}): AiSettingsViewState => 
   pausedByName: null,
   setupStep: 6,
   capBlocked: null,
-  consents: { overseas_processing: consent(), past_conversation_use: consent() },
+  consents: { overseas_processing: consent(), past_conversation_use: consent(), auto_send_terms: NEVER },
   ...over,
 });
 
@@ -76,7 +79,7 @@ describe("설정 › AI 화면 — 한도 상태 머리글", () => {
 });
 
 describe("설정 › AI 화면 — 해외 처리 동의 기록이 없는 켜진 회사", () => {
-  const none = { overseas_processing: consent({ signed: false }), past_conversation_use: consent() };
+  const none = { overseas_processing: consent({ signed: false }), past_conversation_use: consent(), auto_send_terms: NEVER };
 
   it.each(["ko", "ja", "en"] as const)("%s — 서명하라고 말하고, 「초안은 계속 만든다」고 말하지 않는다", (locale) => {
     const d = getDictionary(locale);
@@ -137,6 +140,61 @@ describe("설정 › AI 화면 — 횟수 숫자는 화면 언어 형식", () =>
     for (const locale of ["ko", "ja", "en"] as const) {
       const { html } = render(locale);
       expect(html).not.toMatch(/[$¥￥]|USD|JPY/);
+    }
+  });
+});
+
+describe("설정 › AI 화면 — 자동 발송 동의 줄", () => {
+  const withAuto = (auto: ReturnType<typeof consent>) => ({ consents: { overseas_processing: consent(), past_conversation_use: consent(), auto_send_terms: auto } });
+  const signed = consent({ textVersion: "2026-12-25" });
+  const revoked = consent({ signed: false, signedAt: null, signedByName: null, withdrawn: true, revokedAt: "2026-12-25T01:00:00.000Z", revokedByName: "관리자", textVersion: "2026-12-25" });
+
+  it.each(["ko", "ja", "en"] as const)("%s — 한 번도 묻지 않은 회사에는 줄도 「다시 동의」도 없고 머리글은 그대로", (locale) => {
+    const d = getDictionary(locale);
+    const { html, s } = render(locale);
+    expect(html).not.toContain(d.aiSetup.consent.cTitle);
+    expect(html.match(/ais-row--consent/g)).toHaveLength(2);
+    expect(html).toContain(s.onTitle);
+    expect(html).toContain(s.onBody);
+    expect(html).not.toContain(s.notAgreed);
+  });
+
+  it.each(["ko", "ja", "en"] as const)("%s — 서명했으면 판 · 이름 · 전문 5줄 · 거두기 창이 있고 머리글이 바뀐다", (locale) => {
+    const d = getDictionary(locale);
+    const c = d.aiSetup.consent;
+    const { html, s } = render(locale, withAuto(signed));
+    expect(html).toContain(c.cTitle);
+    expect(html).toContain(c.cBody);
+    expect(html).toContain("2026-12-25");
+    for (const line of [c.cFull1, c.cFull2, c.cFull3, c.cFull4, c.cFull5]) expect(html).toContain(line);
+    expect(html).toContain(d.aiSetup.ask.autoTitle);
+    expect(html).toContain(d.aiSetup.ask.autoAgain);
+    expect(html).toContain(s.onBodyAuto);
+    expect(html).not.toContain(s.onBody);
+  });
+
+  it("거뒀으면 줄과 거둔 기록은 남고 거두기는 없다. 머리글은 켜짐 그대로", () => {
+    const d = getDictionary("ko");
+    const { html, s } = render("ko", withAuto(revoked), undefined, { variant: "pc" });
+    expect(html).toContain(d.aiSetup.consent.cTitle);
+    expect(html).toContain("에 거둠");
+    expect(html).not.toContain(d.aiSetup.ask.autoTitle);
+    expect(html).toContain(s.onTitle);
+    expect(html).toContain(s.onBody);
+    expect(html).not.toContain(d.aiSetup.band.consentTitle);
+    expect(html).not.toContain("step=1");
+  });
+
+  it("매니저는 보기만", () => {
+    const { html } = render("ko", withAuto(signed), undefined, { access: MANAGER });
+    expect(html).toContain(getDictionary("ko").aiSetup.consent.cTitle);
+    expect(html).not.toContain(getDictionary("ko").aiSetup.ask.autoTitle);
+  });
+
+  it("전문은 자동 응답의 동의 창과 같은 글이다(부르는 말만 「손님」)", () => {
+    for (const locale of ["ko", "ja", "en"] as const) {
+      const c = getDictionary(locale).aiSetup.consent;
+      expect([c.cFull1, c.cFull2, c.cFull3, c.cFull4, c.cFull5]).toEqual(aiAutoReplyDictionary[locale].consent.terms.map((line) => line.replace("고객", "손님")));
     }
   });
 });

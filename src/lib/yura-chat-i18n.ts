@@ -216,8 +216,8 @@ export type YuraChatDictionary = {
 
 export const yuraChatDictionary = {
   ko: {
-    entry: "유라에게 묻기",
-    panelLabel: "유라에게 묻기",
+    entry: "AI 비서 유라",
+    panelLabel: "AI 비서 유라",
     close: "닫기",
     newChat: "새 대화",
     untitled: "새 대화",
@@ -444,8 +444,8 @@ export const yuraChatDictionary = {
     toastMemoryDeleted: "기억을 지웠어요",
   },
   ja: {
-    entry: "ユラに聞く",
-    panelLabel: "ユラに聞く",
+    entry: "AIアシスタント ユラ",
+    panelLabel: "AIアシスタント ユラ",
     close: "閉じる",
     newChat: "新しい会話",
     untitled: "新しい会話",
@@ -672,8 +672,8 @@ export const yuraChatDictionary = {
     toastMemoryDeleted: "記憶を消しました",
   },
   en: {
-    entry: "Ask Yura",
-    panelLabel: "Ask Yura",
+    entry: "Yura AI Assistant",
+    panelLabel: "Yura AI Assistant",
     close: "Close",
     newChat: "New chat",
     untitled: "New chat",

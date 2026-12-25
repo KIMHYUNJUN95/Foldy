@@ -17,7 +17,7 @@ import type {
   AiSettingsAccess,
   AiUsageSummary,
 } from "@/lib/ai/ai-settings-model";
-import type { AiSetupConsentKind } from "@/lib/ai/setup-types";
+import type { AiConsentKind } from "@/lib/ai/setup-types";
 import { haptic } from "@/lib/haptics";
 import {
   AiSettingsView,
@@ -129,7 +129,7 @@ export function AiSettingsScreen(props: Props) {
       paused,
     );
   };
-  const onRevoke = (kind: AiSetupConsentKind) => {
+  const onRevoke = (kind: AiConsentKind) => {
     setMemoryPending(null);
     void run(
       () => revokeAiConsent(kind),

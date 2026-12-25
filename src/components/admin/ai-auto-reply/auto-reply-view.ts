@@ -13,6 +13,7 @@ import {
   type AutoReplyTopic,
   type AutoReplyView,
 } from "@/lib/ai/auto-reply-types";
+import { mergeBuildingConditions } from "@/lib/ai/auto-reply-model";
 import type { AiAutoReplyCopy } from "@/lib/ai-auto-reply-i18n";
 
 /** 자동 응답 화면 전용 규칙(순수) — docs/product/51d. 서버 규칙은 `src/lib/ai/auto-reply-model.ts` 가 가진다. */
@@ -115,6 +116,34 @@ export function compareProgress(samples: number, minSamples: number): { shown: n
   const total = Math.max(1, minSamples);
   const shown = Math.min(Math.max(0, samples), total);
   return { shown, total, pct: Math.round((shown / total) * 100) };
+}
+
+/** 방식 메뉴 버튼의 id — 동의 창을 닫은 뒤 초점이 돌아갈 곳. */
+export const modeButtonId = (topicKey: string): string => `ar-mode-${topicKey}`;
+
+/**
+ * 자동 발송이 멈춘 이유 한 줄 — 사람이 다시 켰으면(auto) 없다. 날짜는 회사 시간대로 오늘이면 「오늘」.
+ * 숫자는 **지금** 최근 90일 값이라, 기준 안으로 돌아왔으면 「3%로 늘어」가 되지 않게 숫자 없는 문장을 쓴다.
+ */
+export function stoppedText(
+  topic: Pick<AutoReplyTopic, "stopped" | "mode" | "matchPct" | "reaskPct">,
+  { thresholds, timeZone, locale, now }: { thresholds: AutoReplyView["thresholds"]; timeZone: string; locale: string; now: Date },
+  copy: AiAutoReplyCopy["topics"],
+): string | null {
+  const { stopped } = topic;
+  if (!stopped || topic.mode === "auto") return null;
+  const at = new Date(stopped.at);
+  const dayKey = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  const day =
+    dayKey(at) === dayKey(now)
+      ? copy.stoppedToday
+      : fill(copy.stoppedDay, { date: new Intl.DateTimeFormat(locale, { timeZone, month: "long", day: "numeric" }).format(at) });
+  if (stopped.reason === "low_match") {
+    const over = topic.matchPct !== null && topic.matchPct < thresholds.minMatchPct;
+    return over ? fill(copy.stoppedLow, { pct: 100 - (topic.matchPct ?? 0), day }) : fill(copy.stoppedLowNoPct, { day });
+  }
+  const over = topic.reaskPct !== null && topic.reaskPct > thresholds.maxReaskPct;
+  return over ? fill(copy.stoppedReask, { pct: topic.reaskPct ?? 0, day }) : fill(copy.stoppedReaskNoPct, { day });
 }
 
 // ── 건물 ─────────────────────────────────────────────────────────────────────
@@ -290,6 +319,23 @@ export function waitText(minutes: number, copy: AiAutoReplyCopy["wait"]): string
   return fill(copy.minutes, { n: minutes });
 }
 
+/** 동의 창의 「보내는 때」 — 회사가 정한 기다리는 시간을 문장으로. */
+export function waitSentence(minutes: number, copy: AiAutoReplyCopy["consent"]): string {
+  if (minutes <= 0) return copy.whenNow;
+  const whole = minutes % 60 === 0;
+  const n = whole ? minutes / 60 : minutes;
+  const unit = whole ? (n === 1 ? copy.hoursOne : copy.hours) : n === 1 ? copy.minutesOne : copy.minutes;
+  return fill(copy.whenWait, { time: fill(unit, { n }) });
+}
+
+/** 켜진 건물 중 회사와 다른 시간을 기다리는 곳이 있나 — 실제로 보내는 쪽과 같은 함수로 합친다. */
+export function hasOwnWait(view: Pick<AutoReplyView, "buildings" | "conditions">): boolean {
+  return view.buildings.some((building) => {
+    const merged = mergeBuildingConditions(view.conditions, building);
+    return merged.enabled && merged.waitMinutes !== view.conditions.waitMinutes;
+  });
+}
+
 // ── 넘길 단어 ────────────────────────────────────────────────────────────────
 
 export type AddWordResult = { ok: true; words: string[] } | { ok: false; reason: "empty" | "duplicate" | "full" };
@@ -313,6 +359,12 @@ export function isComposingKey(event: { nativeEvent: { isComposing?: boolean; ke
 export const withTopicMode = (view: AutoReplyView, topicKey: string, mode: AutoReplyMode): AutoReplyView => ({
   ...view,
   topics: view.topics.map((topic) => (topic.key === topicKey ? { ...topic, mode } : topic)),
+});
+
+/** 사람이 방식을 다시 정하면 멈춘 기록은 끝난다 — 서버도 같이 지운다. */
+export const withoutStopped = (view: AutoReplyView, topicKey: string): AutoReplyView => ({
+  ...view,
+  topics: view.topics.map((topic) => (topic.key === topicKey ? { ...topic, stopped: null } : topic)),
 });
 
 export const withBuilding = (view: AutoReplyView, buildingId: string, patch: Partial<AutoReplyBuildingInput>): AutoReplyView => ({

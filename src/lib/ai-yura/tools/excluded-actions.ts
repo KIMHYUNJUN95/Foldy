@@ -27,6 +27,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/ai-setup.ts#setAiSetupStep": { note: "유라가 자기 설정을 바꾸지 않는다", reason: "forbidden" },
   "src/actions/ai-setup.ts#signAiConsents": { note: "법적 동의는 사람이 직접", reason: "forbidden" },
 
+  // src/actions/ai-auto-reply.ts
+  "src/actions/ai-auto-reply.ts#translateAutoReplyComparisons": { note: "비교 화면의 번역 보기 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
+
   // src/actions/beds24-connection.ts
   "src/actions/beds24-connection.ts#connectBeds24WithInviteCode": { note: "화면은 src/actions/beds24-integration.ts 의 같은 일을 부른다(얇은 감싸기) — 유라 판정은 그쪽 줄에 둔다", reason: "replaced" },
   "src/actions/beds24-connection.ts#reconnectBeds24WithInviteCode": { note: "화면은 src/actions/beds24-integration.ts 의 같은 일을 부른다(얇은 감싸기) — 유라 판정은 그쪽 줄에 둔다", reason: "replaced" },

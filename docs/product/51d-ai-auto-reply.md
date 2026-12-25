@@ -36,7 +36,7 @@
 - `ai_auto_policies.mode` 에 `confirm` 추가. 회사의 주제 방식 = `(topic_key, building_id null, channel null)` 줄. 줄이 없으면 `draft`.
 - `ai_org_settings` 에 더하는 칸: `auto_started_at` · `auto_started_by` · `auto_paused_at` · `auto_paused_by` · `auto_wait_minutes`(기본 15, 0~240) · `auto_channels text[]`(기본 airbnb · booking) · `auto_stages text[]`(기본 before_checkin · staying) · `auto_handoff_words text[]`(최대 50개 · 각 40자) · `auto_min_samples`(기본 30, 30 이상) · `auto_min_match_pct`(기본 85, 85~100) · `auto_max_reask_pct`(기본 10, 0~10). 시간표는 있던 `schedule jsonb` 를 쓴다. `max_consecutive_auto` 기본값 3 → 2(화면에서 바꾼 적이 없는 값이라 3 인 줄도 2 로).
 - 새 표 `ai_auto_building_settings`: `(organization_id, building_id)` 키 · `enabled`(기본 false) · `excluded_topics text[]` · `schedule` · `channels` · `wait_minutes` · `stages`(모두 null = 회사 기본). **줄이 없으면 꺼짐** = 새 건물 규칙.
-- 새 표 `ai_auto_samples`(비교 결과, G-2 가 채움): 회사 · 대화 · 고객 메시지(하나에 한 줄) · 주제 · 건물 · 채널 · `verdict`(same · different) · `reasked` · 시각. 글 원문은 담지 않는다. service_role 만.
+- 새 표 `ai_auto_samples`(비교 결과, G-2 가 채움): 회사 · 대화 · 고객 메시지(하나에 한 줄) · 주제 · 건물 · 채널 · `verdict`(same · different) · `difference`(무엇이 달랐나 — 코드, §5-9) · `reasked` · 시각. 글 원문은 담지 않는다. service_role 만.
 - 시간표 꼴: `{"mode":"always"}` 또는 `{"mode":"weekly","days":{"mon":{"kind":"all"},"tue":{"kind":"off"},"wed":{"kind":"range","from":"20:00","to":"08:00"}, …}}`. 요일 7개 모두 필요. `from > to` 면 다음 날 아침까지. 빈 객체 `{}` = always. 회사 시간대(`organizations.timezone`) 기준.
 - 「모두 멈추기」는 `auto_paused_at` 만 바꾼다 — 초안 · 유라 등 회사 AI 전체 멈춤(`paused_at`)과 다르다.
 
@@ -196,6 +196,20 @@ AI 가 보낸 답은 비교할 직원 답이 없으므로 `verdict` 없이 `reas
 - **설정 › AI**: 자동 발송 동의 줄은 서명하거나 거둔 기록이 있을 때만 보인다. 회사 AI 상태나 「다시 동의」 안내에는 영향이 없다.
 - 전문 5줄은 `src/lib/ai-auto-send-terms-i18n.ts` 한 곳에 있다(동의 창 · 설정 공용).
 - **판을 올리기 전에 설정 › AI의 이 줄에 다시 동의 버튼부터 만들 것** — 지금은 옛 판 동의를 새 판으로 바꿀 곳이 없다.
+
+### 5-9. 비교 보기 (2026-12-25 사용자 확정, `202702120101_ai_auto_compare_detail`)
+
+주제 줄의 「비교 보기」를 누르면 AI 답과 직원 답을 나란히 본다. 시안 https://claude.ai/artifact/4c8VQ4wJzyJagBhYR5WjwX. PC 전용(설정 화면이 PC 전용).
+
+- **들어가기** — 비교가 한 번이라도 있거나 다시 물음이 있는 주제에만. 주소 `/admin/ai-replies/auto?topic=<주제>&show=<same|reasked>`(다른 답은 `show` 없음). 새로 고침 · 뒤로 가기 · 대화를 열었다가 돌아와도 같은 곳.
+- **필터** — 다른 답(기본) · 같은 답 · 다시 물음(있을 때만). 최근 90일(`qualityDays`), 한 번에 20줄, 「더 보기」는 비교 시각 + id 로 이어 읽는다.
+- **머리글** — 결과 + 자동 발송까지 남은 것 하나(횟수 → 같은 답 % → 다시 물음 %). % 계산과 기준은 켤 때 판정(§5-3)과 같은 함수.
+- **다른 점** — 비교할 때 AI 가 코드 하나로 함께 적는다: `time` · `allow` · `price` · `place` · `step` · `other`. 글은 저장하지 않는다. 이 기능 전에 비교한 줄은 「기록 없음」. 모르는 코드가 오면 판정만 남긴다. 판정 지시문 버전 `auto_compare_v2`.
+- **글** — 저장하지 않고 그때 대화에서 읽는다(비교 때와 같은 함수 `auto-reply-exchange.ts`). 메시지가 지워졌으면 「글이 남아 있지 않아요」.
+- **비밀값** — 두 답의 출입 번호 · 와이파이 값은 권한과 상관없이 이름표로 가린다. 비밀값 목록을 못 읽으면 글을 보이지 않고 오류. 고객이 쓴 글은 메시지함과 같이 그대로.
+- **번역** — 처음은 원문(메시지함과 같음 · 회사 달 한도 절약). 언어를 고르면 화면에 있는 줄만 옮긴다. 고객 글은 저장된 번역을 재사용하고, 두 답은 가린 글만 보내며 10분만 기억한다(저장 안 함 — 다시 열면 한도를 다시 쓴다). 가린 자리는 `[#1]` 로 바꿔 보내고 되돌린다. 못 옮긴 줄은 원문 + 이유(한도 · 동의 · 실패).
+- **권한** — 보기 `guest_messages.view`, 답변 고치기 · 방식 바꾸기는 주제 목록과 같다. 액션 `listAutoReplyComparisons` · `translateAutoReplyComparisons`.
+- **올리는 순서** — 마이그레이션 먼저, 앱 나중(새 앱은 새 칸을 읽는다. 옛 앱은 새 DB 에서 그대로 동작).
 
 ## 6. G-3 — 대화 화면 (2026-12-24)
 

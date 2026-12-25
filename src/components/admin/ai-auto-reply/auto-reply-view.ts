@@ -1,9 +1,12 @@
 import {
+  AUTO_REPLY_COMPARE_FILTERS,
   AUTO_REPLY_DAYS,
   AUTO_REPLY_LIMITS,
   type AutoReplyBuilding,
   type AutoReplyBuildingInput,
   type AutoReplyChannel,
+  type AutoReplyCompareFilter,
+  type AutoReplyComparisonPage,
   type AutoReplyConditions,
   type AutoReplyDay,
   type AutoReplyDayHours,
@@ -13,8 +16,9 @@ import {
   type AutoReplyTopic,
   type AutoReplyView,
 } from "@/lib/ai/auto-reply-types";
-import { mergeBuildingConditions } from "@/lib/ai/auto-reply-model";
+import { mergeBuildingConditions, qualityChecks, qualityPercents } from "@/lib/ai/auto-reply-model";
 import type { AiAutoReplyCopy } from "@/lib/ai-auto-reply-i18n";
+import type { Locale } from "@/lib/i18n";
 
 /** 자동 응답 화면 전용 규칙(순수) — docs/product/51d. 서버 규칙은 `src/lib/ai/auto-reply-model.ts` 가 가진다. */
 
@@ -29,6 +33,52 @@ export function tabFromQuery(value: unknown): AutoReplyTab {
 /** 주제가 기본 보기 — 주소를 깨끗하게 두려고 `?view=` 를 뺀다. */
 export function tabHref(tab: AutoReplyTab): string {
   return tab === "topics" ? AUTO_REPLY_PATH : `${AUTO_REPLY_PATH}?view=${tab}`;
+}
+
+/** 비교 보기 주소 — `?topic=wifi&show=same`. 다른 답이 기본이라 뺀다. 새로 고침 · 뒤로 가기에도 같은 곳이 열린다. */
+export type CompareTarget = { topicKey: string; filter: AutoReplyCompareFilter };
+
+export function compareFromQuery(topic: unknown, show: unknown): CompareTarget | null {
+  if (typeof topic !== "string" || !topic) return null;
+  return { topicKey: topic, filter: AUTO_REPLY_COMPARE_FILTERS.find((filter) => filter === show) ?? "different" };
+}
+
+export function compareHref({ topicKey, filter }: CompareTarget): string {
+  return `${AUTO_REPLY_PATH}?topic=${encodeURIComponent(topicKey)}${filter === "different" ? "" : `&show=${filter}`}`;
+}
+
+/** 「비교 보기」의 id — 돌아왔을 때 초점이 갈 곳. */
+export const compareLinkId = (topicKey: string): string => `ar-compare-${topicKey}`;
+
+/** 볼 비교가 있나 — 비교했거나(직원 답) 다시 물음이 셀 만큼 AI 가 보냈거나. */
+export function hasComparisons(topic: Pick<AutoReplyTopic, "samples" | "reaskPct">): boolean {
+  return topic.samples > 0 || (topic.reaskPct ?? 0) > 0;
+}
+
+/** 머리글 한 줄 — 최근 90일 결과 + 자동 발송까지 남은 것 하나(횟수 › 같은 답 › 다시 물음). % 는 판정과 같은 내림. */
+export function compareSummary(
+  stats: NonNullable<AutoReplyComparisonPage["stats"]>,
+  thresholds: AutoReplyView["thresholds"],
+  copy: AiAutoReplyCopy["compare"],
+): string {
+  if (stats.samples === 0) return copy.summary.none;
+  const { samples: n, same: s } = stats;
+  const base = fill(n === s && n > 1 ? copy.summary.all : copy.summary.some, { days: AUTO_REPLY_LIMITS.qualityDays, n, s, pct: qualityPercents(stats).matchPct ?? 0 });
+  const checks = qualityChecks(stats, thresholds);
+  const left = thresholds.minSamples - n;
+  const need = !checks.enough
+    ? fill(left === 1 ? copy.summary.needMoreOne : copy.summary.needMore, { n: left })
+    : !checks.matchOk
+      ? fill(copy.summary.needMatch, { pct: thresholds.minMatchPct })
+      : !checks.reaskOk
+        ? fill(copy.summary.needReask, { pct: thresholds.maxReaskPct })
+        : null;
+  return need ? fill(copy.summary.join, { base, need }) : base;
+}
+
+/** 「12월 24일」 · 「Dec 24」 — 회사 시간대 날짜. */
+export function compareDate(iso: string, locale: Locale, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, month: locale === "en" ? "short" : "long", day: "numeric" }).format(new Date(iso));
 }
 
 export function fill(template: string, values: Record<string, string | number>): string {

@@ -11,7 +11,8 @@
 
 import { after } from "next/server";
 import { logActivityAfterResponse } from "@/lib/activity-log";
-import { canDoAutoReplyAction, type AutoReplyAction } from "@/lib/ai/auto-reply-model";
+import { loadAutoReplyComparisons, translateComparisons } from "@/lib/ai/auto-reply-comparisons-server";
+import { TOPIC_KEY, canDoAutoReplyAction, type AutoReplyAction } from "@/lib/ai/auto-reply-model";
 import { enqueueAutoReply } from "@/lib/ai/auto-reply-run";
 import { aiAutoSendPlatformOn } from "@/lib/ai/decide-server";
 import { loadTopicNames } from "@/lib/ai/kb-search";
@@ -29,6 +30,15 @@ import {
   setTopicMode,
   startAutoReply as startAutoReplyOnServer,
 } from "@/lib/ai/auto-reply-server";
+import {
+  AUTO_REPLY_COMPARE_FILTERS,
+  AUTO_REPLY_COMPARE_PAGE,
+  type AutoReplyCompareCursor,
+  type AutoReplyCompareFilter,
+  type AutoReplyComparisonPage,
+  type AutoReplyComparisonTranslation,
+  type AutoReplyTranslationGap,
+} from "@/lib/ai/auto-reply-types";
 import type {
   AutoReplyBuildingInput,
   AutoReplyConditions,
@@ -43,7 +53,7 @@ import type {
   ConversationAutoReplies,
   ConversationAutoReply,
 } from "@/lib/ai/auto-reply-types";
-import { MAX_REPLY_CHARS } from "@/lib/guest-messages/inbox-model";
+import { MAX_REPLY_CHARS, isStaffViewLang, type StaffViewLang } from "@/lib/guest-messages/inbox-model";
 import { isGuestMessageSendEnabled, runGuestOutbox } from "@/lib/guest-messages/outbox-runner";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
@@ -62,6 +72,7 @@ async function gate(action: AutoReplyAction) {
     actor: { organizationId: session.organization.id, userId: session.user.id },
     userName: session.user.name,
     locale: session.user.preferredLanguage,
+    capabilities: session.capabilities,
     viewer: { organizationId: session.organization.id, locale: session.user.preferredLanguage, canManage: can("manage"), canPause: can("pause") },
   };
 }
@@ -164,6 +175,42 @@ export async function setAutoReplyPaused(paused: boolean): Promise<AutoReplyResu
     if (result.error) return fail(result.error);
     if (result.changed) await log(auth, paused ? "auto_pause" : "auto_resume");
     return { ok: true as const, pausedAt: result.pausedAt };
+  });
+}
+
+// ── 비교 보기(§5-9) ───────────────────────────────────────────────────────────
+
+/** 커서는 필터 식에 들어간다 — 시각 · id 꼴이 아니면 거절한다. */
+function cursorOf(value: unknown): AutoReplyCompareCursor | null | undefined {
+  if (value === undefined || value === null) return null;
+  const { at, id } = value as Partial<Record<"at" | "id", unknown>>;
+  return typeof at === "string" && /^\d{4}-\d{2}-\d{2}T[\d:.]{8,15}(?:Z|\+00:00)$/.test(at) && isUuid(id) ? { at, id } : undefined;
+}
+
+/** 한 주제의 AI 답과 직원 답 — 최근 90일, 20건씩. 글을 읽는 화면이라 로그는 남기지 않는다. */
+export async function listAutoReplyComparisons(input: {
+  topicKey: string;
+  filter: AutoReplyCompareFilter;
+  cursor?: AutoReplyCompareCursor | null;
+}): Promise<AutoReplyResult<{ page: AutoReplyComparisonPage }>> {
+  return guarded("read", "comparisons", async (auth) => {
+    const cursor = cursorOf(input?.cursor);
+    if (typeof input?.topicKey !== "string" || !TOPIC_KEY.test(input.topicKey) || !AUTO_REPLY_COMPARE_FILTERS.includes(input.filter) || cursor === undefined) return fail("invalid");
+    return { ok: true as const, page: await loadAutoReplyComparisons(auth.service, auth.viewer, { topicKey: input.topicKey, filter: input.filter, cursor }) };
+  });
+}
+
+/** 번역해서 보기 — 화면의 글이 아니라 서버가 다시 읽어 가린 글만 옮긴다. 못 옮긴 칸은 빠진다(`partial` 에 이유). */
+export async function translateAutoReplyComparisons(
+  guestMessageIds: string[],
+  lang: StaffViewLang,
+): Promise<AutoReplyResult<{ translations: Record<string, AutoReplyComparisonTranslation>; partial: AutoReplyTranslationGap | null }>> {
+  return guarded("read", "comparison translate", async (auth) => {
+    if (!isStaffViewLang(lang) || !Array.isArray(guestMessageIds) || guestMessageIds.length === 0 || guestMessageIds.length > AUTO_REPLY_COMPARE_PAGE || !guestMessageIds.every(isUuid)) {
+      return fail("invalid");
+    }
+    const reader = { ...auth.actor, userName: auth.userName, locale: auth.locale, capabilities: auth.capabilities };
+    return { ok: true as const, ...(await translateComparisons(auth.service, reader, guestMessageIds, lang)) };
   });
 }
 

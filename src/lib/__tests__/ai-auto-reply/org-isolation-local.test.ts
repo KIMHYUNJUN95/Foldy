@@ -40,6 +40,8 @@ vi.mock("@/lib/ai/providers/embeddings", async (original) => ({
 }));
 
 import { loadGuestAccessValues, revealAccessCodes } from "@/lib/ai/access-codes-server";
+import { loadAutoReplyComparisons } from "@/lib/ai/auto-reply-comparisons-server";
+import type { AutoReplyCompareCursor, AutoReplyComparisonPage } from "@/lib/ai/auto-reply-types";
 import { enqueueAutoReply, runAutoReplies } from "@/lib/ai/auto-reply-run";
 import { searchKnowledge } from "@/lib/ai/kb-search";
 import { maskForModel } from "@/lib/ai/mask";
@@ -349,6 +351,23 @@ describe.skipIf(!CONTAINER || !LOCAL || !KEY)("두 회사 분리 — 자동 응�
     expect((await runAutoReplies(service, A.org, deps("parking"))).compare?.compared ?? 0).toBeGreaterThan(0);
     for (const p of prompts) expect(p.text).not.toContain(B.mark);
     expect(await fingerprint(B)).toEqual(before);
+
+    // 비교 보기 — 진짜 DB 에서 이어 보기까지. 알파가 알파 주제를 봐도 브라보 글은 없고, 자기 비교 수와 같다.
+    const seen = new Set<string>();
+    let cursor: AutoReplyCompareCursor | null = null;
+    do {
+      const page: AutoReplyComparisonPage = await loadAutoReplyComparisons(service, { organizationId: A.org, locale: "en" }, { topicKey: "parking", filter: "same", cursor });
+      if (page.stats) expect(page.stats.same).toBe(31);
+      expect(JSON.stringify(page)).not.toContain(B.mark);
+      for (const item of page.items) seen.add(item.id);
+      cursor = page.next;
+    } while (cursor);
+    expect(seen.size).toBe(31);
+    const [latest] = (await loadAutoReplyComparisons(service, { organizationId: A.org, locale: "en" }, { topicKey: "parking", filter: "same", cursor: null })).items;
+    expect(latest).toMatchObject({ question: "Is there a parking space?", staff: { kind: "reply", text: "Yes, next door." }, building: "Same House" });
+    const theirs = await loadAutoReplyComparisons(service, { organizationId: B.org, locale: "en" }, { topicKey: "parking", filter: "same", cursor: null });
+    expect(theirs.stats?.same).toBe(30);
+    expect(JSON.stringify(theirs)).not.toContain(A.mark);
 
     // 브라보의 주차만 나쁘게 → 브라보의 주차만 내려간다.
     await psql(`update public.ai_auto_samples set verdict = 'different' where organization_id = '${B.org}' and topic_key = 'parking';

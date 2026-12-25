@@ -195,7 +195,7 @@ beforeEach(() => {
         const row = tables.ai_auto_replies.find((each) => each.id === args.p_reply_id && each.organization_id === args.p_organization_id);
         if (!row || row.compared_at) return { data: false, error: null };
         row.compared_at = args.p_now;
-        samples.push({ reply: row.id, verdict: args.p_verdict });
+        samples.push({ reply: row.id, verdict: args.p_verdict, ...(args.p_difference ? { difference: args.p_difference } : {}) });
         return { data: true, error: null };
       },
       // 비교할 때가 된 줄만 — 직원이 답했거나 24시간이 지난 줄. 준 줄은 뒤로 미룬다(10분 · 20분 · 40분 …).
@@ -397,6 +397,17 @@ describe("직원 확인 · 비교만 · 넘김", () => {
     nowMs += 120_000;
     await run();
     expect(compare).toHaveBeenCalledTimes(1);
+  });
+
+  it("다르면 무엇이 달랐는지 코드로 함께 적는다", async () => {
+    service.tables.ai_auto_policies.splice(0);
+    compare.mockImplementation(async () => ({ ok: true, same: false, difference: "price", model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
+    ask();
+    await run();
+    addMessage("host", "Parking is 1,000 yen per day.", nowMs + 60_000);
+    nowMs += 120_000;
+    await run();
+    expect(samples).toEqual([{ reply: replies()[0].id, verdict: "different", difference: "price" }]);
   });
 
   it("넘길 단어가 있으면 답을 만들지 않고 대기함으로 — 한 번만 연다", async () => {

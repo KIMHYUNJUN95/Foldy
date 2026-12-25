@@ -49,6 +49,22 @@ function view(patch: Partial<AutoReplyView> = {}): AutoReplyView {
   };
 }
 
+describe("비교 보기 들어가기", () => {
+  const html = (topics: AutoReplyTopic[], locale: "ko" | "ja" | "en" = "ko") =>
+    renderToStaticMarkup(<TopicsView view={view({ topics })} copy={aiAutoReplyDictionary[locale]} locale={locale} now={NOW} canFix editable onMode={noop} onCompare={noop} onOpenStaff={noop} />);
+
+  it("비교한 적이 있는 주제에만 — 주소가 있는 링크이고 주제 이름까지 읽힌다", () => {
+    const shown = html([topic({})]);
+    expect(shown).toContain('href="/admin/ai-replies/auto?topic=wifi"');
+    expect(shown).toContain('비교 보기<span class="gm-sr-only"> 와이파이</span>');
+    expect(html([topic({ state: "collecting", mode: "draft", samples: 0, matchPct: null, reaskPct: null })])).not.toContain("비교 보기");
+  });
+  it("모든 언어에 있다", () => {
+    expect(html([topic({})], "ja")).toContain("比較を見る");
+    expect(html([topic({})], "en")).toContain("View comparisons");
+  });
+});
+
 describe("처음 시작 화면", () => {
   it("세 가지 선택이 진짜 라디오이고 추천이 먼저 골라져 있다", () => {
     const html = renderToStaticMarkup(<StartScreen copy={copy} aiOn canManage supportMode={false} starting={false} onStart={noop} />);
@@ -74,7 +90,7 @@ describe("처음 시작 화면", () => {
 });
 
 describe("주제 보기", () => {
-  const html = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onOpenStaff={noop} />);
+  const html = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onCompare={noop} onOpenStaff={noop} />);
 
   it("묶음마다 실제 개수와 실제 숫자만 보여 준다", () => {
     expect(html).toContain("자동 발송할 수 있는 주제 <span>2</span>");
@@ -91,13 +107,13 @@ describe("주제 보기", () => {
   });
 
   it("보기만이면 방식 버튼이 잠기고 주제 추가가 없다", () => {
-    const readOnly = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable={false} onMode={noop} onOpenStaff={noop} />);
+    const readOnly = renderToStaticMarkup(<TopicsView view={view()} copy={copy} locale="ko" now={NOW} canFix editable={false} onMode={noop} onCompare={noop} onOpenStaff={noop} />);
     expect(readOnly).not.toContain(copy.topics.editStaff);
     expect(readOnly.match(/class="dd__btn"[^>]*disabled=""/g)).toHaveLength(3);
   });
 
   it("비교가 없는 주제는 % 문구를 지어내지 않는다", () => {
-    const none = renderToStaticMarkup(<TopicsView view={view({ topics: [topic({ matchPct: null, samples: 0 })] })} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onOpenStaff={noop} />);
+    const none = renderToStaticMarkup(<TopicsView view={view({ topics: [topic({ matchPct: null, samples: 0 })] })} copy={copy} locale="ko" now={NOW} canFix editable onMode={noop} onCompare={noop} onOpenStaff={noop} />);
     expect(none).not.toContain("같았어요");
   });
 });
@@ -106,7 +122,7 @@ describe("자동 발송이 멈춘 주제", () => {
   const stopped = { at: "2026-12-25T01:00:00Z", reason: "low_match" } as const;
   const render = (patch: Partial<AutoReplyTopic>, canFix = true) =>
     renderToStaticMarkup(
-      <TopicsView view={view({ topics: [topic({ mode: "confirm", stopped, ...patch })] })} copy={copy} locale="ko" now={NOW} canFix={canFix} editable onMode={noop} onOpenStaff={noop} />,
+      <TopicsView view={view({ topics: [topic({ mode: "confirm", stopped, ...patch })] })} copy={copy} locale="ko" now={NOW} canFix={canFix} editable onMode={noop} onCompare={noop} onOpenStaff={noop} />,
     );
 
   it("준비 중이든 자동 발송할 수 있는 주제든 이유와 「답변 고치기」가 보인다", () => {

@@ -889,6 +889,7 @@ export type Database = {
           compared_at: string
           conversation_id: string
           created_at: string
+          difference: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id: string
           id: string
           organization_id: string
@@ -902,6 +903,7 @@ export type Database = {
           compared_at?: string
           conversation_id: string
           created_at?: string
+          difference?: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id: string
           id?: string
           organization_id: string
@@ -915,6 +917,7 @@ export type Database = {
           compared_at?: string
           conversation_id?: string
           created_at?: string
+          difference?: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id?: string
           id?: string
           organization_id?: string
@@ -12232,7 +12235,7 @@ export type Database = {
       }
       ai_auto_reply_mark_reask: { Args: { p_organization_id: string; p_reply_id: string }; Returns: number }
       ai_auto_reply_record_sample: {
-        Args: { p_organization_id: string; p_reply_id: string; p_verdict: string | null; p_now: string }
+        Args: { p_organization_id: string; p_reply_id: string; p_verdict: string | null; p_now: string; p_difference?: string | null }
         Returns: boolean
       }
       ai_auto_reply_started_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }

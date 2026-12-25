@@ -1,11 +1,14 @@
 import type {
   AutoReplyChannel,
+  AutoReplyCompareFilter,
   AutoReplyDay,
+  AutoReplyDifference,
   AutoReplyError,
   AutoReplyItemError,
   AutoReplyMode,
   AutoReplyPreset,
   AutoReplyStage,
+  AutoReplyTranslationGap,
 } from "@/lib/ai/auto-reply-types";
 import { autoSendTerms } from "@/lib/ai-auto-send-terms-i18n";
 import type { Locale } from "@/lib/i18n";
@@ -215,6 +218,34 @@ export type AiAutoReplyCopy = {
   wait: { none: string; minutes: string; hours: string };
   toast: { started: string; paused: string; resumed: string; saved: string };
   errors: Record<AutoReplyError, string>;
+  /** 비교 보기(§5-9). */
+  compare: {
+    link: string;
+    back: string;
+    filterAria: string;
+    filters: Record<AutoReplyCompareFilter, string>;
+    langAria: string;
+    /** `{name}` = 주제, `{filter}` = 고른 필터. */
+    tableAria: string;
+    columns: { difference: string; question: string; ai: string; staff: string };
+    differences: Record<AutoReplyDifference, string>;
+    /** 다른 점을 기록하기 전에 비교한 줄. */
+    noDifference: string;
+    /** some · all = 결과, need… = 자동 발송까지 남은 것, join = 둘을 잇기. */
+    summary: { none: string; some: string; all: string; needMore: string; needMoreOne: string; needMatch: string; needReask: string; join: string };
+    open: string;
+    askedAgain: string;
+    more: string;
+    loadMore: string;
+    loadingMore: string;
+    asIs: string;
+    aiSent: string;
+    missing: string;
+    translating: string;
+    gaps: Record<AutoReplyTranslationGap, string>;
+    empty: Record<AutoReplyCompareFilter | "none", { title: string; body?: string }> & { seeSame: string; seeDifferent: string };
+    error: { title: string; body: string; retry: string };
+  };
   load: { title: string; body: string; retry: string };
   /** 대화 화면(PC · 모바일) — 기다리는 답 · 확인 대기 답. */
   thread: AutoReplyThreadCopy;
@@ -468,6 +499,50 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         failed: "보내지 못했어요. 잠시 뒤 다시 해 주세요.",
       },
     },
+    compare: {
+      link: "비교 보기",
+      back: "주제",
+      filterAria: "비교 결과",
+      filters: { different: "다른 답", same: "같은 답", reasked: "다시 물음" },
+      langAria: "표시 언어",
+      tableAria: "{name} 비교 기록, {filter}",
+      columns: { difference: "다른 점", question: "고객 질문", ai: "AI 답", staff: "직원 답" },
+      differences: { time: "시간", allow: "가능 여부", price: "금액", place: "장소", step: "안내한 할 일", other: "답한 내용" },
+      noDifference: "기록 없음",
+      summary: {
+        none: "아직 직원 답과 비교한 적이 없어요.",
+        some: "최근 {days}일 {n}번 중 {s}번 같았어요({pct}%)",
+        all: "최근 {days}일 {n}번 모두 같았어요",
+        needMore: "{n}번 더 비교하면 자동 발송을 고를 수 있어요.",
+        needMoreOne: "{n}번 더 비교하면 자동 발송을 고를 수 있어요.",
+        needMatch: "{pct}% 이상이면 자동 발송을 고를 수 있어요.",
+        needReask: "다시 묻는 고객이 {pct}% 이하면 자동 발송을 고를 수 있어요.",
+        join: "{base}. {need}",
+      },
+      open: "대화 열기",
+      askedAgain: "고객이 다시 물었어요",
+      more: "더 보기",
+      loadMore: "더 보기",
+      loadingMore: "불러오는 중",
+      asIs: "AI 답을 그대로 보냈어요",
+      aiSent: "직원 답 전에 AI가 보냈어요",
+      missing: "글이 남아 있지 않아요",
+      translating: "번역하는 중",
+      gaps: {
+        limit: "이번 달 번역 한도를 다 써서 일부는 원문으로 보여요",
+        consent: "번역 동의가 없어 원문으로 보여요",
+        failed: "일부 글을 번역하지 못해 원문으로 보여요",
+      },
+      empty: {
+        none: { title: "아직 비교한 답이 없어요", body: "직원이 고객에게 답하면 AI 답과 비교한 기록이 여기에 나와요." },
+        different: { title: "다른 답이 없어요", body: "비교한 {n}번 모두 직원 답과 같았어요." },
+        same: { title: "같은 답이 없어요", body: "비교한 {n}번 모두 직원 답과 달랐어요." },
+        reasked: { title: "다시 물은 고객이 없어요" },
+        seeSame: "같은 답 보기",
+        seeDifferent: "다른 답 보기",
+      },
+      error: { title: "비교 기록을 불러오지 못했어요", body: "인터넷 연결을 확인하고 다시 시도해 주세요.", retry: "다시 시도" },
+    },
     load: { title: "자동 응답 설정을 불러오지 못했어요", body: "잠시 뒤 다시 시도해 주세요.", retry: "다시 불러오기" },
     format: { list: "{a}, {b}", labelValue: "{label}: {value}", pair: "{a} · {b}" },
   },
@@ -714,6 +789,50 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         failed: "送信できませんでした。しばらくしてからもう一度お試しください。",
       },
     },
+    compare: {
+      link: "比較を見る",
+      back: "トピック",
+      filterAria: "比較結果",
+      filters: { different: "違う回答", same: "同じ回答", reasked: "再質問" },
+      langAria: "表示言語",
+      tableAria: "{name}の比較記録、{filter}",
+      columns: { difference: "違う点", question: "ゲストの質問", ai: "AIの回答", staff: "スタッフの回答" },
+      differences: { time: "時間", allow: "可否", price: "金額", place: "場所", step: "案内内容", other: "回答内容" },
+      noDifference: "記録なし",
+      summary: {
+        none: "スタッフの回答との比較はまだありません。",
+        some: "直近{days}日間の{n}回中{s}回が同じ回答でした（{pct}%）",
+        all: "直近{days}日間の{n}回すべてが同じ回答でした",
+        needMore: "あと{n}回比較すると自動送信を選べます。",
+        needMoreOne: "あと{n}回比較すると自動送信を選べます。",
+        needMatch: "{pct}%以上で自動送信を選べます。",
+        needReask: "再質問が{pct}%以下になると自動送信を選べます。",
+        join: "{base}。{need}",
+      },
+      open: "会話を開く",
+      askedAgain: "ゲストが再度質問しました",
+      more: "もっと見る",
+      loadMore: "もっと見る",
+      loadingMore: "読み込み中",
+      asIs: "AIの回答をそのまま送信しました",
+      aiSent: "スタッフの回答前にAIが送信しました",
+      missing: "メッセージが残っていません",
+      translating: "翻訳中",
+      gaps: {
+        limit: "今月の翻訳上限に達したため、一部は原文で表示しています",
+        consent: "翻訳への同意がないため、原文で表示しています",
+        failed: "一部を翻訳できなかったため、原文で表示しています",
+      },
+      empty: {
+        none: { title: "比較した回答はまだありません", body: "スタッフがゲストに返信すると、AIの回答と比較した記録がここに表示されます。" },
+        different: { title: "違う回答はありません", body: "比較した{n}回すべてがスタッフの回答と同じでした。" },
+        same: { title: "同じ回答はありません", body: "比較した{n}回すべてがスタッフの回答と違いました。" },
+        reasked: { title: "再質問したゲストはいません" },
+        seeSame: "同じ回答を見る",
+        seeDifferent: "違う回答を見る",
+      },
+      error: { title: "比較記録を読み込めませんでした", body: "インターネット接続を確認して、もう一度お試しください。", retry: "再試行" },
+    },
     load: { title: "自動応答の設定を読み込めませんでした", body: "しばらくしてからもう一度お試しください。", retry: "再読み込み" },
     format: { list: "{a}、{b}", labelValue: "{label}：{value}", pair: "{a}・{b}" },
   },
@@ -959,6 +1078,50 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
         too_long: "This message is too long. Please shorten it.",
         failed: "Couldn't send. Please try again shortly.",
       },
+    },
+    compare: {
+      link: "View comparisons",
+      back: "Topics",
+      filterAria: "Comparison results",
+      filters: { different: "Different", same: "Same", reasked: "Asked again" },
+      langAria: "Display language",
+      tableAria: "{name} comparisons, {filter}",
+      columns: { difference: "Difference", question: "Guest question", ai: "AI answer", staff: "Staff reply" },
+      differences: { time: "Time", allow: "Yes or no", price: "Price", place: "Place", step: "Instructions", other: "What was answered" },
+      noDifference: "Not recorded",
+      summary: {
+        none: "Nothing has been compared with staff replies yet.",
+        some: "{s} of {n} matched in the last {days} days ({pct}%)",
+        all: "All {n} comparisons matched in the last {days} days",
+        needMore: "Auto-send is available after {n} more comparisons.",
+        needMoreOne: "Auto-send is available after {n} more comparison.",
+        needMatch: "Auto-send is available at {pct}% or higher.",
+        needReask: "Auto-send is available once repeat questions drop to {pct}% or less.",
+        join: "{base}. {need}",
+      },
+      open: "Open conversation",
+      askedAgain: "Guest asked again",
+      more: "Show more",
+      loadMore: "Show more",
+      loadingMore: "Loading",
+      asIs: "Staff sent the AI answer as is",
+      aiSent: "AI replied before staff did",
+      missing: "This message is no longer available",
+      translating: "Translating",
+      gaps: {
+        limit: "This month's translation limit is used up, so some text is shown in the original",
+        consent: "There's no consent to translation, so originals are shown",
+        failed: "Some text couldn't be translated and is shown in the original",
+      },
+      empty: {
+        none: { title: "No comparisons yet", body: "When staff reply to guests, comparisons with the AI answers show up here." },
+        different: { title: "No different answers", body: "Comparisons so far: {n}. All matched the staff reply." },
+        same: { title: "No matching answers", body: "Comparisons so far: {n}. All differed from the staff reply." },
+        reasked: { title: "No guests asked again" },
+        seeSame: "View matching answers",
+        seeDifferent: "View different answers",
+      },
+      error: { title: "Couldn't load comparisons", body: "Check your internet connection and try again.", retry: "Try again" },
     },
     load: { title: "Couldn't load auto-reply settings", body: "Please try again shortly.", retry: "Reload" },
     format: { list: "{a}, {b}", labelValue: "{label}: {value}", pair: "{a} · {b}" },

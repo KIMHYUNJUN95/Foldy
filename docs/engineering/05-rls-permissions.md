@@ -3661,7 +3661,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 | --- | --- | --- |
 | `ai_auto_building_settings` | `guest_messages.view` + 고른 회사 | service_role |
 | `ai_auto_replies` | `guest_messages.view` + 고른 회사, `mode` 가 auto · confirm 인 줄만 | service_role |
-| `ai_auto_samples` | 없음(정책 · 권한 모두 없음) | service_role |
+| `ai_auto_samples` | 없음(정책 · 권한 모두 없음). 「비교 보기」는 서버 액션이 `guest_messages.view` 를 확인한 뒤 세션 회사 것만 읽어 준다 — 두 답의 출입 번호 · 와이파이는 누구에게나 가림(고객이 쓴 글은 그대로)(51d §5-9) | service_role |
 
 - 서버 액션 `src/actions/ai-auto-reply.ts`: 설정 · 주제 끄기 = `guest_messages.manage`, 지금 보내기 · 보내지 않기 · 모두 멈추기 = `guest_messages.reply`, 보기 = `guest_messages.view`. 지원 모드는 읽기만.
 - 함수는 모두 anon · authenticated 실행 권한이 없다. 역할 시험: `scripts/dev/ai-auto-reply-role-sim.sql` · `ai-auto-reply-run-role-sim.sql` · `ai-auto-reply-run-concurrency.sh`.

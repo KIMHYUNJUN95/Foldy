@@ -187,3 +187,59 @@ export type AutoReplyItemResult<T = object> = ({ ok: true } & T) | { ok: false; 
  *   sendAutoReplyNow(id: string): AutoReplyItemResult                      — 기다리는 자동 답을 지금. 플랫폼 스위치가 꺼져 있으면 `send_off`
  *   sendConfirmedAutoReply(id: string, body: string): AutoReplyItemResult  — 직원이 확인(고쳐서) 보냄 = 직원 발송(기존 발송 스위치만 따름)
  */
+
+// ── 비교 보기(§5-9): AI 답과 직원 답을 나란히 ─────────────────────
+
+/** 다른 점 — 비교할 때 함께 고르는 코드 하나(DB `ai_auto_samples.difference` 와 같은 목록). */
+export const AUTO_REPLY_DIFFERENCES = ["time", "allow", "price", "place", "step", "other"] as const;
+export type AutoReplyDifference = (typeof AUTO_REPLY_DIFFERENCES)[number];
+
+export const AUTO_REPLY_COMPARE_FILTERS = ["different", "same", "reasked"] as const;
+export type AutoReplyCompareFilter = (typeof AUTO_REPLY_COMPARE_FILTERS)[number];
+
+/** 한 번에 보는 · 번역하는 건수. */
+export const AUTO_REPLY_COMPARE_PAGE = 20;
+
+/** 이어 보기 자리 — 마지막 줄의 비교 시각 · 표본 id. */
+export type AutoReplyCompareCursor = { at: string; id: string };
+
+export type AutoReplyComparisonItem = {
+  /** 고객 글 id. */
+  id: string;
+  conversationId: string;
+  /** 다른 답일 때만. 이 기능 전에 비교한 줄은 null. */
+  difference: AutoReplyDifference | null;
+  reasked: boolean;
+  /** 고객이 물은 시각. */
+  askedAt: string;
+  channel: string | null;
+  /** 보는 사람 언어의 건물 이름. */
+  building: string | null;
+  question: string | null;
+  /** 비밀값 자리는 「[와이파이 정보]」 처럼 이름만. */
+  ai: string | null;
+  staff:
+    | { kind: "reply"; text: string }
+    /** 직원이 AI 답을 그대로 보냄. */
+    | { kind: "as_is" }
+    /** 직원 답 전에 AI 가 보냄(비교하지 않은 줄 — 다시 물음에만 나온다). */
+    | { kind: "ai_sent" }
+    /** 글이 지워짐. */
+    | { kind: "missing" };
+};
+
+export type AutoReplyComparisonPage = {
+  items: AutoReplyComparisonItem[];
+  next: AutoReplyCompareCursor | null;
+  /** 최근 90일 숫자 — 첫 장에만. answered = AI 가 먼저 보낸 답까지(다시 물음의 분모). */
+  stats: { samples: number; same: number; reask: number; answered: number } | null;
+};
+
+export type AutoReplyComparisonTranslation = { question?: string; ai?: string; staff?: string };
+/** 번역하지 못한 칸이 있는 이유 — limit 이번 달 한도 · consent 동의 없음 · failed 그 밖. */
+export type AutoReplyTranslationGap = "limit" | "consent" | "failed";
+
+/**
+ *   listAutoReplyComparisons({ topicKey, filter, cursor? }): AutoReplyResult<{ page }>              — guest_messages.view
+ *   translateAutoReplyComparisons(ids, lang): AutoReplyResult<{ translations, partial }>            — guest_messages.view, 한 번에 20건
+ */

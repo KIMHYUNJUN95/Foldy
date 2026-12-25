@@ -23,6 +23,7 @@ import { loadGuestAccessValues } from "@/lib/ai/access-codes-server";
 import { logSystemActivities } from "@/lib/activity-log";
 import { runAnswerCore, type AnswerCoreDeps, type AnswerLang } from "@/lib/ai/answer-core";
 import { runAutoReplyCompare, type AnswerComparer, type AutoCompareResult } from "@/lib/ai/auto-reply-compare";
+import { readGuestAsk } from "@/lib/ai/auto-reply-exchange";
 import { mergeBuildingConditions, qualityDemotes, thresholdsOf, type TopicQuality } from "@/lib/ai/auto-reply-model";
 import { AUTO_REPLY_LIMITS } from "@/lib/ai/auto-reply-types";
 import { channelContentIssues } from "@/lib/ai/channel-content-rules";
@@ -42,7 +43,6 @@ import { MASK, fillAssistPlaceholders, hasUnfilledPlaceholder, stripWifiLabelBef
 import { buildGuestInserts, emptyGuestInfo, isGuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import { MAX_REPLY_CHARS, normalizeGuestLanguage } from "@/lib/guest-messages/inbox-model";
-import { planMediaCopy } from "@/lib/guest-messages/message-media";
 import { syncAiReplyResults } from "@/lib/guest-messages/outbox-runner";
 import { getDictionary } from "@/lib/i18n";
 import { notifyAutoSendStopped } from "@/lib/notifications/sources/auto-send-stopped";
@@ -62,10 +62,6 @@ export const AUTO_REPLY_RUN = {
   /** 한 바퀴에 만드는 답 수 — 처음 시작할 때 밀린 글이 한꺼번에 처리되지 않게. */
   claimLimit: 5,
   dueLimit: 20,
-  /** 판정에 넣는 고객 글 길이 — 이보다 길면 다 읽지 못한 것이라 자동으로 보내지 않는다. */
-  guestTextMax: 4_000,
-  /** 묶어 읽는 메시지 수. */
-  guestLines: 30,
   /** 보낼 시각에서 이만큼 지난 답은 보내지 않는다. */
   staleMs: 3_600_000,
   qualityEveryMs: 24 * 3_600_000,
@@ -132,39 +128,6 @@ async function conversationExtra(service: Service, organizationId: string, conve
   if (error) throw new Error(`auto reply conversation read failed: ${error.code ?? "unknown"}`);
   if (!data) throw new Error("auto reply conversation missing");
   return data;
-}
-
-type GuestAsk = {
-  text: string | null;
-  /** AI 가 다 읽지 못한 글 — 넘김 판정은 하되, 자동 발송 · 확인 후 발송으로는 가지 않는다(비교만). */
-  blocked: "guest_text_long" | "guest_attachment" | null;
-};
-
-/** 답할 글 — 마지막 직원 · AI 답(자동 안내 제외) 뒤로 고객이 이어 쓴 글을 한데 묶는다. 너무 길거나 사진이 붙었으면 `blocked`. */
-async function guestAskFor(service: Service, organizationId: string, row: Pick<ReplyRow, "conversation_id" | "guest_sent_at">): Promise<GuestAsk> {
-  const { data, error } = await service
-    .from("guest_messages")
-    .select("direction, origin, body, sent_at, attachments")
-    .eq("organization_id", organizationId)
-    .eq("conversation_id", row.conversation_id)
-    .in("direction", ["guest", "host"])
-    .lte("sent_at", row.guest_sent_at)
-    .order("sent_at", { ascending: false })
-    .limit(AUTO_REPLY_RUN.guestLines);
-  if (error) throw new Error(`auto reply messages read failed: ${error.code ?? "unknown"}`);
-  const rows = data ?? [];
-  // 자동 안내는 질문에 대한 답이 아니다 — 그 앞의 질문까지 함께 읽는다.
-  const lastHost = rows.findIndex((message) => message.direction !== "guest" && message.origin !== "auto_rule");
-  const asked = (lastHost < 0 ? rows : rows.slice(0, lastHost)).filter((message) => message.direction === "guest");
-  const full = asked
-    .map((message) => message.body.trim())
-    .filter(Boolean)
-    .reverse()
-    .join("\n");
-  const cut = (lastHost < 0 && rows.length >= AUTO_REPLY_RUN.guestLines) || full.length > AUTO_REPLY_RUN.guestTextMax;
-  // 사진은 첨부 줄로도, 본문 속 주소로도 온다(사본이 붙기 전).
-  const attached = asked.some((message) => (Array.isArray(message.attachments) && message.attachments.length > 0) || planMediaCopy(message.body, message.attachments).length > 0);
-  return { text: full.slice(-AUTO_REPLY_RUN.guestTextMax).trim() || null, blocked: cut ? "guest_text_long" : attached ? "guest_attachment" : null };
 }
 
 /** 답을 만들 때 본 근거의 지문 — 기다리는 사이 승인 답변 · 자료 · 설비가 바뀌었으면 옛 답을 보내지 않는다. */
@@ -251,7 +214,7 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
   const [loaded, extra, ask] = await Promise.all([
     loadDecisionContext(service, { organizationId, conversationId: row.conversation_id, now }),
     conversationExtra(service, organizationId, row.conversation_id),
-    guestAskFor(service, organizationId, row),
+    readGuestAsk(service, organizationId, row),
   ]);
   // 운영 시간은 보낼 때로 본다 — 19:55 에 온 글의 답이 20:10 에 나가면 밤 시간이다.
   const sendsAt = Math.max(now.getTime(), Date.parse(sendAtOf(row, loaded)));
@@ -518,7 +481,7 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
 
   const [context, { text: guestText, blocked }] = await Promise.all([
     loadDecisionContext(service, { organizationId, conversationId: row.conversation_id, now }),
-    guestAskFor(service, organizationId, row),
+    readGuestAsk(service, organizationId, row),
   ]);
   if (!guestText) return toShadow(["no_guest_text"]);
   if (blocked) return toShadow([blocked]);

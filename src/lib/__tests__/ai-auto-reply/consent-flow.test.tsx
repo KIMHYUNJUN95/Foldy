@@ -19,6 +19,7 @@ vi.mock("@/actions/ai-auto-reply", () => ({
   setAutoReplyStaffOnlyTopic: vi.fn(),
   startAutoReply: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/actions/ai-setup", () => ({ signAiConsents: h.sign }));
 vi.mock("@/components/admin/ai-auto-reply/auto-reply-panels", () => ({ BuildingPanel: () => null, StaffPanel: () => null, TimePanel: () => null }));
 vi.mock("@/components/admin/ai-auto-reply/auto-reply-sections", () => ({
@@ -116,7 +117,7 @@ async function mount(initialView: AutoReplyView) {
   const { createRoot } = await import("react-dom/client");
   box = new FakeNode("div");
   const root = createRoot(box as unknown as Element);
-  await act(async () => root.render(<AutoReplyConsole copy={copy} locale="ko" initialView={initialView} initialTab="topics" supportMode={false} />));
+  await act(async () => root.render(<AutoReplyConsole copy={copy} locale="ko" initialView={initialView} viewLangOptions={[]} supportMode={false} />));
   let gone = false;
   unmount = async () => {
     if (gone) return;

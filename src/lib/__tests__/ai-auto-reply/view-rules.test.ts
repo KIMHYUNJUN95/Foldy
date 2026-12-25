@@ -9,7 +9,11 @@ import {
   buildingTopics,
   changedPatch,
   channelText,
+  compareDate,
+  compareFromQuery,
+  compareHref,
   compareProgress,
+  compareSummary,
   createLatestSaver,
   dayHoursText,
   draftPatch,
@@ -24,6 +28,7 @@ import {
   withBuilding,
   withConditions,
   groupTopics,
+  hasComparisons,
   headTitle,
   isComposingKey,
   scheduleProblem,
@@ -486,5 +491,46 @@ describe("동의 창의 보내는 때", () => {
     expect(waitSentence(15, en)).toContain("15 minutes,");
     expect(waitSentence(60, en)).toContain("1 hour,");
     expect(waitSentence(120, en)).toContain("2 hours,");
+  });
+});
+
+describe("비교 보기 규칙", () => {
+  const limits = { minSamples: 30, minMatchPct: 85, maxReaskPct: 10 };
+  const say = (samples: number, same: number, reask = 0, locale: "ko" | "ja" | "en" = "ko") =>
+    compareSummary({ samples, same, reask, answered: samples }, limits, aiAutoReplyDictionary[locale].compare);
+
+  it("주소 ↔ 화면", () => {
+    expect(compareFromQuery("wifi", undefined)).toEqual({ topicKey: "wifi", filter: "different" });
+    expect(compareFromQuery("wifi", "same")).toEqual({ topicKey: "wifi", filter: "same" });
+    expect(compareFromQuery("wifi", "zzz")).toEqual({ topicKey: "wifi", filter: "different" });
+    expect(compareFromQuery(undefined, "same")).toBeNull();
+    expect(compareFromQuery(["wifi", "x"], "same")).toBeNull();
+    for (const filter of ["different", "same", "reasked"] as const) {
+      const query = new URL(compareHref({ topicKey: "co_1.a", filter }), "https://x").searchParams;
+      expect(compareFromQuery(query.get("topic"), query.get("show"))).toEqual({ topicKey: "co_1.a", filter });
+    }
+  });
+
+  it("머리글 — 자동 발송까지 남은 것 하나만", () => {
+    expect(say(0, 0)).toBe("아직 직원 답과 비교한 적이 없어요.");
+    expect(say(36, 28)).toBe("최근 90일 36번 중 28번 같았어요(77%). 85% 이상이면 자동 발송을 고를 수 있어요.");
+    expect(say(42, 41)).toBe("최근 90일 42번 중 41번 같았어요(97%)");
+    expect(say(26, 26)).toBe("최근 90일 26번 모두 같았어요. 4번 더 비교하면 자동 발송을 고를 수 있어요.");
+    expect(say(1, 1)).toContain("1번 중 1번 같았어요(100%). 29번 더");
+    expect(say(40, 40, 8)).toBe("최근 90일 40번 모두 같았어요. 다시 묻는 고객이 10% 이하면 자동 발송을 고를 수 있어요.");
+    expect(say(29, 20, 0, "en")).toBe("20 of 29 matched in the last 90 days (68%). Auto-send is available after 1 more comparison.");
+    expect(say(36, 28, 0, "ja")).toBe("直近90日間の36回中28回が同じ回答でした（77%）。85%以上で自動送信を選べます。");
+  });
+
+  it("날짜는 회사 시간대로", () => {
+    expect(compareDate("2026-12-24T16:00:00Z", "ko", "Asia/Tokyo")).toBe("12월 25일");
+    expect(compareDate("2026-12-24T16:00:00Z", "en", "America/New_York")).toBe("Dec 24");
+  });
+
+  it("비교가 없으면 들어갈 곳이 없다 — AI 만 보낸 주제는 다시 물음이 있을 때만", () => {
+    expect(hasComparisons({ samples: 1, reaskPct: 0 })).toBe(true);
+    expect(hasComparisons({ samples: 0, reaskPct: 5 })).toBe(true);
+    expect(hasComparisons({ samples: 0, reaskPct: 0 })).toBe(false);
+    expect(hasComparisons({ samples: 0, reaskPct: null })).toBe(false);
   });
 });

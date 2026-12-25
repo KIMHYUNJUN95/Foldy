@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   getAutoReplyView,
@@ -27,12 +28,16 @@ import type {
 import type { AiAutoReplyCopy } from "@/lib/ai-auto-reply-i18n";
 import type { Locale } from "@/lib/i18n";
 import { BuildingPanel, StaffPanel, TimePanel } from "./auto-reply-panels";
-import { BuildingsView, ConditionsView, StartScreen, TopicsView } from "./auto-reply-sections";
+import { ComparisonsView, type ViewLangOption } from "./auto-reply-compare";
+import { BuildingsView, ConditionsView, KB_PATH, StartScreen, TopicModeSelect, TopicsView } from "./auto-reply-sections";
 import { AutoSendConsentDialog } from "./auto-send-consent";
 import {
   AUTO_REPLY_TABS,
   buildingInput,
   changedPatch,
+  compareFromQuery,
+  compareHref,
+  compareLinkId,
   createLatestSaver,
   fill,
   hasOwnWait,
@@ -40,6 +45,7 @@ import {
   isEmptyPatch,
   modeButtonId,
   patchJob,
+  tabFromQuery,
   tabHref,
   withBuilding,
   withConditions,
@@ -47,6 +53,7 @@ import {
   withTopicMode,
   withoutStopped,
   type AutoReplyTab,
+  type CompareTarget,
 } from "./auto-reply-view";
 
 /** `token` — 열 때마다 새 번호. 저장 응답은 「그 저장을 한 패널」이 아직 열려 있을 때만 닫는다. */
@@ -68,17 +75,25 @@ export function AutoReplyConsole({
   copy,
   locale,
   initialView,
-  initialTab,
+  viewLangOptions,
   supportMode,
 }: {
   copy: AiAutoReplyCopy;
   locale: Locale;
   initialView: AutoReplyView;
-  initialTab: AutoReplyTab;
+  viewLangOptions: ViewLangOption[];
   supportMode: boolean;
 }) {
   const [view, setView] = useState(initialView);
-  const [tab, setTab] = useState(initialTab);
+  // 보기는 주소가 정한다 — 새로 고침 · 뒤로 · 앞으로 · 위 탭 링크 · 대화를 보고 돌아오기까지 따로 맞출 것이 없다.
+  // 이 화면이 바꾸는 주소(history.pushState · replaceState)도 라우터가 알려 준다.
+  const query = useSearchParams();
+  const tab = tabFromQuery(query.get("view") ?? undefined);
+  const compare = compareFromQuery(query.get("topic"), query.get("show"));
+  /** 이 화면에서 비교 보기를 열었나 — 그러면 「주제」는 브라우저의 뒤로와 같다(기록이 쌓이지 않게). */
+  const compareOpened = useRef(false);
+  /** 비교 보기에서 돌아오면 초점을 돌려줄 주제. */
+  const compareLeft = useRef<string | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const panelToken = useRef(0);
   const [starting, setStarting] = useState(false);
@@ -101,6 +116,17 @@ export function AutoReplyConsole({
     return () => window.clearInterval(id);
   }, []);
   const { toast, showToast, dismiss, setPaused } = useAdminToast();
+
+  const comparing = compare?.topicKey ?? null;
+  useEffect(() => {
+    if (comparing) {
+      compareLeft.current = comparing;
+      return;
+    }
+    if (compareLeft.current) document.getElementById(compareLinkId(compareLeft.current))?.focus();
+    compareLeft.current = null;
+    compareOpened.current = false;
+  }, [comparing]);
 
   // 이벤트 처리 안에서만 읽고 쓴다 — 연달아 누른 두 번째 클릭이 첫 번째의 낙관적 값을 보고 다음 값을 계산하게.
   const latest = useRef(initialView);
@@ -407,10 +433,29 @@ export function AutoReplyConsole({
   }
 
   function changeTab(next: AutoReplyTab) {
-    setTab(next);
     setPanel(null);
     // 새로 고쳐도 같은 보기가 열리게 주소만 바꾼다(다시 불러오지 않는다).
     window.history.replaceState(null, "", tabHref(next));
+  }
+
+  function openCompare(topicKey: string) {
+    const target: CompareTarget = { topicKey, filter: "different" };
+    compareOpened.current = true;
+    setPanel(null);
+    window.history.pushState(null, "", compareHref(target));
+  }
+
+  function changeCompareFilter(target: CompareTarget) {
+    window.history.replaceState(null, "", compareHref(target));
+  }
+
+  function closeCompare() {
+    if (compareOpened.current) {
+      window.history.back();
+      return;
+    }
+    // 주소로 바로 연 화면 — 뒤로 가면 다른 곳이다.
+    window.history.replaceState(null, "", tabHref("topics"));
   }
 
   const toastNode = toast ? <AdminToast message={toast.message} action={toast.action} onDismiss={dismiss} onPauseChange={setPaused} /> : null;
@@ -431,6 +476,46 @@ export function AutoReplyConsole({
   const openBuilding = panel?.kind === "building" ? view.buildings.find((building) => building.id === panel.id) : undefined;
   const token = panel?.token ?? 0;
   const close = () => setPanel(null);
+
+  const consentNode = consent ? (
+    <AutoSendConsentDialog
+      key={consent.token}
+      topicName={view.topics.find((topic) => topic.key === consent.topicKey)?.name ?? ""}
+      waitMinutes={view.conditions.waitMinutes}
+      ownWaits={hasOwnWait(view)}
+      copy={copy.consent}
+      onAgree={() => agreeAndTurnOn(consent.topicKey, consent.token)}
+      onClose={() => closeConsent(consent.topicKey, consent.token)}
+    />
+  ) : null;
+
+  const comparedTopic = compare ? view.topics.find((topic) => topic.key === compare.topicKey) : undefined;
+  if (compare && comparedTopic) {
+    return (
+      <>
+        <ComparisonsView
+          key={comparedTopic.key}
+          topic={comparedTopic}
+          view={view}
+          copy={copy}
+          locale={locale}
+          filter={compare.filter}
+          viewLangOptions={viewLangOptions}
+          fixHref={canPause ? KB_PATH : null}
+          // 항상 직원 · 답변 없는 주제는 고를 방식이 없다(주제 목록과 같다).
+          modeSelect={
+            comparedTopic.state === "staff_only" || comparedTopic.state === "no_answer" ? null : (
+              <TopicModeSelect topic={comparedTopic} view={view} copy={copy} editable={editable} onMode={pickTopicMode} />
+            )
+          }
+          onFilter={(filter) => changeCompareFilter({ topicKey: comparedTopic.key, filter })}
+          onBack={closeCompare}
+        />
+        {consentNode}
+        {toastNode}
+      </>
+    );
+  }
 
   return (
     <div className="ar">
@@ -480,6 +565,7 @@ export function AutoReplyConsole({
           canFix={canPause}
           editable={editable}
           onMode={pickTopicMode}
+          onCompare={openCompare}
           onOpenStaff={() => openPanel({ kind: "staff" })}
         />
       ) : tab === "buildings" ? (
@@ -530,17 +616,7 @@ export function AutoReplyConsole({
       {panel?.kind === "staff" ? (
         <StaffPanel topics={view.topics} pending={staffPending} copy={copy} editable={editable} onToggle={setStaffOnly} onClose={close} />
       ) : null}
-      {consent ? (
-        <AutoSendConsentDialog
-          key={consent.token}
-          topicName={view.topics.find((topic) => topic.key === consent.topicKey)?.name ?? ""}
-          waitMinutes={view.conditions.waitMinutes}
-          ownWaits={hasOwnWait(view)}
-          copy={copy.consent}
-          onAgree={() => agreeAndTurnOn(consent.topicKey, consent.token)}
-          onClose={() => closeConsent(consent.topicKey, consent.token)}
-        />
-      ) : null}
+      {consentNode}
       {toastNode}
     </div>
   );

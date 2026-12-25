@@ -24,6 +24,7 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/ai-auto-reply.ts#setAutoReplyTopicMode": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#startAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#cancelAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
+  "src/actions/ai-auto-reply.ts#listAutoReplyComparisons": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-auto-reply.ts#listConversationAutoReply": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-auto-reply.ts#listWaitingAutoReplies": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-auto-reply.ts#sendAutoReplyNow": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },

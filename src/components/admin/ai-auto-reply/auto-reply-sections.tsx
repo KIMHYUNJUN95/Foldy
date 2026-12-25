@@ -30,9 +30,12 @@ import {
   buildingCell,
   buildingTopics,
   channelText,
+  compareHref,
+  compareLinkId,
   compareProgress,
   fill,
   groupTopics,
+  hasComparisons,
   isComposingKey,
   joinList,
   modeButtonId,
@@ -45,7 +48,7 @@ import {
 } from "./auto-reply-view";
 
 /** 지식베이스 — 답변을 등록하는 곳. */
-const KB_PATH = "/admin/ai-replies";
+export const KB_PATH = "/admin/ai-replies";
 /** AI 세팅 2단계(회사 소개 · 안내 문구) — 안내 문구를 고치는 기존 화면. */
 const DISCLOSURE_EDIT_PATH = `${AI_SETUP_PATH}?step=2`;
 
@@ -129,6 +132,34 @@ function modeOptions(topic: AutoReplyTopic, view: AutoReplyView, copy: AiAutoRep
   }));
 }
 
+/** 주제 응답 방식 — 주제 줄과 비교 보기가 같은 것을 쓴다. */
+export function TopicModeSelect({
+  topic,
+  view,
+  copy,
+  editable,
+  onMode,
+}: {
+  topic: AutoReplyTopic;
+  view: AutoReplyView;
+  copy: AiAutoReplyCopy;
+  editable: boolean;
+  onMode: (topicKey: string, mode: AutoReplyMode) => void;
+}) {
+  const t = copy.topics;
+  return (
+    <ArModeSelect
+      id={modeButtonId(topic.key)}
+      value={topic.mode}
+      options={modeOptions(topic, view, copy)}
+      buttonLabel={fill(t.modeAria, { name: topic.name, mode: copy.modes[topic.mode].name })}
+      menuLabel={fill(t.menuAria, { name: topic.name })}
+      disabled={!editable}
+      onChange={(mode) => onMode(topic.key, mode)}
+    />
+  );
+}
+
 function TopicRow({
   topic,
   view,
@@ -138,6 +169,7 @@ function TopicRow({
   canFix,
   editable,
   onMode,
+  onCompare,
 }: {
   topic: AutoReplyTopic;
   view: AutoReplyView;
@@ -147,6 +179,7 @@ function TopicRow({
   canFix: boolean;
   editable: boolean;
   onMode: (topicKey: string, mode: AutoReplyMode) => void;
+  onCompare: (topicKey: string) => void;
 }) {
   const t = copy.topics;
   const progress = compareProgress(topic.samples, view.thresholds.minSamples);
@@ -186,16 +219,34 @@ function TopicRow({
       t.highReask
     );
   return (
-    <ArRow title={topic.name} desc={desc}>
-      <ArModeSelect
-        id={modeButtonId(topic.key)}
-        value={topic.mode}
-        options={modeOptions(topic, view, copy)}
-        buttonLabel={fill(t.modeAria, { name: topic.name, mode: copy.modes[topic.mode].name })}
-        menuLabel={fill(t.menuAria, { name: topic.name })}
-        disabled={!editable}
-        onChange={(mode) => onMode(topic.key, mode)}
-      />
+    <ArRow
+      title={topic.name}
+      desc={
+        hasComparisons(topic) ? (
+          <>
+            <span>{desc}</span>
+            <Link
+              id={compareLinkId(topic.key)}
+              className="ar-link"
+              href={compareHref({ topicKey: topic.key, filter: "different" })}
+              prefetch={false}
+              onClick={(event) => {
+                // 새 탭으로 여는 누름은 브라우저에 맡긴다.
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                onCompare(topic.key);
+              }}
+            >
+              {copy.compare.link}
+              <span className="gm-sr-only"> {topic.name}</span>
+            </Link>
+          </>
+        ) : (
+          desc
+        )
+      }
+    >
+      <TopicModeSelect topic={topic} view={view} copy={copy} editable={editable} onMode={onMode} />
     </ArRow>
   );
 }
@@ -208,6 +259,7 @@ export function TopicsView({
   canFix,
   editable,
   onMode,
+  onCompare,
   onOpenStaff,
 }: {
   view: AutoReplyView;
@@ -219,6 +271,7 @@ export function TopicsView({
   canFix: boolean;
   editable: boolean;
   onMode: (topicKey: string, mode: AutoReplyMode) => void;
+  onCompare: (topicKey: string) => void;
   onOpenStaff: () => void;
 }) {
   const t = copy.topics;
@@ -244,7 +297,7 @@ export function TopicsView({
           </h3>
           <div className="ar-rows">
             {groups.ready.map((topic) => (
-              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} />
+              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} onCompare={onCompare} />
             ))}
           </div>
         </section>
@@ -256,7 +309,7 @@ export function TopicsView({
           </h3>
           <div className="ar-rows">
             {groups.preparing.map((topic) => (
-              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} />
+              <TopicRow key={topic.key} topic={topic} view={view} copy={copy} locale={locale} now={now} canFix={canFix} editable={editable} onMode={onMode} onCompare={onCompare} />
             ))}
           </div>
         </section>

@@ -61,9 +61,10 @@ export const AUTO_REPLY_DEFAULT_CONDITIONS: AutoReplyConditions = {
 
 /**
  * 제품이 정한 「항상 직원」 주제 — 회사가 풀 수 없다(51 §3-1 금지 목록과 겹치는 기본 주제: 취소 · 환불, 그날 사정에 달린 요청).
+ * 짐은 여기 없다 — 정해진 보관 규칙을 묻는 글만 답하고 나머지는 판정이 넘긴다(`isGeneralLuggageQuestion`, 2026-12-25).
  * 회사가 정하는 것은 `knowledge_topics_custom.never_auto`.
  */
-export const AUTO_REPLY_PRODUCT_STAFF_ONLY_TOPICS: readonly string[] = ["cancellation", "early_checkin", "late_checkout", "luggage"];
+export const AUTO_REPLY_PRODUCT_STAFF_ONLY_TOPICS: readonly string[] = ["cancellation", "early_checkin", "late_checkout"];
 
 export function isProductStaffOnlyTopic(topicKey: string): boolean {
   return AUTO_REPLY_PRODUCT_STAFF_ONLY_TOPICS.includes(topicKey);

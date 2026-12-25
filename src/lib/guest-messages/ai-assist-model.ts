@@ -294,7 +294,13 @@ const SENSITIVE_RE = new RegExp(
     "cancel",
     "refund",
     "\\bpay(?:ment|ing)?\\b",
-    "\\bcharge",
+    // 요금 — 기기 충전(charger · fully charged · charge my phone)으로 끝나는 꼴만 뺀다. 애매하면 요금으로 본다.
+    "\\bcharge(?!rs?\\b(?! (?:fee|deposit|cost|rental|extra)))(?!(?<!\\b(?:was|were|been|card|got) fully charge)(?<=\\bfully charge)d\\b(?=\\s*(?:$|[.,!?]|but (?:it|still|not|won|can))))(?!(?<!\\byou charge)s? (?:(?:my|our|the|a|an|your) )?(?:phones?|iphones?|ipads?|laptops?|tablets?|batter(?:y|ies)|devices?|watch(?:es)?|cameras?|evs?|e-?bikes?|power ?banks?)(?:\\s*(?:$|[.,!?])| (?:in|at|here|there|with|using|overnight|and|while|inside|somewhere)\\b))",
+    // 안 켜짐 · 충전 안 됨. 「AC 를 켜지 않았어요」처럼 뒤에 물건이 오는 말은 고장이 아니다.
+    "(?:won['’]?t|will not|doesn['’]?t|does not|don['’]?t|do not|didn['’]?t|did not|isn['’]?t|is not|aren['’]?t|are not|still not) (?:turn|power|switch)(?:ed|ing)? on(?=\\s*(?:$|[.,!?;]|(?:and|but|at all|anymore|again|even|when|after)\\b))",
+    "(?:can['’]?t|cannot|can not|couldn['’]?t|could not|unable to|not able to) (?:turn|power|switch) (?:\\S+ ){0,3}on\\b",
+    "(?:not|won['’]?t|doesn['’]?t|isn['’]?t) charg(?:e|ing)\\b",
+    "won['’]?t work\\b(?! for (?:us|me)\\b| from (?:the )?(?:rooms?|home)\\b)",
     "invoice",
     "credit card",
     "\\bdamage",
@@ -438,6 +444,87 @@ const DAY_DEPENDENT_RE = new RegExp(
   ].join("|"),
   "i",
 );
+
+const LUGGAGE_RE = /luggage|baggage|\bbags?\b|\bsuitcases?\b|짐|캐리어|荷物|スーツケース|キャリー(?:ケース|バッグ)|行李/i;
+
+export function mentionsLuggage(text: string): boolean {
+  return LUGGAGE_RE.test(text);
+}
+
+/** 「체크인 전 · 체크아웃 뒤」 꼴. 때를 가리키지 않는 체크인 · 체크아웃(「입실 가능한가요」)은 남아서 직원에게 간다. */
+const LUGGAGE_WHEN_RE = new RegExp(
+  [
+    "\\b(?:before|prior to|after|once|until|till|post|pre|on(?: the)?(?: day of)?)[ -](?:(?:the|our|my|your|we|i|can|actual) )*check(?:ing|ed)?[- ]?(?:in|out)(?: (?:time|day))?\\b",
+    "(?:체크 ?인|체크 ?아웃|입실|퇴실)(?: ?시간)? ?(?:하기 ?|한 ?|하고 ?)?(?:이전|이후|전|후|뒤|나서|까지|날)(?:에도|에는|에|도|의)?",
+    "(?:チェックイン|チェックアウト|入室|退室)(?:の?時間)?(?:の|する|した)?(?:前|後|あと|まで)(?:に|も|の)?",
+    "(?:入住|退房)(?:时间|時間)?(?:之|以)?(?:前|后|後)",
+  ].join("|"),
+  "giu",
+);
+const LUGGAGE_STORAGE_RE = /(?:luggage|baggage|bag) storage|짐 ?보관|荷物(?:の)?(?:お)?預かり|行李(?:寄存|保管)/i;
+const LUGGAGE_ASK_RE = /[?？]|\b(?:can|could|may) (?:we|i)\b|\bis (?:it|there)\b|\bdo you\b|(?:나요|까요|가요|습니까)|ますか|でしょうか|ですか|吗|嗎/i;
+const LUGGAGE_STORE_RE = /\b(?:stor(?:e|ing|age)|leave|leaving|keep|keeping|drop|put|hold)\b|맡|보관|두고|둘 ?수|놓|預|置|寄存|存放|寄放|保管|放/i;
+
+/** 짐을 맡기는 말은 짐과 붙은 꼴만 — 「leave after check-out」 「you drop off our bags」 「we put it there」 는 다른 이야기다. */
+const LUGGAGE_EN_PHRASE_RE = new RegExp(
+  [
+    "\\bgood (?:morning|afternoon|evening)\\b",
+    "\\bi was wondering\\b",
+    "\\bdo you have\\b(?! (?:my|our)\\b)",
+    "\\bbe (?:able|possible|allowed|ok|okay)\\b",
+    "(?:\\b(?:store|storing|leave|leaving|keep|keeping|hold)|(?<!\\byou )\\bdrop(?:ping)?(?: off)?|(?<=\\b(?:can|could|may|should) (?:we|i) |\\b(?:we|i) (?:can|could|may|should) |\\bto )put) (?:(?:our|my|the|some|any) )?(?:luggages?|baggage|bags?|suitcases?)\\b",
+  ].join("|"),
+  "gu",
+);
+/** 짐을 찾는 글 · 지금 와 있다는 글. */
+const LUGGAGE_EN_STAFF_RE = /\bwhere(?:s| is| are) (?:our|my|the) (?:luggages?|baggage|bags?|suitcases?)\b(?! storage)|\b(?:is|are|have) (?:our|my) (?:luggages?|baggage|bags?|suitcases?)\b|(?:荷物|スーツケース)[はが]?どこ(?!に預|に置|で預)|\b(?:we|i) (?:are|am|will|would be)\b(?! (?:able|allowed))/;
+
+/** 보관 규칙을 물을 때 쓰는 말 전부. 여기 없는 말이 하나라도 남으면 다른 사정이 있는 글로 본다. 장소 말은 넣지 않는다(「숙소에 두어도 되나」는 방에 들어가는 이야기일 수 있다). */
+const LUGGAGE_EN_WORDS = new Set(
+  (
+    "a an the our my your we i us you it this there is are am do does can could would may will should to for at in of and or if so any some those these " +
+    "possible allowed able ok okay please hi hello hey thanks thank ask like know want where how what much long " +
+    "luggage luggages baggage bag bags suitcase suitcases store storing storage place somewhere anywhere " +
+    "locker lockers service services facility facilities available offer provide option options allow first"
+  ).split(" "),
+);
+const LUGGAGE_CJK_RE = new RegExp(
+  [
+    // ko
+    "(?:서비스|보관함|사물함|락커)(?:을|를)? ?이용(?:할|하)?",
+    "안녕하세요|안녕하십니까|감사합니다|고맙습니다|호스트님|혹시|문의 ?(?:드립니다|드려요)|궁금(?:합니다|해요|해서요)",
+    "짐|캐리어|맡(?:길|겨|기는|기고|아)|보관(?:함)?|두고|둘(?= ?수)|놓을|놔둘|사물함|락커",
+    "수 ?(?:가|는|도)? ?(?:있(?:나요|을까요|는지요?|습니까)|없(?:나요|을까요))|(?:곳|장소|공간|서비스|방법|데)(?:이|가|은|는|도)? ?(?:있(?:나요|을까요|는지요?|습니까))?",
+    "되나요|될까요|되는지요?|가능(?:한가요|할까요|한지요?|합니까|하나요)|하나요|할까요|하면|해도|할|해|주(?:실|시나요|나요)",
+    "어디(?:에|에다|서)?|어떻게|미리|먼저|싶(?:은데요?|어요|습니다)|알려 ?주세요",
+    "에서|에|은|는|이|가|을|를|도|만|요",
+    // ja
+    "こんにちは|こんばんは|はじめまして|すみません|ありがとうございます|恐れ入りますが",
+    "お?手?荷物|スーツケース|キャリー(?:ケース|バッグ)|お?預(?:かって|かり|かる|けて|けられ|けたい|ける|け)|置(?:いて|ける|け|く)|おいて|お(?=いて)|保管",
+    "いただ(?:くこと|ける|け|き|く)|もら(?:える|え|う)|くださ(?:い|る)|こと|(?:サービス|場所|所|ロッカー)(?:は|が)?あり(?:ます|ません)(?:か|でしょうか)|場所|サービス|方法|ロッカー",
+    "可能|でき(?=ます|る|ませんか)|教えて|どこ(?=に|で)|どう(?:すれば)?|おけ|ませんか|ます|です|でしょう|いい|よろしい|だけ",
+    "は|が|を|に|で|も|の|と|か|し|る|て",
+    // zh
+    "你好|您好|请问|請問|谢谢|謝謝|有没有|有沒有|行李箱?|寄存|存放|寄放|保管|放|存|可以|可否|能否|能不能|能|是否|提供|服务|服務|地方|哪里|哪裡|你们|你們|我们|我們|我|先|想|把|在(?= )|有|吗|嗎|呢|请|請",
+  ].join("|"),
+  "gu",
+);
+const LUGGAGE_GREETING_NAME_RE = /^\s*(?:hi|hello|hey|dear)(?: \p{L}+)?\s*[,!.\n]/iu;
+const LUGGAGE_MAX_CHARS = 200;
+
+/**
+ * 짐 — 정해진 보관 규칙을 묻는 글인가(「체크아웃 뒤 짐을 맡길 수 있나요?」). 51 §3-1(2026-12-25): 이 글만 자동 금지에서 뺀다.
+ * 막을 말을 나열하지 않고 **쓸 수 있는 말만 정한다** — 아는 말을 모두 지운 뒤 글자나 숫자가 남으면(날짜 · 방 · 분실 · 다른 부탁) 직원이 본다.
+ */
+export function isGeneralLuggageQuestion(text: string): boolean {
+  const body = text.normalize("NFKC").toLowerCase().replace(/['’]/g, "").replace(/\s+/g, " ");
+  if (body.length > LUGGAGE_MAX_CHARS || !LUGGAGE_RE.test(body) || !LUGGAGE_ASK_RE.test(body) || !LUGGAGE_STORE_RE.test(body)) return false;
+  const withoutWhen = body.replace(LUGGAGE_GREETING_NAME_RE, " ").replace(LUGGAGE_WHEN_RE, " ");
+  if (withoutWhen === body.replace(LUGGAGE_GREETING_NAME_RE, " ") && !LUGGAGE_STORAGE_RE.test(body)) return false;
+  if (LUGGAGE_EN_STAFF_RE.test(body)) return false;
+  const rest = withoutWhen.replace(LUGGAGE_EN_PHRASE_RE, " ").replace(LUGGAGE_CJK_RE, " ");
+  return (rest.match(/[\p{L}\p{N}]+/gu) ?? []).every((word) => LUGGAGE_EN_WORDS.has(word));
+}
 
 export function assistTopicFlags(question: string): { sensitive: boolean; dayDependent: boolean } {
   const sensitive =

@@ -218,6 +218,32 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+describe("금지 규칙 · 짐 안내", () => {
+  it("금지 규칙에 걸린 글은 주제 · 근거를 찾지 않았으니 그 이유를 남기지 않는다", async () => {
+    ask("I want a refund.");
+    await run();
+    expect(classify).not.toHaveBeenCalled();
+    const codes = replies()[0].reason_codes as string[];
+    expect(codes).toContain("forbidden.sensitive");
+    expect(codes).not.toContain("topic_unknown");
+    expect(codes).not.toContain("no_evidence");
+  });
+
+  it("짐 보관 규칙을 묻는 글에만 「짐은 늘 직원 확인」을 푸는 규칙을 붙인다", async () => {
+    Object.assign(service.tables.knowledge_items[0], { topic_key: "luggage", body: "After check-out, use the lockers next to the entrance." });
+    classify.mockResolvedValue({ ok: true, parsed: { topics: [{ n: 1, topic: "luggage" }] }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 300 });
+    ask("Can we leave our luggage after check-out?");
+    await run();
+    expect(draft.mock.calls[0][0].text ?? JSON.stringify(draft.mock.calls[0])).toContain("standing luggage storage rule");
+  });
+
+  it("다른 주제에는 붙이지 않는다", async () => {
+    ask();
+    await run();
+    expect(JSON.stringify(draft.mock.calls[0])).not.toContain("standing luggage storage rule");
+  });
+});
+
 describe("최근 대화를 함께 본다", () => {
   const promptOf = (mock: ReturnType<typeof vi.fn>) => JSON.stringify(mock.mock.calls[0]);
 

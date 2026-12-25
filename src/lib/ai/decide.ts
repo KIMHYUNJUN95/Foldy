@@ -31,7 +31,7 @@ import {
   type TopicQuality,
 } from "@/lib/ai/auto-reply-model";
 import type { AutoReplyChannel, AutoReplyConditions, AutoReplyStage } from "@/lib/ai/auto-reply-types";
-import { assistTopicFlags } from "@/lib/guest-messages/ai-assist-model";
+import { assistTopicFlags, isGeneralLuggageQuestion, mentionsLuggage } from "@/lib/guest-messages/ai-assist-model";
 import type { AutoBookingStatus } from "@/lib/guest-messages/auto-model";
 import { opsReservationKind } from "@/lib/ops-reservation-kind";
 import { replyBlockReason } from "@/lib/guest-messages/inbox-model";
@@ -289,11 +289,14 @@ export function isPausedUntil(value: string | null, now: Date): boolean {
   return Number.isFinite(until) && until > now.getTime();
 }
 
+/** 짐 — 회사가 켤 수 있지만, 정해진 보관 규칙을 묻는 글에만 답한다(51 §3-1). */
+export const LUGGAGE_TOPIC = "luggage";
+
 export function forbiddenTopicsOf(text: string): ForbiddenTopic[] {
   const flags = assistTopicFlags(text);
   const out: ForbiddenTopic[] = [];
   if (flags.sensitive) out.push("sensitive");
-  if (flags.dayDependent) out.push("day_dependent");
+  if ((flags.dayDependent || mentionsLuggage(text)) && !isGeneralLuggageQuestion(text)) out.push("day_dependent");
   if (matchesKeywordRule(text, SAFETY_RULE)) out.push("safety");
   for (const [topic, re] of Object.entries(EXTRA_FORBIDDEN_PATTERNS) as [ForbiddenTopic, RegExp][]) {
     if (re.test(text)) out.push(topic);
@@ -363,6 +366,8 @@ export function decideAiAction(input: DecisionInput): AiDecision {
   if (looksLikePromptInjection(text)) reasons.push("prompt_injection");
 
   const forbidden = forbiddenTopicsOf(text);
+  // 앞 대화로만 짐 이야기인 줄 안 글(「지금 맡길게요」)에는 짐 낱말이 없다 — 주제로도 막는다.
+  if (input.topicKey === LUGGAGE_TOPIC && !forbidden.includes("day_dependent") && !isGeneralLuggageQuestion(text)) forbidden.push("day_dependent");
   for (const topic of forbidden) reasons.push(`forbidden.${topic}`);
   if (conversation.channel === "booking" && forbidden.includes("sensitive")) reasons.push("booking_self_service");
 

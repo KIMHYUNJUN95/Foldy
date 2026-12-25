@@ -9,7 +9,8 @@ import "server-only";
 import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import type { EarlierLine } from "@/lib/ai/auto-reply-exchange";
-import { decideAiAction, looksLikePromptInjection, type AiDecision, type DecisionInput } from "@/lib/ai/decide";
+import { decideAiAction, looksLikePromptInjection, LUGGAGE_TOPIC, type AiDecision, type DecisionInput } from "@/lib/ai/decide";
+import { isGeneralLuggageQuestion } from "@/lib/guest-messages/ai-assist-model";
 import { decisionInputOf, gatherDecisionEvidence, judgeDecision, type DecisionContext, type GatheredEvidence } from "@/lib/ai/decide-server";
 import { cleanSecrets } from "@/lib/ai/kb-import-server";
 import { equipmentPromptBlock } from "@/lib/ai/equipment-server";
@@ -128,10 +129,15 @@ const EARLIER_RULE = `"Earlier conversation" shows what was said before, oldest 
 - Use it only to understand what the message to answer refers to. Reply only to the message to answer.
 - Set needsHuman = true when the message to answer continues something staff are already handling, or when staff agreed something with this guest that the building notes do not say.`;
 
+/** 초안 지시문은 짐을 늘 「직원 확인」으로 둔다 — 정해진 보관 규칙을 묻는 글에만 그 한 줄을 푼다(51 §3-1). */
+const LUGGAGE_RULE = `The guest asks only about this property's standing luggage storage rule. For this message, do not treat luggage storage as day-dependent:
+- When "Building notes" state the storage rule, answer from them plainly. Do not add "checks" or set needsHuman = true only because it is about luggage.
+- Never promise anything the notes do not state, such as free space or access to a room. If the notes do not answer the question, set needsHuman = true.`;
+
 async function buildAnswerPrompt(
   service: Service,
   organizationId: string,
-  input: { lang: AnswerLang; facts: string[]; guest: MaskedText; secrets: string[]; equipment?: MaskedText | null; earlier?: { lines: MaskedText; askedAt: string } | null; reservationLine: string },
+  input: { lang: AnswerLang; facts: string[]; guest: MaskedText; secrets: string[]; equipment?: MaskedText | null; earlier?: { lines: MaskedText; askedAt: string } | null; luggageRule: boolean; reservationLine: string },
 ): Promise<{ system: MaskedText; user: MaskedText }> {
   const [phrase, profile] = await Promise.all([getOrgAiBusinessPhrase(service, organizationId), loadDraftProfile(service, organizationId)]);
   const org = (value: string) => maskForModel(value, { source: "org", secrets: input.secrets });
@@ -143,7 +149,7 @@ async function buildAnswerPrompt(
     ? maskedPrompt`## Earlier conversation\n${org(`(local time; the message to answer was sent ${input.earlier.askedAt})`)}\n${input.earlier.lines}\n\n## Message to answer\n${input.guest}`
     : maskedPrompt`## Message to answer\n${input.guest}`;
   return {
-    system: org([buildDraftSystemPrompt(phrase, profile), CHANNEL_RULE, ...(input.earlier ? [EARLIER_RULE] : [])].join("\n\n")),
+    system: org([buildDraftSystemPrompt(phrase, profile), CHANNEL_RULE, ...(input.earlier ? [EARLIER_RULE] : []), ...(input.luggageRule ? [LUGGAGE_RULE] : [])].join("\n\n")),
     user: maskedPrompt`${org(`Write the reply in ${ANSWER_LANG_NAMES[input.lang]}.`)}\n\n## Reservation\n${org(input.reservationLine)}\n\n## Building notes\n${notes}\n\n${asked}`,
   };
 }
@@ -162,7 +168,10 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
 
     // 1) 글만 보고 넘기는 것(금지 주제 · 지시 섞기 · 끈 주제 · 넘길 단어)은 검색 · 모델 없이 끝낸다 — 판정은 실제와 같은 함수.
     const early = decideAiAction(decisionInputOf(context, { guestText: text, topicKey: input.topicKey, model: null }, { hits: [], referenceHits: [] }));
-    if (early.reasons.some((reason) => reason.startsWith("forbidden.") || EARLY_REASONS.has(reason))) return { kind: "early", decision: early };
+    if (early.reasons.some((reason) => reason.startsWith("forbidden.") || EARLY_REASONS.has(reason))) {
+      // 찾아보지 않고 끝냈다 — 「주제 모름 · 근거 없음」은 사실이 아니라서 남기지 않는다.
+      return { kind: "early", decision: { ...early, reasons: early.reasons.filter((reason) => reason !== "topic_unknown" && reason !== "no_evidence") } };
+    }
 
     const reserved = await reserveAiRun(service, { organizationId, kind: budget.kind, reserveMicroUsd: budget.reserveMicroUsd, now });
     if (!reserved.ok) return { kind: "refused", error: reserved.reason };
@@ -254,7 +263,7 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
     }
 
     const equipment = gathered.equipment ? equipmentPromptBlock(gathered.equipment, secretList) : null;
-    const prompt = await buildAnswerPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList, equipment, earlier: earlier && input.earlier ? { lines: earlier, askedAt: localTime(input.earlier.askedAt, context.timezone) } : null, reservationLine: input.reservationLine });
+    const prompt = await buildAnswerPrompt(service, organizationId, { lang, facts, guest: guestMasked, secrets: secretList, equipment, earlier: earlier && input.earlier ? { lines: earlier, askedAt: localTime(input.earlier.askedAt, context.timezone) } : null, luggageRule: topicKey === LUGGAGE_TOPIC && isGeneralLuggageQuestion(text), reservationLine: input.reservationLine });
     if (!(await canSendOverseas(service, organizationId))) return await withdrawn();
     const draft = await (deps.draft ?? callDraftModel)(prompt.system, prompt.user, lang);
     usage = addUsage(usage, draft);

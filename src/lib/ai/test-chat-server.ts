@@ -161,9 +161,7 @@ export async function runAiTest(deps: AiTestDeps, organizationId: string, input:
     });
     if (result.kind === "refused") return { ok: false, error: result.error };
     if (result.kind === "early") {
-      // 아직 찾아보지 않았다 — 「근거 없음 · 주제 모름」은 사실이 아니라서 보여 주지 않는다.
-      const reasons = result.decision.reasons.filter((reason) => reason !== "no_evidence" && reason !== "topic_unknown");
-      return { ok: true, answer: { action: "handoff", reasons, body: null, topicKey: givenTopic, evidence: [] } };
+      return { ok: true, answer: { action: "handoff", reasons: result.decision.reasons, body: null, topicKey: givenTopic, evidence: [] } };
     }
     const { decision } = result;
     return {

@@ -178,6 +178,12 @@ describe("51a §6 시험 9 — 빈 회사", () => {
     expect(decision).toMatchObject({ action: "handoff", kbEmpty: true, handoff: { reasonCode: "no_evidence", severity: "normal" } });
   });
 
+  it("짐 — 정해진 보관 규칙을 묻는 글만 자동, 주제가 짐인데 그 꼴이 아니면(앞 대화로만 안 짐) 넘김", () => {
+    const luggage = { topicKey: "luggage", model: { confident: true, checks: [], body: "Yes, use the lockers next to the entrance." } };
+    expect(decideAiAction(base({ ...luggage, guestText: "Can we leave our luggage after check-out?" })).action).toBe("auto");
+    expect(decideAiAction(base({ ...luggage, guestText: "Could we drop them off a bit sooner?" }))).toMatchObject({ action: "handoff", reasons: ["forbidden.day_dependent"], handoff: { reasonCode: "forbidden_topic" } });
+  });
+
   it("설정이 없으면 근거가 있어도 자동은 안 된다(연속 한도 0 · 회사 AI 꺼짐)", () => {
     const decision = decideAiAction(base({ org: null }));
     expect(decision.action).toBe("draft");

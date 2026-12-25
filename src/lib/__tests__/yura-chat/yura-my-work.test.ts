@@ -40,7 +40,6 @@ function fakeClient() {
       const call = { ops: [] as [string, ...unknown[]][], table };
       db.calls.push(call);
       let rows = [...(db.tables[table] ?? [])];
-      let single = false;
       let options: { count?: string; head?: boolean } = {};
       let total: number | null = null;
       const builder: Record<string, unknown> = {};
@@ -71,13 +70,13 @@ function fakeClient() {
         rows = rows.slice(from, to + 1);
       });
       step("limit", (count: number) => void (rows = rows.slice(0, count)));
-      step("maybeSingle", () => void (single = true));
+      step("maybeSingle");
       for (const write of ["insert", "update", "upsert", "delete"]) builder[write] = () => (db.writes.push(`${table}.${write}`), builder);
       builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
         const count = options.count ? (total ?? rows.length) : null;
         const result = db.errors[table]
           ? { count: null, data: null, error: { code: "XX000" } }
-          : { count, data: options.head ? null : single ? (rows[0] ?? null) : rows, error: null };
+          : { count, ...(options.head ? { data: null, error: null } : answerRows(call, rows)) };
         return Promise.resolve(result).then(resolve, reject);
       };
       return builder;
@@ -130,6 +129,7 @@ import {
 import { leaveUsagesFromRows } from "@/lib/annual-leave";
 import { runYuraTool, YURA_BUNDLES } from "@/lib/ai-yura/tools/registry";
 import type { YuraToolContext } from "@/lib/ai-yura/tools/types";
+import { answerRows, missingColumnsIn } from "./yura-fake-db";
 
 const TODAY = "2026-12-24";
 const ORG = "org-1";
@@ -265,6 +265,9 @@ beforeEach(() => {
   lib.getTransportItems.mockResolvedValue([]);
   lib.loadOwnResidenceCardDaysLeft.mockResolvedValue(null);
 });
+
+/** 가짜 DB 는 없는 칸을 조용히 넘긴다 — 진짜 DB 라면 오류다. */
+afterEach(() => expect(missingColumnsIn(db.calls)).toEqual([]));
 
 describe("묶음과 문", () => {
   it("도구 7개 — 모두 읽기 · 본인 것 · 유라 쪽 판정", () => {

@@ -213,6 +213,7 @@ afterEach(() => {
   // 무엇을 읽어 줘도 쓰기(완료 · 순서 · 예약 상태 · 서명 주소 · RPC)는 0건.
   expect(db.writes).toEqual([]);
   expect([...db.unknownOps]).toEqual([]);
+  expect([...db.missingColumns]).toEqual([]);
   quiet.mockRestore();
   vi.useRealTimers();
 });

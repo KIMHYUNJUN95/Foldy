@@ -76,6 +76,7 @@ beforeEach(() => {
 afterEach(() => {
   expect(db.writes).toEqual([]);
   expect([...db.unknownOps]).toEqual([]);
+  expect([...db.missingColumns]).toEqual([]);
   quiet.mockRestore();
 });
 

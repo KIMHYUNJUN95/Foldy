@@ -7,6 +7,7 @@ import { YURA_KNOWLEDGE_ADMIN_BUNDLE, YURA_KNOWLEDGE_BUNDLE, YURA_REPLY_AI_BUNDL
 import { YURA_MY_DAY_BUNDLE } from "./my-day-bundle";
 import { YURA_MY_WORK_BUNDLE } from "./my-work-bundle";
 import { YURA_NEWS_BUNDLE } from "./news-bundle";
+import { YURA_MY_PAY_BUNDLE, YURA_PAY_ALLOWANCES_BUNDLE, YURA_PAYROLL_BUNDLE } from "./payroll-bundle";
 import { YURA_ANNOUNCEMENT_READS_BUNDLE, YURA_PEOPLE_BUNDLE, YURA_RECRUIT_BUNDLE, YURA_STAFF_DOCUMENTS_BUNDLE } from "./people-admin-bundle";
 import { YURA_SUGGESTIONS_BUNDLE } from "./suggestions-bundle";
 import { YURA_TASKS_BUNDLE, YURA_WORK_REPORT_BUNDLE } from "./tasks-bundle";
@@ -53,6 +54,9 @@ export const YURA_BUNDLES: readonly YuraBundle[] = [
   YURA_STAFF_DOCUMENTS_BUNDLE,
   YURA_RECRUIT_BUNDLE,
   YURA_ANNOUNCEMENT_READS_BUNDLE,
+  YURA_MY_PAY_BUNDLE,
+  YURA_PAYROLL_BUNDLE,
+  YURA_PAY_ALLOWANCES_BUNDLE,
 ];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */

@@ -21,7 +21,6 @@ function fakeClient() {
       const call = { ops: [] as [string, ...unknown[]][], table, head: false };
       db.calls.push(call);
       let rows = [...(db.tables[table] ?? [])];
-      let single = false;
       let options: { count?: string; head?: boolean } = {};
       let total: number | null = null;
       const impl: Record<string, (...a: never[]) => void> = {
@@ -44,8 +43,8 @@ function fakeClient() {
         lte: (col: string, value: string) => void (rows = rows.filter((row) => String(row[col]) <= value)),
         range: (from: number, to: number) => { total = rows.length; rows = rows.slice(from, to + 1); },
         limit: (count: number) => void (rows = rows.slice(0, count)),
-        maybeSingle: () => void (single = true),
-        single: () => void (single = true),
+        maybeSingle: () => undefined,
+        single: () => undefined,
       };
       const builder: Record<string, unknown> = {};
       const proxy: unknown = new Proxy(builder, {
@@ -56,7 +55,7 @@ function fakeClient() {
               const out = rows.slice(0, db.maxRows);
               const result = db.fail?.(call)
                 ? { count: null, data: null, error: { code: "XX000", message: "boom" } }
-                : { count, data: options.head ? null : single ? (out[0] ?? null) : out, error: null };
+                : { count, ...(options.head ? { data: null, error: null } : answerRows(call, out)) };
               return Promise.resolve(result).then(resolve, reject);
             };
           }
@@ -97,6 +96,7 @@ import { myWorkLoaders } from "@/lib/ai-yura/chat/my-work-loaders";
 import { getAttendanceHistory } from "@/lib/attendance-history";
 import { YURA_MY_WORK_BUNDLE } from "@/lib/ai-yura/tools/my-work-bundle";
 import { runYuraTool } from "@/lib/ai-yura/tools/registry";
+import { answerRows, missingColumnsIn } from "./yura-fake-db";
 
 const ORG = "org-1";
 const ME = "10000000-0000-4000-8000-000000000001";
@@ -167,6 +167,9 @@ function seedDecember() {
 
 type Records = { date: string; excludedFromTotal?: string; status: string; workedMinutes?: number }[];
 type Totals = { breakMinutes: number; countedRecords: number; daysWithRecords: number; excluded: Record<string, { count: number; minutes: number }>; excludedRecords: number; workedMinutes: number };
+
+/** 가짜 DB 는 없는 칸을 조용히 넘긴다 — 진짜 DB 라면 오류다. */
+afterEach(() => expect(missingColumnsIn(db.calls)).toEqual([]));
 
 describe("근태 기록 — 유라 합계 = 근태 기록 화면의 달 줄", () => {
   it("정상 · 두 번 출근 · 자정 넘김 · 확인 필요 · 정정 대기/승인/거절 · 퇴근 없음 · 무효 · 진행 중이 섞인 달", async () => {

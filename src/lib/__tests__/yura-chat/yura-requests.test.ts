@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * 유라 수리 · 분실물 · 주문 · 불만 · 리뷰 읽기(Y5-5) — 문서 51c 「Y5-5 에서 정한 세부」.
@@ -48,7 +48,6 @@ function fakeClient(client: "session" | "service") {
       const call = { client, ops: [] as [string, ...unknown[]][], table };
       db.calls.push(call);
       let rows = [...(db.tables[table] ?? [])];
-      let single = false;
       const builder: Record<string, unknown> = {};
       const step = (name: string, apply?: (...args: never[]) => void) => {
         builder[name] = (...args: unknown[]) => {
@@ -81,9 +80,9 @@ function fakeClient(client: "session" | "service") {
       step("lt", (col: string, value: string) => void (rows = rows.filter((row) => Date.parse(String(row[col])) < Date.parse(value))));
       step("range", (from: number, to: number) => void (rows = rows.slice(from, to + 1)));
       step("limit", (count: number) => void (rows = rows.slice(0, count)));
-      step("maybeSingle", () => void (single = true));
+      step("maybeSingle");
       builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-        Promise.resolve(db.errors[table] ? { data: null, error: { code: "XX000" } } : { data: single ? (rows[0] ?? null) : rows, error: null }).then(resolve, reject);
+        Promise.resolve(db.errors[table] ? { data: null, error: { code: "XX000" } } : answerRows(call, rows)).then(resolve, reject);
       return builder;
     },
   };
@@ -128,6 +127,7 @@ import { LOST_FOUND_DISPOSAL_RETENTION_DAYS, LOST_FOUND_STORAGE_DAYS } from "@/l
 import { MAINTENANCE_AGING_HOURS } from "@/lib/maintenance-constants";
 import { getCanonicalPropertyName } from "@/lib/room-label-normalization";
 import { tokyoDayEndExclusive, tokyoDayStart, ymdShift } from "@/lib/tokyo-date";
+import { answerRows, missingColumnsIn } from "./yura-fake-db";
 
 const TODAY = "2026-12-24";
 const NOW = new Date("2026-12-24T03:00:00Z"); // 도쿄 12:00
@@ -307,6 +307,9 @@ beforeEach(() => {
   mocks.summarizeReviewsByPlace.mockResolvedValue([]);
   mocks.getExternalReview.mockResolvedValue(null);
 });
+
+/** 가짜 DB 는 없는 칸을 조용히 넘긴다 — 진짜 DB 라면 오류다. */
+afterEach(() => expect(missingColumnsIn(db.calls)).toEqual([]));
 
 describe("권한 — 화면과 같은 문, 읽기 전에", () => {
   it("PC 는 관리자 웹 접근이 없으면 전부 거절되고 아무것도 읽지 않는다(틀린 입력이어도 권한 거절이 먼저)", async () => {

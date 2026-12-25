@@ -1,9 +1,141 @@
 /**
  * 유라 로더 시험용 가짜 DB(할 일 · 프로젝트 · 제안함) — 화면 본체를 대역하지 않고 그 아래만 바꾼다.
  * 쓰기 · RPC · 저장소 호출은 `writes` 에 남고, 모르는 연산은 `unknownOps` 에 남는다(둘 다 비어 있어야 한다).
+ * **없는 칸을 고르거나 거르면 진짜 DB 처럼 오류를 낸다**(칸 목록은 `src/types/database.ts` 의 Row). 거기 없는 표는 던진다.
+ * **고르지 않은 칸은 결과에 없다.** `maybeSingle` 에 여러 줄이 오면 오류다.
  */
-export type FakeCall = { table: string; ops: [string, ...unknown[]][]; head: boolean; rls: boolean };
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const DATABASE_TS = readFileSync(join(process.cwd(), "src/types/database.ts"), "utf8").split("\n");
+/** 표(뷰 포함) → 칸 이름. 시험 파일마다 한 번 읽는다. */
+export const DB_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const out = new Map<string, Set<string>>();
+  let table = "";
+  let columns: Set<string> | null = null;
+  for (const line of DATABASE_TS) {
+    const name = /^ {6}([a-z0-9_]+): \{$/.exec(line)?.[1];
+    if (name) table = name;
+    else if (/^ {8}Row: \{$/.test(line)) out.set(table, (columns = out.get(table) ?? new Set()));
+    else if (/^ {8}\}/.test(line)) columns = null;
+    else {
+      const column = columns && /^ {10}([a-z0-9_]+)\??:/.exec(line)?.[1];
+      if (column) columns!.add(column);
+    }
+  }
+  return out;
+})();
+
+/** 표 → 외래키(이름 · 칸 · 가리키는 표). */
+const DB_LINKS: ReadonlyMap<string, readonly { column: string; name: string; to: string }[]> = (() => {
+  const out = new Map<string, { column: string; name: string; to: string }[]>();
+  let table = "";
+  let [name, column] = ["", ""];
+  for (const line of DATABASE_TS) {
+    table = /^ {6}([a-z0-9_]+): \{$/.exec(line)?.[1] ?? table;
+    name = /^ +foreignKeyName: "([^"]+)"/.exec(line)?.[1] ?? name;
+    column = /^ +columns: \["([^"]+)"/.exec(line)?.[1] ?? column;
+    const to = /^ +referencedRelation: "([^"]+)"/.exec(line)?.[1];
+    if (to) out.set(table, [...(out.get(table) ?? []), { column, name, to }]);
+  }
+  return out;
+})();
+
+type Field = { column: string; out: string } | { fields: Field[]; inner: boolean; name: string; out: string };
+/** select 글 → 고른 칸. 별칭 · JSON 길 · 형 바꾸기 · 딸린 표(`별칭:표!외래키!inner(칸)`)를 안다. */
+function parseSelect(text: string): Field[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let part = "";
+  for (const char of text) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      parts.push(part);
+      part = "";
+    } else part += char;
+  }
+  return [...parts, part].map((item) => item.trim()).filter(Boolean).map((item) => {
+    const joined = /^(?:([A-Za-z0-9_]+):)?([a-z0-9_]+)((?:![a-z0-9_]+)*)\(([\s\S]*)\)$/.exec(item);
+    if (joined) return { fields: parseSelect(joined[4]!), inner: joined[3]!.split("!").includes("inner"), name: joined[2]!, out: joined[1] ?? joined[2]! };
+    const [, alias, path] = /^(?:([A-Za-z0-9_]+):(?!:))?([\s\S]+)$/.exec(item)!;
+    const bare = path!.replace(/::.*$/, "");
+    return { column: bare, out: alias ?? bare.split(/->>?/).at(-1)! };
+  });
+}
+/** 딸린 표 이름 — 표 이름, 또는 외래키 칸 · 외래키 이름으로도 부를 수 있다. */
+const embedTable = (table: string, name: string) => (DB_COLUMNS.has(name) ? name : (DB_LINKS.get(table)?.find((link) => link.column === name || link.name === name)?.to ?? name));
+const columnsOf = (table: string) => {
+  const known = DB_COLUMNS.get(table);
+  if (!known) throw new Error(`fake db: database.ts 에 없는 표 — ${table}`);
+  return known;
+};
+const missingIn = (table: string, column: string) => (column === "*" || column === "count" || columnsOf(table).has(column.replace(/->.*$/, "")) ? null : `${table}.${column}`);
+function missingField(table: string, field: Field): string | null {
+  if ("column" in field) return missingIn(table, field.column);
+  const owner = embedTable(table, field.name);
+  columnsOf(owner);
+  return field.fields.map((item) => missingField(owner, item)).find(Boolean) ?? null;
+}
+type Ops = readonly [string, ...unknown[]][];
+/** 이 호출이 고른 것 — 안 골랐으면 null. */
+const selected = (ops: Ops) => {
+  const op = ops.find(([name]) => name === "select");
+  return op ? parseSelect(String(op[1] ?? "*")) : null;
+};
+const COLUMN_OPS = new Set(["eq", "neq", "is", "in", "gt", "gte", "lt", "lte", "not", "order", "ilike", "like", "contains", "overlaps"]);
+/** 호출 하나에서 없는 칸(「표.칸」). 모르는 표는 던진다. 거르기 · 정렬의 앞말은 select 의 별칭일 수도 있다. */
+function badColumnsIn(table: string, ops: Ops): string[] {
+  const fields = selected(ops) ?? [];
+  const ownerOf = (name: string) => {
+    const embed = fields.find((field) => "fields" in field && (field.out === name || field.name === name));
+    return embedTable(table, embed && "fields" in embed ? embed.name : name);
+  };
+  const check = (raw: string, base = table) => {
+    const [, owner, column] = /^([A-Za-z0-9_]+)(?:\.|\()([a-z0-9_]+)\)?(?:->.*)?$/.exec(raw) ?? [];
+    return owner ? missingIn(ownerOf(owner), column!) : missingIn(base, raw);
+  };
+  const missing = fields.map((field) => missingField(table, field));
+  for (const [op, ...args] of ops) {
+    const options = args.at(-1) as { foreignTable?: string; referencedTable?: string } | undefined;
+    const other = typeof options === "object" ? (options?.referencedTable ?? options?.foreignTable) : undefined;
+    const base = other ? ownerOf(other) : table;
+    const columns = COLUMN_OPS.has(op) ? [String(args[0])] : op === "or" ? [...String(args[0]).matchAll(/(?:^|[,(])([a-z0-9_]+(?:\.(?!not\.)[a-z0-9_]+)?)\.(?:not\.)?(?:eq|neq|is|in|gt|gte|lt|lte|ilike|like)\./g)].map((hit) => hit[1]!).filter((name) => name !== "not") : [];
+    missing.push(...columns.map((column) => check(column, base)));
+  }
+  return missing.filter((name) => name !== null);
+}
+/** 제 가짜 DB 를 쓰는 시험 파일용 — 지난 호출들에서 없는 칸(「표.칸」)을 모은다. */
+export const missingColumnsIn = (calls: readonly { ops: Ops; table: string }[]) => [...new Set(calls.flatMap((call) => badColumnsIn(call.table, call.ops)))];
+
 type Row = Record<string, unknown>;
+type ParentOf = (table: string, name: string, row: Row) => Row | null;
+function pickFields(table: string, fields: readonly Field[], row: Row, parentOf?: ParentOf): Row {
+  const out: Row = {};
+  for (const field of fields) {
+    if ("fields" in field) {
+      const parent = parentOf ? parentOf(table, field.name, row) : (row[field.out] as Row | null | undefined);
+      out[field.out] = parent && !Array.isArray(parent) ? pickFields(embedTable(table, field.name), field.fields, parent, parentOf) : (parent ?? null);
+    } else if (field.column === "*") Object.assign(out, row);
+    else {
+      const [column, ...path] = field.column.split(/->>?/) as [string, ...string[]];
+      // 시험 자료에 안 적은 칸은 그대로 비워 둔다.
+      if (column in row) out[field.out] = path.reduce<unknown>((value, key) => (value as Row | null | undefined)?.[key] ?? null, row[column]);
+    }
+  }
+  return out;
+}
+/** 진짜처럼 — **고른 칸만** 돌려주고, `maybeSingle` 에 여러 줄이면 오류, `single` 은 한 줄이 아니면 오류. */
+export function answerRows(call: { ops: Ops; table: string }, rows: readonly Row[], parentOf?: ParentOf): { data: unknown; error: null | { code: string; message: string } } {
+  const fields = selected(call.ops);
+  const data = rows.map((row) => (fields ? pickFields(call.table, fields, row, parentOf) : row));
+  const one = call.ops.find(([name]) => name === "maybeSingle" || name === "single")?.[0];
+  if (!one) return { data, error: null };
+  if (data.length > 1 || (one === "single" && data.length === 0)) return { data: null, error: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" } };
+  return { data: data[0] ?? null, error: null };
+}
+
+export type FakeCall = { table: string; ops: [string, ...unknown[]][]; head: boolean; rls: boolean };
 
 export const db = {
   /** 로그인한 사람(`auth.getUser`) · 계정 목록(`auth.admin.listUsers`). 읽기는 표 `auth.users` 의 호출로 남는다. */
@@ -14,6 +146,8 @@ export const db = {
   empty: null as null | ((call: FakeCall) => boolean),
   fail: null as null | ((call: FakeCall) => boolean),
   maxRows: 1000,
+  /** 없는 칸을 부른 자리(「표.칸」) — 비어 있어야 한다. */
+  missingColumns: new Set<string>(),
   rls: {} as Record<string, (row: Row) => boolean>,
   tables: {} as Record<string, Row[]>,
   unknownOps: new Set<string>(),
@@ -26,6 +160,7 @@ export function resetDb() {
   db.empty = null;
   db.fail = null;
   db.maxRows = 1000;
+  db.missingColumns.clear();
   db.rls = {};
   db.tables = {};
   db.unknownOps.clear();
@@ -45,7 +180,8 @@ const PARENTS: Record<string, Record<string, { from: string; to: string }>> = {
 
 export function fakeClient(rls: boolean) {
   const visible = (table: string) => (db.tables[table] ?? []).filter((row) => !rls || (db.rls[table]?.(row) ?? true));
-  const parentOf = (table: string, parent: string, row: Row) => {
+  const parentOf = (table: string, name: string, row: Row) => {
+    const parent = embedTable(table, name);
     const link = PARENTS[table]?.[parent];
     if (!link) throw new Error(`fake join: ${table}.${parent}`);
     return visible(parent).find((item) => item[link.to] === row[link.from]) ?? null;
@@ -69,27 +205,28 @@ export function fakeClient(rls: boolean) {
       },
     },
     from(table: string) {
+      if (!DB_COLUMNS.has(table)) throw new Error(`fake db: database.ts 에 없는 표 — ${table}`);
       const call: FakeCall = { head: false, ops: [], rls, table };
       db.calls.push(call);
       let rows = [...visible(table)];
-      let single = false;
-      let embeds: string[] = [];
+      const embeds: { name: string; out: string }[] = [];
       let options: { count?: string; head?: boolean } = {};
       const orders: { col: string; dir: number }[] = [];
       let window: [number, number] | null = null;
       const cell = (row: Row, col: string) => {
         if (!col.includes(".")) return row[col];
-        const [parent, field] = col.split(".") as [string, string];
-        return parentOf(table, parent, row)?.[field];
+        const [owner, field] = col.split(".") as [string, string];
+        return parentOf(table, embeds.find((embed) => embed.out === owner)?.name ?? owner, row)?.[field];
       };
       const keep = (col: string, test: (value: unknown) => boolean) => void (rows = rows.filter((row) => test(cell(row, col))));
       const impl: Record<string, (...a: never[]) => void> = {
         select: (cols: string, opts?: { count?: string; head?: boolean }) => {
           options = opts ?? {};
           call.head = Boolean(options.head);
-          for (const [, name, inner] of (cols ?? "").matchAll(/([a-z_]+)(!inner)?\(/g)) {
-            embeds = [...embeds, name!];
-            if (inner) rows = rows.filter((row) => parentOf(table, name!, row));
+          for (const field of parseSelect(cols ?? "*")) {
+            if (!("fields" in field)) continue;
+            embeds.push(field);
+            if (field.inner) rows = rows.filter((row) => parentOf(table, field.name, row));
           }
         },
         order: (col: string, opts?: { ascending?: boolean }) => void orders.push({ col, dir: (opts?.ascending ?? true) ? 1 : -1 }),
@@ -122,7 +259,7 @@ export function fakeClient(rls: boolean) {
         gte: (col: string, value: string) => keep(col, (v) => (value.length > 10 ? Date.parse(String(v)) >= Date.parse(value) : String(v) >= value)),
         range: (from: number, to: number) => void (window = [from, to]),
         limit: (count: number) => void (window = [0, count - 1]),
-        maybeSingle: () => void (single = true),
+        maybeSingle: () => undefined,
       };
       const proxy: unknown = new Proxy({}, {
         get(_t, name: string) {
@@ -132,7 +269,7 @@ export function fakeClient(rls: boolean) {
                 .map((row, index) => [row, index] as const)
                 .sort(([a, ai], [b, bi]) => {
                   for (const { col, dir } of orders) {
-                    const [x, y] = [a[col], b[col]];
+                    const [x, y] = [cell(a, col), cell(b, col)];
                     if (x === y) continue;
                     if (x == null) return 1;
                     if (y == null) return -1;
@@ -141,11 +278,15 @@ export function fakeClient(rls: boolean) {
                   }
                   return ai - bi;
                 })
-                .map(([row]) => (embeds.length > 0 ? { ...row, ...Object.fromEntries(embeds.map((parent) => [parent, parentOf(table, parent, row)])) } : row));
+                .map(([row]) => row);
+              const [missing] = badColumnsIn(table, call.ops);
               const paged = (window ? sorted.slice(window[0], window[1] + 1) : sorted).slice(0, db.maxRows);
-              const result = db.fail?.(call)
+              if (missing) db.missingColumns.add(missing);
+              const result = missing
+                ? { count: null, data: null, error: { code: "42703", message: `column ${missing} does not exist` } }
+                : db.fail?.(call)
                 ? { count: null, data: null, error: { code: "XX000", message: "boom" } }
-                : { count: options.count ? rows.length : null, data: options.head ? null : single ? (paged[0] ?? null) : db.empty?.(call) ? [] : paged, error: null };
+                : { count: options.count ? rows.length : null, ...(options.head ? { data: null, error: null } : answerRows(call, db.empty?.(call) ? [] : paged, parentOf)) };
               return Promise.resolve(result).then(resolve, reject);
             };
           }

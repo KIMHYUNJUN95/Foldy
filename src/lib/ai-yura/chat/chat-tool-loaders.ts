@@ -53,6 +53,7 @@ import { guestMessageLoaders } from "./guest-messages-loaders";
 import { knowledgeLoaders } from "./knowledge-loaders";
 import { myWorkLoaders } from "./my-work-loaders";
 import { newsLoaders } from "./news-loaders";
+import { payrollLoaders } from "./payroll-loaders";
 import { peopleAdminLoaders } from "./people-admin-loaders";
 import { suggestionsLoaders } from "./suggestions-loaders";
 import { tasksLoaders } from "./tasks-loaders";
@@ -681,5 +682,6 @@ export const yuraToolLoaders: YuraToolLoaders = {
   ...suggestionsLoaders,
   ...attendanceAdminLoaders,
   ...peopleAdminLoaders,
+  ...payrollLoaders,
   sameCompany,
 };

@@ -96,6 +96,7 @@ afterEach(() => {
   // 읽어 줘도 읽음 표시 · 본 기록 · RPC 가 없다.
   expect(db.writes).toEqual([]);
   expect([...db.unknownOps]).toEqual([]);
+  expect([...db.missingColumns]).toEqual([]);
   vi.useRealTimers();
 });
 

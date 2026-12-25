@@ -146,6 +146,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   expect([...db.unknownOps]).toEqual([]);
+  expect([...db.missingColumns]).toEqual([]);
   expect(db.writes).toEqual([]);
   vi.useRealTimers();
 });

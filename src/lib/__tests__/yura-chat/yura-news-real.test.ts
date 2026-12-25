@@ -34,7 +34,6 @@ function fakeClient(rls: boolean) {
       const call: Call = { head: false, ops: [], rls, table };
       db.calls.push(call);
       let rows = [...(db.tables[table] ?? [])].filter((row) => !rls || (db.rls[table]?.(row) ?? true));
-      let single = false;
       let options: { count?: string; head?: boolean } = {};
       const orders: { col: string; dir: number }[] = [];
       let window: [number, number] | null = null;
@@ -55,7 +54,7 @@ function fakeClient(rls: boolean) {
         lt: (col: string, value: string) => keep((v) => String(v) < value, col),
         range: (from: number, to: number) => void (window = [from, to]),
         limit: (count: number) => void (window = [0, count - 1]),
-        maybeSingle: () => void (single = true),
+        maybeSingle: () => undefined,
         returns: () => undefined,
       };
       const proxy: unknown = new Proxy({}, {
@@ -75,7 +74,7 @@ function fakeClient(rls: boolean) {
               const paged = (window ? sorted.slice(window[0], window[1] + 1) : sorted).slice(0, db.maxRows);
               const result = db.fail?.(call)
                 ? { count: null, data: null, error: { code: "XX000", message: "boom" } }
-                : { count: options.count ? rows.length : null, data: options.head ? null : single ? (paged[0] ?? null) : paged, error: null };
+                : { count: options.count ? rows.length : null, ...(options.head ? { data: null, error: null } : answerRows(call, paged)) };
               return Promise.resolve(result).then(resolve, reject);
             };
           }
@@ -123,6 +122,7 @@ import { buildNotificationViews } from "@/lib/notifications/brief";
 import { groupNotificationViews, groupObjectText } from "@/lib/notifications/grouping";
 import { countUnreadNotifications, listNotificationsPage } from "@/lib/notifications/queries";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { answerRows, missingColumnsIn } from "./yura-fake-db";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -183,6 +183,9 @@ function seedAnnouncements() {
   db.tables.announcement_comments = [1, 2, 3].map((n) => ({ id: `ac-${n}`, announcement_id: id(102), organization_id: ORG, deleted_at: n === 3 ? utc("2026-12-22", "03:00") : null, content: "비밀 댓글" }));
   db.tables.profiles = [{ id: ANNA, name: "Anna" }, { id: BLOCKED, name: "Blocked" }, { id: ME, name: "Me" }];
 }
+
+/** 가짜 DB 는 없는 칸을 조용히 넘긴다 — 진짜 DB 라면 오류다. */
+afterEach(() => expect(missingColumnsIn(db.calls)).toEqual([]));
 
 describe("공지 — 유라 목록 · 안 읽음 = 공지 화면", () => {
   it("목록 순서 · 보이는 범위 · 안 읽음 수가 화면 본체와 같다", async () => {

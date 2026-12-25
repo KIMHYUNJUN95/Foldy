@@ -252,7 +252,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/payroll-approval.ts#setPaymentChecks": { bundle: "payroll", outside: "money", risk: "high", stage: "Y7" },
 
   // src/actions/payroll-carry-over.ts
-  "src/actions/payroll-carry-over.ts#previewPayrollCarryOver": { bundle: "payroll", risk: "read", stage: "Y5-8" },
   "src/actions/payroll-carry-over.ts#runPayrollCarryOver": { bundle: "payroll", risk: "medium", stage: "Y6" },
   "src/actions/payroll-carry-over.ts#undoPayrollCarryOver": { bundle: "payroll", risk: "low", stage: "Y6" },
 

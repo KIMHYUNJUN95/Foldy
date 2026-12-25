@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board", "tasks", "projects", "report_schedule", "suggestions", "staff", "invite_codes", "staff_documents", "recruit"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board", "tasks", "projects", "report_schedule", "suggestions", "staff", "invite_codes", "staff_documents", "recruit", "my_pay", "payroll"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -124,6 +124,10 @@ export const YURA_CHAT_TOOL_NAMES = [
   "staff_document_status",
   "job_applications",
   "announcement_read_status",
+  "my_pay",
+  "payroll_status",
+  "payroll_carry_over_preview",
+  "pay_allowance_summary",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -339,6 +343,10 @@ export const yuraChatDictionary = {
       staff_document_status: "직원 서류를 보는 중",
       job_applications: "채용 지원서를 보는 중",
       announcement_read_status: "공지 읽음 현황을 보는 중",
+      my_pay: "내 급여를 보는 중",
+      payroll_status: "급여 준비 · 결재 상태를 보는 중",
+      payroll_carry_over_preview: "지난달 급여 값 이어받기를 미리 보는 중",
+      pay_allowance_summary: "추가 수당을 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -387,6 +395,8 @@ export const yuraChatDictionary = {
       invite_codes: "초대 코드",
       staff_documents: "직원 서류",
       recruit: "채용",
+      my_pay: "내 급여",
+      payroll: "급여",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -576,6 +586,10 @@ export const yuraChatDictionary = {
       staff_document_status: "スタッフの書類を確認中",
       job_applications: "採用の応募を確認中",
       announcement_read_status: "お知らせの既読状況を確認中",
+      my_pay: "自分の給与を確認中",
+      payroll_status: "給与の準備 · 決裁状況を確認中",
+      payroll_carry_over_preview: "先月の給与の値の引き継ぎを確認中",
+      pay_allowance_summary: "追加手当を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -624,6 +638,8 @@ export const yuraChatDictionary = {
       invite_codes: "招待コード",
       staff_documents: "スタッフの書類",
       recruit: "採用",
+      my_pay: "自分の給与",
+      payroll: "給与",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -813,6 +829,10 @@ export const yuraChatDictionary = {
       staff_document_status: "Checking staff documents",
       job_applications: "Checking job applications",
       announcement_read_status: "Checking who read announcements",
+      my_pay: "Checking your pay",
+      payroll_status: "Checking payroll status",
+      payroll_carry_over_preview: "Previewing last month's payroll values",
+      pay_allowance_summary: "Checking pay allowances",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -861,6 +881,8 @@ export const yuraChatDictionary = {
       invite_codes: "Invite codes",
       staff_documents: "Staff documents",
       recruit: "Recruiting",
+      my_pay: "Your pay",
+      payroll: "Payroll",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

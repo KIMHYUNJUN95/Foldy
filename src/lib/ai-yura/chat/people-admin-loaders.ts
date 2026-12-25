@@ -63,7 +63,7 @@ function shortRead(total: number, probe: number, got: number, what: string): boo
   return true;
 }
 /** 끝까지 읽는다 — 한 번에 오는 줄 수가 얼마든 전체 수(count)만큼. 덜 오면 던진다. 부르는 쪽이 `id` 로 정렬한다. */
-async function everyRow<T>(page: (from: number, to: number) => PromiseLike<Read & { count: number | null }>, what: string): Promise<T[]> {
+export async function everyRow<T>(page: (from: number, to: number) => PromiseLike<Read & { count: number | null }>, what: string): Promise<T[]> {
   const out: T[] = [];
   for (;;) {
     const result = await page(out.length, out.length + SUPABASE_PAGE_SIZE - 1);
@@ -76,7 +76,7 @@ async function everyRow<T>(page: (from: number, to: number) => PromiseLike<Read 
 const chunks = <T,>(list: readonly T[]): T[][] => Array.from({ length: Math.ceil(list.length / ID_CHUNK) }, (_, i) => list.slice(i * ID_CHUNK, (i + 1) * ID_CHUNK));
 
 /** 본체가 이름을 비운 사람들 — 정말 이름이 없는지 본다. id 는 모두 이 회사 줄에서 온 것이다. */
-async function assertNameless(userIds: readonly string[]): Promise<void> {
+export async function assertNameless(userIds: readonly string[]): Promise<void> {
   for (const ids of chunks([...new Set(userIds)])) {
     const rows = rowsOf<{ name: string | null }>(await getSupabaseServiceClient().from("profiles").select("id, name").in("id", ids), "names");
     if (rows.some((row) => row.name?.trim())) throw swallowed("names");
@@ -150,7 +150,7 @@ async function maskedTexts(session: AppSession, texts: Texts, max: number, sourc
 }
 const orgTexts = (session: AppSession, texts: Texts, hide: (text: string) => string, max: number) => maskedTexts(session, texts.map((text) => (text ? hide(text) : "")), max, "org");
 /** 회사 사람이 쓴 짧은 글 — 초대 코드를 지우고 가린 뒤 한 줄로 정리해 자른다. 받은 순서 그대로. */
-async function labels(session: AppSession, texts: Texts, max = LABEL_MAX): Promise<string[]> {
+export async function labels(session: AppSession, texts: Texts, max = LABEL_MAX): Promise<string[]> {
   if (!texts.some(Boolean)) return texts.map(() => "");
   return (await orgTexts(session, texts, await codeHider(session.organization.id), max)).map((item) => item.shown);
 }

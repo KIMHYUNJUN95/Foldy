@@ -10,6 +10,7 @@ import { useSession } from '../../session/SessionProvider';
 import type { NativeScreenProps } from '../../shell/nativeScreens';
 import { useReducedMotion } from '../../ui/Press';
 import { DRAWER_EASING, ui } from '../../ui/tokens';
+import { LIST_PANE_WIDTH } from '../layout';
 import { onceOpener, splitAt } from '../model';
 import { placeNamerOf, sessionBuildingNames } from '../places';
 import type { MessagesStore } from '../store';
@@ -21,7 +22,6 @@ import { ThreadPane } from './ThreadPane';
 /** 번들 확인(`scripts/check-bundle.mjs`)이 찾는 표식 — 스위치를 끈 번들에는 이 글자가 없어야 한다. */
 const SCREEN_TEST_ID = 'native-messages-screen';
 
-const LIST_PANE_WIDTH = 380;
 const EDGE_WIDTH = 28;
 
 export function MessagesScreen(props: NativeScreenProps) {

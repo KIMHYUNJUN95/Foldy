@@ -2,7 +2,7 @@
 // 줄은 `/me` 가 준 것만 그린다. 고른 줄은 옅은 연보라 배경만(왼쪽 막대 없음 — 사용자 결정).
 import { ArrowLeftRight, Bell, ChevronRight, ChevronsUpDown, PanelLeftClose, Search, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { AppMeSuccess } from '../core/contract';
@@ -10,7 +10,7 @@ import { allRows, type MenuGroupId, type MenuModel, type MenuRow } from '../core
 import { badgeSummary, countText, normalizeQuery, searchRows } from '../core/menuSearch';
 import { EASE_PANEL } from '../core/reveal';
 import { fill, groupLabel, navLabel, searchNames, type Copy, type Locale } from '../i18n/copy';
-import { AppText, useFontStyle } from '../ui/AppText';
+import { AppText, AppTextInput } from '../ui/AppText';
 import { FoldyMark } from '../ui/FoldyMark';
 import { Press, useReducedMotion } from '../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../ui/tokens';
@@ -58,7 +58,6 @@ function Chevron({ open }: { open: boolean }) {
 
 export function MenuPanel(props: Props) {
   const { open, menu, me, activeId, locale, t, badges, initialGroup = null, insets, sidebar, onOpen, onSwitchCompany, onLogout } = props;
-  const font = useFontStyle();
   const blockDrag = useBlockMenuDrag();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
@@ -184,7 +183,7 @@ export function MenuPanel(props: Props) {
         </View>
 
         {searching ? (
-          <TextInput
+          <AppTextInput
             accessibilityLabel={t.menuSearch}
             autoCapitalize="none"
             autoCorrect={false}
@@ -196,7 +195,7 @@ export function MenuPanel(props: Props) {
             placeholder={t.menuSearch}
             placeholderTextColor="#767485"
             returnKeyType="search"
-            style={[font, styles.search]}
+            style={styles.search}
             value={query}
           />
         ) : null}

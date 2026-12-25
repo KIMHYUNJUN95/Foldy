@@ -122,11 +122,19 @@ test('화면이 쓰는 굵기가 모두 글꼴 안에 있고 Android 에도 등�
   }
 });
 
-test('TextInput 도 앱 글꼴을 쓴다 · Text 는 AppText 로만', () => {
+test('글자는 AppText, 입력칸은 AppTextInput 으로만 — react-native 것을 바로 쓰지 않는다', () => {
   for (const file of sourceFiles(new URL('src/', root))) {
     const code = readFileSync(file, 'utf8');
-    for (const [tag] of code.matchAll(/<TextInput\s[\s\S]*?\/>/g)) assert.match(tag, /style=\{\[font, /, file.pathname);
-    if (!file.pathname.endsWith('/ui/AppText.tsx')) assert.doesNotMatch(code, /import \{[^}]*\bText\b[^}]*\} from 'react-native'/, file.pathname);
+    if (file.pathname.endsWith('/ui/AppText.tsx')) {
+      const tag = /<TextInput\s[\s\S]*?\/>/.exec(code)?.[0] ?? '';
+      // 앱 글꼴 · 보라 커서 · Android 가로에서 화면을 덮는 시스템 입력창 끄기. 끄기는 부른 쪽이 되돌릴 수 없게 맨 뒤에.
+      assert.match(tag, /\{\.\.\.inputTint\}[\s\S]*\{\.\.\.props\}[\s\S]*disableFullscreenUI\s[\s\S]*style=\{\[font, style\]\}/);
+      continue;
+    }
+    assert.doesNotMatch(code, /import \{[^}]*(?<!type )\b(Text|TextInput)\b[^}]*\} from 'react-native'/, file.pathname);
+    assert.doesNotMatch(code, /<TextInput\b|\bAnimated\.Text(Input)?\b|import \* as \w+ from 'react-native'|require\('react-native'\)/, file.pathname);
+    // Android 는 입력칸의 그림자를 바꿀 때 안쪽 여백을 기본값으로 되돌린다 — 포커스 모양은 바깥 상자에.
+    for (const [tag] of code.matchAll(/<AppTextInput\s[\s\S]*?\/>/g)) assert.doesNotMatch(tag, /style=.*focused/i, `${file.pathname} 포커스 모양`);
   }
 });
 

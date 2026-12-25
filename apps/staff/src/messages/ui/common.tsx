@@ -8,6 +8,7 @@ import { AppText } from '../../ui/AppText';
 import { Overlay } from '../../ui/Overlay';
 import { Press } from '../../ui/Press';
 import { metrics, ui } from '../../ui/tokens';
+import { keyboardEvents, keyboardHeight } from '../layout';
 
 /** 웹 손님 메시지 화면(guest-messages.css)의 색 그대로. */
 export const gm = {
@@ -19,9 +20,14 @@ export const gm = {
   noteInk: '#3d3a48',
   field: '#f4f4f7',
   tile: 'rgba(22,20,31,0.06)',
+  /** 받는 통로 멈춤 안내 바탕. */
+  stall: '#fdf1f3',
+  /** 비어 있어 못 누르는 보내기 — 보라 기운 없는 회색. */
+  sendOff: '#ececf0',
+  sendOffInk: '#9a98a6',
 } as const;
 
-/** 목록 줄 · 대화 줄이 같이 쓰는 가운데 기둥(폰 · 폴드). */
+/** 목록 줄 · 대화 줄이 같이 쓰는 가운데 기둥(폰 · 폴드) — 좌우 여백을 뺀 폭이다(웹 셸 `max-w-[760px]`). */
 export const COLUMN_MAX = 760;
 /** 시트가 닫히고(240ms) Modal 이 떨어진 뒤 다음 시트를 올릴 수 있는 때. */
 export const SHEET_SWAP_MS = 320;
@@ -36,21 +42,26 @@ export function useNow(intervalMs = 60_000): Date {
   return now;
 }
 
-/** 자판 높이 — 시트 안에 입력 칸이 있을 때 자판에 가리지 않게 시트를 그만큼 올린다. */
-function useKeyboardHeight(): number {
+/** 자판 높이 — 시트 안에 입력 칸이 있을 때 자판에 가리지 않게 시트를 그만큼 올린다. `enabled` 가 아니면 듣지 않는다(다시 그리지 않는다). */
+export function useKeyboardHeight(enabled = true): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
-    const ios = Platform.OS === 'ios';
-    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', (event) =>
-      // Android(화면 끝까지 그릴 때)는 높이에서 아래 시스템 줄이 빠져 온다 — 자판 윗선부터 화면 아래까지를 잰다.
-      setHeight(Math.max(event.endCoordinates.height, Dimensions.get('window').height - event.endCoordinates.screenY)),
-    );
-    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0));
+    if (!enabled) return;
+    const measure = (at: { height: number; screenY: number } | null | undefined) => setHeight(keyboardHeight(at, Dimensions.get('window').height));
+    // 같은 높이면 다시 그리지 않는다(상태가 그대로다).
+    const events = keyboardEvents(Platform.OS);
+    const subs = [
+      ...events.show.map((name) => Keyboard.addListener(name, (event) => measure(event.endCoordinates))),
+      ...events.hide.map((name) => Keyboard.addListener(name, () => setHeight(0))),
+    ];
+    // 자판을 연 채 화면을 돌리면 뜨는 신호가 먼저 지나갔을 수 있다 — 들을 때 한 번 잰다.
+    measure(Keyboard.metrics());
     return () => {
-      show.remove();
-      hide.remove();
+      for (const sub of subs) sub.remove();
+      // 듣기를 멈추면 잊는다 — 다시 들을 때 옛 높이로 시작하지 않게.
+      setHeight(0);
     };
-  }, []);
+  }, [enabled]);
   return height;
 }
 

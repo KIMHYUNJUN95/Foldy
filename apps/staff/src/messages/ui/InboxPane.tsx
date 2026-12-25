@@ -2,16 +2,17 @@
 import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { Bell, ChevronDown, Search, X } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { GUEST_CHANNEL_FILTERS, GUEST_MESSAGES_LIMITS, type AppGuestConversationRow } from '../../core/contract';
 import { fill, navLabel, type Copy, type GuestCopy, type Locale } from '../../i18n/copy';
 import { Badge } from '../../shell/Badge';
 import { Hamburger } from '../../shell/Hamburger';
-import { AppText, useFontStyle } from '../../ui/AppText';
+import { AppText, AppTextInput } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { bookingStateLabel, channelDot, channelFilterLabel, channelName, lastLineText, outboxAlertText, searchHitText, waitBadge } from '../format';
+import { sideGap } from '../layout';
 import { emptyKind, liveRowState, statusIncludesDone, type InboxFilter } from '../model';
 import type { PlaceNamer } from '../places';
 import type { MessagesState, MessagesStore, SearchResult } from '../store';
@@ -71,7 +72,8 @@ export function InboxPane({
   onOpen,
   onMenu,
 }: Props) {
-  const font = useFontStyle();
+  const { width } = useWindowDimensions();
+  const side = sideGap({ width, pane: split ? 'list' : null });
   const [picker, setPicker] = useState<Picker>(null);
   const { filter, list, search } = state;
   const searching = search.active !== null;
@@ -89,14 +91,14 @@ export function InboxPane({
         locale={locale}
         now={now}
         namer={namer}
-        split={split}
+        side={side}
         selected={split && item.row.id === selectedId}
         // 고른 줄의 위아래 구분선은 감춘다(웹과 같다).
         separator={index > 0 && !(split && (item.row.id === selectedId || items[index - 1]?.row.id === selectedId))}
         onOpen={onOpen}
       />
     ),
-    [copy, locale, now, namer, split, selectedId, items, onOpen],
+    [copy, locale, now, namer, split, side, selectedId, items, onOpen],
   );
 
   const statusLabel =
@@ -114,39 +116,43 @@ export function InboxPane({
   const blocked = state.listPhase === 'denied' || state.listPhase === 'maintenance';
 
   const header = (
-    <View style={[styles.head, split && styles.headSplit]}>
-      <AppText accessibilityRole="header" style={styles.title}>
-        {navLabel(locale, 'messages') || copy.title}
-      </AppText>
-      {tabs.length > 1 ? (
-        <View accessibilityRole="tablist" accessibilityLabel={navLabel(locale, 'messages') || copy.title} style={styles.tabs}>
-          {tabs.map((tab) => {
-            const on = tab.id === 'messages';
-            return (
-              <Press
-                key={tab.id}
-                onPress={on ? undefined : () => onTab(tab.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                style={styles.tabWrap}
-                contentStyle={[styles.tab, on && styles.tabOn]}
-                pressedStyle={on ? undefined : styles.pressed}
-              >
-                <AppText numberOfLines={1} style={[styles.tabText, on && styles.tabTextOn]}>
-                  {tab.label}
-                </AppText>
-              </Press>
-            );
-          })}
-        </View>
-      ) : null}
+    <View style={[styles.head, { maxWidth: COLUMN_MAX + side * 2, paddingHorizontal: side, paddingTop: showMenu ? 20 : 24 }]}>
+      <View>
+        <AppText accessibilityRole="header" style={styles.title}>
+          {navLabel(locale, 'messages') || copy.title}
+        </AppText>
+        {tabs.length > 1 ? (
+          <View accessibilityRole="tablist" accessibilityLabel={navLabel(locale, 'messages') || copy.title} style={styles.tabs}>
+            {tabs.map((tab) => {
+              const on = tab.id === 'messages';
+              return (
+                <Press
+                  key={tab.id}
+                  onPress={on ? undefined : () => onTab(tab.id)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  style={styles.tabWrap}
+                  contentStyle={[styles.tab, on && styles.tabOn]}
+                  pressedStyle={on ? undefined : styles.pressed}
+                >
+                  <AppText numberOfLines={1} style={[styles.tabText, on && styles.tabTextOn]}>
+                    {tab.label}
+                  </AppText>
+                </Press>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
       {blocked ? null : (
         <>
+          {/* 웹과 같이 찾기 칸 위. 찾는 중에도 그대로 둔다 — 사라지면 쓰던 찾기 칸이 위로 튄다. */}
+          <StallNotice key={state.organizationId ?? 'none'} writer={store.writer} copy={copy} locale={locale} now={now} onChecked={() => void store.reload()} />
           <View style={styles.search}>
             <View style={styles.searchIcon} pointerEvents="none">
               <Search size={16} color={ui.muted} strokeWidth={2} />
             </View>
-            <TextInput
+            <AppTextInput
               value={search.query}
               onChangeText={store.setSearch}
               placeholder={copy.searchPlaceholder}
@@ -161,7 +167,7 @@ export function InboxPane({
               // 검색어(손님 이름 · 전화번호일 수 있다)를 키보드 학습 · 자동 완성에 남기지 않는다.
               autoComplete="off"
               importantForAutofill="no"
-              style={[font, styles.searchInput]}
+              style={styles.searchInput}
             />
             {search.query.length > 0 ? (
               <Press onPress={() => store.setSearch('')} accessibilityRole="button" accessibilityLabel={copy.searchClear} style={styles.searchClear} contentStyle={styles.searchClearBox}>
@@ -175,9 +181,6 @@ export function InboxPane({
             <FilterButton label={filter.building ? namer.building(filter.building) : copy.buildingAll} name={copy.filterBuilding} onPress={() => setPicker('building')} />
             <FilterButton label={channelFilterLabel(filter.channel, copy)} name={copy.filterChannel} onPress={() => setPicker('channel')} />
           </View>
-          {searching ? null : (
-            <StallNotice key={state.organizationId ?? 'none'} writer={store.writer} copy={copy} locale={locale} now={now} onChecked={() => void store.reload()} />
-          )}
           {state.stale && !searching ? (
             <Notice text={state.stale === 'offline' ? copy.offlineTitle : copy.loadFailed} style={styles.stale}>
               <AppText style={styles.staleText}>{state.stale === 'offline' ? copy.offlineTitle : copy.loadFailed}</AppText>
@@ -205,7 +208,7 @@ export function InboxPane({
   ) : state.listPhase === 'error' ? (
     <Empty title={copy.loadFailed} body={copy.loadFailedBody} action={{ label: copy.retryLoad, onPress: () => void store.reload() }} />
   ) : !list ? (
-    <ListSkeleton label={copy.loading} />
+    <ListSkeleton label={copy.loading} side={side} />
   ) : emptyKind(filter) === 'awaiting' ? (
     <Empty title={copy.emptyAwaitingTitle} body={copy.emptyAwaitingBody} />
   ) : emptyKind(filter) === 'company' ? (
@@ -255,7 +258,7 @@ export function InboxPane({
           <View style={styles.barActions}>
             <Press onPress={onNotifications} accessibilityRole="button" accessibilityLabel={notifications > 0 ? `${t.notifications}, ${notifications > 99 ? '99+' : notifications}` : t.notifications} contentStyle={styles.barAction}>
               <Bell color="#3a3746" size={21} />
-              <Badge count={notifications} inset={6} />
+              <Badge count={notifications} inset={9} />
             </Press>
             <Press onPress={onAccount} accessibilityRole="button" accessibilityLabel={t.account} contentStyle={styles.barAction}>
               <View style={styles.avatar}>
@@ -307,6 +310,9 @@ export function InboxPane({
   );
 }
 
+/** 줄 안쪽 좌우 여백 — 고른 줄의 옅은 배경이 글자보다 이만큼 넓다. */
+const ROW_PAD = 8;
+
 const keyOf = (item: Item) => item.row.id;
 
 function FilterButton({ label, name, strong, onPress }: { label: string; name: string; strong?: boolean; onPress: () => void }) {
@@ -357,7 +363,7 @@ type RowProps = {
   locale: string;
   now: Date;
   namer: PlaceNamer;
-  split: boolean;
+  side: number;
   selected: boolean;
   separator: boolean;
   onOpen: (id: string) => void;
@@ -367,7 +373,7 @@ type RowProps = {
  * 줄의 글자를 만든다. 시계(`now`)는 1분마다 바뀌지만 대부분의 줄은 글자가 그대로다 —
  * 여기서는 글자만 계산하고, 그리는 일은 글자가 바뀐 줄만(`RowView` 가 값으로 비교) 한다.
  */
-function ConversationRow({ item, copy, locale, now, namer, split, selected, separator, onOpen }: RowProps) {
+function ConversationRow({ item, copy, locale, now, namer, side, selected, separator, onOpen }: RowProps) {
   const { row, match } = item;
   const badge = waitBadge(row, copy, locale, now);
   const alert = outboxAlertText(row, copy);
@@ -389,7 +395,7 @@ function ConversationRow({ item, copy, locale, now, namer, split, selected, sepa
       dot={channelDot(row.channel)}
       meta={[namer.place(row.propertyName, row.roomLabel), bookingStateLabel(row, copy, now)].filter(Boolean).join(' · ')}
       hit={match ? searchHitText(match.hits, copy) : null}
-      split={split}
+      side={side}
       selected={selected}
       separator={separator}
       onOpen={onOpen}
@@ -410,7 +416,7 @@ type RowViewProps = {
   dot: string;
   meta: string;
   hit: string | null;
-  split: boolean;
+  side: number;
   selected: boolean;
   separator: boolean;
   onOpen: (id: string) => void;
@@ -418,8 +424,7 @@ type RowViewProps = {
 
 const RowView = memo(function RowView(p: RowViewProps) {
   return (
-    <View style={p.split ? styles.rowOuterSplit : styles.rowOuter}>
-      {p.separator ? <View style={styles.separator} /> : null}
+    <View style={[styles.rowOuter, rowOuterGap(p.side)]}>
       <Press
         onPress={() => p.onOpen(p.id)}
         accessibilityRole="button"
@@ -440,11 +445,13 @@ const RowView = memo(function RowView(p: RowViewProps) {
         </AppText>
         <View style={styles.meta}>
           {p.alert ? <AppText style={[styles.alert, p.alertUrgent && styles.urgent]}>{p.alert}</AppText> : null}
-          <View style={[styles.dot, { backgroundColor: p.dot }]} />
-          <AppText numberOfLines={1} style={styles.metaText}>
-            <AppText style={styles.channel}>{p.channel}</AppText>
-            {p.meta ? ` · ${p.meta}` : ''}
-          </AppText>
+          <View style={styles.place}>
+            <View style={[styles.dot, { backgroundColor: p.dot }]} />
+            <AppText numberOfLines={1} style={styles.metaText}>
+              <AppText style={styles.channel}>{p.channel}</AppText>
+              {p.meta ? ` · ${p.meta}` : ''}
+            </AppText>
+          </View>
         </View>
         {p.hit ? (
           <AppText numberOfLines={1} style={styles.hit}>
@@ -452,14 +459,18 @@ const RowView = memo(function RowView(p: RowViewProps) {
           </AppText>
         ) : null}
       </Press>
+      {p.separator ? <View pointerEvents="none" style={[styles.separator, { left: p.side, right: p.side }]} /> : null}
     </View>
   );
 });
 
+/** 줄 바탕은 글자보다 8 바깥에서 시작한다(웹 `.gm-mrows` margin −8 · 줄 안 여백 8). */
+const rowOuterGap = (side: number) => ({ maxWidth: COLUMN_MAX + side * 2, paddingHorizontal: side - ROW_PAD });
+
 /** 처음 불러오는 동안 — 줄 자리만 잡아 둔다(전체 화면 로더를 쓰지 않는다). */
-function ListSkeleton({ label }: { label: string }) {
+function ListSkeleton({ label, side }: { label: string; side: number }) {
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={styles.rowOuter}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={[styles.rowOuter, rowOuterGap(side)]}>
       {[0, 1, 2, 3, 4, 5].map((index) => (
         <View key={index} style={styles.skeleton}>
           <View style={[styles.bone, { width: index % 2 === 0 ? '38%' : '30%' }]} />
@@ -474,33 +485,32 @@ function ListSkeleton({ label }: { label: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
   rootSplit: { backgroundColor: gm.pane },
-  bar: { height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 6, paddingRight: 4 },
+  // 웹 셸 머리와 같은 자리 — 높이 64, 메뉴 단추는 왼쪽 16, 내 정보 동그라미는 오른쪽 22 에서 끝난다.
+  bar: { height: 64, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, paddingRight: 17 },
   // 보이는 크기는 웹과 같은 38, 누르는 자리는 44(옆 단추와 겹치지 않게 간격을 줄였다).
   barActions: { flexDirection: 'row', alignItems: 'center' },
   barAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ede7fc' },
   avatarText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#5a30cf' },
   // 화면 탭 줄 — 웹 `section-tabs.css` 와 같다(평평한 줄, 고른 탭만 옅은 보라 배경). 누르는 자리는 44.
-  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: -2, marginBottom: -10 },
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, marginBottom: 2 },
   tabWrap: { minHeight: 44, justifyContent: 'center' },
   tab: { minHeight: 36, borderRadius: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: ui.activeFill },
   tabText: { fontSize: 15, lineHeight: 20, fontWeight: '500', color: ui.muted },
   tabTextOn: { fontWeight: '600', color: ui.active },
   barButton: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  head: { width: '100%', maxWidth: COLUMN_MAX, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 4, gap: 12 },
-  headSplit: { paddingHorizontal: 20, paddingTop: 20 },
+  head: { width: '100%', alignSelf: 'center', paddingBottom: 8, gap: 12 },
   title: { fontSize: 34, lineHeight: 41, fontWeight: '600', letterSpacing: -0.68, color: ui.ink },
   search: { justifyContent: 'center' },
   searchIcon: { position: 'absolute', left: 13, zIndex: 1 },
   searchInput: { minHeight: 44, borderRadius: 12, backgroundColor: gm.field, paddingLeft: 38, paddingRight: 44, paddingVertical: 8, fontSize: 16, color: ui.ink },
   searchClear: { position: 'absolute', right: 0 },
   searchClearBox: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  hint: { marginTop: -6, paddingLeft: 2, fontSize: 12, lineHeight: 17, color: ui.muted },
-  // 글자는 작게 두고 누르는 자리만 44 — 줄 사이는 음수 여백으로 예전 간격을 지킨다.
-  filters: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginVertical: -8 },
+  hint: { marginTop: -6, paddingLeft: 2, fontSize: 12, lineHeight: 18, color: ui.muted },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 },
   filterWrap: { maxWidth: '100%' },
-  filter: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  filter: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 2 },
   action: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   filterText: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: ui.muted },
   filterStrong: { color: ui.ink, fontWeight: '600' },
@@ -510,26 +520,26 @@ const styles = StyleSheet.create({
   statusCol: { gap: 4 },
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
   status: { fontSize: 12, lineHeight: 17, color: ui.muted },
-  rowOuter: { width: '100%', maxWidth: COLUMN_MAX, alignSelf: 'center', paddingHorizontal: 8 },
-  rowOuterSplit: { width: '100%', paddingHorizontal: 12 },
+  rowOuter: { width: '100%', alignSelf: 'center' },
   // 공용 구분선 — 0.5px · #E4E3E9 · 글자 시작점에서.
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: ui.separator, marginHorizontal: 8 },
-  row: { paddingVertical: 12, paddingHorizontal: 8, borderRadius: 12, gap: 3 },
+  separator: { position: 'absolute', top: 0, height: StyleSheet.hairlineWidth, backgroundColor: ui.separator },
+  row: { paddingVertical: 12, paddingHorizontal: ROW_PAD, borderRadius: 12, gap: 3 },
   rowOn: { backgroundColor: gm.select },
   pressed: { backgroundColor: ui.pressFill },
   rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  name: { flex: 1, fontSize: 14, lineHeight: 20, color: ui.ink },
+  name: { flex: 1, fontSize: 14, lineHeight: 21, color: ui.ink },
   nameUnread: { fontWeight: '600' },
-  wait: { fontSize: 12, lineHeight: 17, color: ui.muted, fontVariant: ['tabular-nums'] },
+  wait: { fontSize: 12, lineHeight: 18, color: ui.muted, fontVariant: ['tabular-nums'] },
   urgent: { color: gm.urgent },
-  line: { fontSize: 13, lineHeight: 19, color: ui.muted },
+  line: { fontSize: 13, lineHeight: 19.5, color: ui.muted },
   lineUnread: { color: ui.ink },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  alert: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: ui.muted },
+  alert: { fontSize: 12, lineHeight: 18, fontWeight: '600', color: ui.muted },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  metaText: { flex: 1, fontSize: 12, lineHeight: 17, color: ui.muted },
+  place: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  metaText: { flex: 1, fontSize: 12, lineHeight: 18, color: ui.muted },
   channel: { color: ui.ink },
-  hit: { fontSize: 12, lineHeight: 17, color: ui.active },
+  hit: { fontSize: 12, lineHeight: 18, color: ui.active },
   more: { minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 },
   moreRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10 },
   moreText: { fontSize: 13, lineHeight: 18, color: ui.muted },
@@ -541,6 +551,6 @@ const styles = StyleSheet.create({
   optionOn: { backgroundColor: ui.activeFill },
   optionText: { fontSize: 16, lineHeight: 22, color: ui.ink },
   optionTextOn: { fontWeight: '600', color: ui.active },
-  skeleton: { paddingVertical: 14, paddingHorizontal: 8, gap: 8 },
+  skeleton: { paddingVertical: 14, paddingHorizontal: ROW_PAD, gap: 8 },
   bone: { height: 10, borderRadius: 5, backgroundColor: gm.field },
 });

@@ -312,8 +312,9 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: ui.muted },
   chipTextOn: { color: ui.active },
   sheetNote: { fontSize: 13, lineHeight: 19, color: ui.muted, paddingTop: 8 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 16, paddingVertical: 4, backgroundColor: gm.pane },
-  statusCol: { flexDirection: 'column', alignItems: 'flex-start', gap: 0, paddingVertical: 8 },
+  // 웹 `.gm-aistatus--line` — 바탕 없이 입력 바 안, 도구 줄 위.
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36, paddingHorizontal: 4, marginBottom: 8 },
+  statusCol: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
   statusText: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: ui.muted },
   statusTitle: { fontWeight: '700', color: ui.ink },
   link: { minHeight: 32, justifyContent: 'center', borderRadius: 10, paddingHorizontal: 8 },

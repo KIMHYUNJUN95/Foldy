@@ -80,26 +80,29 @@ export function StallNotice({ writer, copy, locale, now, onChecked }: Props) {
   return (
     <Notice text={result ?? text.line} style={styles.box}>
       <View style={styles.line}>
-        <TriangleAlert size={15} color={gm.urgent} strokeWidth={2.2} />
+        <TriangleAlert size={14} color={gm.urgent} strokeWidth={2.2} style={styles.icon} />
         <AppText style={styles.text}>{text.line}</AppText>
       </View>
       <View style={styles.row}>
         <AppText style={styles.hint}>{sub ?? ''}</AppText>
-        <Press onPress={() => void check()} disabled={checking} accessibilityRole="button" accessibilityState={{ disabled: checking, busy: checking }} contentStyle={styles.action} hitSlop={6}>
-          <AppText style={[styles.actionText, checking && styles.actionOff]}>{checking ? copy.checkingNow : copy.checkNow}</AppText>
+        <Press onPress={() => void check()} disabled={checking} accessibilityRole="button" accessibilityState={{ disabled: checking, busy: checking }} contentStyle={[styles.action, checking && styles.actionOff]} pressedStyle={styles.actionPressed}>
+          <AppText style={styles.actionText}>{checking ? copy.checkingNow : copy.checkNow}</AppText>
         </Press>
       </View>
     </Notice>
   );
 }
 
+// 웹 `.gm-stall` · `.gm-btn--sm`(손가락 화면 44).
 const styles = StyleSheet.create({
-  box: { borderRadius: 12, backgroundColor: gm.fill, paddingLeft: 12, paddingRight: 4, paddingTop: 10, gap: 2 },
-  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingRight: 8 },
-  text: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '600', color: ui.ink },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  hint: { flex: 1, fontSize: 13, lineHeight: 18, color: ui.muted },
-  action: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
-  actionText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: ui.active },
-  actionOff: { color: ui.disabledInk },
+  box: { borderRadius: 12, backgroundColor: gm.stall, paddingHorizontal: 14, paddingVertical: 12, gap: 6 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  icon: { marginTop: 3 },
+  text: { flex: 1, fontSize: 13, lineHeight: 19.5, color: ui.ink },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
+  hint: { flexShrink: 1, marginRight: 'auto', fontSize: 12, lineHeight: 18, color: ui.muted },
+  action: { minHeight: 44, minWidth: 44, borderRadius: 10, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: gm.fill },
+  actionPressed: { backgroundColor: '#efeff3' },
+  actionOff: { opacity: 0.45 },
+  actionText: { fontSize: 12, lineHeight: 18, color: ui.ink },
 });

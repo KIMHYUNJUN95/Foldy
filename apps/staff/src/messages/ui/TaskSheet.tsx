@@ -7,12 +7,12 @@ import * as Crypto from 'expo-crypto';
 import * as Haptics from 'expo-haptics';
 import { Check, ChevronRight } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Switch, TextInput, View } from 'react-native';
+import { StyleSheet, Switch, View } from 'react-native';
 
 import { GUEST_ASSIST_LIMITS, type AppGuestMessage, type AppGuestTaskFormSuccess, type AppGuestTaskKind as GuestTaskKind } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { webCopy } from '../../i18n/webCopy.generated';
-import { AppText, useFontStyle } from '../../ui/AppText';
+import { AppText, AppTextInput } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
@@ -52,7 +52,6 @@ const buzz = (type: Haptics.NotificationFeedbackType) => void Haptics.notificati
 
 export function TaskSheet({ open, onClose, writer, conversationId, messages, copy, t, locale, namer, onToast, onOpenHref }: Props) {
   const words = copy as unknown as Record<string, string>;
-  const font = useFontStyle();
   const [context, setContext] = useState<AppGuestTaskFormSuccess | null>(null);
   const [contextFailed, setContextFailed] = useState<string | null>(null);
   const [loadTick, setLoadTick] = useState(0);
@@ -431,26 +430,26 @@ export function TaskSheet({ open, onClose, writer, conversationId, messages, cop
         ) : null}
         <View style={styles.block}>
           <AppText style={styles.label}>{kind === 'lost_found' ? copy.taskFieldItemName : copy.taskFieldTitle}</AppText>
-          <TextInput
+          <AppTextInput
             value={title}
             onChangeText={(value) => edit({ title: value, titleDirty: true })}
             maxLength={TITLE_MAX}
             editable={!locked}
             accessibilityLabel={kind === 'lost_found' ? copy.taskFieldItemName : copy.taskFieldTitle}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[font, styles.input]}
+            style={styles.input}
           />
         </View>
         <View style={styles.block}>
           <AppText style={styles.label}>{kind === 'lost_found' ? copy.taskFieldMemo : copy.taskFieldBody}</AppText>
-          <TextInput
+          <AppTextInput
             value={body}
             onChangeText={(value) => edit({ body: value, bodyDirty: true })}
             multiline
             editable={!locked}
             accessibilityLabel={kind === 'lost_found' ? copy.taskFieldMemo : copy.taskFieldBody}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[font, styles.input, styles.area]}
+            style={[styles.input, styles.area]}
             textAlignVertical="top"
           />
         </View>

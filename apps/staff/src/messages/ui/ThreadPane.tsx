@@ -13,12 +13,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AppGuestEvidenceChip, AppGuestMessage, AppGuestMessageProvenance, AppGuestStateRequest, AppGuestThread } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { isAtLatest, jumpTimingAfterSend, latestOffset, offsetInset } from '../../pilot/scroll/atEnd';
-import { composer as bar, composerMetrics } from '../../pilot/theme';
 import { ChatScrollBridgeContext, ChatScrollView, type ChatScrollBridge } from '../../pilot/ui/ChatScrollView';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import { AppText } from '../../ui/AppText';
 import { Press, useReducedMotion } from '../../ui/Press';
-import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
+import { ui } from '../../ui/tokens';
 import { sourceLineOf } from '../assist';
 import { canRetryOutbox, translationFailureText, translationView, writeErrorText } from '../compose';
 import {
@@ -36,6 +35,7 @@ import {
   nightsText,
   noteFoot,
 } from '../format';
+import { composerSizes, hostFootParts, sideGap } from '../layout';
 import { liveRowState } from '../model';
 import type { Photos } from '../photos';
 import type { PlaceNamer } from '../places';
@@ -77,7 +77,6 @@ type Props = {
 const KEEP_PLACE = { autoscrollToTopThreshold: 80 } as const;
 const keyOf = (row: ThreadRow) => row.key;
 const typeOf = (row: ThreadRow) => (row.type === 'day' ? 'day' : row.message.direction);
-const HINT_LINE = 17;
 /** 대화를 막 연 것으로 보는 시간(ms) — 이 안에 들어온 inset 신호에는 맨 끝으로 맞춘다. */
 const OPENING_MS = 800;
 const success = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
@@ -86,7 +85,8 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const writer = store.writer;
   const ws = useSyncExternalStore(writer.subscribe, writer.getState);
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const side = sideGap({ width: windowWidth, pane: onBack ? null : 'thread' });
   const reduceMotion = useReducedMotion();
   const [sheet, setSheet] = useState<'info' | 'more' | 'snooze' | 'ai' | 'task' | null>(null);
   // iOS 는 앞 시트(Modal)가 완전히 떨어지기 전에 다음 시트를 못 올린다 — 닫히는 움직임이 끝난 뒤에 연다.
@@ -138,14 +138,14 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const openHandoff = useCallback((id: string) => onOpenHref(`/mobile/handoffs/${id}`), [onOpenHref]);
 
   // ── 키보드 · 목록(시험판과 같은 방식) ──
-  const metrics = useMemo(() => {
-    const base = composerMetrics(fontScale, bottomInset, StyleSheet.hairlineWidth);
-    // 입력 칸 아래 안내 한 줄까지가 이 입력 바의 「한 줄 높이」다.
-    const scale = Math.min(Math.max(fontScale, 1), MAX_FONT_SCALE);
-    return { ...base, baseHeight: base.baseHeight + bar.gap + Math.ceil(HINT_LINE * scale) };
-  }, [fontScale, bottomInset]);
+  const metrics = useMemo(
+    () => composerSizes({ fontScale, height: windowHeight, bottomInset, hairline: StyleSheet.hairlineWidth }),
+    [fontScale, windowHeight, bottomInset],
+  );
   const baseHeight = metrics.baseHeight;
   const [composerHeight, setComposerHeight] = useState(baseHeight);
+  /** 대화 머리 아래 자리의 잰 높이 — 가로 폰에서 입력 바가 머리를 덮지 않게 하는 한도. 자판이 떠도 바뀌지 않는다. */
+  const [bodyHeight, setBodyHeight] = useState<number | null>(null);
   const [atEnd, setAtEnd] = useState(true);
   const listRef = useRef<FlashListRef<ThreadRow>>(null);
   const scrollYRef = useRef(0);
@@ -314,7 +314,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const renderItem = useCallback<ListRenderItem<ThreadRow>>(
     ({ item }) =>
       item.type === 'day' ? (
-        <View style={styles.rowBox}>
+        <View style={[styles.rowBox, rowGap(side)]}>
           <AppText accessibilityRole="header" style={styles.day}>
             {formatDay(item.ymd, locale, now, copy)}
           </AppText>
@@ -322,6 +322,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       ) : (
         <MessageRow
           message={item.message}
+          side={side}
           copy={copy}
           locale={locale}
           channel={channel}
@@ -344,6 +345,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       ),
     [
       copy,
+      side,
       locale,
       now,
       channel,
@@ -397,7 +399,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
     ) : thread.phase === 'error' ? (
       <Empty title={copy.loadFailed} body={copy.loadFailedBody} action={{ label: copy.retryLoad, onPress: () => void store.refreshThread() }} />
     ) : (
-      <ThreadSkeleton label={copy.loading} />
+      <ThreadSkeleton label={copy.loading} side={side} />
     )
   ) : rows.length === 0 ? (
     <View style={[styles.fill, composing && { paddingBottom: composerHeight }]}>
@@ -488,7 +490,12 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
           </Press>
         </Notice>
       ) : null}
-      <KeyboardGestureArea interpolator="ios" textInputNativeID={COMPOSER_INPUT_ID} style={styles.fill}>
+      <KeyboardGestureArea
+        interpolator="ios"
+        textInputNativeID={COMPOSER_INPUT_ID}
+        onLayout={(event) => setBodyHeight(event.nativeEvent.layout.height)}
+        style={styles.fill}
+      >
         <ChatScrollBridgeContext.Provider value={bridge}>{body}</ChatScrollBridgeContext.Provider>
         <Toast toast={toast} onDone={hideToast} />
         {data && rows.length > 0 && !atEnd ? (
@@ -518,6 +525,11 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
               locale={locale}
               namer={namer}
               bottomInset={bottomInset}
+              side={side}
+              windowHeight={windowHeight}
+              // 자판 높이는 화면 맨 아래부터다 — 셸이 아래 안전 영역을 이미 뺐으면(Android) 그만큼 더한다.
+              area={(bodyHeight ?? windowHeight - insets.top - HEAD_MIN) + insets.bottom - bottomInset}
+              safeBottom={insets.bottom}
               inputMinHeight={metrics.inputMinHeight}
               inputMaxHeight={metrics.inputMaxHeight}
               onLayout={onComposerLayout}
@@ -530,7 +542,11 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
           </KeyboardStickyView>
         ) : null}
       </KeyboardGestureArea>
-      {!composing && data ? <AiStatusLine ai={ai} copy={copy} onOpenHandoff={openHandoff} /> : null}
+      {!composing && data ? (
+        <View style={[styles.statusBox, rowGap(side)]}>
+          <AiStatusLine ai={ai} copy={copy} onOpenHandoff={openHandoff} />
+        </View>
+      ) : null}
       <AiSheet open={sheet === 'ai'} onClose={() => setSheet(null)} ai={ai} copy={copy} t={t} />
       <EvidenceSheet open={evidence} onClose={() => setEvidence(null)} writer={writer} copy={copy} t={t} />
       {data ? (
@@ -621,8 +637,39 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   );
 }
 
+/** 목록 · 입력 바와 같은 기둥 — 여백을 뺀 폭이 760 까지. */
+const rowGap = (side: number) => ({ maxWidth: COLUMN_MAX + side * 2, paddingHorizontal: side });
+
+/**
+ * 보낸 말풍선 아래 줄(웹 `.gm-sep-list--end`) — 짧으면 「시각 · 보냄 · 이름」이 오른쪽에 한 줄, 상태가 길면 말풍선 왼쪽부터 줄을 바꾸고
+ * 이름은 그 아래 줄 오른쪽 끝에 온다. 「·」 는 항목마다 오른쪽 14 안에 있고 줄 끝 것은 바깥 상자가 잘라 숨긴다.
+ */
+function FootParts({ parts, icon, urgent }: { parts: string[]; icon: 'clock' | 'alert' | null; urgent: boolean }) {
+  const Icon = icon === 'clock' ? Clock : icon === 'alert' ? AlertCircle : null;
+  return (
+    <View accessible accessibilityLabel={parts.join(' · ')} style={styles.footClip}>
+      <View style={styles.footParts}>
+        {parts.map((part, index) => (
+          <View key={index} style={styles.footPart}>
+            <AppText style={[styles.foot, index === 0 && urgent && styles.footUrgent]}>
+              {index === 0 && Icon ? (
+                <View style={styles.footIcon}>
+                  <Icon size={12} color={urgent ? gm.urgent : ui.muted} strokeWidth={2} />
+                </View>
+              ) : null}
+              {part}
+            </AppText>
+            {index < parts.length - 1 ? <AppText style={[styles.foot, styles.footDot]}>·</AppText> : null}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 type MessageRowProps = {
   message: AppGuestMessage;
+  side: number;
   copy: GuestCopy;
   locale: string;
   channel: string;
@@ -645,6 +692,7 @@ type MessageRowProps = {
 
 const MessageRow = memo(function MessageRow({
   message,
+  side: gap,
   copy,
   locale,
   channel,
@@ -667,7 +715,7 @@ const MessageRow = memo(function MessageRow({
   const openPhoto = useCallback((index: number) => onOpenPhoto(message.id, index), [onOpenPhoto, message.id]);
   if (message.direction === 'system') {
     return (
-      <View style={styles.rowBox}>
+      <View style={[styles.rowBox, rowGap(gap)]}>
         <AppText style={styles.system}>{message.body}</AppText>
       </View>
     );
@@ -727,26 +775,13 @@ const MessageRow = memo(function MessageRow({
     const outbox = message.outbox;
     const status = outbox?.status;
     dim = status === 'queued' || status === 'sending';
-    const color = line.urgent ? gm.urgent : ui.muted;
-    // 누가 · 무엇이 보냈는지(자동 안내 · AI · 직원 이름) — 웹과 같은 차례로 시각 앞에 둔다.
+    // 누가 · 무엇이 보냈는지(자동 안내 · AI · 직원 이름) — 웹과 같이 상태 뒤에 둔다.
     const source = sourceLineOf(message, provenance);
-    const from =
-      source.kind === 'auto'
-        ? copy.autoMessageLabel
-        : source.kind === 'ai_auto'
-          ? copy['aiState.srcAiAuto']
-          : source.kind === 'ai_draft'
-            ? [source.name, copy['aiState.srcAiDraft']].filter(Boolean).join(' · ')
-            : source.kind === 'staff'
-              ? source.name
-              : null;
+    const parts = hostFootParts(line.text, source, copy);
     const chips = source.kind === 'ai_auto' || source.kind === 'ai_draft' ? source.chips : [];
     foot = (
       <View style={[styles.footCol, styles.footColEnd]}>
-        <View style={styles.footRow}>
-          {line.icon === 'clock' ? <Clock size={11} color={color} strokeWidth={2} /> : line.icon === 'alert' ? <AlertCircle size={11} color={color} strokeWidth={2} /> : null}
-          <AppText style={[styles.foot, styles.footShrink, line.urgent && styles.urgent, styles.footEnd]}>{from ? `${from} · ${line.text}` : line.text}</AppText>
-        </View>
+        <FootParts parts={parts} icon={line.icon} urgent={line.urgent} />
         <SourceChips chips={chips} conflict={Boolean(provenance?.referenceConflict)} copy={copy} onOpen={(chip) => onOpenEvidence(message, chip)} />
         {canRetry && outbox ? (
           <Press
@@ -764,7 +799,7 @@ const MessageRow = memo(function MessageRow({
     );
   }
   return (
-    <View style={styles.rowBox}>
+    <View style={[styles.rowBox, rowGap(gap)]}>
       <View style={[styles.message, side === 'guest' ? styles.fromGuest : styles.fromUs]}>
         <View
           style={[
@@ -833,9 +868,9 @@ function InfoRow({ label, value, sub, first, selectable }: { label: string; valu
   );
 }
 
-function ThreadSkeleton({ label }: { label: string }) {
+function ThreadSkeleton({ label, side }: { label: string; side: number }) {
   return (
-    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={styles.skeleton}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={[styles.skeleton, rowGap(side)]}>
       <View style={[styles.bone, styles.fromGuest, { width: '58%', height: 54 }]} />
       <View style={[styles.bone, styles.fromUs, { width: '66%', height: 72 }]} />
       <View style={[styles.bone, styles.fromGuest, { width: '42%', height: 40 }]} />
@@ -843,10 +878,13 @@ function ThreadSkeleton({ label }: { label: string }) {
   );
 }
 
+/** 대화 머리 줄의 가장 낮은 높이. */
+const HEAD_MIN = 56;
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
   fill: { flex: 1 },
-  head: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 4 },
+  head: { minHeight: HEAD_MIN, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 4 },
   back: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   whoWrap: { flex: 1 },
   who: { minHeight: 44, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
@@ -871,7 +909,8 @@ const styles = StyleSheet.create({
   staleText: { flex: 1, fontSize: 13, lineHeight: 18, color: ui.ink },
   staleAction: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: ui.active },
   listContent: { paddingVertical: 12 },
-  rowBox: { width: '100%', maxWidth: COLUMN_MAX, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 7 },
+  statusBox: { width: '100%', alignSelf: 'center' },
+  rowBox: { width: '100%', alignSelf: 'center', paddingVertical: 7 },
   day: { textAlign: 'center', fontSize: 12, lineHeight: 17, color: ui.muted },
   system: { alignSelf: 'center', maxWidth: '80%', textAlign: 'center', fontSize: 12, lineHeight: 17, color: ui.muted },
   message: { maxWidth: '84%', gap: 4 },
@@ -884,12 +923,18 @@ const styles = StyleSheet.create({
   dim: { opacity: 0.72 },
   text: { fontSize: 15, lineHeight: 23, color: ui.ink },
   noteText: { fontSize: 15, lineHeight: 23, color: gm.noteInk },
-  foot: { fontSize: 12, lineHeight: 17, color: ui.muted },
+  foot: { fontSize: 12, lineHeight: 18, color: ui.muted },
+  footUrgent: { color: gm.urgent, fontWeight: '600' },
+  footClip: { maxWidth: '100%', overflow: 'hidden' },
+  footParts: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4, marginRight: -14 },
+  footPart: { maxWidth: '100%', paddingRight: 14 },
+  footDot: { position: 'absolute', right: 0, bottom: 0, width: 14, textAlign: 'center' },
+  // 글자 줄 안의 아이콘 — 둘째 줄이 아이콘 밑에서 시작한다. 글자 밑선보다 2 내린다(웹 vertical-align −2).
+  footIcon: { width: 16, height: 12, transform: [{ translateY: 2 }] },
   footRow: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' },
   footShrink: { flexShrink: 1 },
-  footEnd: { textAlign: 'right' },
   urgent: { color: gm.urgent },
-  footCol: { gap: 2, maxWidth: '100%', alignItems: 'flex-start' },
+  footCol: { gap: 4, maxWidth: '100%', alignItems: 'flex-start' },
   footColEnd: { alignItems: 'flex-end' },
   footLinkBox: { minHeight: 17, justifyContent: 'center' },
   footLink: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: ui.active },
@@ -927,6 +972,6 @@ const styles = StyleSheet.create({
   run: { minHeight: 48, justifyContent: 'center', paddingVertical: 6, gap: 2 },
   runName: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: ui.ink },
   runLine: { fontSize: 12, lineHeight: 17, color: ui.muted },
-  skeleton: { width: '100%', maxWidth: COLUMN_MAX, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 20, gap: 16 },
+  skeleton: { width: '100%', alignSelf: 'center', paddingTop: 20, gap: 16 },
   bone: { borderRadius: 18, backgroundColor: gm.fill },
 });

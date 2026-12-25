@@ -1,9 +1,16 @@
 // 자동으로 만든 파일 — 손으로 고치지 않는다. 웹 문구가 바뀌면 `npm run gen:copy`.
-// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts (scripts/web-copy.mjs 의 PICKS).
+// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts · src/lib/greetings.ts (scripts/web-copy.mjs 의 PICKS).
 export const webCopy = {
   "ko": {
     "text": {
-      "welcomeTitle": "다시 오신 걸 환영해요",
+      "welcomeLede": "로그인하고 오늘의 운영을 시작하세요.",
+      "continueEmail": "이메일로 계속하기",
+      "inviteNote": "로그인 후 팀 초대코드와 기본 정보를 입력해야 업무를 시작할 수 있어요. 코드는 소속 조직 관리자에게 받으세요.",
+      "termsLink": "이용약관",
+      "privacyLink": "개인정보",
+      "helpLink": "도움말",
+      "tabLogin": "로그인",
+      "tabSignup": "가입",
       "loginSubtitle": "업무 계정 이메일로 로그인하세요.",
       "emailLabel": "이메일",
       "emailPlaceholder": "you@example.com",
@@ -16,13 +23,13 @@ export const webCopy = {
       "captchaPrompt": "로봇이 아닌지 잠깐 확인할게요",
       "captchaUnavailable": "지금은 확인 화면을 띄울 수 없어요. 잠시 뒤 다시 해 주세요.",
       "back": "돌아가기",
-      "languageSelector": "언어 선택",
       "noAccount": "계정이 없으신가요?",
       "signUpEmail": "이메일로 가입",
       "continueGoogle": "Google로 계속하기",
       "loginDivider": "또는",
       "errGeneric": "로그인을 시작하지 못했습니다.",
       "errMissingEmail": "이메일 주소를 입력해주세요.",
+      "errInvalidEmail": "이메일 주소 형식을 확인해 주세요.",
       "errMissingPassword": "비밀번호를 입력해주세요.",
       "errInvalid": "이메일 또는 비밀번호가 올바르지 않습니다.",
       "errGoogleFailed": "Google 로그인에 실패했습니다. 다시 시도해주세요.",
@@ -691,11 +698,46 @@ export const webCopy = {
       "lostCategory.umbrella": "우산",
       "lostCategory.toiletry": "세면용품",
       "lostCategory.other": "기타"
+    },
+    "greetings": {
+      "always": [
+        "다시 오신 걸 환영해요",
+        "오늘도 반가워요",
+        "기다리고 있었어요",
+        "어서 오세요",
+        "다시 만나서 반가워요",
+        "오늘 하루도 함께해요",
+        "로그인하고 시작해요"
+      ],
+      "morning": [
+        "좋은 아침이에요",
+        "상쾌한 아침이에요",
+        "오늘도 힘차게 시작해요",
+        "아침부터 반가워요"
+      ],
+      "day": [
+        "좋은 오후예요",
+        "오후도 함께해요",
+        "반가워요, 오후도 힘내요"
+      ],
+      "evening": [
+        "좋은 저녁이에요",
+        "늦은 시간까지 고생 많아요",
+        "밤에도 반가워요",
+        "오늘 하루 어땠어요?"
+      ]
     }
   },
   "ja": {
     "text": {
-      "welcomeTitle": "おかえりなさい",
+      "welcomeLede": "ログインして今日の運営を始めましょう。",
+      "continueEmail": "メールで続ける",
+      "inviteNote": "サインイン後、チーム招待コードと基本情報を入力すると業務を開始できます。コードは所属組織の管理者にお問い合わせください。",
+      "termsLink": "利用規約",
+      "privacyLink": "プライバシー",
+      "helpLink": "ヘルプ",
+      "tabLogin": "ログイン",
+      "tabSignup": "登録",
       "loginSubtitle": "業務アカウントのメールでサインインしてください。",
       "emailLabel": "メール",
       "emailPlaceholder": "you@example.com",
@@ -708,13 +750,13 @@ export const webCopy = {
       "captchaPrompt": "ロボットでないことを確認します",
       "captchaUnavailable": "ただいま確認画面を表示できません。しばらくしてからもう一度お試しください。",
       "back": "戻る",
-      "languageSelector": "言語選択",
       "noAccount": "アカウントをお持ちでないですか？",
       "signUpEmail": "メールで登録",
       "continueGoogle": "Googleで続ける",
       "loginDivider": "または",
       "errGeneric": "ログインを開始できませんでした。",
       "errMissingEmail": "メールアドレスを入力してください。",
+      "errInvalidEmail": "メールアドレスの形式を確認してください。",
       "errMissingPassword": "パスワードを入力してください。",
       "errInvalid": "メールアドレスまたはパスワードが正しくありません。",
       "errGoogleFailed": "Googleログインに失敗しました。もう一度お試しください。",
@@ -1383,11 +1425,46 @@ export const webCopy = {
       "lostCategory.umbrella": "傘",
       "lostCategory.toiletry": "洗面用品",
       "lostCategory.other": "その他"
+    },
+    "greetings": {
+      "always": [
+        "おかえりなさい",
+        "今日もお会いできてうれしいです",
+        "お待ちしていました",
+        "ようこそ",
+        "また会えてうれしいです",
+        "今日も一日よろしくお願いします",
+        "ログインして始めましょう"
+      ],
+      "morning": [
+        "おはようございます",
+        "さわやかな朝ですね",
+        "今日も元気にスタートしましょう",
+        "朝からお会いできてうれしいです"
+      ],
+      "day": [
+        "こんにちは",
+        "午後もよろしくお願いします",
+        "午後もがんばりましょう"
+      ],
+      "evening": [
+        "こんばんは",
+        "遅くまでお疲れさまです",
+        "夜もお会いできてうれしいです",
+        "今日はどんな一日でしたか?"
+      ]
     }
   },
   "en": {
     "text": {
-      "welcomeTitle": "Welcome back",
+      "welcomeLede": "Sign in to start today's operations.",
+      "continueEmail": "Continue with email",
+      "inviteNote": "After signing in, enter your team invite code and basic details to start working. Ask your organization's admin for the code.",
+      "termsLink": "Terms",
+      "privacyLink": "Privacy",
+      "helpLink": "Help",
+      "tabLogin": "Log in",
+      "tabSignup": "Sign up",
       "loginSubtitle": "Sign in with your work account email.",
       "emailLabel": "Email",
       "emailPlaceholder": "you@example.com",
@@ -1400,13 +1477,13 @@ export const webCopy = {
       "captchaPrompt": "Quick check that you're not a bot",
       "captchaUnavailable": "The check can't be shown right now. Please try again in a moment.",
       "back": "Back",
-      "languageSelector": "Language",
       "noAccount": "Don't have an account?",
       "signUpEmail": "Sign up with email",
       "continueGoogle": "Continue with Google",
       "loginDivider": "or",
       "errGeneric": "Could not start sign-in.",
       "errMissingEmail": "Please enter your email address.",
+      "errInvalidEmail": "Please check the email address format.",
       "errMissingPassword": "Please enter your password.",
       "errInvalid": "Incorrect email or password.",
       "errGoogleFailed": "Google sign-in failed. Please try again.",
@@ -2075,6 +2152,34 @@ export const webCopy = {
       "lostCategory.umbrella": "Umbrella",
       "lostCategory.toiletry": "Toiletries",
       "lostCategory.other": "Other"
+    },
+    "greetings": {
+      "always": [
+        "Welcome back",
+        "Good to see you again",
+        "We've been expecting you",
+        "Come on in",
+        "Nice to see you again",
+        "Let's make today a good one",
+        "Sign in to get started"
+      ],
+      "morning": [
+        "Good morning",
+        "What a fresh morning",
+        "Let's start the day strong",
+        "Nice to see you this early"
+      ],
+      "day": [
+        "Good afternoon",
+        "Here for the afternoon too",
+        "Hello — keep it up this afternoon"
+      ],
+      "evening": [
+        "Good evening",
+        "Thanks for working late",
+        "Nice to see you tonight",
+        "How was your day?"
+      ]
     }
   },
   "search": {

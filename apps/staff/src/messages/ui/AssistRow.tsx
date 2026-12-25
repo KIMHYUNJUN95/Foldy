@@ -2,7 +2,7 @@
 // 초안 · 넣기 자료는 이 화면의 메모리에만 있다 — 기기에 저장하지 않고 로그에 찍지 않는다. 부르는 것은 `write.ts` 한 곳.
 import * as Haptics from 'expo-haptics';
 import { ChevronRight, Sparkles } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ActivityIndicator, AppState, Modal, ScrollView, StyleSheet, View } from 'react-native';
 
 import {
@@ -30,6 +30,7 @@ import {
   type AssistState,
 } from '../assist';
 import { languageName } from '../format';
+import type { ComposerTool } from '../layout';
 import { tokyoDateKey } from '../model';
 import type { PlaceNamer } from '../places';
 import type { Writer } from '../write';
@@ -230,12 +231,13 @@ type Props = {
   onClearText: () => void;
   onToast: (text: string) => void;
   onBeforeSheet: () => void;
-  /** 줄 맨 앞(사진 단추)과 초안 단추 바로 뒤(내부 메모 · 번역)에 같이 놓을 단추. */
-  lead?: ReactNode;
-  tail?: ReactNode;
+  /** 도구 줄의 차례(`composerTools`). 문구 · 건물 정보는 여기서, 사진 · 내부 메모는 받은 것을 그 자리에 그린다. */
+  tools: ComposerTool[][];
+  photo: ReactNode;
+  noteToggle: ReactNode;
 };
 
-export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage, translateTarget, onInsert, onClearText, onToast, onBeforeSheet, lead, tail }: Props) {
+export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage, translateTarget, onInsert, onClearText, onToast, onBeforeSheet, tools, photo, noteToggle }: Props) {
   const [sheet, setSheet] = useState<'similar' | 'saved' | 'building' | null>(null);
   const [confirm, setConfirm] = useState(false);
   const { overview, state, inserts } = assist;
@@ -343,53 +345,64 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
     );
   }
 
+  const suggestions = ready?.suggestions ?? [];
+  const canDraft = ready !== null && assist.canDraft;
+  const tool = (kind: ComposerTool): ReactNode => {
+    if (kind === 'photo') return <Fragment key={kind}>{photo}</Fragment>;
+    if (kind === 'note') return <Fragment key={kind}>{noteToggle}</Fragment>;
+    return (
+      <Press key={kind} onPress={() => openSheet(kind)} accessibilityRole="button" contentStyle={toolStyles.tool} pressedStyle={toolStyles.pressed}>
+        <AppText numberOfLines={1} style={toolStyles.toolText}>
+          {kind === 'saved' ? copy.insertSaved : copy.insertBuildingShort}
+        </AppText>
+      </Press>
+    );
+  };
+
   return (
-    <View>
-      <ChipStrip>
-        {lead}
-        {ready && assist.canDraft ? (
-          <Press
-            onPress={pressDraft}
-            disabled={drafting || capped}
-            accessibilityRole="button"
-            accessibilityLabel={`${copy['assist.label']}, ${copy['assist.draft']}`}
-            accessibilityState={{ disabled: drafting || capped, busy: drafting }}
-            hitSlop={CHIP_SLOP}
-            contentStyle={[styles.chip, styles.chipAi, (drafting || capped) && styles.chipOff]}
-          >
-            <Sparkles size={14} color={drafting || capped ? ui.disabledInk : ui.active} strokeWidth={2} />
-            <AppText numberOfLines={1} style={[styles.chipText, styles.chipTextAi, (drafting || capped) && styles.chipTextOff]}>
-              {copy['assist.draft']}
-            </AppText>
-          </Press>
-        ) : null}
-        {tail}
-        <Press onPress={() => openSheet('saved')} accessibilityRole="button" hitSlop={CHIP_SLOP} contentStyle={styles.chip}>
-          <AppText numberOfLines={1} style={styles.chipText}>
-            {copy.insertSaved}
-          </AppText>
-        </Press>
-        <Press onPress={() => openSheet('building')} accessibilityRole="button" hitSlop={CHIP_SLOP} contentStyle={styles.chip}>
-          <AppText numberOfLines={1} style={styles.chipText}>
-            {copy.insertBuildingShort}
-          </AppText>
-        </Press>
-        {ready?.suggestions.map((item) => (
-          <Press
-            key={item.savedReplyId}
-            onPress={() => void pickSuggestion(item.savedReplyId)}
-            accessibilityRole="button"
-            accessibilityLabel={`${copy['assist.sugLead']}, ${item.title}`}
-            hitSlop={CHIP_SLOP}
-            contentStyle={[styles.chip, styles.chipSug]}
-          >
-            <AppText numberOfLines={1} style={[styles.chipText, styles.chipTextSug]}>
-              {item.title}
-            </AppText>
-          </Press>
-        ))}
-      </ChipStrip>
+    <View style={styles.root}>
       {line}
+      {canDraft || suggestions.length > 0 ? (
+        <ChipStrip>
+          {canDraft ? (
+            <Press
+              onPress={pressDraft}
+              disabled={drafting || capped}
+              accessibilityRole="button"
+              accessibilityLabel={`${copy['assist.label']}, ${copy['assist.draft']}`}
+              accessibilityState={{ disabled: drafting || capped, busy: drafting }}
+              hitSlop={CHIP_SLOP}
+              contentStyle={[styles.chip, styles.chipAi, (drafting || capped) && styles.chipOff]}
+            >
+              <Sparkles size={14} color={ui.active} strokeWidth={2} />
+              <AppText numberOfLines={1} style={[styles.chipText, styles.chipTextAi]}>
+                {copy['assist.draft']}
+              </AppText>
+            </Press>
+          ) : null}
+          {suggestions.map((item) => (
+            <Press
+              key={item.savedReplyId}
+              onPress={() => void pickSuggestion(item.savedReplyId)}
+              accessibilityRole="button"
+              accessibilityLabel={`${copy['assist.sugLead']}, ${item.title}`}
+              hitSlop={CHIP_SLOP}
+              contentStyle={styles.chip}
+            >
+              <AppText numberOfLines={1} style={styles.chipText}>
+                {item.title}
+              </AppText>
+            </Press>
+          ))}
+        </ChipStrip>
+      ) : null}
+      <View style={toolStyles.tools}>
+        {tools.map((group) => (
+          <View key={group[0]} style={toolStyles.group}>
+            {group.map(tool)}
+          </View>
+        ))}
+      </View>
       <Sheet open={sheet === 'similar'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy['assist.similarTitle']}>
         <AppText style={styles.sheetNote}>{copy['assist.similarHint']}</AppText>
         {similar.map((item, index) => {
@@ -508,11 +521,11 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
   );
 }
 
-/** 입력 칸 위 한 줄 — 옆으로 밀고, 오른쪽에 더 있으면 가장자리에 표시한다. */
-/** 칩은 30 높이로 보이지만 누르는 자리는 44 다 — 줄(`stripContent`)이 44 높이라 ScrollView 에 잘리지 않는다. 옆 칩과는 6 떨어져 있어 좌우는 3. */
-export const CHIP_SLOP = { top: 7, bottom: 7, left: 3, right: 3 } as const;
+/** 칩은 34 높이로 보이지만 누르는 자리는 44 다 — 줄(`stripContent`)이 44 높이라 ScrollView 에 잘리지 않는다. 옆 칩과는 8 떨어져 있어 좌우는 4. */
+const CHIP_SLOP = { top: 5, bottom: 5, left: 4, right: 4 } as const;
 
-export function ChipStrip({ children }: { children: ReactNode }) {
+/** AI 줄(초안 만들기 · 추천 문구) — 옆으로 밀고, 오른쪽에 더 있으면 가장자리에 표시한다. */
+function ChipStrip({ children }: { children: ReactNode }) {
   const [more, setMore] = useState(false);
   const box = useRef({ width: 0, content: 0, x: 0 });
   const measure = () => {
@@ -623,21 +636,32 @@ function DraftLine({ state, text, copy, onSimilar, onAsk, onCancel, onKeep, onRe
   );
 }
 
+/** 도구 줄 — 배경 없는 글자 단추, 높이 44. 옆으로 밀지 않고 모자라면 묶음째 다음 줄로 간다(웹 `.gm-tools` · `.gm-chipbtn`). */
+export const toolStyles = StyleSheet.create({
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
+  group: { flexDirection: 'row', gap: 8, maxWidth: '100%' },
+  tool: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 10, paddingHorizontal: 8 },
+  icon: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  on: { backgroundColor: gm.select },
+  off: { opacity: 0.4 },
+  toolText: { flexShrink: 1, fontSize: 13, lineHeight: 19.5, color: ui.muted },
+  toolTextOn: { fontWeight: '600' },
+  pressed: { backgroundColor: ui.pressFill },
+});
+
 const styles = StyleSheet.create({
-  // 줄은 누르는 자리만큼(44) 높고, 위아래 -4 로 보이는 자리(36)는 그대로다.
-  strip: { marginHorizontal: -12, marginVertical: -4 },
-  stripContent: { height: 44, gap: 6, paddingHorizontal: 12, alignItems: 'center' },
+  root: { gap: 6 },
+  // 줄은 누르는 자리만큼(44) 높고, 위아래 -5 로 보이는 자리(34)는 그대로다.
+  strip: { marginVertical: -5 },
+  stripContent: { height: 44, gap: 8, alignItems: 'center' },
   more: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 30, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.92)' },
-  chip: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 10, backgroundColor: gm.fill },
+  chip: { minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 10, paddingHorizontal: 12, backgroundColor: gm.fill },
   chipAi: { backgroundColor: gm.select },
-  chipSug: { backgroundColor: ui.background, borderWidth: StyleSheet.hairlineWidth, borderColor: ui.separator },
-  chipOff: { backgroundColor: ui.disabledFill },
+  chipOff: { opacity: 0.45 },
   chipText: { fontSize: 13, lineHeight: 18, color: ui.ink, maxWidth: 200 },
   chipTextAi: { fontWeight: '600', color: ui.active },
-  chipTextSug: { color: ui.ink },
-  chipTextOff: { color: ui.disabledInk },
-  lineWrap: { paddingTop: 6, paddingHorizontal: 4, gap: 2 },
-  line: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 6, paddingHorizontal: 4 },
+  lineWrap: { gap: 2 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   lineText: { fontSize: 13, lineHeight: 18, color: ui.ink },
   lineGrow: { flex: 1 },
   mark: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: ui.ink },
@@ -647,7 +671,7 @@ const styles = StyleSheet.create({
   linkText: { fontSize: 13, lineHeight: 18, color: ui.muted, textDecorationLine: 'underline' },
   linkStrong: { color: ui.active, fontWeight: '600', textDecorationLine: 'none' },
   noted: { fontSize: 13, lineHeight: 18, color: ui.muted, paddingHorizontal: 8 },
-  quiet: { paddingTop: 8, paddingHorizontal: 4, gap: 2 },
+  quiet: { paddingHorizontal: 4, gap: 2 },
   quietTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: ui.ink },
   quietBody: { fontSize: 13, lineHeight: 18, color: ui.muted },
   sheetNote: { fontSize: 13, lineHeight: 19, color: ui.muted, paddingBottom: 8 },

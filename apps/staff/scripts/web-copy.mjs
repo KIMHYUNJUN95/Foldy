@@ -38,7 +38,14 @@ const LOCALES = ['ko', 'ja', 'en'];
 /** 웹 사전에서 가져올 문구: 앱 키 → 웹 사전 경로. */
 const PICKS = {
   // 로그인 화면
-  welcomeTitle: 'auth.email.welcomeTitle',
+  welcomeLede: 'auth.console.welcomeLede',
+  continueEmail: 'auth.entry.continueEmail',
+  inviteNote: 'auth.entry.inviteNote',
+  termsLink: 'auth.entry.termsLink',
+  privacyLink: 'auth.entry.privacyLink',
+  helpLink: 'auth.entry.helpLink',
+  tabLogin: 'auth.email.tabLogin',
+  tabSignup: 'auth.email.tabSignup',
   loginSubtitle: 'auth.email.loginSubtitle',
   emailLabel: 'auth.emailLabel',
   emailPlaceholder: 'auth.emailPlaceholder',
@@ -51,7 +58,6 @@ const PICKS = {
   captchaPrompt: 'auth.email.captchaPrompt',
   captchaUnavailable: 'auth.email.appCaptchaUnavailable',
   back: 'auth.email.back',
-  languageSelector: 'auth.languageSelector',
   noAccount: 'auth.entry.noAccount',
   signUpEmail: 'auth.entry.signUpEmail',
   continueGoogle: 'auth.entry.continueGoogle',
@@ -59,6 +65,7 @@ const PICKS = {
   // 로그인 오류
   errGeneric: 'auth.errors.generic',
   errMissingEmail: 'auth.errors.missing_email',
+  errInvalidEmail: 'auth.errors.invalid_email',
   errMissingPassword: 'auth.errors.missing_password',
   errInvalid: 'auth.errors.invalid_credentials',
   errGoogleFailed: 'auth.errors.google_signin_failed',
@@ -478,7 +485,7 @@ function searchNames(navigation, legacyLabels, items) {
 
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink] = await Promise.all([
+  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
@@ -487,6 +494,7 @@ export async function buildWebCopy() {
     import(pathToFileURL(`${webSrc}lib/maintenance-constants.ts`).href),
     import(pathToFileURL(`${webSrc}lib/lost-found-constants.ts`).href),
     import(pathToFileURL(`${webSrc}lib/guest-messages/task-link-model.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/greetings.ts`).href),
   ]);
   const items = new Map();
   for (const item of [...navigation.customizableBottomNavItems, navigation.mobileNavBugs, navigation.mobileNavComplaints]) {
@@ -517,7 +525,10 @@ export async function buildWebCopy() {
       if (!node || typeof node !== 'object') throw new Error(`웹 사전에 묶음이 없다: ${tree.prefix}`);
       flatten(node, tree.prefix, tree.skip ?? [], gm);
     }
-    out[locale] = { text, nav, groups, gm };
+    // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).
+    const { loginAlways, loginMorning, loginDay, loginEvening } = GREETING_CATALOG[locale];
+    const greetings = { always: loginAlways, morning: loginMorning, day: loginDay, evening: loginEvening };
+    out[locale] = { text, nav, groups, gm, greetings };
   }
   out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).
@@ -534,7 +545,7 @@ export async function buildWebCopy() {
 export function renderWebCopy(copy) {
   return [
     '// 자동으로 만든 파일 — 손으로 고치지 않는다. 웹 문구가 바뀌면 `npm run gen:copy`.',
-    '// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts (scripts/web-copy.mjs 의 PICKS).',
+    '// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts · src/lib/greetings.ts (scripts/web-copy.mjs 의 PICKS).',
     `export const webCopy = ${JSON.stringify(copy, null, 2)} as const;`,
     '',
   ].join('\n');

@@ -1,10 +1,10 @@
 import { memo, type ComponentRef, type RefObject } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent, type TextInput } from 'react-native';
 
 import type { Dictionary } from '../i18n/dictionary';
 import { colors, composer, layout, MAX_FONT_SCALE, type ComposerMetrics } from '../theme';
 
-import { AppText, useFontStyle } from '../../ui/AppText';
+import { AppText, AppTextInput } from '../../ui/AppText';
 
 /** KeyboardGestureArea 의 textInputNativeID 와 같아야 끌어서 닫기가 이 입력칸에 연결된다. */
 export const COMPOSER_INPUT_NATIVE_ID = 'pilot-composer-input';
@@ -38,7 +38,6 @@ export const Composer = memo(function Composer({
   bottomInset,
   onLayout,
 }: Props) {
-  const font = useFontStyle();
   const canSend = draft.trim().length > 0;
 
   return (
@@ -58,7 +57,7 @@ export const Composer = memo(function Composer({
         </View>
 
         <View style={styles.inputRow}>
-          <TextInput
+          <AppTextInput
             ref={inputRef}
             nativeID={COMPOSER_INPUT_NATIVE_ID}
             multiline
@@ -68,7 +67,7 @@ export const Composer = memo(function Composer({
             placeholderTextColor={colors.muted}
             accessibilityLabel={t.inputLabel}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[font, styles.input, { minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight }]}
+            style={[styles.input, { minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight }]}
           />
           <Pressable
             accessibilityRole="button"

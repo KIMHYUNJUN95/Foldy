@@ -9,6 +9,14 @@ export type Locale = (typeof LOCALES)[number];
 /** 언어 고르기에 보이는 이름 — 각 언어 그대로. */
 export const LANGUAGE_NAMES: Record<Locale, string> = { ko: '한국어', ja: '日本語', en: 'English' };
 
+/** 언어 고르기 — 못 읽는 언어로 바뀌어도 찾을 수 있게 어느 언어에서나 같은 글(웹 language-sheet.tsx 와 같다). */
+export const LANGUAGE_PICKER = {
+  label: 'Language',
+  title: '언어 선택 · Language',
+  roman: { ko: 'Korean', ja: 'Japanese', en: 'English' },
+  mark: { ko: '한', ja: 'あ', en: 'A' },
+} as const satisfies { label: string; title: string; roman: Record<Locale, string>; mark: Record<Locale, string> };
+
 const appOnly = {
   ko: {
     loading: '불러오는 중',

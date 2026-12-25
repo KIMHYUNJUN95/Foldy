@@ -15,7 +15,7 @@ const NOW = new Date("2026-12-25T03:00:00Z");
 const conditions = (node: ReactNode) => renderToStaticMarkup(<SessionProvider initialSession={null}>{node}</SessionProvider>);
 
 function topic(patch: Partial<AutoReplyTopic>): AutoReplyTopic {
-  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "auto", samples: 41, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
+  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "auto", samples: 41, excluded: 0, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
 }
 
 function view(patch: Partial<AutoReplyView> = {}): AutoReplyView {

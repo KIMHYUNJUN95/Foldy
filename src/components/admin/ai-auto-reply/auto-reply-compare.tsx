@@ -103,6 +103,7 @@ function CompareRow({
           <Link className="ar-link" href={`/admin/messages?c=${item.conversationId}`}>
             {copy.open}
           </Link>
+          {item.counted ? null : <span>{copy.notCounted}</span>}
           {item.reasked && filter !== "reasked" ? <span className="ac__asked">{copy.askedAgain}</span> : null}
         </div>
       </td>
@@ -231,7 +232,12 @@ export function ComparisonsView({
   }
 
   const counts: Record<AutoReplyCompareFilter, number | null> = stats
-    ? { different: stats.samples - stats.same, same: stats.same, reasked: stats.reask }
+    ? {
+        // 목록에는 점수에서 뺀 답도 나온다 — 단추의 수는 목록과 같게.
+        different: stats.samples - stats.same + (stats.excluded - stats.excludedSame),
+        same: stats.same + stats.excludedSame,
+        reasked: stats.reask + stats.excludedReask,
+      }
     : { different: null, same: null, reasked: null };
   const columns = filter === "different" ? 4 : 3;
   const status = translating ? copy.translating : gap ? copy.gaps[gap] : "";
@@ -356,7 +362,7 @@ function EmptyState({
   copy: Copy;
   onFilter: (next: AutoReplyCompareFilter) => void;
 }) {
-  const samples = stats?.samples ?? 0;
+  const samples = stats ? stats.samples + stats.excluded : 0;
   const none = samples === 0 && filter !== "reasked";
   const other: AutoReplyCompareFilter = filter === "same" ? "different" : "same";
   const text = none ? copy.empty.none : copy.empty[filter];

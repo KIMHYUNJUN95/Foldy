@@ -58,7 +58,7 @@ const ko = aiAutoReplyDictionary.ko;
 const thresholds = { minSamples: 30, minMatchPct: 85, maxReaskPct: 10 };
 
 function topic(patch: Partial<AutoReplyTopic>): AutoReplyTopic {
-  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "draft", samples: 40, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
+  return { key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "draft", samples: 40, excluded: 0, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch };
 }
 
 const openConditions: AutoReplyConditions = { schedule: { mode: "always" }, waitMinutes: 15, channels: ["airbnb", "booking"], stages: ["inquiry", "staying"] };
@@ -496,8 +496,8 @@ describe("동의 창의 보내는 때", () => {
 
 describe("비교 보기 규칙", () => {
   const limits = { minSamples: 30, minMatchPct: 85, maxReaskPct: 10 };
-  const say = (samples: number, same: number, reask = 0, locale: "ko" | "ja" | "en" = "ko") =>
-    compareSummary({ samples, same, reask, answered: samples }, limits, aiAutoReplyDictionary[locale].compare);
+  const say = (samples: number, same: number, reask = 0, locale: "ko" | "ja" | "en" = "ko", excluded = 0) =>
+    compareSummary({ samples, same, reask, answered: samples, excluded, excludedSame: 0, excludedReask: 0 }, limits, aiAutoReplyDictionary[locale].compare);
 
   it("주소 ↔ 화면", () => {
     expect(compareFromQuery("wifi", undefined)).toEqual({ topicKey: "wifi", filter: "different" });
@@ -522,15 +522,24 @@ describe("비교 보기 규칙", () => {
     expect(say(36, 28, 0, "ja")).toBe("直近90日間の36回中28回が同じ回答でした（77%）。85%以上で自動送信を選べます。");
   });
 
+  it("머리글 — 점수에서 뺀 수와 까닭", () => {
+    expect(say(0, 0, 0, "ko", 2)).toBe("아직 점수에 넣을 비교가 없어요. 자동으로 보내지 않았을 답 2개는 점수에서 뺐어요.");
+    expect(say(42, 41, 0, "ko", 3)).toBe("최근 90일 42번 중 41번 같았어요(97%). 자동으로 보내지 않았을 답 3개는 점수에서 뺐어요.");
+    expect(say(0, 0, 0, "ja", 2)).toBe("スコアの対象になる比較はまだありません。自動送信の対象外だった回答{n}件はスコアに含めていません。".replace("{n}", "2"));
+    expect(say(0, 0, 0, "en", 1)).toBe("No scored comparisons yet. 1 answer that wouldn't have been auto-sent isn't scored.");
+    expect(say(0, 0, 0, "en", 2)).toContain("2 answers that wouldn't have been auto-sent aren't scored.");
+  });
+
   it("날짜는 회사 시간대로", () => {
     expect(compareDate("2026-12-24T16:00:00Z", "ko", "Asia/Tokyo")).toBe("12월 25일");
     expect(compareDate("2026-12-24T16:00:00Z", "en", "America/New_York")).toBe("Dec 24");
   });
 
   it("비교가 없으면 들어갈 곳이 없다 — AI 만 보낸 주제는 다시 물음이 있을 때만", () => {
-    expect(hasComparisons({ samples: 1, reaskPct: 0 })).toBe(true);
-    expect(hasComparisons({ samples: 0, reaskPct: 5 })).toBe(true);
-    expect(hasComparisons({ samples: 0, reaskPct: 0 })).toBe(false);
-    expect(hasComparisons({ samples: 0, reaskPct: null })).toBe(false);
+    expect(hasComparisons({ samples: 1, excluded: 0, reaskPct: 0 })).toBe(true);
+    expect(hasComparisons({ samples: 0, excluded: 0, reaskPct: 5 })).toBe(true);
+    expect(hasComparisons({ samples: 0, excluded: 2, reaskPct: null })).toBe(true);
+    expect(hasComparisons({ samples: 0, excluded: 0, reaskPct: 0 })).toBe(false);
+    expect(hasComparisons({ samples: 0, excluded: 0, reaskPct: null })).toBe(false);
   });
 });

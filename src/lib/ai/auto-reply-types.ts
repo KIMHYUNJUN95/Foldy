@@ -51,6 +51,8 @@ export type AutoReplyTopic = {
   mode: AutoReplyMode;
   /** 비교 횟수 · 같음 % · 다시 물음 %(횟수 0 이면 null). */
   samples: number;
+  /** 비교했지만 점수에서 뺀 답(§5-10) — 비교 보기에만 나온다. */
+  excluded: number;
   matchPct: number | null;
   reaskPct: number | null;
   /** 승인된 답변이 있는 건물. 회사 공통 답변이 있으면 "all". */
@@ -210,6 +212,8 @@ export type AutoReplyComparisonItem = {
   /** 다른 답일 때만. 이 기능 전에 비교한 줄은 null. */
   difference: AutoReplyDifference | null;
   reasked: boolean;
+  /** 점수에 들어가나 — false 면 자동으로 보내지 않았을 답이다(§5-10). */
+  counted: boolean;
   /** 고객이 물은 시각. */
   askedAt: string;
   channel: string | null;
@@ -232,7 +236,8 @@ export type AutoReplyComparisonPage = {
   items: AutoReplyComparisonItem[];
   next: AutoReplyCompareCursor | null;
   /** 최근 90일 숫자 — 첫 장에만. answered = AI 가 먼저 보낸 답까지(다시 물음의 분모). */
-  stats: { samples: number; same: number; reask: number; answered: number } | null;
+  /** excluded… = 점수에서 뺀 답 수 — 목록에는 함께 나온다. */
+  stats: { samples: number; same: number; reask: number; answered: number; excluded: number; excludedSame: number; excludedReask: number } | null;
 };
 
 export type AutoReplyComparisonTranslation = { question?: string; ai?: string; staff?: string };

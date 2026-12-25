@@ -42,6 +42,7 @@ import { AI_DISCLOSURE_DEFAULTS, consentAllows, textMapOf } from "@/lib/ai/setup
 import { MASK, fillAssistPlaceholders, hasUnfilledPlaceholder, stripWifiLabelBeforeToken } from "@/lib/guest-messages/ai-assist-model";
 import { buildGuestInserts, emptyGuestInfo, isGuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
+import { loadReservationNumbers } from "@/lib/guest-messages/ai-assist-server";
 import { MAX_REPLY_CHARS, normalizeGuestLanguage } from "@/lib/guest-messages/inbox-model";
 import { syncAiReplyResults } from "@/lib/guest-messages/outbox-runner";
 import { getDictionary } from "@/lib/i18n";
@@ -54,8 +55,8 @@ type ReplyUpdate = Database["public"]["Tables"]["ai_auto_replies"]["Update"];
 type ReplyStatus = ReplyRow["status"];
 
 export const AUTO_REPLY_RUN = {
-  promptVersion: "auto_reply_v1",
-  reserveMicroUsd: 80_000,
+  promptVersion: "auto_reply_v2",
+  reserveMicroUsd: 100_000,
   /** 고객이 이어 쓰는 동안 기다리는 시간(초). */
   quietSeconds: 60,
   findLimit: 20,
@@ -116,12 +117,12 @@ async function moveRow(service: Service, organizationId: string, id: string, fro
   return (data ?? []).length > 0;
 }
 
-type ConversationExtra = { guest_language: string | null; room_label: string | null; property_name: string | null };
+type ConversationExtra = { guest_language: string | null; room_label: string | null; property_name: string | null; guest_name: string | null; provider_booking_id: string; reservation_id: string | null };
 
 async function conversationExtra(service: Service, organizationId: string, conversationId: string): Promise<ConversationExtra> {
   const { data, error } = await service
     .from("guest_conversations")
-    .select("guest_language, room_label, property_name")
+    .select("guest_language, room_label, property_name, guest_name, provider_booking_id, reservation_id")
     .eq("organization_id", organizationId)
     .eq("id", conversationId)
     .maybeSingle();
@@ -206,6 +207,17 @@ async function openThenClose(
   await moveRow(service, organizationId, row.id, "handoff_wait", { status: "handed_off" });
 }
 
+/**
+ * 남길 이유(§5-10) — 고객이 묻기 전부터 직원이 대화 중이었으면 `human_active`(켜져 있어도 끼어들지 않는다), 물은 **뒤에** 직원이 먼저
+ * 답한 것뿐이면 `staff_replied`(보낼 수 있던 답 — 점수에 들어간다). 판정은 둘을 가르지 않는다.
+ */
+function heldReasons(reasons: readonly string[], row: Pick<ReplyRow, "guest_sent_at">, lastStaffAt: string | null, context: DecisionContext): string[] {
+  const asked = Date.parse(row.guest_sent_at);
+  const replied = context.conversation.lastHumanReplyAt ? Date.parse(context.conversation.lastHumanReplyAt) : Number.NaN;
+  const wasTalking = lastStaffAt !== null && asked - Date.parse(lastStaffAt) < (context.org?.humanActiveMinutes ?? 30) * 60_000;
+  return reasons.map((reason) => (reason === "human_active" && replied > asked && !wasTalking ? "staff_replied" : reason));
+}
+
 type Made = "waiting" | "confirm" | "shadow" | "handoff" | "skipped" | "failed";
 
 /** 잡은 줄 하나의 답을 만들고 나눈다. */
@@ -226,6 +238,9 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
     return "skipped";
   }
   const lang = langOf(extra.guest_language);
+  const earlier = ask.earlier.length
+    ? { lines: ask.earlier, askedAt: row.guest_sent_at, names: [extra.guest_name], reservationNumbers: await loadReservationNumbers(service, organizationId, extra) }
+    : undefined;
   const result = await runAnswerCore(
     { service, now: env.clock, classify: env.deps.classify, draft: env.deps.draft },
     {
@@ -237,6 +252,7 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
       now,
       budget: { kind: "auto_send", reserveMicroUsd: AUTO_REPLY_RUN.reserveMicroUsd, promptVersion: AUTO_REPLY_RUN.promptVersion },
       reservationLine: reservationLine(context),
+      earlier,
       tag: "ai-auto-reply",
     },
   );
@@ -249,10 +265,11 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
   }
 
   const { decision } = result;
+  const held = heldReasons(decision.reasons, row, ask.lastStaffAt, context);
   const topicKey = result.kind === "answered" ? result.topicKey : null;
   const runId = result.kind === "answered" ? result.runId : null;
   const body = result.kind === "answered" ? result.body : null;
-  const saved: ReplyUpdate = { ...base, topic_key: topicKey, body, body_lang: body ? lang : null, ai_run_id: runId, evidence_hash: result.kind === "answered" ? evidenceFingerprint(decision, result.gathered) : null, reason_codes: decision.reasons };
+  const saved: ReplyUpdate = { ...base, topic_key: topicKey, body, body_lang: body ? lang : null, ai_run_id: runId, evidence_hash: result.kind === "answered" ? evidenceFingerprint(decision, result.gathered) : null, reason_codes: held };
 
   if (runId && result.kind === "answered") {
     // 근거 · 판정을 비용 줄에 잇는다(글은 남기지 않는다). 실패해도 흐름은 그대로.
@@ -299,11 +316,11 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
   }
 
   if (!body) {
-    await moveRow(service, organizationId, row.id, "picked", { ...saved, mode: "shadow", status: "shadow", reason_codes: [...decision.reasons, "no_answer"] });
+    await moveRow(service, organizationId, row.id, "picked", { ...saved, mode: "shadow", status: "shadow", reason_codes: [...held, "no_answer"] });
     return "shadow";
   }
   if (blocked) {
-    await moveRow(service, organizationId, row.id, "picked", { ...saved, mode: "shadow", status: "shadow", reason_codes: [...decision.reasons, blocked] });
+    await moveRow(service, organizationId, row.id, "picked", { ...saved, mode: "shadow", status: "shadow", reason_codes: [...held, blocked] });
     return "shadow";
   }
   if (decision.action === "auto" && env.platformOn) {
@@ -494,9 +511,11 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
     decision.action === "draft" &&
     decision.reasons.every((reason) => CONFIRM_OK.has(reason)) &&
     !consentAllows((await loadAiConsents(service, organizationId)).auto_send_terms, "live");
-  if (decision.action !== "auto" && !consentGone) return toShadow(decision.reasons);
-  // 기다리는 사이 답변 내용이 바뀌었다 — 옛 내용으로 답하지 않는다.
-  if (row.evidence_hash !== evidenceFingerprint(decision, gathered)) return toShadow(["answer_changed"]);
+  // 기다리는 사이 답변 내용이 바뀌었다 — 옛 내용으로 답하지 않는다(다른 이유로 못 보낼 때도 남긴다 — 옛 답은 점수에 넣지 않는다).
+  const changed = row.evidence_hash !== evidenceFingerprint(decision, gathered) ? ["answer_changed"] : [];
+  // 기다리던 줄은 만들 때 이미 「대화 중이 아님」을 지났다 — 묻기 전 답은 다시 보지 않는다(null).
+  if (decision.action !== "auto" && !consentGone) return toShadow([...heldReasons(decision.reasons, row, null, context), ...changed]);
+  if (changed.length > 0) return toShadow(changed);
   if (consentGone) return toConfirm();
 
   const outcome = await enqueueAutoReply(service, organizationId, { reply: row, path: "auto", actorId: null, includeEntry: true, autoEnabled: env.platformOn && env.orgSendOn, now, context });

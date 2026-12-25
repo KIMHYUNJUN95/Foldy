@@ -50,9 +50,9 @@ export function compareHref({ topicKey, filter }: CompareTarget): string {
 /** 「비교 보기」의 id — 돌아왔을 때 초점이 갈 곳. */
 export const compareLinkId = (topicKey: string): string => `ar-compare-${topicKey}`;
 
-/** 볼 비교가 있나 — 비교했거나(직원 답) 다시 물음이 셀 만큼 AI 가 보냈거나. */
-export function hasComparisons(topic: Pick<AutoReplyTopic, "samples" | "reaskPct">): boolean {
-  return topic.samples > 0 || (topic.reaskPct ?? 0) > 0;
+/** 볼 비교가 있나 — 비교했거나(점수에서 뺀 것도) 다시 물음이 셀 만큼 AI 가 보냈거나. */
+export function hasComparisons(topic: Pick<AutoReplyTopic, "samples" | "excluded" | "reaskPct">): boolean {
+  return topic.samples > 0 || topic.excluded > 0 || (topic.reaskPct ?? 0) > 0;
 }
 
 /** 머리글 한 줄 — 최근 90일 결과 + 자동 발송까지 남은 것 하나(횟수 › 같은 답 › 다시 물음). % 는 판정과 같은 내림. */
@@ -61,7 +61,11 @@ export function compareSummary(
   thresholds: AutoReplyView["thresholds"],
   copy: AiAutoReplyCopy["compare"],
 ): string {
-  if (stats.samples === 0) return copy.summary.none;
+  const { excluded } = stats;
+  // 점수에서 뺀 답이 있으면 끝에 까닭과 함께 — 목록에 보이는 수와 점수의 수가 다른 이유다.
+  const withExcluded = (base: string) =>
+    excluded > 0 ? fill(copy.summary.join, { base: base.replace(/[.。]$/u, ""), need: fill(excluded === 1 ? copy.summary.excludedOne : copy.summary.excluded, { n: excluded }) }) : base;
+  if (stats.samples === 0) return withExcluded(excluded > 0 ? copy.summary.noneCounted : copy.summary.none);
   const { samples: n, same: s } = stats;
   const base = fill(n === s && n > 1 ? copy.summary.all : copy.summary.some, { days: AUTO_REPLY_LIMITS.qualityDays, n, s, pct: qualityPercents(stats).matchPct ?? 0 });
   const checks = qualityChecks(stats, thresholds);
@@ -73,7 +77,7 @@ export function compareSummary(
       : !checks.reaskOk
         ? fill(copy.summary.needReask, { pct: thresholds.maxReaskPct })
         : null;
-  return need ? fill(copy.summary.join, { base, need }) : base;
+  return withExcluded(need ? fill(copy.summary.join, { base, need }) : base);
 }
 
 /** 「12월 24일」 · 「Dec 24」 — 회사 시간대 날짜. */

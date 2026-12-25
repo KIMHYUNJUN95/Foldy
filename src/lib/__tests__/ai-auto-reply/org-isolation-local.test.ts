@@ -379,6 +379,48 @@ describe.skipIf(!CONTAINER || !LOCAL || !KEY)("두 회사 분리 — 자동 응�
     expect(await modes(B)).toEqual({ parking: "confirm", wifi: "auto" });
   }, 30_000);
 
+  it("자동으로 보내지 않았을 답은 비교 보기에만 남고, 점수 · 켜기 기준에서는 빠진다(51d §5-10)", async () => {
+    vi.stubEnv("GUEST_AI_AUTO_SEND_ENABLED", "");
+    const quality = async () => (await service.rpc("ai_auto_quality", { p_organization_id: A.org, p_since: at(-90 * 1440) })).data?.find((row) => row.topic_key === "wifi");
+    const before = await quality();
+    expect(before).toMatchObject({ excluded: 0 });
+    const { conversation, message } = await ask(A, "What is the wifi password?");
+    // 직원이 10분 전까지 이 대화에 답하고 있었다 — 켜져 있어도 AI 가 끼어들지 않는다.
+    const earlier = await service.from("guest_messages").insert([
+      { organization_id: A.org, conversation_id: conversation, provider: "beds24", direction: "guest", body: `${A.mark} Guest here, the router is broken. We used ${A.wifi}.`, sent_at: at(-15) },
+      { organization_id: A.org, conversation_id: conversation, provider: "beds24", direction: "host", origin: "staff", body: "A colleague is on the way.", sent_at: at(-10) },
+    ]);
+    expect(earlier.error).toBeNull();
+    await runAutoReplies(service, A.org, deps("wifi", "Use {wifi}"));
+    expect((await replyOf(conversation))?.reason_codes).toContain("human_active");
+    // 앞 대화가 두 지시문에 들어가고, 손님 이름 · 와이파이 값은 가려졌다.
+    for (const stage of ["classify", "draft"]) {
+      const text = prompts.filter((p) => p.stage === stage).map((p) => p.text).join("\n");
+      expect(text).toContain("the router is broken");
+      expect(text).toContain("A colleague is on the way.");
+      expect(text).not.toContain(`${A.mark} Guest here`);
+      expect(text).not.toContain(A.wifi);
+    }
+
+    await service.from("guest_messages").insert({ organization_id: A.org, conversation_id: conversation, provider: "beds24", direction: "host", origin: "staff", body: "He is at your door.", sent_at: at(-1) });
+    await runAutoReplies(service, A.org, deps("wifi"));
+    const after = (await quality())!;
+    expect(after).toMatchObject({ samples: before!.samples, same_count: before!.same_count, answered: before!.answered, excluded: 1, excluded_same: 1, excluded_reask: 0 });
+    const page = await loadAutoReplyComparisons(service, { organizationId: A.org, locale: "en" }, { topicKey: "wifi", filter: "same", cursor: null });
+    expect(page.items[0]).toMatchObject({ id: message, counted: false });
+    expect(page.items[1].counted).toBe(true);
+
+    // 켜기 판정도 같은 셈 — 모든 표본을 빼면 기준을 못 넘고, 되돌리면 켜진다.
+    const turnOn = async () => {
+      await psql(`update public.ai_auto_policies set mode = 'draft', auto_off_at = null where organization_id = '${A.org}' and topic_key = 'wifi';`);
+      return (await service.rpc("ai_auto_set_topic_mode", { p_organization_id: A.org, p_topic_key: "wifi", p_mode: "auto", p_actor: null as never, p_now: NOW.toISOString(), p_quality_days: 90 })).data;
+    };
+    await psql(`update public.ai_org_settings set auto_min_samples = ${after.samples} where organization_id = '${A.org}';`);
+    expect(await turnOn()).toBe("ok");
+    await psql(`update public.ai_org_settings set auto_min_samples = ${after.samples + 1} where organization_id = '${A.org}';`);
+    expect(await turnOn()).toBe("not_ready");
+  }, 30_000);
+
   it("오늘 가입한 빈 회사 — 다른 회사 자료로 답을 만들지도 보내지도 않는다", async () => {
     const { conversation } = await ask(EMPTY, "Is there a parking space?");
     const others = await Promise.all([fingerprint(A), fingerprint(B)]);

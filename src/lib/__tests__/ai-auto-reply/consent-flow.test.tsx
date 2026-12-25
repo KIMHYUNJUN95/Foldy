@@ -102,7 +102,7 @@ const fakeDoc = Object.assign(new EventTarget(), {
 });
 
 const topic = (patch: Partial<AutoReplyTopic> = {}): AutoReplyTopic => ({
-  key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "confirm", samples: 41, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch,
+  key: "wifi", name: "와이파이", companyRule: false, state: "ready", mode: "confirm", samples: 41, excluded: 0, matchPct: 97, reaskPct: 2, answeredBuildings: "all", stopped: null, ...patch,
 });
 const view = (patch: Partial<AutoReplyView> = {}): AutoReplyView => ({
   canManage: true, canPause: true, aiOn: true, sendingOn: true, autoSendAgreed: false, startedAt: "2026-12-20T00:00:00Z", pausedAt: null, timezone: "Asia/Tokyo",

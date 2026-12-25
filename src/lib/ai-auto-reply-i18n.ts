@@ -231,10 +231,12 @@ export type AiAutoReplyCopy = {
     differences: Record<AutoReplyDifference, string>;
     /** 다른 점을 기록하기 전에 비교한 줄. */
     noDifference: string;
-    /** some · all = 결과, need… = 자동 발송까지 남은 것, join = 둘을 잇기. */
-    summary: { none: string; some: string; all: string; needMore: string; needMoreOne: string; needMatch: string; needReask: string; join: string };
+    /** noneCounted = 점수에 넣을 비교가 없음, excluded = 점수에서 뺀 답의 수와 까닭, some · all = 결과, need… = 자동 발송까지 남은 것, join = 둘을 잇기. */
+    summary: { none: string; noneCounted: string; excluded: string; excludedOne: string; some: string; all: string; needMore: string; needMoreOne: string; needMatch: string; needReask: string; join: string };
     open: string;
     askedAgain: string;
+    /** 점수에서 뺀 답(51d §5-10). */
+    notCounted: string;
     more: string;
     loadMore: string;
     loadingMore: string;
@@ -511,6 +513,9 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       noDifference: "기록 없음",
       summary: {
         none: "아직 직원 답과 비교한 적이 없어요.",
+        noneCounted: "아직 점수에 넣을 비교가 없어요.",
+        excluded: "자동으로 보내지 않았을 답 {n}개는 점수에서 뺐어요.",
+        excludedOne: "자동으로 보내지 않았을 답 {n}개는 점수에서 뺐어요.",
         some: "최근 {days}일 {n}번 중 {s}번 같았어요({pct}%)",
         all: "최근 {days}일 {n}번 모두 같았어요",
         needMore: "{n}번 더 비교하면 자동 발송을 고를 수 있어요.",
@@ -521,6 +526,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       },
       open: "대화 열기",
       askedAgain: "고객이 다시 물었어요",
+      notCounted: "점수 제외",
       more: "더 보기",
       loadMore: "더 보기",
       loadingMore: "불러오는 중",
@@ -801,6 +807,9 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       noDifference: "記録なし",
       summary: {
         none: "スタッフの回答との比較はまだありません。",
+        noneCounted: "スコアの対象になる比較はまだありません。",
+        excluded: "自動送信の対象外だった回答{n}件はスコアに含めていません。",
+        excludedOne: "自動送信の対象外だった回答{n}件はスコアに含めていません。",
         some: "直近{days}日間の{n}回中{s}回が同じ回答でした（{pct}%）",
         all: "直近{days}日間の{n}回すべてが同じ回答でした",
         needMore: "あと{n}回比較すると自動送信を選べます。",
@@ -811,6 +820,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       },
       open: "会話を開く",
       askedAgain: "ゲストが再度質問しました",
+      notCounted: "スコア対象外",
       more: "もっと見る",
       loadMore: "もっと見る",
       loadingMore: "読み込み中",
@@ -1091,6 +1101,9 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       noDifference: "Not recorded",
       summary: {
         none: "Nothing has been compared with staff replies yet.",
+        noneCounted: "No scored comparisons yet.",
+        excluded: "{n} answers that wouldn't have been auto-sent aren't scored.",
+        excludedOne: "{n} answer that wouldn't have been auto-sent isn't scored.",
         some: "{s} of {n} matched in the last {days} days ({pct}%)",
         all: "All {n} comparisons matched in the last {days} days",
         needMore: "Auto-send is available after {n} more comparisons.",
@@ -1101,6 +1114,7 @@ export const aiAutoReplyDictionary: Record<Locale, AiAutoReplyCopy> = {
       },
       open: "Open conversation",
       askedAgain: "Guest asked again",
+      notCounted: "Not scored",
       more: "Show more",
       loadMore: "Show more",
       loadingMore: "Loading",

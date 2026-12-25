@@ -888,6 +888,7 @@ export type Database = {
           channel: string | null
           compared_at: string
           conversation_id: string
+          counted: boolean
           created_at: string
           difference: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id: string
@@ -902,6 +903,7 @@ export type Database = {
           channel?: string | null
           compared_at?: string
           conversation_id: string
+          counted?: boolean
           created_at?: string
           difference?: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id: string
@@ -916,6 +918,7 @@ export type Database = {
           channel?: string | null
           compared_at?: string
           conversation_id?: string
+          counted?: boolean
           created_at?: string
           difference?: "time" | "allow" | "price" | "place" | "step" | "other" | null
           guest_message_id?: string
@@ -12202,7 +12205,7 @@ export type Database = {
       }
       ai_auto_quality: {
         Args: { p_organization_id: string; p_since: string }
-        Returns: { topic_key: string; samples: number; same_count: number; reask_count: number; answered: number }[]
+        Returns: { topic_key: string; samples: number; same_count: number; reask_count: number; answered: number; excluded: number; excluded_same: number; excluded_reask: number }[]
       }
       ai_auto_reply_claim: {
         Args: { p_organization_id: string; p_now: string; p_limit?: number; p_retry_seconds?: number; p_max_attempts?: number }

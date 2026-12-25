@@ -41,10 +41,10 @@ import type { Database } from "@/types/database";
 type Service = ReturnType<typeof getSupabaseServiceClient>;
 type Sample = Pick<
   Database["public"]["Tables"]["ai_auto_samples"]["Row"],
-  "id" | "conversation_id" | "guest_message_id" | "building_id" | "channel" | "verdict" | "difference" | "reasked" | "compared_at"
+  "id" | "conversation_id" | "guest_message_id" | "building_id" | "channel" | "verdict" | "difference" | "counted" | "reasked" | "compared_at"
 >;
 
-const SAMPLE_COLUMNS = "id, conversation_id, guest_message_id, building_id, channel, verdict, difference, reasked, compared_at";
+const SAMPLE_COLUMNS = "id, conversation_id, guest_message_id, building_id, channel, verdict, difference, counted, reasked, compared_at";
 const DAY_MS = 86_400_000;
 
 function must<T extends { error: { code?: string } | null }>(result: T, what: string): T {
@@ -144,7 +144,7 @@ export async function loadAutoReplyComparisons(
   const samples = found.slice(0, AUTO_REPLY_COMPARE_PAGE);
   const last = samples.at(-1);
   const counts = quality
-    ? ((must(quality, "quality read").data ?? []) as Array<{ topic_key: string; samples: number; same_count: number; reask_count: number; answered?: number | null }>).find(
+    ? (must(quality, "quality read").data ?? []).find(
         (row) => row.topic_key === input.topicKey,
       )
     : undefined;
@@ -157,6 +157,7 @@ export async function loadAutoReplyComparisons(
       conversationId: sample.conversation_id,
       difference: sample.difference,
       reasked: sample.reasked,
+      counted: sample.counted,
       askedAt,
       channel: sample.channel,
       building: (sample.building_id && buildingOf.get(sample.building_id)) || null,
@@ -166,7 +167,15 @@ export async function loadAutoReplyComparisons(
     })),
     next: found.length > samples.length && last ? { at: last.compared_at, id: last.id } : null,
     stats: quality
-      ? { samples: Number(counts?.samples ?? 0), same: Number(counts?.same_count ?? 0), reask: Number(counts?.reask_count ?? 0), answered: Number(counts?.answered ?? counts?.samples ?? 0) }
+      ? {
+          samples: Number(counts?.samples ?? 0),
+          same: Number(counts?.same_count ?? 0),
+          reask: Number(counts?.reask_count ?? 0),
+          answered: Number(counts?.answered ?? 0),
+          excluded: Number(counts?.excluded ?? 0),
+          excludedSame: Number(counts?.excluded_same ?? 0),
+          excludedReask: Number(counts?.excluded_reask ?? 0),
+        }
       : null,
   };
 }

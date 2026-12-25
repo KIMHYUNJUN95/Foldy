@@ -140,8 +140,10 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
 
   const thresholds = thresholdsOf(settings);
   const policyOf = new Map((policies.data ?? []).map((row) => [row.topic_key, row]));
+  const qualityRows = (quality.data ?? []) as Array<{ topic_key: string; samples: number; same_count: number; reask_count: number; answered?: number | null; excluded?: number | null }>;
+  const excludedOf = new Map(qualityRows.map((row) => [row.topic_key, Number(row.excluded ?? 0)]));
   const qualityOf = new Map<string, TopicQuality>(
-    ((quality.data ?? []) as Array<{ topic_key: string; samples: number; same_count: number; reask_count: number; answered?: number | null }>).map((row) => [
+    qualityRows.map((row) => [
       row.topic_key,
       { samples: Number(row.samples), same: Number(row.same_count), reask: Number(row.reask_count), answered: Number(row.answered ?? row.samples) },
     ]),
@@ -165,6 +167,7 @@ export async function loadAutoReplyView(service: Service, viewer: AutoReplyViewe
       state,
       mode: effectiveTopicMode(isAutoReplyMode(stored) ? stored : null, state, { quality: topicQuality, thresholds }),
       samples: topicQuality.samples,
+      excluded: excludedOf.get(topic.key) ?? 0,
       ...qualityPercents(topicQuality),
       answeredBuildings: answer?.org_wide ? "all" : (answer?.building_ids ?? []),
       stopped:

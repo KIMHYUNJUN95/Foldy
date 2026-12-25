@@ -45,7 +45,7 @@ const as = (capabilities: string[] | null, { org = ORG as string | null, support
 };
 
 /** 비교 한 건 — 고객 글 · AI 답 · 직원 답 · 표본. */
-function add(n: number, over: { org?: string; topic?: string; verdict?: string | null; difference?: string | null; reasked?: boolean; ago?: number; question?: string; ai?: string; staff?: string | null; lang?: string; mode?: string } = {}) {
+function add(n: number, over: { org?: string; topic?: string; verdict?: string | null; difference?: string | null; reasked?: boolean; counted?: boolean; ago?: number; question?: string; ai?: string; staff?: string | null; lang?: string; mode?: string } = {}) {
   const org = over.org ?? ORG;
   const ago = over.ago ?? n * 10 + 100;
   const conversation = uuid(5000 + n);
@@ -55,7 +55,7 @@ function add(n: number, over: { org?: string; topic?: string; verdict?: string |
   message(n, "guest", over.question ?? `question ${n}`, ago);
   if (over.staff !== null) message(1000 + n, "host", over.staff ?? `staff ${n}`, ago - 5);
   fake.tables.ai_auto_replies.push({ id: uuid(2000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, guest_sent_at: iso(ago), body: over.ai ?? `ai ${n}`, body_lang: over.lang ?? "en", mode: over.mode ?? "shadow" });
-  fake.tables.ai_auto_samples.push({ id: uuid(3000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, topic_key: over.topic ?? "wifi", building_id: "b1", channel: "airbnb", verdict: over.verdict === undefined ? "different" : over.verdict, difference: over.difference ?? null, reasked: over.reasked ?? false, compared_at: iso(ago - 6) });
+  fake.tables.ai_auto_samples.push({ id: uuid(3000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, topic_key: over.topic ?? "wifi", building_id: "b1", channel: "airbnb", verdict: over.verdict === undefined ? "different" : over.verdict, difference: over.difference ?? null, reasked: over.reasked ?? false, counted: over.counted ?? true, compared_at: iso(ago - 6) });
   return id;
 }
 
@@ -80,8 +80,10 @@ beforeEach(() => {
         const rows = tables.ai_auto_samples.filter((row) => row.organization_id === args.p_organization_id && String(row.compared_at) >= String(args.p_since));
         return {
           data: [...new Set(rows.map((row) => row.topic_key))].map((topic_key) => {
-            const mine = rows.filter((row) => row.topic_key === topic_key);
-            return { topic_key, samples: mine.filter((row) => row.verdict).length, same_count: mine.filter((row) => row.verdict === "same").length, reask_count: mine.filter((row) => row.reasked).length, answered: mine.length };
+            const all = rows.filter((row) => row.topic_key === topic_key);
+            const mine = all.filter((row) => row.counted);
+            const out = all.filter((row) => !row.counted);
+            return { excluded: out.length, excluded_same: out.filter((row) => row.verdict === "same").length, excluded_reask: out.filter((row) => row.reasked).length, topic_key, samples: mine.filter((row) => row.verdict).length, same_count: mine.filter((row) => row.verdict === "same").length, reask_count: mine.filter((row) => row.reasked).length, answered: mine.length };
           }),
           error: null,
         };
@@ -150,13 +152,22 @@ describe("비교 목록", () => {
     const page = await list({ topicKey: "wifi", filter: "different" });
     expect(ids(page)).toEqual([different]);
     expect(page.items[0]).toMatchObject({ difference: "time", conversationId: uuid(5001), channel: "airbnb", building: "하늘 1호점", question: "question 1", ai: "ai 1", staff: { kind: "reply", text: "staff 1" } });
-    expect(page.stats).toEqual({ samples: 3, same: 2, reask: 1, answered: 3 });
+    expect(page.stats).toEqual({ samples: 3, same: 2, reask: 1, answered: 3, excluded: 0, excludedSame: 0, excludedReask: 0 });
     expect(ids(await list({ topicKey: "wifi", filter: "same" }))).toEqual([same, reasked]);
     expect(ids(await list({ topicKey: "wifi", filter: "reasked" }))).toEqual([reasked]);
   });
 
+  it("점수에서 뺀 답도 목록에는 나오고, 숫자는 따로 센다", async () => {
+    const counted = add(1);
+    const out = add(2, { counted: false, reasked: true });
+    add(3, { verdict: "same", counted: false });
+    const page = await list({ topicKey: "wifi", filter: "different" });
+    expect(page.items.map((item) => [item.id, item.counted])).toEqual([[counted, true], [out, false]]);
+    expect(page.stats).toEqual({ samples: 1, same: 0, reask: 0, answered: 1, excluded: 2, excludedSame: 1, excludedReask: 1 });
+  });
+
   it("비교한 적이 없는 주제 — 빈 목록 · 숫자 0", async () => {
-    expect(await list({ topicKey: "wifi", filter: "different" })).toEqual({ items: [], next: null, stats: { samples: 0, same: 0, reask: 0, answered: 0 } });
+    expect(await list({ topicKey: "wifi", filter: "different" })).toEqual({ items: [], next: null, stats: { samples: 0, same: 0, reask: 0, answered: 0, excluded: 0, excludedSame: 0, excludedReask: 0 } });
   });
 
   it("20건씩 이어 본다 — 같은 시각이 겹쳐도 빠지거나 겹치지 않는다", async () => {

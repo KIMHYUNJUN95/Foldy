@@ -544,7 +544,7 @@ type Prepared = {
 };
 
 /** 그 대화의 Beds24 번호 + 예약의 채널 번호(`original_reservation_id` · 원본 `apiReference`) — 읽기 실패 · 예약 없음은 빈 칸(가리기는 모양 규칙이 받친다). */
-async function loadReservationNumbers(db: Client, organizationId: string, conversation: ConversationDbRow): Promise<string[]> {
+export async function loadReservationNumbers(db: Client, organizationId: string, conversation: Pick<ConversationDbRow, "provider_booking_id" | "reservation_id">): Promise<string[]> {
   const numbers = [conversation.provider_booking_id];
   if (conversation.reservation_id) {
     const { data, error } = await db

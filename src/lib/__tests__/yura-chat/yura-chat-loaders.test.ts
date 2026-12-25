@@ -38,6 +38,7 @@ beforeEach(() => {
 });
 
 describe("yuraToolLoaders", () => {
+  it("답 도중 회사가 바뀌었는지 보는 확인이 늘 함께 간다", () => expect(yuraToolLoaders.sameCompany).toBeTypeOf("function"));
   it("todayCounts — 홈과 같은 숫자 · 같은 날짜", async () => {
     mocks.home.mockResolvedValue({ data: { checkIns: 3, checkOuts: 2 }, status: "ok" });
     expect(await yuraToolLoaders.todayCounts(session)).toEqual({ checkIns: 3, checkOuts: 2, date: "2026-12-22" });

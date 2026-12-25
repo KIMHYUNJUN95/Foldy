@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// 회사를 바꿨는지의 확인은 `yura-company-guard.test.ts` 가 따로 본다.
+vi.mock("@/lib/ai-yura/chat/company-guard", () => ({ sameCompany: async () => true }));
 
 /**
  * 유라 Y5-3 청소 묶음 3개 — 객실 정비 · 객실 정비 배정 · 리넨 반납(문서 51c 「Y5-3 에서 정한 세부」).

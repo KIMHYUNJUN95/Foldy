@@ -1,4 +1,5 @@
 import { YURA_CHAT_LIMITS, type YuraEvidenceRef } from "../chat/chat-model";
+import { YURA_ATTENDANCE_ADMIN_BUNDLE, YURA_ATTENDANCE_ROSTER_BUNDLE, YURA_LEAVE_TRANSPORT_ADMIN_BUNDLE } from "./attendance-admin-bundle";
 import { YURA_CLEANING_ASSIGN_BUNDLE, YURA_CLEANING_BUNDLE, YURA_LINEN_BUNDLE } from "./cleaning-bundle";
 import { YURA_CORE_BUNDLE } from "./core-bundle";
 import { YURA_GUEST_MESSAGES_BUNDLE, YURA_HANDOFFS_BUNDLE } from "./guest-messages-bundle";
@@ -44,6 +45,9 @@ export const YURA_BUNDLES: readonly YuraBundle[] = [
   YURA_WORK_REPORT_BUNDLE,
   YURA_SUGGESTIONS_BUNDLE,
   YURA_MY_DAY_BUNDLE,
+  YURA_ATTENDANCE_ROSTER_BUNDLE,
+  YURA_ATTENDANCE_ADMIN_BUNDLE,
+  YURA_LEAVE_TRANSPORT_ADMIN_BUNDLE,
 ];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */
@@ -90,6 +94,8 @@ export async function runYuraTool(
   if (tool.risk !== "read") return refuse("invalid_input");
   try {
     const result = await tool.run(input as Record<string, unknown>, ctx, loaders);
+    // 답 도중 회사를 바꿨으면 두 회사의 값이 섞였을 수 있다 — 버린다. 「없음」 도 다른 회사에서 찾은 결과일 수 있다.
+    if ((result.ok || result.error === "not_found") && loaders.sameCompany && !(await loaders.sameCompany(ctx.session))) throw new Error("company_changed");
     return result.ok ? { ...result, evidence: result.evidence.map(fitEvidence) } : result;
   } catch (error) {
     console.error("[yura-chat] tool failed", name, error instanceof Error ? error.name : "unknown");

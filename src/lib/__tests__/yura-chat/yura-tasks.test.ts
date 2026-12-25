@@ -52,7 +52,8 @@ const INPUTS: Record<string, Record<string, unknown>> = { project: { id: P1 }, t
 describe("묶음 모양", () => {
   it("업무 관리 도구 4개 + 업무일지 도구 1개 · 모두 읽기 · 본인 범위 · 내 소식 다음, 업무 개선 제안 앞", () => {
     expect(TOOLS.map((tool) => tool.name)).toEqual(["my_tasks", "task", "projects", "project", "my_report_schedule"]);
-    expect(YURA_BUNDLES.slice(-5, -1)).toEqual([YURA_NEWS_BUNDLE, YURA_TASKS_BUNDLE, YURA_WORK_REPORT_BUNDLE, YURA_SUGGESTIONS_BUNDLE]);
+    const news = YURA_BUNDLES.indexOf(YURA_NEWS_BUNDLE);
+    expect(YURA_BUNDLES.slice(news, news + 4)).toEqual([YURA_NEWS_BUNDLE, YURA_TASKS_BUNDLE, YURA_WORK_REPORT_BUNDLE, YURA_SUGGESTIONS_BUNDLE]);
     expect(YURA_TASKS_BUNDLE).toMatchObject({ anyCapability: [], defaultLevel: "read", featureKey: "tasks", key: "tasks" });
     expect(YURA_WORK_REPORT_BUNDLE).toMatchObject({ anyCapability: [], defaultLevel: "read", featureKey: "work_report", key: "work_report" });
     expect(YURA_WORK_REPORT_BUNDLE.tools.map((tool) => tool.name)).toEqual(["my_report_schedule"]);

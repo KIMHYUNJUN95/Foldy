@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * 실패 ≠ 빈 것 · 상한과 나머지 수 · 바깥 글이 「자료」 칸에만 실리는지 · 찾기로 비밀값을 알아맞힐 수 없는지.
  */
 vi.mock("server-only", () => ({}));
+// 회사를 바꿨는지의 확인은 `yura-company-guard.test.ts` 가 따로 본다.
+vi.mock("@/lib/ai-yura/chat/company-guard", () => ({ sameCompany: async () => true }));
 
 const mocks = vi.hoisted(() => ({
   getConversationAiView: vi.fn(),

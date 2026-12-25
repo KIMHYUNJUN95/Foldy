@@ -29,6 +29,7 @@ export function resetDb() {
 
 /** 조인 — 자식 표의 어느 열이 부모 표의 어느 열을 가리키는가. */
 const PARENTS: Record<string, Record<string, { from: string; to: string }>> = {
+  attendance_sites: { properties: { from: "property_id", to: "id" } },
   memberships: { profiles: { from: "user_id", to: "id" } },
   project_participants: { projects: { from: "project_id", to: "id" } },
   project_sections: { projects: { from: "project_id", to: "id" } },
@@ -75,6 +76,9 @@ export function fakeClient(rls: boolean) {
           // 꺼진 기능의 알림을 빼는 조건(알림 목록 · 안 읽은 수).
           const hidden = /^source_type\.is\.null,source_type\.not\.in\.\(([a-z_,]+)\)$/.exec(filter)?.[1]?.split(",");
           if (hidden) return void (rows = rows.filter((row) => row.source_type == null || !hidden.includes(String(row.source_type))));
+          // 퇴근을 안 찍고 넘어간 근무(넘어간 것 + 오늘보다 앞날의 열린 것).
+          const missed = /^status\.eq\.abandoned,and\(status\.eq\.open,operating_date\.lt\.([\d-]+)\)$/.exec(filter)?.[1];
+          if (missed) return void (rows = rows.filter((row) => row.status === "abandoned" || (row.status === "open" && String(row.operating_date) < missed)));
           const tests = filter.split(",").map((part) => {
             const [, col, op, value] = /^([a-z_]+)\.(eq|gte)\.(.+)$/.exec(part) ?? [];
             if (!col || !value) throw new Error(`fake or(): ${filter}`);
@@ -87,6 +91,12 @@ export function fakeClient(rls: boolean) {
         is: (col: string, value: unknown) => keep(col, (v) => (value === null ? v == null : v === value)),
         in: (col: string, values: unknown[]) => keep(col, (v) => values.includes(v)),
         gt: (col: string, value: string) => keep(col, (v) => String(v) > value),
+        lt: (col: string, value: string) => keep(col, (v) => v != null && String(v) < value),
+        lte: (col: string, value: string) => keep(col, (v) => v != null && String(v) <= value),
+        not: (col: string, op: string, value: unknown) => {
+          if (op !== "eq" && op !== "is") throw new Error(`fake not(): ${op}`);
+          keep(col, (v) => (value === null ? v != null : v !== value));
+        },
         gte: (col: string, value: string) => keep(col, (v) => (value.length > 10 ? Date.parse(String(v)) >= Date.parse(value) : String(v) >= value)),
         range: (from: number, to: number) => void (window = [from, to]),
         limit: (count: number) => void (window = [0, count - 1]),

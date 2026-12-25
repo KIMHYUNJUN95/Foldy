@@ -67,8 +67,10 @@ const readersCalled = () => Object.entries(loaders).filter(([, fn]) => fn.mock.c
 const EVERY = ["myAttendanceToday", "myShift", "newsAnnouncements", "newsNotifications", "tasksMine"];
 
 describe("묶음 모양", () => {
-  it("도구 1개 · 읽기 · 본인 것 · 등록부 맨 뒤 · 입력 없음(사람을 고를 수 없다)", async () => {
-    expect(YURA_BUNDLES.at(-1)).toBe(YURA_MY_DAY_BUNDLE);
+  it("도구 1개 · 읽기 · 본인 것 · 모으는 묶음들보다 뒤 · 입력 없음(사람을 고를 수 없다)", async () => {
+    const at = (key: string) => YURA_BUNDLES.findIndex((bundle) => bundle.key === key);
+    expect(YURA_BUNDLES[at("my_day")]).toBe(YURA_MY_DAY_BUNDLE);
+    for (const key of ["cleaning", "my_work", "news", "tasks"]) expect(at("my_day")).toBeGreaterThan(at(key));
     expect(YURA_MY_DAY_BUNDLE.tools).toHaveLength(1);
     expect(YURA_MY_DAY_BUNDLE.tools[0]).toMatchObject({ capability: "own", input_schema: { additionalProperties: false, properties: {} }, name: "my_day", outside: "none", risk: "read", secretOutput: false });
     for (const input of [{ userId: ME }, { staff: "Anna" }, { date: "2026-12-25" }]) expect(await call("my_day", input, ctx())).toEqual({ error: "invalid_input", ok: false });

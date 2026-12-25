@@ -232,6 +232,13 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/app/admin/attendance/leave/actions.ts#exportLeaveLedgerReport": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
   "src/app/admin/attendance/leave/actions.ts#exportLeaveLedgerWorkbook": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
 
+  // src/app/admin/attendance/leave/detail-actions.ts
+  "src/app/admin/attendance/leave/detail-actions.ts#loadApplicantLeaveSummary": { note: "휴가 신청 창의 잔여 미리 보기 — `staff_leave_balances` 가 화면의 직원별 잔여(`listAdminLeaveBalances`)로 답한다", reason: "replaced" },
+  "src/app/admin/attendance/leave/detail-actions.ts#loadLeaveApprovalDetail": { note: "권한 없음과 없는 신청을 똑같이 null 로 준다 — `leave_approval_request` 가 권한을 먼저 보고 같은 본체(`getAdminLeaveApprovalDetail`)를 부른다", reason: "replaced" },
+
+  // src/app/admin/attendance/roster/actions.ts
+  "src/app/admin/attendance/roster/actions.ts#loadAdminAttendanceRoster": { note: "범위 밖 날짜를 조용히 오늘로 바꾼다 — `staff_attendance_roster` 가 거절한 뒤 같은 본체(`getAttendanceRoster`)를 부른다", reason: "replaced" },
+
   // src/app/admin/cleaning-assign/actions.ts
   "src/app/admin/cleaning-assign/actions.ts#answerTraineeCheck": { note: "입력이 복잡한 화면 전용", reason: "screen_only" },
   "src/app/admin/cleaning-assign/actions.ts#saveAssignRules": { note: "입력이 복잡한 화면 전용", reason: "screen_only" },

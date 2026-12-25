@@ -166,7 +166,7 @@ const KO_THING = ["할 일", "할일", ...join(["할 거 ", "할거 ", "할 게 
 const JA_ASK = ["何すれ", "何をすれ", "何したら", "何をしたら", "何をやれ", "何から", "何をするべき", "何をすべき"];
 const JA_THING = ["やること", "すること", "タスク", "予定", "スケジュール"];
 
-/** 내 하루 — 등록부의 맨 뒤(점수가 같으면 먼저 있던 묶음이 이긴다). */
+/** 내 하루 — 모으는 묶음들보다 뒤(점수가 같으면 먼저 있던 묶음이 이긴다). */
 export const YURA_MY_DAY_BUNDLE: YuraBundle = {
   anyCapability: [],
   combines: [...new Set(SECTIONS.map((section) => section.bundle.key))],

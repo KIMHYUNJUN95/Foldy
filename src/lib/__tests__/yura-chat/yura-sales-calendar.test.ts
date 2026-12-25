@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// 회사를 바꿨는지의 확인은 `yura-company-guard.test.ts` 가 따로 본다.
+vi.mock("@/lib/ai-yura/chat/company-guard", () => ({ sameCompany: async () => true }));
 
 /**
  * 유라 Y5-2 판매 캘린더 묶음 — `room_availability` · `reservation_move_targets` · `price_change_history` ·

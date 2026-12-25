@@ -137,16 +137,20 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     const openOff = { maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off", news: "off", tasks: "off" } as const;
     const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
       keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
-    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen", ...open]);
-    expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar", "linen", ...open]);
-    expect(now(["admin_web.access"])).toEqual(["linen", ...open]);
+    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen", ...open, "attendance_roster"]);
+    expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar", "linen", ...open, "attendance_roster"]);
+    // 출근자 명단(Y5-7a)은 관리자 웹 접근만 — 근태 · 연차 · 교통비 관리는 그 권한이 더 있어야 한다.
+    expect(now(["admin_web.access"])).toEqual(["linen", ...open, "attendance_roster"]);
+    expect(now(["admin_web.access", "attendance.manage"])).toEqual(["linen", ...open, "attendance_roster", "attendance_admin"]);
+    expect(now(["admin_web.access", "transport.manage"])).toEqual(["linen", ...open, "attendance_roster", "leave_transport_admin"]);
+    expect(now(["attendance.manage", "leave.approve", "transport.manage"])).toEqual(["linen", ...open]);
     expect(now([])).toEqual(["linen", ...open]);
     expect(now([], { linen: "off" })).toEqual(open);
     // 기능 스위치가 꺼진 회사(새 회사 기본)에는 업무 관리 · 업무일지 · 업무 개선 제안 묶음이 없다.
     const fresh = keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [], enabledFeatures: undefined }), surface: "admin" }));
     expect(fresh).toEqual(["linen", ...base.filter((key) => key !== "tasks")]);
     expect(now([], { linen: "off", ...openOff })).toEqual([]);
-    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open]);
+    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open, "attendance_roster"]);
     // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
     expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual(["linen", ...open]);
     expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen", ...base].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));

@@ -4,6 +4,7 @@ import type { OpsCountriesData } from "@/lib/ops-countries-view";
 import type { OpsRevenueCompareData, OpsRevenueData } from "@/lib/ops-revenue-server";
 import type { AppSession } from "@/lib/session";
 import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
+import type { YuraAttendanceAdminLoaders } from "./attendance-admin-types";
 import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
 import type { YuraMyWorkLoaders } from "./my-work-types";
@@ -237,7 +238,11 @@ export type YuraToolLoaders = {
   YuraMyWorkLoaders &
   YuraNewsLoaders &
   YuraTasksLoaders &
-  YuraSuggestionsLoaders;
+  YuraSuggestionsLoaders &
+  YuraAttendanceAdminLoaders & {
+    /** 이 사람의 「지금 회사」 가 아직 이 세션의 회사인가 — `runYuraTool` 이 도구가 끝난 뒤 한 번 부른다(`company-guard.ts`). */
+    sameCompany?(session: AppSession): Promise<boolean>;
+  };
 
 export type YuraCleaningRoom = {
   property: string;
@@ -394,10 +399,20 @@ export type YuraBundle = {
   excludeKeywords?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
   /** 질문에 묻는 사람 본인을 가리키는 말(내 · 제가 · 私の · my · I …)이 있으면 `excludeKeywords` 를 보지 않는다 — 본인 것만 읽는 묶음용(「내 연차 아직 승인 대기야?」). */
   excludeKeywordsYieldToSelf?: boolean;
+  /**
+   * 다른 일의 낱말(`words`)이 있으면 `excludeKeywords` 처럼 거르되, 이 묶음의 일인 것이 분명한 낱말(`unless`)이 함께 있으면 거르지 않는다
+   * (「제안 승인할 거」 는 거르고 「주문 담당 민수 연차」 는 싣는다). `unless` 는 `words` 를 지운 글에서 찾는다 — 「휴가철」 의 「휴가」 는 휴가가 아니다.
+   */
+  softExclude?: Record<"words" | "unless", { ko: readonly string[]; ja: readonly string[]; en: readonly string[] }>;
   /** `excludeKeywords` 에 걸리면 화면 점수도 낱말 한 개보다 낮춘다 — 그 화면에서 다른 묶음의 일을 물을 때 자리를 뺏지 않게(남는 자리에는 실린다). 없으면 화면 점수 그대로. */
   excludeKeywordsWeakenScreen?: boolean;
   /** 묻는 사람 본인을 가리키는 말이 있을 때만 세는 낱말 — 낱말만으로는 누구의 일인지 모르는 말용(「오늘 뭐 해?」). */
   keywordsWhenSelf?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
+  /**
+   * 묻는 사람 본인을 가리키는 말이 **없을 때만** 세는 낱말 — 여러 직원의 것을 읽는 관리자 묶음용
+   * (「안나 연차」 는 관리자 묶음, 「내 연차」 는 본인 묶음). 「내가 승인할 …」 은 본인 표시로 치지 않는다.
+   */
+  keywordsWhenNotSelf?: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
   /**
    * 다른 묶음의 도구를 불러 모으는 묶음이면 그 묶음들의 열쇠. 그중 하나도 열려 있지 않으면 이 묶음도 없고,
    * 회사 스위치를 읽지 못했으면 닫힌다(끈 묶음의 자료가 이 묶음으로 새지 않게 — `resolveYuraBundleLevels`).

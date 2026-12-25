@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// 회사를 바꿨는지의 확인은 `yura-company-guard.test.ts` 가 따로 본다.
+vi.mock("@/lib/ai-yura/chat/company-guard", () => ({ sameCompany: async () => true }));
 
 /**
  * 유라 Y5-1 「빈방」 — `vacant_rooms`(예약 캘린더와 같은 숫자) · `vacant_gaps`(판매 캘린더와 같은 숫자). 문서 51c §8-1.

@@ -321,8 +321,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/attendance/actions.ts#createManualAttendanceSession": { bundle: "attendance", risk: "medium", stage: "Y6" },
   "src/app/admin/attendance/actions.ts#finalizeAttendanceMonth": { bundle: "attendance", outside: "money", risk: "high", stage: "Y7" },
   "src/app/admin/attendance/actions.ts#invalidateAttendanceSession": { bundle: "attendance", risk: "medium", stage: "Y6" },
-  "src/app/admin/attendance/actions.ts#loadAdminTransportDetail": { bundle: "attendance", risk: "read", stage: "Y5-7" },
-  "src/app/admin/attendance/actions.ts#loadSessionAuditTrail": { bundle: "attendance", risk: "read", stage: "Y5-7" },
   "src/app/admin/attendance/actions.ts#rejectCorrectionRequest": { bundle: "attendance", risk: "medium", stage: "Y6" },
   "src/app/admin/attendance/actions.ts#reopenAttendanceMonth": { bundle: "attendance", outside: "money", risk: "high", stage: "Y7" },
   "src/app/admin/attendance/actions.ts#restoreAttendanceSession": { bundle: "attendance", risk: "low", stage: "Y6" },
@@ -338,13 +336,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/attendance/leave/actions.ts#createAdminLeaveRequestAction": { bundle: "attendance", risk: "medium", stage: "Y6" },
   "src/app/admin/attendance/leave/actions.ts#rejectLeaveRequestAction": { bundle: "attendance", risk: "medium", stage: "Y6" },
   "src/app/admin/attendance/leave/actions.ts#saveEmployeeLeaveBaselineAction": { bundle: "attendance", risk: "medium", stage: "Y6" },
-
-  // src/app/admin/attendance/leave/detail-actions.ts
-  "src/app/admin/attendance/leave/detail-actions.ts#loadApplicantLeaveSummary": { bundle: "attendance", risk: "read", stage: "Y5-7" },
-  "src/app/admin/attendance/leave/detail-actions.ts#loadLeaveApprovalDetail": { bundle: "attendance", risk: "read", stage: "Y5-7" },
-
-  // src/app/admin/attendance/roster/actions.ts
-  "src/app/admin/attendance/roster/actions.ts#loadAdminAttendanceRoster": { bundle: "attendance", risk: "read", stage: "Y5-7" },
 
   // src/app/admin/calendar/actions.ts
   "src/app/admin/calendar/actions.ts#loadBuildingGuestInfoAction": { bundle: "reservations", risk: "read", stage: "Y5-9" },

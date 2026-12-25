@@ -47,6 +47,8 @@ import { AVAILABILITY_NIGHTS_MAX, MOVE_TARGETS_MAX, RECENT_OUTSIDE_STAY_DAYS } f
 import { salesVacancyFromRows } from "../tools/sales-vacancy";
 import type { YuraCleaningRoom } from "../tools/types";
 import type { YuraSalesMetrics, YuraToolLoaders } from "./chat-tools";
+import { attendanceAdminLoaders } from "./attendance-admin-loaders";
+import { sameCompany } from "./company-guard";
 import { guestMessageLoaders } from "./guest-messages-loaders";
 import { knowledgeLoaders } from "./knowledge-loaders";
 import { myWorkLoaders } from "./my-work-loaders";
@@ -676,4 +678,6 @@ export const yuraToolLoaders: YuraToolLoaders = {
   ...newsLoaders,
   ...tasksLoaders,
   ...suggestionsLoaders,
+  ...attendanceAdminLoaders,
+  sameCompany,
 };

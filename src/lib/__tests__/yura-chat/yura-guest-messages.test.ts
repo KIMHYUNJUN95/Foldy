@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * 본다: 권한(화면과 같은 문) · 화면과 같은 인자(코드 가림) · 비밀값 · 연락처 가리기 · 바깥 글이 「자료」 칸에만 실리는지 · 상한과 나머지 수 · 실패 · 근거 링크.
  */
 vi.mock("server-only", () => ({}));
+// 회사를 바꿨는지의 확인은 `yura-company-guard.test.ts` 가 따로 본다.
+vi.mock("@/lib/ai-yura/chat/company-guard", () => ({ sameCompany: async () => true }));
 
 const mocks = vi.hoisted(() => ({
   getHandoff: vi.fn(),

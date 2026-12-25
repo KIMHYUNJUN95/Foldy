@@ -3659,7 +3659,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 ## 2026-12-24 AI 자동 응답 (`202702080101_ai_auto_reply` · `202702080102_ai_auto_reply_run`, 51d, 운영 적용 끝 2026-12-24)
 
 - 새 표 `ai_auto_building_settings`(회사 · 건물당 한 줄): 켜기 · 뺄 주제 · 운영 시간 · 채널 · 기다리는 시간 · 예약 단계. null = 회사 기본, 줄이 없으면 꺼짐.
-- 새 표 `ai_auto_samples`(고객 글당 한 줄): AI 답과 직원 답 비교 결과(`verdict` same · different · null = AI 가 보낸 답) · `reasked`(답을 받은 뒤 24시간 안에 같은 주제를 또 물음) · `difference`(다를 때만: time · allow · price · place · step · other, 이전 줄은 null — `202702120101`, 함수 `ai_auto_reply_record_sample` 에 `p_difference` 추가) · `counted`(점수에 들어가나 — 자동 발송될 수 있었던 답만 true, `202702120102`, 판정 함수 `ai_auto_reply_counts`, 51d §5-10, **운영 적용 전**). 글 원문은 없다.
+- 새 표 `ai_auto_samples`(고객 글당 한 줄): AI 답과 직원 답 비교 결과(`verdict` same · different · null = AI 가 보낸 답) · `reasked`(답을 받은 뒤 24시간 안에 같은 주제를 또 물음) · `difference`(다를 때만: time · allow · price · place · step · other, 이전 줄은 null — `202702120101`, 함수 `ai_auto_reply_record_sample` 에 `p_difference` 추가) · `counted`(점수에 들어가나 — 자동 발송될 수 있었던 답만 true, `202702120102`, 판정 함수 `ai_auto_reply_counts`, 51d §5-10, 2026-12-25 운영 적용). 글 원문은 없다.
 - 새 표 `ai_auto_replies`(고객 글당 한 줄, `guest_message_id` 유일): 답 본문 · 방식 · 상태 · 보낼 시각 · 이유 · 근거 지문 · 발송 큐 연결. 본문에는 비밀값 대신 자리표시만 둔다.
 - `ai_org_settings`: 시작 · 멈춤 시각, 기다리는 시간, 채널, 단계, 넘길 단어, 켤 때 기준, `auto_quality_checked_at`. `ai_auto_policies.mode` 값 추가 + `auto_off_at`(끈 지 10분 안 실행 취소).
 - 함수 `ai_auto_*` 는 모두 회사 인자를 받고 service_role 만 실행한다(`ai_auto_reply_started_orgs` 만 cron 이 회사 목록을 읽는 플랫폼 함수). `ai_run_reserve` 와 비용 합 함수는 `auto_send` 도 회사 월 한도에 넣는다.

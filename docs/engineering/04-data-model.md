@@ -2497,7 +2497,7 @@ Beds24 에 없는 건물 · 객실을 룸 링크에서만 만든다. 캘린더 �
 `ops_stats_months`: PK (`organization_id`, `month`), `version`(앱 `OPS_STATS_VERSION`), `dirty` · `dirty_at`, `built_at`. 트리거가 dirty 를 적는다 —
 `reservations` 행의 전 · 후 날짜의 달(`ops_stats_mark_reservation`, 관련 칸이 실제로 바뀔 때만), `rooms` 의 목록 판정 칸 변경 · 추가 · 삭제와
 `properties.name` 변경은 조직 전체(`ops_stats_mark_room` · `ops_stats_mark_property`).
-회사를 지우는 중(CASCADE)이면 표시하지 않는다 — 없어진 회사로 줄을 넣으려다 삭제가 막혔다(`202702110102`, 운영 적용 전). 같은 파일이 `reservations` · `guest_messages` · `guest_conversations` 를 가리키는 외래 키의 빠진 색인 8개도 만든다 — **이 세 표를 가리키는 외래 키를 새로 만들면 색인도 함께 만든다.**
+회사를 지우는 중(CASCADE)이면 표시하지 않는다 — 없어진 회사로 줄을 넣으려다 삭제가 막혔다(`202702110102`, 운영 적용 2026-12-25). 같은 파일이 `reservations` · `guest_messages` · `guest_conversations` 를 가리키는 외래 키의 빠진 색인 8개도 만든다 — **이 세 표를 가리키는 외래 키를 새로 만들면 색인도 함께 만든다.**
 
 ## 2026-10-20 `task_report_schedules` — 업무일지 예약 보내기
 
@@ -3665,7 +3665,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 함수 `ai_auto_*` 는 모두 회사 인자를 받고 service_role 만 실행한다(`ai_auto_reply_started_orgs` 만 cron 이 회사 목록을 읽는 플랫폼 함수). `ai_run_reserve` 와 비용 합 함수는 `auto_send` 도 회사 월 한도에 넣는다.
 - 정기 실행 `guest-messages-ai`(1분) = `guest_messages_cron_fire('ai')`.
 
-## 2026-12-25 AI 자동 발송 동의 · 멈춘 이유 (`202702110101_ai_auto_send_consent`, 51d §5-7, **운영 적용 전**)
+## 2026-12-25 AI 자동 발송 동의 · 멈춘 이유 (`202702110101_ai_auto_send_consent`, 51d §5-7, **운영 적용 2026-12-25**)
 
 - `ai_auto_policies` + `auto_stopped_at` · `auto_stopped_reason`(`low_match` · `high_reask`): 품질 확인이 자동 발송을 내린 때 · 이유. 둘 다 있거나 둘 다 없다(CHECK). 사람이 다시 정하면 비운다.
 - `ai_consents.kind = 'auto_send_terms'` 를 쓰기 시작한다(CHECK 에는 이미 있었다). 살아 있는 줄이 없으면 `ai_auto_set_topic_mode('auto')` · `ai_auto_reply_enqueue('auto')` 는 `consent_required`, `ai_auto_reply_drop_stale` 은 큐 줄을 `ai_consent_required` 로 닫는다.

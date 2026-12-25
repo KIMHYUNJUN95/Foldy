@@ -268,4 +268,4 @@ PC `/admin/messages` 와 모바일 `/mobile/messages/[id]`(폰 · 폴드 · 태�
 
 - 시험이 섞임을 잡는지도 봤다: 회사 조건 5곳(지식 · 자료 · 건물 · 예약 · 안내 문구)을 하나씩 빼니 매번 실패했다.
 - 범위: 자동 응답의 서버 흐름이다. 로그인한 사람의 읽기 · 쓰기 권한은 `scripts/dev/ai-auto-reply-role-sim.sql` · `ai-auto-reply-run-role-sim.sql` 이 본다.
-- **찾은 문제(`202702110102` 에서 고침 — 운영 적용 전):** 예약이 있는 회사는 `delete from organizations` 가 실패한다. 예약이 지워질 때 통계 트리거(`ops_stats_mark_reservation`)가 지워지는 회사로 `ops_stats_months` 줄을 넣으려 해서다. 고객 회사가 해지해서 자료를 지울 때 걸린다. 자동 응답과는 상관없다.
+- **찾은 문제(`202702110102` 에서 고침 — 운영 적용 2026-12-25):** 예약이 있는 회사는 `delete from organizations` 가 실패한다. 예약이 지워질 때 통계 트리거(`ops_stats_mark_reservation`)가 지워지는 회사로 `ops_stats_months` 줄을 넣으려 해서다. 고객 회사가 해지해서 자료를 지울 때 걸린다. 자동 응답과는 상관없다.

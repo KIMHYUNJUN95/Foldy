@@ -2497,6 +2497,7 @@ Beds24 에 없는 건물 · 객실을 룸 링크에서만 만든다. 캘린더 �
 `ops_stats_months`: PK (`organization_id`, `month`), `version`(앱 `OPS_STATS_VERSION`), `dirty` · `dirty_at`, `built_at`. 트리거가 dirty 를 적는다 —
 `reservations` 행의 전 · 후 날짜의 달(`ops_stats_mark_reservation`, 관련 칸이 실제로 바뀔 때만), `rooms` 의 목록 판정 칸 변경 · 추가 · 삭제와
 `properties.name` 변경은 조직 전체(`ops_stats_mark_room` · `ops_stats_mark_property`).
+회사를 지우는 중(CASCADE)이면 표시하지 않는다 — 없어진 회사로 줄을 넣으려다 삭제가 막혔다(`202702110102`, 운영 적용 전). 같은 파일이 `reservations` · `guest_messages` · `guest_conversations` 를 가리키는 외래 키의 빠진 색인 8개도 만든다 — **이 세 표를 가리키는 외래 키를 새로 만들면 색인도 함께 만든다.**
 
 ## 2026-10-20 `task_report_schedules` — 업무일지 예약 보내기
 

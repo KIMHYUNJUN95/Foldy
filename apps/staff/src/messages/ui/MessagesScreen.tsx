@@ -164,7 +164,7 @@ function Screen({
   );
 
   return (
-    <View testID={SCREEN_TEST_ID} style={[StyleSheet.absoluteFill, styles.root, !visible && styles.hidden]}>
+    <View testID={SCREEN_TEST_ID} style={[StyleSheet.absoluteFill, styles.root]}>
       {split ? (
         <View style={styles.split}>
           <View style={styles.listPane}>{list}</View>
@@ -321,7 +321,6 @@ function Slide({ onCloser, onClosed, children }: SlideProps) {
 
 const styles = StyleSheet.create({
   root: { backgroundColor: ui.background },
-  hidden: { display: 'none' },
   fill: { flex: 1 },
   split: { flex: 1, flexDirection: 'row' },
   listPane: { width: LIST_PANE_WIDTH, backgroundColor: gm.pane },

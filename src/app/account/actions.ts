@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { sanitizeBottomNavTabIds } from "@/config/navigation";
+import { saveBottomNavTabs } from "@/lib/app-api/bottom-tabs-core";
 import { isLocale } from "@/lib/i18n";
 import {
   displayNameFrom,
@@ -325,26 +326,14 @@ export async function updateAccountLanguage(
 export async function updateBottomNavTabs(
   tabIds: string[],
 ): Promise<{ ok: boolean; tabs: string[] }> {
-  const sanitized = sanitizeBottomNavTabIds(tabIds ?? []);
-
   const supabase = await getSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { ok: false, tabs: sanitized };
+    return { ok: false, tabs: sanitizeBottomNavTabIds(tabIds ?? []) };
   }
 
-  const { error } = await getSupabaseServiceClient()
-    .from("profiles")
-    .update({ bottom_nav_tabs: sanitized })
-    .eq("id", user.id);
-
-  if (error) {
-    return { ok: false, tabs: sanitized };
-  }
-
-  revalidatePath("/", "layout");
-  return { ok: true, tabs: sanitized };
+  return saveBottomNavTabs({ userId: user.id, tabIds: tabIds ?? [] });
 }

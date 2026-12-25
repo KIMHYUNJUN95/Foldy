@@ -17,6 +17,7 @@ import {
   INITIAL_SESSION,
   createSessionController,
   type HandoffTicket,
+  type SaveTabsResult,
   type SessionController,
   type SessionState,
   type SwitchResult,
@@ -50,7 +51,11 @@ type SessionValue = SessionState & {
   /** `webSignOut` — 열려 있는 웹 화면에서 로그아웃 주소를 부르는 일(셸이 넘긴다). */
   logout: (webSignOut?: () => Promise<void>) => Promise<void>;
   switchOrganization: (organizationId: string) => Promise<SwitchResult>;
+  /** 하단 탭 저장 — 화면에는 바로 반영되고, 실패하면 저절로 되돌아간다(`failed` 일 때만 알려 준다). */
+  saveBottomTabs: (tabIds: readonly string[]) => Promise<SaveTabsResult>;
   reload: () => Promise<void>;
+  /** 메뉴 · 탭을 조용히 다시 읽는다(화면은 그대로 — 연결이 안 되면 지금 값을 둔다). */
+  refreshMe: () => void;
   prepareHandoff: () => Promise<HandoffTicket>;
   webEvent: (event: HandoffEvent) => void;
   retryHandoff: () => void;
@@ -275,7 +280,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         controller.current?.signInWithGoogle(onSending) ?? { kind: 'cancelled' },
       logout: async (webSignOut?: () => Promise<void>) => controller.current?.logout(webSignOut),
       switchOrganization: async (id: string): Promise<SwitchResult> => controller.current?.switchOrganization(id) ?? 'failed',
+      saveBottomTabs: async (tabIds: readonly string[]): Promise<SaveTabsResult> => controller.current?.saveBottomTabs(tabIds) ?? 'failed',
       reload: async () => controller.current?.reload(),
+      refreshMe: () => {
+        const now = controller.current?.state();
+        if (now?.phase.kind === 'ready' && !now.switching && !now.ending) void controller.current?.refreshQuietly();
+      },
       prepareHandoff: async (): Promise<HandoffTicket> => controller.current?.prepareHandoff() ?? { kind: 'unreachable' },
       webEvent: (event: HandoffEvent) => controller.current?.webEvent(event),
       retryHandoff: () => controller.current?.retryHandoff(),

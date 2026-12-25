@@ -8,7 +8,7 @@ import { GUEST_CHANNEL_FILTERS, GUEST_MESSAGES_LIMITS, type AppGuestConversation
 import { fill, navLabel, type Copy, type GuestCopy, type Locale } from '../../i18n/copy';
 import { Badge } from '../../shell/Badge';
 import { Hamburger } from '../../shell/Hamburger';
-import { AppText } from '../../ui/AppText';
+import { AppText, useFontStyle } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { bookingStateLabel, channelDot, channelFilterLabel, channelName, lastLineText, outboxAlertText, searchHitText, waitBadge } from '../format';
@@ -71,6 +71,7 @@ export function InboxPane({
   onOpen,
   onMenu,
 }: Props) {
+  const font = useFontStyle();
   const [picker, setPicker] = useState<Picker>(null);
   const { filter, list, search } = state;
   const searching = search.active !== null;
@@ -160,7 +161,7 @@ export function InboxPane({
               // 검색어(손님 이름 · 전화번호일 수 있다)를 키보드 학습 · 자동 완성에 남기지 않는다.
               autoComplete="off"
               importantForAutofill="no"
-              style={styles.searchInput}
+              style={[font, styles.searchInput]}
             />
             {search.query.length > 0 ? (
               <Press onPress={() => store.setSearch('')} accessibilityRole="button" accessibilityLabel={copy.searchClear} style={styles.searchClear} contentStyle={styles.searchClearBox}>

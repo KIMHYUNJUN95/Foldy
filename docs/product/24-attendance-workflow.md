@@ -169,7 +169,7 @@ organization-scoped data.
   `att-icons.tsx`; the live-timer ring gradients in `AttRingDefs`.
 - Nav entry `attendance` (`근태` / `勤怠` / `Attendance`, `Clock` icon) added to
   `mobileSidebarNavigation` (side menu + bottom-bar editor pool), `routeAccess`, and the shell
-  launcher (`LAUNCHER_META.attendance`). Reached from the side menu / "추가" launcher / a pinned tab.
+  launcher (`NAV_GLYPHS.attendance`). Reached from the side menu / "추가" launcher / a pinned tab.
 - **Integration choice:** the design's own 5-tab bottom bar (홈/이력/출퇴근/급여/내정보) is **not**
   rendered — it would clash with the app's global bottom nav. The home content's large clock button is
   the primary action instead, so no designed element is lost. **이력 is now built (Step 5, 2026-06-17)**

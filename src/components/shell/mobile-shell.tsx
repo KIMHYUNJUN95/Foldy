@@ -4,14 +4,20 @@ import { displayRoleOf, displaySwitchableOrganizations } from "@/lib/support-mod
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import type { ReactNode, UIEvent } from "react";
+import type { UIEvent } from "react";
 import { Bell, Eye, MessageCircle, Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
-import { useStaffApp, useStaffBadgesSignal, useStaffChromeSignal } from "@/components/native/staff-app-bridge";
-import { postStaffWebMessage } from "@/lib/staff-app";
+import { useStaffApp, useStaffBadgesSignal } from "@/components/native/staff-app-bridge";
+import {
+  createStaffChromeSender,
+  postStaffWebMessage,
+  STAFF_APP_TABBAR_ATTR,
+  STAFF_APP_TABBAR_COVER_SELECTOR,
+  STAFF_APP_TABBAR_OVERLAY,
+} from "@/lib/staff-app";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { mobileDrawerItems, MobileMenuPanel } from "@/components/shell/mobile-menu-panel";
-import { FALLBACK_GLYPH, NAV_GLYPHS } from "@/components/shell/nav-glyphs";
+import { NAV_GLYPHS } from "@/components/shell/nav-glyphs";
 import { MobileSideNav } from "@/components/shell/mobile-side-nav";
 import { OrgSwitchSheet, type MobileOrgSwitchData } from "@/components/shell/org-switch-sheet";
 import { BottomTabEditContext } from "@/components/shell/bottom-tab-edit-context";
@@ -130,28 +136,6 @@ const EDIT_ICON = (
   </svg>
 );
 
-/**
- * "추가" 런처 메타데이터, 사이드바 내비 항목 id 기준.
- * 기능마다 색조가 다르다. 런처 그리드는
- * `mobileSidebarNavigation` 에서 만들어지므로 내비 항목을 추가하면 타일이 자동으로 늘어난다.
- * 색은 명도/채도를 고정하고 색조만 바꿔 통일된 팔레트로 만든다.
- */
-const LAUNCHER_META: Record<string, { hue: number; icon: ReactNode }> = {
-  home: { hue: 185, icon: NAV_GLYPHS.home },
-  calendar: { hue: 250, icon: NAV_GLYPHS.calendar },
-  cleaning: { hue: 155, icon: NAV_GLYPHS.cleaning },
-  requests: { hue: 70, icon: NAV_GLYPHS.requests },
-  announcements: { hue: 30, icon: NAV_GLYPHS.announcements },
-  "ops-calendar": { hue: 225, icon: NAV_GLYPHS["ops-calendar"] },
-  notifications: { hue: 305, icon: NAV_GLYPHS.notifications },
-  directory: { hue: 225, icon: NAV_GLYPHS.directory },
-  suggestions: { hue: 345, icon: NAV_GLYPHS.suggestions },
-  attendance: { hue: 200, icon: NAV_GLYPHS.attendance },
-  handoffs: { hue: 265, icon: NAV_GLYPHS.handoffs },
-};
-
-const FALLBACK_ICON = FALLBACK_GLYPH;
-
 /** 메뉴 서랍(과 직원 앱 배지 신호)이 쓰는 배지 — 합친 메뉴 값에, 서랍에서만 쓰는 고객 메시지 · 컴플레인 숫자를 원래 값으로. */
 function withDrawerBadges(badges: Partial<Record<string, number>>, raw: Partial<Record<string, number>>) {
   return { ...badges, messages: raw.messages, complaints: raw.complaints };
@@ -162,15 +146,15 @@ function withDrawerBadges(badges: Partial<Record<string, number>>, raw: Partial<
  * `useToastMotion`.
  */
 
-function ShellErrorToast({ text, onDismiss, staffApp }: { text: string; onDismiss: () => void; staffApp: boolean }) {
+function ShellErrorToast({ text, onDismiss, noTabBar }: { text: string; onDismiss: () => void; noTabBar: boolean }) {
   // 바깥 띠는 화면 폭 전체라 터치를 통과시키고(pointer-events-none), 움직임 · 밀어서 치우기는 알약에만 건다.
   const ref = useToastMotion<HTMLSpanElement>(onDismiss);
   return (
     <div
       className={cn(
         "pointer-events-none fixed inset-x-0 z-[90] flex justify-center px-6",
-        // 직원 앱 안에는 웹 탭 바가 없다 — 화면 바닥 가까이.
-        staffApp ? "bottom-[calc(24px+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(96px+env(safe-area-inset-bottom,0px))] fold:bottom-6",
+        // 직원 앱 안에는 웹 탭 바가 없다 — 화면 바닥 가까이(앱 탭 바가 웹 위에 겹쳐 있으면 웹 탭 바가 있을 때와 같은 자리).
+        noTabBar ? "bottom-[calc(24px+env(safe-area-inset-bottom,0px))]" : "bottom-[calc(96px+env(safe-area-inset-bottom,0px))] fold:bottom-6",
       )}
       role="alert"
     >
@@ -248,6 +232,81 @@ const noopSubscribe = () => () => {};
 const hydratingOnClient = () => false;
 const hydratingOnServer = () => true;
 
+/**
+ * 앱이 `<html>` 에 단 탭 바 표시(`STAFF_APP_TABBAR_ATTR`) — 회전 · 자판으로 언제든 바뀐다. 직원 앱이 아니면 늘 null(관찰도 없음).
+ * 서버 · 하이드레이션 그림은 null(서버는 앱이 무엇을 달지 모른다).
+ */
+const noTabBarMode = () => null;
+const readTabBarMode = () => document.documentElement.getAttribute(STAFF_APP_TABBAR_ATTR);
+function subscribeTabBarMode(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: [STAFF_APP_TABBAR_ATTR], attributes: true });
+  return () => observer.disconnect();
+}
+function useStaffTabBarMode(staffApp: boolean): string | null {
+  return useSyncExternalStore(
+    staffApp ? subscribeTabBarMode : noopSubscribe,
+    staffApp ? readTabBarMode : noTabBarMode,
+    noTabBarMode,
+  );
+}
+
+/** 하단 탭 자리를 덮는 웹 막대(선택 막대 등)가 떠 있는가 — 앱 탭 바가 웹 위에 겹칠 때만 본다(`STAFF_APP_TABBAR_COVER_SELECTOR`). */
+function useTabBarCovered(enabled: boolean): boolean {
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let raf: number | null = null;
+    const check = () => {
+      raf = null;
+      setCovered(
+        [...document.querySelectorAll(STAFF_APP_TABBAR_COVER_SELECTOR)].some((el) => !el.closest("[data-swipe-back-underlay]")),
+      );
+    };
+    const kick = () => {
+      raf ??= window.requestAnimationFrame(check);
+    };
+    const observer = new MutationObserver(kick);
+    observer.observe(document.body, { childList: true, subtree: true });
+    kick();
+    return () => {
+      observer.disconnect();
+      if (raf !== null) window.cancelAnimationFrame(raf);
+    };
+  }, [enabled]);
+  return enabled && covered;
+}
+
+/** 하단 탭 바의 모양 · 숨는 움직임 — 웹 탭 바와 앱 안의 빈 자리(`StaffTabBarSlot`)가 같은 값을 쓴다. */
+const tabBarClassName = (visible: boolean, wide: boolean) =>
+  cn(
+    "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none! fold:hidden",
+    wide && "mx-auto max-w-[560px]",
+    !visible && "pointer-events-none",
+  );
+const tabBarStyle = (visible: boolean) => ({
+  transform: visible ? "translateY(0)" : "translateY(calc(100% + 40px))",
+  transition: "transform var(--dur-chrome) var(--ease-panel)",
+});
+
+/**
+ * 앱이 웹 위에 겹쳐 그리는 탭 바의 **빈 자리** — 보이지 않고 눌리지 않는다. 화면들이 탭 바의 실제 상자(`nav.tabbar`)를 재서 자리를 잡으므로
+ * (판매 캘린더 격자 · 자동화 저장 줄 · 드롭다운 · 유라) 같은 자리에 같은 이름의 상자를 둔다. 높이 · 켜고 끄기는 globals.css.
+ * 옛 앱(표시 없음)에서는 `tabbar` 라는 이름을 달지 않아 아무도 찾지 못한다(지금과 같음).
+ */
+function StaffTabBarSlot({ known, visible, wide }: { known: boolean; visible: boolean; wide: boolean }) {
+  const ref = useRef<HTMLElement>(null);
+  const className = tabBarClassName(visible, wide);
+  // 첫 하이드레이션 그림은 표시를 모른다(`known` = false). 화면들이 effect 에서 상자를 찾기 전에 이름을 먼저 달아 둔다.
+  useLayoutEffect(() => {
+    if (readTabBarMode() !== null) ref.current?.setAttribute("class", className);
+  }, [className]);
+  return (
+    <nav ref={ref} aria-hidden="true" data-staff-tabbar-slot="" className={known ? className : undefined} style={tabBarStyle(visible)}>
+      <span className="tabbar__fab"><span className="circle" /></span>
+    </nav>
+  );
+}
 
 
 export function MobileShell({
@@ -361,8 +420,26 @@ export function MobileShell({
   const title = (session && navigationPageTitle(pathname, session.user.preferredLanguage)) ?? suppliedTitle;
   // 합친 메뉴(0-H)는 품은 화면 중 이 사람에게 보이는 것의 숫자만 더해 한 줄에 보인다.
   const badges = useMemo(() => mergeSectionBadges(rawBadges, session), [rawBadges, session]);
-  // 이 화면이 하단 탭 화면인지 앱에 알린다(로딩 자리 셸도 같은 판정으로 — 앱 탭이 늦게 바뀌지 않게).
-  useStaffChromeSignal(staffApp, hideBottomNav, pathname);
+  // 이 화면이 하단 탭 화면인지 · 탭 바를 잠깐 치울지 앱에 알린다(로딩 자리 셸도 같은 판정으로 — 앱 탭이 늦게 바뀌지 않게).
+  // 숨김은 위 줄과 같은 값(`headerVisible`) 하나로 정한다 — 새 셸은 늘 보이는 채로 시작하므로 화면을 옮기면 앱 탭 바도 함께 돌아온다.
+  const tabBarMode = useStaffTabBarMode(staffApp);
+  const tabBarOverlay = tabBarMode === STAFF_APP_TABBAR_OVERLAY;
+  const tabBarCovered = useTabBarCovered(tabBarOverlay && !hideBottomNav);
+  const [chromeSender] = useState(() => createStaffChromeSender());
+  const tabBarAway = !headerVisible || tabBarCovered;
+  useEffect(() => {
+    if (!staffApp) return;
+    const send = () => chromeSender.send({ hideBottomNav, pathname, scrolled: tabBarAway });
+    send();
+    // 뒤로 가기로 되살아난 문서(bfcache) — 앱은 그 사이 다른 문서의 값을 갖고 있다.
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      chromeSender.forget();
+      send();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [chromeSender, hideBottomNav, pathname, staffApp, tabBarAway]);
   // 앱이 그리는 메뉴 · 탭 · 레일의 배지 — 서랍과 같은 값. 로딩 자리 셸 · 세션 없는 동안 · 서버 숫자를 못 받은 셸은 보내지 않는다(빈 값으로 배지를 지우지 않게).
   useStaffBadgesSignal(
     staffApp && !placeholder && Boolean(session) && serverBadges !== undefined,
@@ -892,6 +969,7 @@ export function MobileShell({
   const topChromeVisible = headerVisible;
 
   const renderTab = (item: (typeof bottomItems)[number]) => {
+    const Icon = item.icon;
     const isActive = item.id === activeItem;
     const count = badges[item.id] ?? 0;
     return (
@@ -935,7 +1013,8 @@ export function MobileShell({
         }}
       >
         <span className="ico">
-          {LAUNCHER_META[item.id]?.icon ?? FALLBACK_ICON}
+          {/* 왼쪽 레일 · 사이드바와 같은 고르기 — 그림 표(`NAV_GLYPHS`)에 없으면 메뉴 아이콘 그대로(크기는 globals.css). */}
+          {NAV_GLYPHS[item.glyph ?? item.id] ?? <Icon aria-hidden="true" data-menu-icon="" />}
           {count > 0 && <span className="tabbar__dot"><span className="sr-only">{count}</span></span>}
         </span>
         {/* 탭바만 축약형을 쓴다 — 사이드 메뉴·편집 시트는 정식 이름 그대로. */}
@@ -952,7 +1031,7 @@ export function MobileShell({
     >
 
       {/* 하단 탭 저장 실패 알림 — 셸(당겨서 새로고침으로 transform 이 걸리는 판) 밖에 두어 화면 기준으로 고정한다. */}
-      {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} staffApp={staffApp} text={dictionary.common.bottomNavSaveFailed} /> : null}
+      {navSaveFailed ? <ShellErrorToast onDismiss={dismissNavSaveFailed} noTabBar={staffApp && (!tabBarOverlay || hideBottomNav)} text={dictionary.common.bottomNavSaveFailed} /> : null}
 
       {/* 떠 있는 유라 — 보이기는 서버(손님 메시지 보기 단계 AND 회사 AI 켜짐), 셸마다 한 번. 16 「떠 있는 유라」.
           유라가 안 보이는 스태프도 회사 AI 가 켜져 있으면 메뉴 줄로 여는 채팅은 여기서 붙는다. */}
@@ -1233,7 +1312,9 @@ export function MobileShell({
               {session ? <AppBadgeSync /> : null}
               <div
                 data-shell-scroll=""
-                data-tabbar={staffApp || hideBottomNav || !topChromeVisible ? "hidden" : "shown"}
+                data-tabbar={(staffApp && !tabBarOverlay) || hideBottomNav || !topChromeVisible ? "hidden" : "shown"}
+                // 직원 앱의 하단 탭 화면 — 앱 탭 바가 웹 위에 겹치는 동안만 아래 여백 · `--tabbar-h` 를 비운다(globals.css).
+                data-staff-app-tabs={staffApp && !hideBottomNav ? "" : undefined}
                 className={cn(
                   "h-full overflow-y-auto overscroll-y-contain bg-background px-5 pt-[84px] text-foreground fold:px-7 fold:pt-6",
                   // 가로 이동은 브라우저가 쓰지 않는다 — 화면 스와이프 뒤로가기의 touchmove 를 언제나 막을 수 있게(안쪽 가로 스크롤 영역은 그대로).
@@ -1244,6 +1325,7 @@ export function MobileShell({
                   // 같은 파일의 측면 메뉴 스크롤러가 이미 이렇게 하고 있다 — 그쪽에 맞춘다.
                   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
                   // 직원 앱 안에는 웹 탭 바가 없다 — 탭 바만큼 비우던 아래 여백을 두지 않는다(아래 안전 영역은 앱 탭이 맡는다).
+                  // 앱 탭 바가 웹 위에 겹치면 globals.css 가 `data-staff-app-tabs` 를 보고 웹 탭 바가 있을 때와 같은 여백을 준다.
                   hideBottomNav ? "pb-8" : staffApp ? "pb-8 fold:pb-10" : "pb-[124px] fold:pb-10",
                 )}
                 onScroll={handleContentScroll}
@@ -1283,20 +1365,13 @@ export function MobileShell({
               </div>
             </div>
 
-            {staffApp || hideBottomNav ? null : (
+            {hideBottomNav ? null : staffApp ? (
+              <StaffTabBarSlot known={tabBarMode !== null} visible={topChromeVisible} wide={wide} />
+            ) : (
               <nav
                 aria-label={dictionary.common.tabBarLabel}
-                className={cn(
-                  "tabbar absolute inset-x-0 bottom-0 z-20 motion-reduce:transition-none! fold:hidden",
-                  wide && "mx-auto max-w-[560px]",
-                  !topChromeVisible && "pointer-events-none",
-                )}
-                style={{
-                  transform: topChromeVisible
-                    ? "translateY(0)"
-                    : "translateY(calc(100% + 40px))",
-                  transition: "transform var(--dur-chrome) var(--ease-panel)",
-                }}
+                className={tabBarClassName(topChromeVisible, wide)}
+                style={tabBarStyle(topChromeVisible)}
               >
                 <div className="tabbar__side">{leftTabs.map(renderTab)}</div>
                 <button

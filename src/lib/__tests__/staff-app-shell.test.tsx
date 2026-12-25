@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppCaptcha } from "@/app/auth/app-captcha/app-captcha";
 import { StaffAppProvider, StaffAppTabBarReset } from "@/components/native/staff-app-bridge";
 import { MobileShell } from "@/components/shell/mobile-shell";
+import { NAV_GLYPHS } from "@/components/shell/nav-glyphs";
+import { customizableBottomNavItems } from "@/config/navigation";
 import { parseStaffWebMessage } from "@/lib/app-api/contract/web-bridge";
 
 const state = vi.hoisted(() => ({
@@ -33,12 +35,12 @@ vi.mock("@/app/auth/login/turnstile-widget", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function renderShell(staffApp: boolean) {
+async function renderShell(staffApp: boolean, hideBottomNav = false) {
   const { mockSession } = await import("@/lib/session");
   state.session = mockSession;
   return renderToString(
     <StaffAppProvider value={staffApp}>
-      <MobileShell activeItem="home" badges={{}} title="TITLE">
+      <MobileShell activeItem="home" badges={{}} hideBottomNav={hideBottomNav} title="TITLE">
         <p>BODY</p>
       </MobileShell>
     </StaffAppProvider>,
@@ -66,6 +68,52 @@ describe("셸 — 앱 모드와 보통 모드", () => {
     // 햄버거 + 알림 · 내 정보 묶음 — 앱이 레일을 그리는 동안 CSS 가 숨기는 표식.
     expect(html.match(/data-staff-app-menu/g)).toHaveLength(2);
     expect(html).toContain('data-tabbar="hidden"');
+  });
+
+  it("앱 모드의 탭 화면만 겹친 탭 바 자리 표식을 갖는다 — 보통 모드 · 탭 숨김 화면은 없음", async () => {
+    const app = await renderShell(true);
+    expect(app).toContain("data-staff-app-tabs");
+    expect(app).toContain("data-staff-tabbar-slot");
+    for (const html of [await renderShell(true, true), await renderShell(false), await renderShell(false, true)]) {
+      expect(html).not.toContain("data-staff-app-tabs");
+      expect(html).not.toContain("data-staff-tabbar-slot");
+    }
+  });
+});
+
+describe("하단 탭 그림", () => {
+  /** 탭 바의 그 탭 칸 HTML. */
+  async function tabHtml(id: string) {
+    const { mockSession } = await import("@/lib/session");
+    const { CAPABILITY_KEYS } = await import("@/config/capabilities");
+    state.session = { ...mockSession, capabilities: [...CAPABILITY_KEYS], user: { ...mockSession.user, bottomNavTabs: [id] } };
+    const html = renderToString(<MobileShell badges={{}} title="TITLE"><p>BODY</p></MobileShell>);
+    return html.match(/<a[^>]*class="tabbar__item[\s\S]*?<\/a>/)?.[0] ?? "";
+  }
+
+  it.each(customizableBottomNavItems.map((item) => [item.id, item] as const))("%s — 자기 그림으로 나온다", async (id, item) => {
+    const html = await tabHtml(id);
+    expect(html).toContain(`href="${item.href}"`);
+    if (Object.hasOwn(NAV_GLYPHS, id)) return expect(html).toContain(renderToString(NAV_GLYPHS[id]));
+    // 그림 표에 없으면 왼쪽 레일처럼 메뉴 아이콘 — 같은 도형이 그대로 들어 있다.
+    const Icon = item.icon;
+    const shapes = renderToString(<Icon />).replace(/^<svg[^>]*>|<\/svg>$/g, "");
+    expect(shapes).not.toBe("");
+    expect(html).toContain(shapes);
+  });
+
+  it("직원 앱도 그림 표의 키가 웹과 같고, 나머지 탭 후보는 모두 아이콘 표에 있다", async () => {
+    const { readFileSync } = await import("node:fs");
+    const keysOf = (source: string) => [...source.matchAll(/^ {2}'?([a-z-]+)'?: /gm)].map(([, key]) => key);
+    const glyphs = readFileSync("apps/staff/src/shell/NavGlyph.tsx", "utf8");
+    const glyphKeys = keysOf(glyphs.slice(glyphs.indexOf("const GLYPHS"), glyphs.indexOf("export const hasGlyph")));
+    expect(glyphKeys.sort()).toEqual(Object.keys(NAV_GLYPHS).sort());
+    const icons = readFileSync("apps/staff/src/shell/icons.ts", "utf8");
+    const iconKeys = keysOf(icons.slice(icons.indexOf("const ICONS"), icons.indexOf("export function iconFor")));
+    // `complaints` — 합친 「메시지」 줄이 피드백만 보이는 사람에게 갖는 그림 키.
+    const missing = [...customizableBottomNavItems.map((item) => item.id), "complaints"].filter((id) => !glyphKeys.includes(id) && !iconKeys.includes(id));
+    expect(missing).toEqual([]);
+    expect(glyphs).not.toMatch(/FALLBACK|TAB_BAR_IDS/);
   });
 });
 

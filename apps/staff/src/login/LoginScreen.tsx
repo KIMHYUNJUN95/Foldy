@@ -11,7 +11,7 @@ import type { BlockReason, LoginOutcome } from '../core/login';
 import { withQuery } from '../core/urls';
 import { LANGUAGE_NAMES, LOCALES } from '../i18n/copy';
 import { blockCopy, loginMessageText } from '../i18n/messages';
-import { AppText } from '../ui/AppText';
+import { AppText, useFontStyle } from '../ui/AppText';
 import { useSession } from '../session/SessionProvider';
 import { Button } from '../ui/Button';
 import { FoldyMark } from '../ui/FoldyMark';
@@ -25,6 +25,7 @@ type View_ = { kind: 'form' } | { kind: 'blocked'; reason: BlockReason } | { kin
 
 export function LoginScreen({ ended }: { ended: boolean }) {
   const { t, locale, setLocale, signIn, signInWithGoogle, googleEnabled, config, version } = useSession();
+  const font = useFontStyle();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [reveal, setReveal] = useState(false);
@@ -165,7 +166,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
               placeholder={t.emailPlaceholder}
               placeholderTextColor="#9a98a6"
               returnKeyType="next"
-              style={[styles.input, focused === 'email' && styles.inputFocused]}
+              style={[font, styles.input, focused === 'email' && styles.inputFocused]}
               textContentType="username"
               value={email}
             />
@@ -189,7 +190,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
                 placeholderTextColor="#9a98a6"
                 returnKeyType="go"
                 secureTextEntry={!reveal}
-                style={styles.passwordInput}
+                style={[font, styles.passwordInput]}
                 textContentType="password"
                 value={password}
               />

@@ -80,12 +80,28 @@ export const webCopy = {
       "switchCompany": "다른 회사로 이동",
       "chooseCompany": "회사 고르기",
       "moreCount": "{count}곳 더",
+      "menuSearch": "기능 검색",
+      "menuSearchEmpty": "찾는 기능이 없어요",
+      "clear": "초기화",
+      "tabEditTitle": "하단 탭 편집",
+      "tabEditSub": "최대 4개 · 끌어서 순서를 바꾸고 「−」로 빼요",
+      "tabEditAddable": "더할 수 있는 기능 · 누르면 탭에 들어가요",
+      "tabEditDone": "완료",
+      "tabEditRemove": "{name} 빼기",
+      "bottomBarFull": "최대 4개까지 넣을 수 있어요. 먼저 하나를 빼주세요.",
+      "bottomNavSaveFailed": "탭을 저장하지 못했어요. 다시 시도해 주세요.",
+      "quickTitle": "빠른 실행",
+      "quickCleaning": "청소 시작",
+      "quickMaintenance": "수리 요청",
+      "quickLostItem": "분실물 등록",
+      "quickOrder": "비품 주문",
       "switching": "이동하는 중…",
       "switchFailed": "이동하지 못했어요. 다시 눌러 주세요.",
       "switchUnavailable": "이 회사로 이동할 수 없어요. 목록을 새로 불러왔어요.",
       "tierAdmin": "어드민",
       "tierManager": "매니저",
-      "tierStaff": "스태프"
+      "tierStaff": "스태프",
+      "quickTab": "실행"
     },
     "nav": {
       "activity-log": {
@@ -756,12 +772,28 @@ export const webCopy = {
       "switchCompany": "別の会社に移動",
       "chooseCompany": "会社を選ぶ",
       "moreCount": "ほか{count}社",
+      "menuSearch": "機能を検索",
+      "menuSearchEmpty": "該当する機能がありません",
+      "clear": "クリア",
+      "tabEditTitle": "下部タブを編集",
+      "tabEditSub": "最大4つ · ドラッグで並べ替え、「−」で外す",
+      "tabEditAddable": "追加できる機能 · タップでタブに入ります",
+      "tabEditDone": "完了",
+      "tabEditRemove": "{name}を外す",
+      "bottomBarFull": "最大4つまでです。先に1つ外してください。",
+      "bottomNavSaveFailed": "タブを保存できませんでした。もう一度お試しください。",
+      "quickTitle": "クイックアクション",
+      "quickCleaning": "清掃開始",
+      "quickMaintenance": "修理依頼",
+      "quickLostItem": "遺失物登録",
+      "quickOrder": "備品注文",
       "switching": "移動しています…",
       "switchFailed": "移動できませんでした。もう一度押してください。",
       "switchUnavailable": "この会社には移動できません。一覧を更新しました。",
       "tierAdmin": "アドミン",
       "tierManager": "マネージャー",
-      "tierStaff": "スタッフ"
+      "tierStaff": "スタッフ",
+      "quickTab": "実行"
     },
     "nav": {
       "activity-log": {
@@ -1432,12 +1464,28 @@ export const webCopy = {
       "switchCompany": "Switch company",
       "chooseCompany": "Choose a company",
       "moreCount": "{count} more",
+      "menuSearch": "Search features",
+      "menuSearchEmpty": "No matching features",
+      "clear": "Clear",
+      "tabEditTitle": "Edit bottom tabs",
+      "tabEditSub": "Up to 4 · drag to reorder, tap “−” to remove",
+      "tabEditAddable": "Available · tap to add to the tabs",
+      "tabEditDone": "Done",
+      "tabEditRemove": "Remove {name}",
+      "bottomBarFull": "You can pin up to 4. Remove one first.",
+      "bottomNavSaveFailed": "Couldn't save your tabs. Please try again.",
+      "quickTitle": "Quick actions",
+      "quickCleaning": "Cleaning",
+      "quickMaintenance": "Repair",
+      "quickLostItem": "Lost item",
+      "quickOrder": "Supplies",
       "switching": "Switching…",
       "switchFailed": "Couldn't switch. Tap to try again.",
       "switchUnavailable": "You can't switch to this company. The list was refreshed.",
       "tierAdmin": "Admin",
       "tierManager": "Manager",
-      "tierStaff": "Staff"
+      "tierStaff": "Staff",
+      "quickTab": "Actions"
     },
     "nav": {
       "activity-log": {
@@ -2027,6 +2075,267 @@ export const webCopy = {
       "lostCategory.umbrella": "Umbrella",
       "lostCategory.toiletry": "Toiletries",
       "lostCategory.other": "Other"
+    }
+  },
+  "search": {
+    "names": {
+      "activity-log": [
+        "활동 이력",
+        "操作履歴",
+        "activity log",
+        "로그",
+        "ログ",
+        "logs"
+      ],
+      "ai-settings": [
+        "ai"
+      ],
+      "announcements": [
+        "공지사항·게시판",
+        "お知らせ・掲示板",
+        "notices & board",
+        "공지",
+        "お知らせ",
+        "notices",
+        "공지 · 게시판"
+      ],
+      "attendance": [
+        "근태 관리",
+        "勤怠管理",
+        "time & attendance",
+        "근태",
+        "勤怠",
+        "attendance"
+      ],
+      "bugs": [
+        "기술 지원",
+        "テクニカルサポート",
+        "technical support",
+        "문의 · 버그 신고",
+        "お問い合わせ・バグ報告",
+        "support & bug reports"
+      ],
+      "calendar": [
+        "예약 캘린더",
+        "予約カレンダー",
+        "reservation calendar",
+        "캘린더",
+        "カレンダー",
+        "calendar"
+      ],
+      "cleaning": [
+        "객실 정비",
+        "客室清掃",
+        "housekeeping",
+        "청소",
+        "清掃",
+        "cleaning"
+      ],
+      "complaints": [
+        "고객 피드백",
+        "ゲストフィードバック",
+        "guest feedback",
+        "피드백",
+        "ゲストの声",
+        "feedback",
+        "게스트 피드백"
+      ],
+      "directory": [
+        "직원 디렉터리",
+        "スタッフ名簿",
+        "staff directory",
+        "직원",
+        "スタッフ",
+        "staff",
+        "직원 목록",
+        "スタッフ一覧"
+      ],
+      "handoffs": [
+        "ai 응대 이관",
+        "ai対応引き継ぎ",
+        "ai escalations",
+        "넘긴 일",
+        "引き継ぎ",
+        "handoffs"
+      ],
+      "home": [
+        "홈",
+        "ホーム",
+        "home"
+      ],
+      "integrations": [
+        "외부 서비스 연동",
+        "外部サービス連携",
+        "integrations"
+      ],
+      "messages": [
+        "고객 메시지",
+        "ゲストメッセージ",
+        "guest messages",
+        "메시지",
+        "メッセージ",
+        "messages",
+        "손님 메시지"
+      ],
+      "my-rooms": [
+        "당일 배정 객실",
+        "本日の担当客室",
+        "today's assigned rooms",
+        "배정 객실",
+        "担当客室",
+        "my rooms",
+        "오늘 내 방",
+        "今日の部屋",
+        "my rooms today"
+      ],
+      "notification-settings": [
+        "알림 설정",
+        "通知設定",
+        "notification settings"
+      ],
+      "ops-automation": [
+        "운영 자동화",
+        "業務自動化",
+        "workflow automation",
+        "자동화",
+        "自動化",
+        "automation"
+      ],
+      "ops-calendar": [
+        "판매 캘린더",
+        "販売カレンダー",
+        "sales calendar",
+        "판매",
+        "販売",
+        "sales"
+      ],
+      "ops-countries": [
+        "국가별 예약 현황",
+        "国別予約状況",
+        "bookings by country",
+        "국가별",
+        "国別",
+        "countries",
+        "국가별 예약",
+        "国別予約"
+      ],
+      "ops-occupancy": [
+        "객실 가동률",
+        "客室稼働率",
+        "occupancy",
+        "가동률",
+        "稼働率"
+      ],
+      "ops-revenue": [
+        "매출 분석",
+        "売上分析",
+        "revenue analytics",
+        "매출",
+        "売上",
+        "revenue"
+      ],
+      "ops-room-links": [
+        "객실 링크 관리",
+        "客室リンク管理",
+        "room links",
+        "객실 링크",
+        "客室リンク",
+        "links",
+        "룸 링크",
+        "ルームリンク"
+      ],
+      "payroll": [
+        "급여 산정",
+        "給与計算",
+        "payroll calculation",
+        "payroll",
+        "급여 준비",
+        "給与準備",
+        "payroll prep"
+      ],
+      "requests": [
+        "현장 업무 요청",
+        "現場対応依頼",
+        "service requests",
+        "요청",
+        "リクエスト",
+        "requests"
+      ],
+      "shift": [
+        "근무 일정",
+        "勤務予定",
+        "work schedule",
+        "내 시프트",
+        "マイシフト",
+        "my shifts"
+      ],
+      "suggestions": [
+        "업무 개선 제안",
+        "業務改善提案",
+        "improvement suggestions",
+        "제안함",
+        "提案箱",
+        "suggestions"
+      ],
+      "tasks": [
+        "업무 관리",
+        "タスク管理",
+        "task management",
+        "투두이스트",
+        "todoist"
+      ],
+      "users": [
+        "사용자 및 권한 관리",
+        "ユーザー・権限管理",
+        "users & permissions",
+        "사용자",
+        "ユーザー",
+        "users"
+      ]
+    },
+    "tabs": {
+      "announcements": {
+        "announcements": [
+          "공지",
+          "お知らせ",
+          "notices"
+        ],
+        "board": [
+          "게시판",
+          "掲示板",
+          "board"
+        ]
+      },
+      "messages": {
+        "messages": [
+          "메시지",
+          "メッセージ",
+          "messages"
+        ],
+        "complaints": [
+          "피드백",
+          "ゲストの声",
+          "feedback"
+        ]
+      },
+      "requests": {
+        "requests": [
+          "현장 업무 요청",
+          "現場対応依頼",
+          "service requests"
+        ],
+        "linen-return": [
+          "리넨",
+          "リネン",
+          "linen",
+          "린넨",
+          "リンネン",
+          "linens",
+          "반품",
+          "返却",
+          "return"
+        ]
+      }
     }
   },
   "shared": {

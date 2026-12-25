@@ -9,6 +9,7 @@ import {
   presentMobileNavItems,
   resolveBottomNavItems,
   resolveMobileSection,
+  visibleMobileQuickActions,
   type MobileSectionId,
   type NavigationItem,
 } from "@/config/navigation";
@@ -40,6 +41,11 @@ function visible(items: readonly NavigationItem[], session: AppSession): AppMenu
   return presentMobileNavItems(items, session).map((item) => toMenuItem(item, session));
 }
 
+/** 하단 탭 — `/me` 와 탭 저장(`PUT /bottom-tabs`)의 응답이 같은 함수를 쓴다. `tabIds` 는 저장된 값. */
+export function buildAppBottomTabs(session: AppSession, tabIds: readonly string[] | null | undefined): AppMenuItem[] {
+  return visible(resolveBottomNavItems(tabIds), session);
+}
+
 export function buildAppMe(session: AppSession): AppMeSuccess {
   return {
     ok: true,
@@ -55,7 +61,8 @@ export function buildAppMe(session: AppSession): AppMeSuccess {
     switchableOrganizations: (session.switchableOrganizations ?? []).map((org) => ({ id: org.id, name: org.name, tier: org.tier })),
     capabilities: [...session.capabilities],
     enabledFeatures: [...(session.enabledFeatures ?? [])],
-    bottomTabs: visible(resolveBottomNavItems(session.user.bottomNavTabs), session),
+    bottomTabs: buildAppBottomTabs(session, session.user.bottomNavTabs),
+    quickActions: visibleMobileQuickActions(session.capabilities).map(({ id, href }) => ({ id, href })),
     menu: {
       main: visible(mobileSidebarNavigation, session),
       ops: visible(mobileOpsAdminNavigation, session),

@@ -10,6 +10,8 @@
 // - FOLDY_APP_VARIANT=store 일 때만: 스토어에 올리는 정식 앱(`app.foldy.staff` · 「Foldy」)으로 바꾼다. 없으면 개발용(app.json 그대로)이라
 //   한 휴대폰에 둘 다 깔 수 있다. 정식 빌드는 필요한 값이 하나라도 없으면 멈춘다 — 설정 오류 화면만 뜨는 앱이 올라가지 않게.
 //
+// - 항상: Android 에 심는 글꼴을 압축하지 않게 한다(글꼴 자체는 app.json 의 expo-font).
+//
 // 네이티브 설정이므로 값을 바꾸면 `npx expo prebuild` 부터 다시 한다(JS 만 다시 묶어서는 안 된다).
 //
 // 이 파일은 Expo 가 혼자 읽는다(다른 .ts 를 가져올 수 없다) — id 모양 규칙은 src/core/google.ts 와 같아야 하고,
@@ -50,6 +52,28 @@ function withGooglePods(config: ExpoConfig): ExpoConfig {
       offset: 0,
       comment: '#',
     }).contents;
+    return mod;
+  });
+}
+
+const UNCOMPRESSED_FONTS = "noCompress.add('ttf')";
+
+/**
+ * Android 는 글꼴을 압축해 담는데, 그러면 굵기마다 파일 전체를 메모리에 풀어 올린다(글꼴 2개 × 굵기 4개).
+ * 압축하지 않으면 파일을 그대로 읽는다. 내려받는 크기는 스토어가 따로 압축하므로 같다.
+ */
+export function withUncompressedFonts(gradle: string): string {
+  if (gradle.includes(UNCOMPRESSED_FONTS)) return gradle;
+  const anchor = 'androidResources {';
+  if (!gradle.includes(anchor)) throw new Error('build.gradle 모양이 바뀌어 글꼴 설정을 넣을 수 없다');
+  return gradle.replace(anchor, `${anchor}\n        ${UNCOMPRESSED_FONTS}`);
+}
+
+function withFontPackaging(config: ExpoConfig): ExpoConfig {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { withAppBuildGradle } = require('expo/config-plugins') as typeof import('expo/config-plugins');
+  return withAppBuildGradle(config, (mod) => {
+    mod.modResults.contents = withUncompressedFonts(mod.modResults.contents);
     return mod;
   });
 }
@@ -157,7 +181,7 @@ function withStoreNative(config: ExpoConfig): ExpoConfig {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const store = storeBuildFromEnv(process.env);
-  const base = withGooglePods(store ? withStoreNative(asStoreApp(config as ExpoConfig, store)) : (config as ExpoConfig));
+  const base = withFontPackaging(withGooglePods(store ? withStoreNative(asStoreApp(config as ExpoConfig, store)) : (config as ExpoConfig)));
   const iosUrlScheme = googleIosUrlSchemeFromEnv(process.env);
   if (!iosUrlScheme) return base;
   return {

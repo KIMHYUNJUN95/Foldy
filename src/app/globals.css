@@ -611,6 +611,33 @@ html[data-native-app] [data-splash] {
 html[data-staff-app] {
   --tabbar-h: 0px;
 }
+/* 새 앱은 탭 바를 웹 화면 **위에 겹쳐** 그린다(`data-staff-app-tabbar="overlay"` + `--staff-app-tabbar-h`, 안전 영역 포함 — 둘 다 앱이 단다).
+   그동안 하단 탭 화면(`[data-staff-app-tabs]`)의 자리 계산을 웹 탭 바가 있을 때와 같게 되돌린다. 탭을 숨기는 화면(`hideBottomNav`)은 표식이 없어
+   0 그대로이고, 표시가 없는 옛 앱에는 아래 규칙이 하나도 걸리지 않는다. 뒤로가기 밑그림은 지금 화면이 아니라 **그 화면**의 값을 쓴다. */
+html[data-staff-app][data-staff-app-tabbar="overlay"]:has([data-staff-app-tabs]:not([data-swipe-back-underlay] *)),
+html[data-staff-app][data-staff-app-tabbar="overlay"] [data-swipe-back-underlay]:has([data-staff-app-tabs]) {
+  --tabbar-h: var(--staff-app-tabbar-h, calc(58px + max(16px, env(safe-area-inset-bottom, 0px))));
+}
+html[data-staff-app][data-staff-app-tabbar="overlay"] [data-swipe-back-underlay]:not(:has([data-staff-app-tabs])) {
+  --tabbar-h: 0px;
+}
+/* 본문 아래 여백 — 폰 셸의 `pb-[124px]` 과 같은 값(탭 바가 더 높으면 그만큼 더). `:where` 로 약하게 두어 화면별 규칙(손님 대화의 0 등)이 이긴다. */
+@media (max-width: 599.98px) {
+  :where(html[data-staff-app][data-staff-app-tabbar="overlay"]) :where([data-staff-app-tabs]) {
+    padding-bottom: max(124px, calc(var(--tabbar-h) + 32px));
+  }
+  /* 탭 바 높이를 숫자(96 · 104)로 박아 둔 단추 · 토스트 — 원래 값이 바닥이고, 웹이 안전 영역을 못 받는 Android 웹 화면에서 앱 탭 바가
+     그보다 높을 때만 그 위로 올린다(더하는 값은 안전 영역 0 인 폰에서 원래 값과 같아지는 수). */
+  html[data-staff-app][data-staff-app-tabbar="overlay"] :is(.tkw-fab, .lnw-fab, .ns-toast, .mcw-toast, .bdw-toast.is-undo:not(.bdw-dwrap *), .nfw-ftoast, .yf-toast) {
+    bottom: max(calc(96px + env(safe-area-inset-bottom, 0px)), calc(var(--tabbar-h) + 22px));
+  }
+  html[data-staff-app][data-staff-app-tabbar="overlay"] .bdw-toast:not(.is-undo, .bdw-dwrap *) {
+    bottom: max(96px, calc(var(--tabbar-h) + 4px));
+  }
+  html[data-staff-app][data-staff-app-tabbar="overlay"] .trn-toast {
+    bottom: max(calc(104px + env(safe-area-inset-bottom, 0px)), calc(var(--tabbar-h) + 30px));
+  }
+}
 /* 앱이 레일 · 사이드바를 그리는 동안(`data-staff-app-nav="rail"` — 앱이 단다) 웹 폭이 폰 배치로 떨어져도 메뉴 · 알림 · 내 정보는
    앱 레일 하나만 — 웹 머리줄에는 화면 제목만 남는다. */
 html[data-staff-app][data-staff-app-nav="rail"] [data-staff-app-menu] {
@@ -630,6 +657,23 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
   border-radius: 22px 22px 0 0;
   padding: 12px 14px max(16px, env(safe-area-inset-bottom));
   box-shadow: 0 -12px 24px -20px rgba(22, 20, 31, 0.25);
+}
+/* 직원 앱 안의 빈 탭 바 자리(`StaffTabBarSlot`) — 자리를 재는 화면만 본다. 앱 탭 바가 웹 위에 겹치는 동안만 상자가 생긴다. */
+[data-staff-tabbar-slot] {
+  display: none;
+}
+html[data-staff-app-tabbar="overlay"] .tabbar[data-staff-tabbar-slot] {
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  height: var(--tabbar-h);
+  /* `visibility: hidden` 이면 유라가 장애물로 세지 않는다 — 투명하게만. */
+  opacity: 0;
+  pointer-events: none;
+}
+/* 라벨이 없으니 위에 맞춘다 — 솟은 가운데 단추 자리가 웹 탭 바와 같게. */
+[data-staff-tabbar-slot] .tabbar__fab {
+  align-self: flex-start;
 }
 .tabbar__item {
   min-height: 44px;
@@ -709,6 +753,8 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 }
 .tabbar__item .ico { position: relative; }
 .tabbar__item .ico svg { width: 24px; height: 24px; }
+/* 메뉴 아이콘은 그림보다 칸을 꽉 채운다 — 레일(22 · 21)과 같은 비율로 한 치수 작게, 칸은 24 그대로라 라벨이 밀리지 않는다. */
+.tabbar__item .ico svg[data-menu-icon] { width: 23px; height: 23px; margin: 0.5px; }
 .tabbar__dot {
   position: absolute;
   top: 0;
@@ -860,7 +906,7 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 }
 
 /* 고른 탭은 채운 아이콘(HIG 다듬기 2차 — SF Symbols 의 fill 변형처럼). 아이콘 안 [data-fill] 은 속을 채우고,
-   [data-knock] 은 채운 면 위에 바탕색으로 비워 보이게, [data-on] 은 고른 때만 나타난다. 하단 탭 · 레일 · 사이드바 공용. */
+   [data-knock] 은 채운 면 위에 바탕색으로 비워 보이게 한다. 하단 탭 · 레일 · 사이드바 공용. */
 .tabbar__item svg [data-fill],
 [aria-current="page"] svg [data-fill] {
   transition: fill var(--dur-fast) ease;
@@ -872,13 +918,6 @@ html[data-pane] [data-shell-column] { max-width: 760px !important; margin-inline
 .tabbar__item.is-active svg [data-knock],
 [aria-current="page"] svg [data-knock] {
   stroke: var(--knock, var(--background));
-}
-svg [data-on] {
-  opacity: 0;
-}
-.tabbar__item.is-active svg [data-on],
-[aria-current="page"] svg [data-on] {
-  opacity: 1;
 }
 
 @keyframes modal-overlay-in {

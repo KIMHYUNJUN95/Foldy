@@ -11,7 +11,7 @@ import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { pickFromLibrary, takePhoto, type PickResult } from '../../native/replyPhotos';
 import { composer as bar } from '../../pilot/theme';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
-import { AppText } from '../../ui/AppText';
+import { AppText, useFontStyle } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
@@ -61,6 +61,7 @@ const AFTER_SHEET_MS = 360;
 export function Composer({ conversationId, data, writer, photos, copy, t, locale, namer, bottomInset, inputMinHeight, inputMaxHeight, onLayout, above, onToast, onSent }: Props) {
   // 입력 바가 사라지면(뒤로 · 대화 바꾸기 · 회사 바꾸기) 자판도 함께 내린다.
   useEffect(() => () => Keyboard.dismiss(), []);
+  const font = useFontStyle();
   const ws = useSyncExternalStore(writer.subscribe, writer.getState);
   const ps = useSyncExternalStore(photos ? photos.subscribe : noSubscribe, photos ? photos.getState : noPhotos);
   const [mode, setMode] = useState<DraftMode>('reply');
@@ -271,7 +272,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
               multiline
               accessibilityLabel={copy.previewTitle}
               maxFontSizeMultiplier={MAX_FONT_SCALE}
-              style={[styles.input, styles.previewInput, { minHeight: inputMinHeight, maxHeight: inputMaxHeight }]}
+              style={[font, styles.input, styles.previewInput, { minHeight: inputMinHeight, maxHeight: inputMaxHeight }]}
             />
             {previewOver ? <AppText style={styles.error}>{fill(copy.tooLong, { n: GUEST_WRITE_LIMITS.replyMaxChars })}</AppText> : null}
             <AppText numberOfLines={3} style={styles.hint}>{`${copy.previewYourText}: ${ready.source}`}</AppText>
@@ -462,7 +463,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
             accessibilityLabel={note ? copy.noteLabel : targetName ? fill(copy.replyLabelTranslate, { lang: targetName }) : copy.replyLabel}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
             // 코드로 비운 여러 줄 입력 칸은 iOS 에서 높이를 다시 재지 않는다 — 빈 칸은 한 줄 높이로 못 박는다.
-            style={[styles.input, note && styles.inputNote, { minHeight: inputMinHeight, maxHeight: inputMaxHeight }, text.length === 0 && { height: inputMinHeight }]}
+            style={[font, styles.input, note && styles.inputNote, { minHeight: inputMinHeight, maxHeight: inputMaxHeight }, text.length === 0 && { height: inputMinHeight }]}
           />
           <Press
             onPress={() => void submit()}

@@ -1,6 +1,7 @@
 // 서버 응답 모양 확인 — 틀리면 null(부른 쪽이 「다시 시도」로 다룬다). 모르는 새 필드는 무시하고, 없어도 되는 값은 빈 값으로 채운다.
 import type { AppBuildingAlias, AppBuildingNames, AppLoginTokenStatus, AppMeSuccess, AppSessionTokens } from './contract';
 import { cleanItems } from './menu';
+import { quickActionsOf } from './tabEdit';
 import { jwtSubject, readTokens } from './vault';
 
 type Fields = Record<string, unknown>;
@@ -64,6 +65,7 @@ export function parseMe(data: unknown): AppMeSuccess | null {
     capabilities: texts(root.capabilities),
     enabledFeatures: texts(root.enabledFeatures),
     bottomTabs: cleanItems(root.bottomTabs),
+    ...(Array.isArray(root.quickActions) ? { quickActions: quickActionsOf(root.quickActions) } : {}),
     menu: {
       main: cleanItems(menu?.main),
       ops: cleanItems(menu?.ops),

@@ -120,6 +120,22 @@ const PICKS = {
   switchCompany: 'orgSwitch.switchCompany',
   chooseCompany: 'orgSwitch.chooseCompany',
   moreCount: 'orgSwitch.moreCount',
+  // 메뉴 찾기 · 하단 탭 편집 · 빠른 실행
+  menuSearch: 'common.menuSearch',
+  menuSearchEmpty: 'common.menuSearchEmpty',
+  clear: 'common.clear',
+  tabEditTitle: 'common.tabEditTitle',
+  tabEditSub: 'common.tabEditSub',
+  tabEditAddable: 'common.tabEditAddable',
+  tabEditDone: 'common.tabEditDone',
+  tabEditRemove: 'common.tabEditRemove',
+  bottomBarFull: 'common.bottomBarFull',
+  bottomNavSaveFailed: 'common.bottomNavSaveFailed',
+  quickTitle: 'mobile.homeQuickActionsTitle',
+  quickCleaning: 'mobile.homeQuickLabels.cleaning',
+  quickMaintenance: 'mobile.homeQuickLabels.maintenance',
+  quickLostItem: 'mobile.homeQuickLabels.lostItem',
+  quickOrder: 'mobile.homeQuickLabels.order',
   switching: 'orgSwitch.switching',
   switchFailed: 'orgSwitch.failed',
   switchUnavailable: 'orgSwitch.unavailable',
@@ -434,9 +450,35 @@ function flatten(node, prefix, skip, out) {
 }
 
 /** 웹 소스에서 앱용 문구를 뽑는다. 결과는 정렬된 순수 JSON. */
+/** 웹 메뉴의 예전 이름 표 키(mobile-menu-panel.tsx `legacyKeys` 와 같다). */
+const LEGACY_KEYS = {
+  announcements: 'announcementsBoard',
+  'activity-log': 'activityLog',
+  'my-rooms': 'myRooms',
+  'notification-settings': 'notificationSettings',
+  'ops-room-links': 'roomLinks',
+};
+
+/** 메뉴 찾기용 이름 — 웹 `matches` 가 보는 것(이름 · 짧은 이름 · 예전 이름, 합친 메뉴의 탭 이름 · 다른 말)을 세 언어 모두, 소문자로. */
+function searchNames(navigation, legacyLabels, items) {
+  const all = (...texts) => [...new Set(texts.filter(Boolean).flatMap((text) => LOCALES.map((locale) => (text[locale] ?? '').toLowerCase())).filter(Boolean))];
+  const legacy = legacyLabels.mobile;
+  const names = {};
+  for (const id of [...items.keys()].sort()) {
+    const item = items.get(id);
+    const key = LEGACY_KEYS[id] ?? id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+    names[id] = all(item.label, item.shortLabel, Object.hasOwn(legacy, key) ? legacy[key] : null);
+  }
+  const tabs = {};
+  for (const [id, sections] of Object.entries(navigation.mobileNavSections)) {
+    tabs[id] = Object.fromEntries(sections.map((tab) => [tab.id, all(tab.label, ...(tab.searchAliases ?? []))]));
+  }
+  return { names, tabs };
+}
+
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries }, navigation, { sidebarLabels }, assist, handoffs, maintenance, lostFound, taskLink] = await Promise.all([
+  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
@@ -454,6 +496,7 @@ export async function buildWebCopy() {
   for (const locale of LOCALES) {
     const text = {};
     for (const [key, path] of Object.entries(PICKS)) text[key] = at(dictionaries[locale], path);
+    text.quickTab = quickActionTabLabel[locale];
     const nav = {};
     for (const id of [...items.keys()].sort()) {
       const item = items.get(id);
@@ -476,6 +519,7 @@ export async function buildWebCopy() {
     }
     out[locale] = { text, nav, groups, gm };
   }
+  out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).
   out.shared = {
     assistPlaceholders: [...new Set(Object.values(assist.ASSIST_PLACEHOLDER_LABELS).flatMap((labels) => Object.values(labels)))],

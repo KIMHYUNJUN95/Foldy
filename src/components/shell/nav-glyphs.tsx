@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 
 /**
  * 메뉴 아이콘 모음 — 하단 탭 · 폴드 레일 · 태블릿 사이드바가 같은 그림을 쓴다(HIG 다듬기 2차, 2026-10-19).
- * 고른 항목은 채운 모양: [data-fill] 은 속을 채우고, [data-knock] 은 채운 면 위에서 바탕색으로 비워 보이게,
- * [data-on] 은 고른 때만 보인다(globals.css 「고른 탭은 채운 아이콘」). 키는 내비게이션 항목 id.
+ * 고른 항목은 채운 모양: [data-fill] 은 속을 채우고, [data-knock] 은 채운 면 위에서 바탕색으로 비워 보이게
+ * (globals.css 「고른 탭은 채운 아이콘」). 키는 내비게이션 항목 id. 여기 없는 항목은 그리는 쪽이 메뉴 아이콘(`item.icon`)을 쓴다.
  */
 export const NAV_GLYPHS: Record<string, ReactNode> = {
   home: (
@@ -94,10 +94,3 @@ export const NAV_GLYPHS: Record<string, ReactNode> = {
     </svg>
   ),
 };
-
-export const FALLBACK_GLYPH = (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <circle data-fill="" cx="12" cy="12" r="7.5" stroke="currentColor" strokeWidth="1.8" />
-    <path data-on="" data-knock="" d="M8.6 12.2l2.3 2.3 4.5-4.8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);

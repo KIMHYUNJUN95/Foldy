@@ -776,3 +776,142 @@ test('들어가지 않은 로그인의 세션을 닫지 못했으면 한 번만 
     assert.deepEqual(closed, [accessToken, accessToken]);
   }
 });
+
+const item = (id: string) => ({ id, href: `/mobile/${id}` });
+const withTabs = (user: string, org: string, tabs: string[]) => ({
+  kind: 'ok' as const,
+  data: { ...meOf(user, org), bottomTabs: tabs.map(item), menu: { main: [], ops: [], pinned: [], tabCandidates: ['a', 'b', 'c'].map(item) } },
+});
+const savedTabs = (...ids: string[]) => ({ kind: 'ok' as const, data: { ok: true, bottomTabs: ids.map(item) } });
+
+async function tabbed() {
+  const h = harness();
+  h.handlers.me = () => withTabs('a', 'org1', ['a', 'b']);
+  await h.controller.boot();
+  await h.controller.signIn('a@example.test', 'pw', null);
+  h.enter();
+  await tick();
+  const shown = () => {
+    const phase = h.phase();
+    return phase.kind === 'ready' ? phase.me.bottomTabs.map(({ id }) => id).join() : phase.kind;
+  };
+  return { ...h, shown };
+}
+
+test('하단 탭 저장 — 먼저 반영하고, 서버가 정한 탭을 그린다', async () => {
+  const h = await tabbed();
+  const reply = deferred<ApiResult<unknown>>();
+  let sent: ApiRequest | null = null;
+  h.handlers['bottom-tabs'] = (request) => ((sent = request), reply.promise);
+  const saving = h.controller.saveBottomTabs(['c', 'a', 'unknown']);
+  assert.equal(h.shown(), 'c,a');
+  await tick();
+  assert.deepEqual([sent!.method, sent!.body], ['PUT', { tabIds: ['c', 'a'] }]);
+  reply.resolve(savedTabs('c'));
+  assert.equal(await saving, 'ok');
+  assert.equal(h.shown(), 'c');
+});
+
+test('하단 탭 저장 실패 — 되돌리고 알린다', async () => {
+  const h = await tabbed();
+  h.handlers['bottom-tabs'] = () => NETWORK;
+  const saving = h.controller.saveBottomTabs(['c']);
+  assert.equal(h.shown(), 'c');
+  assert.equal(await saving, 'failed');
+  assert.equal(h.shown(), 'a,b');
+});
+
+test('하단 탭을 잇달아 고치면 고친 순서로 보내고, 마지막이 실패하면 앞에 저장된 탭으로 돌아간다', async () => {
+  const h = await tabbed();
+  const first = deferred<ApiResult<unknown>>();
+  const replies: Handler[] = [() => first.promise, () => NETWORK];
+  h.handlers['bottom-tabs'] = (request) => replies.shift()!(request);
+  const one = h.controller.saveBottomTabs(['c']);
+  await tick();
+  const two = h.controller.saveBottomTabs(['b', 'c']);
+  await tick();
+  assert.equal(replies.length, 1);
+  first.resolve(savedTabs('c'));
+  assert.equal(await one, 'dropped');
+  assert.equal(await two, 'failed');
+  assert.equal(h.shown(), 'c');
+});
+
+test('저장 중에 온 `/me` 의 옛 탭은 화면을 되돌리지 않는다', async () => {
+  const h = await tabbed();
+  const reply = deferred<ApiResult<unknown>>();
+  h.handlers['bottom-tabs'] = () => reply.promise;
+  const saving = h.controller.saveBottomTabs(['c']);
+  await h.controller.refreshQuietly();
+  assert.equal(h.shown(), 'c');
+  reply.resolve(savedTabs('c'));
+  assert.equal(await saving, 'ok');
+  assert.equal(h.shown(), 'c');
+});
+
+test('로그아웃 뒤에 온 저장 응답은 버린다', async () => {
+  const h = await tabbed();
+  const reply = deferred<ApiResult<unknown>>();
+  h.handlers['bottom-tabs'] = () => reply.promise;
+  const saving = h.controller.saveBottomTabs(['c']);
+  await tick();
+  await h.controller.logout(async () => undefined);
+  reply.resolve(savedTabs('c'));
+  assert.equal(await saving, 'dropped');
+  assert.equal(h.phase().kind, 'signed-out');
+  assert.equal(await h.controller.saveBottomTabs(['a']), 'dropped');
+});
+
+test('회사를 바꾸는 사이에 온 저장 응답은 새 회사의 탭을 건드리지 않는다', async () => {
+  const h = await tabbed();
+  const reply = deferred<ApiResult<unknown>>();
+  h.handlers['bottom-tabs'] = () => reply.promise;
+  const saving = h.controller.saveBottomTabs(['c']);
+  await tick();
+  h.handlers.organization = () => ({ kind: 'ok', data: { ok: true, organizationId: 'org2' } });
+  h.handlers.me = () => withTabs('a', 'org2', ['b']);
+  const switching = h.controller.switchOrganization('org2');
+  assert.equal(await h.controller.saveBottomTabs(['a']), 'dropped');
+  assert.equal(await switching, 'ok');
+  reply.resolve(savedTabs('c'));
+  assert.equal(await saving, 'dropped');
+  assert.equal(h.shown(), 'b');
+});
+
+for (const sent of ['저장 전', '저장 중'] as const) {
+  test(`${sent}에 보낸 \`/me\` 가 저장이 끝난 뒤 늦게 와도 옛 탭으로 되돌리지 않는다 — 나머지는 새 값`, async () => {
+    const h = await tabbed();
+    const me = deferred<ApiResult<unknown>>();
+    const reply = deferred<ApiResult<unknown>>();
+    h.handlers.me = () => me.promise;
+    h.handlers['bottom-tabs'] = () => reply.promise;
+    const early = sent === '저장 전' ? h.controller.refreshQuietly() : null;
+    const saving = h.controller.saveBottomTabs(['c']);
+    await tick();
+    const reading = early ?? h.controller.refreshQuietly();
+    reply.resolve(savedTabs('c'));
+    assert.equal(await saving, 'ok');
+    const old = withTabs('a', 'org1', ['a', 'b']);
+    me.resolve({ ...old, data: { ...old.data, capabilities: ['new'] } });
+    await reading;
+    assert.equal(h.shown(), 'c');
+    const phase = h.phase();
+    assert.deepEqual(phase.kind === 'ready' && phase.me.capabilities, ['new']);
+    // 저장 뒤에 보낸 `/me` 는 그대로 믿는다.
+    h.handlers.me = () => withTabs('a', 'org1', ['b']);
+    await h.controller.refreshQuietly();
+    assert.equal(h.shown(), 'b');
+  });
+}
+
+test('저장보다 먼저 보낸 `/me` 가 다른 회사를 말하면 그 회사의 탭을 쓴다', async () => {
+  const h = await tabbed();
+  const me = deferred<ApiResult<unknown>>();
+  h.handlers.me = () => me.promise;
+  h.handlers['bottom-tabs'] = () => savedTabs('c');
+  const reading = h.controller.refreshQuietly();
+  assert.equal(await h.controller.saveBottomTabs(['c']), 'ok');
+  me.resolve(withTabs('a', 'org2', ['b']));
+  await reading;
+  assert.equal(h.shown(), 'b');
+});

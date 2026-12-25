@@ -2,7 +2,13 @@
 // 앱은 권한을 계산하지 않는다 — 받은 항목만 놓는다. 모르는 id 가 와도 첫 묶음 끝에 보여 준다(새 메뉴가 숨지 않게).
 import type { AppMenuItem, AppMeSuccess } from './contract';
 
-export type MenuRow = { id: string; href: string; glyph: string };
+export type MenuRow = {
+  id: string;
+  href: string;
+  glyph: string;
+  /** 합친 메뉴가 품은 화면 탭 중 이 사람에게 보이는 것(메뉴 찾기용). */
+  tabs?: string[];
+};
 
 export type MenuGroupId = 'rooms' | 'guests' | 'work' | 'people' | 'ops' | 'settings';
 
@@ -32,7 +38,13 @@ function usable(item: unknown): item is AppMenuItem {
 }
 
 function toRow(item: AppMenuItem): MenuRow {
-  return { id: item.id, href: item.href, glyph: typeof item.glyph === 'string' && item.glyph ? item.glyph : item.id };
+  const tabs = cleanItems(item.tabs).map((tab) => tab.id);
+  return {
+    id: item.id,
+    href: item.href,
+    glyph: typeof item.glyph === 'string' && item.glyph ? item.glyph : item.id,
+    ...(tabs.length > 0 ? { tabs } : {}),
+  };
 }
 
 export function cleanItems(items: unknown): AppMenuItem[] {
@@ -103,6 +115,11 @@ export function allRows(model: MenuModel): MenuRow[] {
 /** 하단 탭 — 서버가 정한 순서 그대로, 최대 4개. */
 export function bottomTabs(tabs: unknown): MenuRow[] {
   return cleanItems(tabs).slice(0, 4).map(toRow);
+}
+
+/** 하단 탭에 넣을 수 있는 것 — 서버가 준 후보 순서 그대로(편집 시트). */
+export function tabCandidates(menu: AppMeSuccess['menu'] | null | undefined): MenuRow[] {
+  return cleanItems(menu?.tabCandidates).map(toRow);
 }
 
 /**

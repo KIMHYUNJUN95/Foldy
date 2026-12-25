@@ -423,6 +423,26 @@ export const customizableBottomNavItems = [
 ] as const satisfies readonly NavigationItem[];
 
 /**
+ * 가운데 단추 「빠른 실행」 — 웹 시트(`quick-actions.tsx`) · 직원 앱(`/api/app/v1/me` 의 `quickActions`)이 같은 목록 · 같은 판정을 쓴다.
+ * `anyCapability` 가 없으면 모두에게, 있으면 그중 하나라도 가진 사람에게만. UX 필터일 뿐이다(실제 차단은 페이지 · 서버 액션 · RLS).
+ */
+export const mobileQuickActions = [
+  // /mobile/cleaning 은 배정 담당에게 현황판, 청소 작업자에게 작업 목록을 보여 준다.
+  { id: "cleaning", href: "/mobile/cleaning", anyCapability: ["cleaning.assign", "cleaning.work"] },
+  { id: "maintenance", href: "/mobile/maintenance/new" },
+  { id: "lostItem", href: "/mobile/lost-found/new" },
+  { id: "order", href: "/mobile/orders/new" },
+] as const satisfies readonly { id: string; href: string; anyCapability?: readonly Capability[] }[];
+
+export type MobileQuickAction = (typeof mobileQuickActions)[number];
+
+export function visibleMobileQuickActions(capabilities: readonly string[]): MobileQuickAction[] {
+  return mobileQuickActions.filter(
+    (action) => !("anyCapability" in action) || action.anyCapability.some((key) => capabilities.includes(key)),
+  );
+}
+
+/**
  * 권한 키에 더해 **관리자 웹 역할**도 요구하는 운영 관리자 항목인가(셸이 함께 거른다).
  *
  * 판매 캘린더는 쓰기 액션이 관리자 세션을 거쳐 역할도 본다. 가동률 · 매출 · 자동화는 데스크톱 페이지가 관리자 웹 역할을 요구해서 같다.

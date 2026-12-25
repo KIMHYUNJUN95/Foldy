@@ -1,5 +1,6 @@
 // 앱 사전(ko · ja · en). 웹과 같은 말은 webCopy.generated.ts(웹 사전에서 뽑은 것)에서, 앱에만 있는 말은 여기서.
 // 화면에 보이는 글은 모두 이 파일을 거친다 — 코드에 직접 쓰지 않는다. 한국어에는 한자를 쓰지 않는다.
+import type { SearchNames } from '../core/menuSearch';
 import { webCopy } from './webCopy.generated';
 
 export const LOCALES = ['ko', 'ja', 'en'] as const;
@@ -173,6 +174,9 @@ export function navLabel(locale: Locale, id: string): string {
 export function navTabLabel(locale: Locale, id: string): string {
   return navEntry(locale, id)?.tabLabel ?? merged[locale].unknownMenu;
 }
+
+/** 메뉴 찾기용 이름(세 언어 · 소문자). */
+export const searchNames: SearchNames = webCopy.search;
 
 export type GroupKey = keyof (typeof webCopy)['ko']['groups'];
 

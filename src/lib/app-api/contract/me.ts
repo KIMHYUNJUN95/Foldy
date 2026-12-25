@@ -33,6 +33,11 @@ export type AppMeSuccess = {
   enabledFeatures: string[];
   /** 하단 탭(최대 4개) — 이 사람이 볼 수 있는 것만. */
   bottomTabs: AppMenuItem[];
+  /**
+   * 가운데 단추 「빠른 실행」 — 이 사람이 볼 수 있는 것만, 웹 시트와 같은 순서. id 는 앱 사전 · 아이콘의 키
+   * (`cleaning` · `maintenance` · `lostItem` · `order`). 모르는 id 는 앱이 그리지 않는다. 옛 서버에는 없다.
+   */
+  quickActions?: { id: string; href: string }[];
   menu: {
     /** 메뉴 서랍 본문. */
     main: AppMenuItem[];

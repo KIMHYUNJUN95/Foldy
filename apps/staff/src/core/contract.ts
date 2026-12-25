@@ -18,6 +18,8 @@ export {
 export { localizeAppBuildingName } from '../../../../src/lib/app-api/contract/building-names';
 export type { AppBuildingAlias, AppBuildingNames } from '../../../../src/lib/app-api/contract/building-names';
 export type { AppMenuItem, AppMeSuccess } from '../../../../src/lib/app-api/contract/me';
+export { APP_BOTTOM_TABS_MAX } from '../../../../src/lib/app-api/contract/bottom-tabs';
+export type { AppSaveBottomTabsRequest, AppSaveBottomTabsSuccess } from '../../../../src/lib/app-api/contract/bottom-tabs';
 export {
   STAFF_APP_CAPTCHA_PATH,
   STAFF_APP_UA_TAG,

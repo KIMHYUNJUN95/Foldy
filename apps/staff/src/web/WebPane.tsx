@@ -6,9 +6,11 @@ import { Platform, StyleSheet, View } from 'react-native';
 
 import { parseStaffWebMessage, type StaffWebMessage } from '../core/contract';
 import type { HandoffEvent } from '../core/handoff';
-import { navMarkerScript } from '../core/layout';
+import { navMarkerScript, tabBarMarkerScript } from '../core/layout';
+import { openPageScript } from '../core/openPage';
 import { pageGuardScript, parsePageGuardMessage, settledProbeScript, settledUrl } from '../core/pageGuard';
 import { paneAfterCrash } from '../core/pane';
+import { panePresence, paneVisibilityScript } from '../core/paneVisibility';
 import { promptResetScript } from '../core/promptReset';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
 import { userAgentTag } from '../core/version';
@@ -37,12 +39,18 @@ type Props = {
   version: string;
   href: string;
   visible: boolean;
+  /** 앱 메뉴 · 시트가 열려 있다 — 그동안 올라온 자판에는 웹 화면을 줄이지 않는다. */
+  covered?: boolean;
   /** 앱이 레일 · 사이드바를 그리는 중 — 웹이 머리줄의 메뉴 단추들을 숨긴다. */
   rail?: boolean;
+  /** 앱 탭 바가 이 웹 화면의 아래를 덮는 높이(px). 탭 바가 없으면(레일 · 사이드바 · 자판) null. */
+  tabBar?: number | null;
   t: Copy;
   onEvent: (event: HandoffEvent) => void;
   onPath?: (path: string) => void;
   onMessage?: (message: StaffWebMessage) => void;
+  /** 새 문서가 시작됐다 — 앞 문서가 알린 잠깐 숨김은 더 이상 맞지 않는다. */
+  onDocument?: () => void;
 };
 
 const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method='POST';f.action='/auth/sign-out';document.body.appendChild(f);f.submit();}catch(e){}})();true;`;
@@ -55,18 +63,13 @@ const SETTLED_PROBE = settledProbeScript();
 /** 이 값은 앱 프로세스가 새로 시작될 때 한 번 정해진다. */
 const PROMPT_RESET = promptResetScript(String(Date.now()));
 
-function openScript(href: string): string {
-  const target = JSON.stringify(href);
-  return `(function(){try{var t=${target};if(location.pathname+location.search!==t){location.assign(t);}else{window.scrollTo({top:0,behavior:'smooth'});}}catch(e){}})();true;`;
-}
-
 export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
-  { origin, version, href, visible, rail = false, t, onEvent, onPath, onMessage },
+  { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument },
   ref,
 ) {
   const web = useRef<AppWebViewRef>(null);
   const root = useRef<React.ComponentRef<typeof View>>(null);
-  const keyboard = useKeyboardOverlap(root, visible);
+  const keyboard = useKeyboardOverlap(root, visible, covered);
   const canGoBack = useRef(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -81,10 +84,17 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const [notice, setNotice] = useState(false);
 
   // 회전 · 화면 나누기로 바뀌면 열려 있는 문서에도 바로 달고 뗀다. 새 문서는 아래 injectedJavaScriptBeforeContentLoaded 가 맡는다.
-  const marker = navMarkerScript(rail);
+  const marker = navMarkerScript(rail) + tabBarMarkerScript(tabBar);
   useEffect(() => {
     web.current?.injectJavaScript(marker);
   }, [marker]);
+
+  // 숨은 화면은 떼지 않고 그 자리에 둔다. 웹에도 숨었다고 알려 주기 조회 · 실시간 다시 읽기를 쉬게 한다.
+  const presence = panePresence(visible);
+  const visibility = paneVisibilityScript(visible);
+  useEffect(() => {
+    web.current?.injectJavaScript(visibility);
+  }, [visibility]);
 
   useImperativeHandle(
     ref,
@@ -93,7 +103,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
       goBack: () => web.current?.goBack(),
       closeSheet: () => web.current?.injectJavaScript(ESCAPE),
       open: (next) => {
-        if (appUrl(origin, next)) web.current?.injectJavaScript(openScript(next));
+        if (appUrl(origin, next)) web.current?.injectJavaScript(openPageScript(next));
       },
       signOut: () => web.current?.injectJavaScript(SIGN_OUT),
     }),
@@ -101,7 +111,10 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   );
 
   // 문서를 새로 읽거나 불러오지 못하면 웹 시트도 사라진다 — 앱 틀이 어두운 채 갇히지 않게 닫힘으로 되돌린다.
-  const modalClosed = useCallback(() => onMessage?.({ v: 1, type: 'modal', open: false }), [onMessage]);
+  const modalClosed = useCallback(() => {
+    onMessage?.({ v: 1, type: 'modal', open: false });
+    onDocument?.();
+  }, [onDocument, onMessage]);
 
   const notInApp = () => setNotice(true);
 
@@ -137,6 +150,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const seen = useCallback(
     (url: string) => {
       waitingUrl.current = null;
+      // 뒤로 가기로 되살아난 문서는 떠날 때의 표시를 그대로 갖고 있다 — 지금 값을 다시 단다(같은 값이면 아무 일도 없다).
+      web.current?.injectJavaScript(marker + visibility);
       const nav = classifyNavigation(url, origin);
       if (nav.kind === 'app') {
         lastUrl.current = url;
@@ -148,15 +163,14 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
       if (nav.kind === 'login' && nav.signOut) return;
       if (nav.kind === 'app' || nav.kind === 'login') onEvent({ type: 'loaded', url });
     },
-    [href, onEvent, onPath, origin],
+    [href, marker, onEvent, onPath, origin, visibility],
   );
 
   return (
     <View
       ref={root}
-      collapsable={false}
-      style={[styles.root, !visible && styles.hidden, keyboard > 0 && { paddingBottom: keyboard }]}
-      pointerEvents={visible ? 'auto' : 'none'}>
+      {...presence}
+      style={[styles.root, presence.style, keyboard > 0 && { paddingBottom: keyboard }]}>
       {failed ? (
         <View style={styles.failed}>
           <AppText accessibilityRole="header" style={styles.failedTitle}>
@@ -186,8 +200,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
           mediaPlaybackRequiresUserAction
           geolocationEnabled
-          injectedJavaScriptBeforeContentLoaded={GUARD + PROMPT_RESET + marker}
-          injectedJavaScript={GUARD + marker}
+          injectedJavaScriptBeforeContentLoaded={GUARD + PROMPT_RESET + marker + visibility}
+          injectedJavaScript={GUARD + marker + visibility}
           javaScriptEnabled
           // 새 창은 지금 화면을 덮지 않게 따로 받는다(아래 onOpenWindow). 빈 창은 GUARD 가 먼저 막는다.
           setSupportMultipleWindows
@@ -265,7 +279,6 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
 
 const styles = StyleSheet.create({
   root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: ui.background },
-  hidden: { display: 'none' },
   web: { flex: 1, backgroundColor: ui.background },
   failed: { flex: 1, justifyContent: 'center', padding: 24, gap: 12, maxWidth: 448, width: '100%', alignSelf: 'center' },
   failedTitle: { fontSize: 20, lineHeight: 28, fontWeight: '700', color: ui.ink },

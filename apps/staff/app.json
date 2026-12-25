@@ -147,7 +147,42 @@
           "microphonePermission": false
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-font",
+        {
+          "ios": {
+            "fonts": [
+              "./assets/fonts/FoldySansKR.ttf",
+              "./assets/fonts/FoldySansJP.ttf"
+            ]
+          },
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Foldy Sans KR",
+                "path": "./assets/fonts/FoldySansKR.ttf",
+                "fontDefinitions": [
+                  { "weight": 400 },
+                  { "weight": 500 },
+                  { "weight": 600 },
+                  { "weight": 700 }
+                ]
+              },
+              {
+                "fontFamily": "Foldy Sans JP",
+                "path": "./assets/fonts/FoldySansJP.ttf",
+                "fontDefinitions": [
+                  { "weight": 400 },
+                  { "weight": 500 },
+                  { "weight": 600 },
+                  { "weight": 700 }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     ],
     "locales": {
       "ko": "./locales/ko.json",

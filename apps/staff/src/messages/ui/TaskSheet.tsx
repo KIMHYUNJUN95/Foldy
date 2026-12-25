@@ -12,7 +12,7 @@ import { StyleSheet, Switch, TextInput, View } from 'react-native';
 import { GUEST_ASSIST_LIMITS, type AppGuestMessage, type AppGuestTaskFormSuccess, type AppGuestTaskKind as GuestTaskKind } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { webCopy } from '../../i18n/webCopy.generated';
-import { AppText } from '../../ui/AppText';
+import { AppText, useFontStyle } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
@@ -52,6 +52,7 @@ const buzz = (type: Haptics.NotificationFeedbackType) => void Haptics.notificati
 
 export function TaskSheet({ open, onClose, writer, conversationId, messages, copy, t, locale, namer, onToast, onOpenHref }: Props) {
   const words = copy as unknown as Record<string, string>;
+  const font = useFontStyle();
   const [context, setContext] = useState<AppGuestTaskFormSuccess | null>(null);
   const [contextFailed, setContextFailed] = useState<string | null>(null);
   const [loadTick, setLoadTick] = useState(0);
@@ -437,7 +438,7 @@ export function TaskSheet({ open, onClose, writer, conversationId, messages, cop
             editable={!locked}
             accessibilityLabel={kind === 'lost_found' ? copy.taskFieldItemName : copy.taskFieldTitle}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={styles.input}
+            style={[font, styles.input]}
           />
         </View>
         <View style={styles.block}>
@@ -449,7 +450,7 @@ export function TaskSheet({ open, onClose, writer, conversationId, messages, cop
             editable={!locked}
             accessibilityLabel={kind === 'lost_found' ? copy.taskFieldMemo : copy.taskFieldBody}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[styles.input, styles.area]}
+            style={[font, styles.input, styles.area]}
             textAlignVertical="top"
           />
         </View>

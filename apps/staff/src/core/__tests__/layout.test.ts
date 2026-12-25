@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { navMarkerScript, navModeOf, sheetCentredAt, sheetMaxHeight } from '../layout.ts';
+import { navMarkerScript, navModeOf, sheetCentredAt, sheetMaxHeight, tabBarHeight, tabBarMarkerScript } from '../layout.ts';
 
 test('폭 600 미만은 하단 탭', () => {
   assert.equal(navModeOf(390, 844), 'tabs');
@@ -76,4 +76,20 @@ test('시트 높이 한도 — 보통은 화면의 86%, 자판이 열리면 자�
   assert.equal(sheetMaxHeight({ height: 800, keyboard: 370, top: 0, centred: true }), 800 - 370 - 48);
   // 자리가 거의 없어도 0 아래로 내려가지 않는다.
   assert.equal(sheetMaxHeight({ height: 400, keyboard: 380, top: 24, centred: true }), 120);
+});
+
+test('하단 탭 높이와 웹에 다는 표시 — 겹치면 overlay 와 높이, 없으면 off', () => {
+  assert.equal(tabBarHeight(0), 74);
+  assert.equal(tabBarHeight(34), 92);
+  const attributes: Record<string, string> = {};
+  const vars: Record<string, string> = {};
+  const documentElement = {
+    setAttribute: (name: string, value: string) => (attributes[name] = value),
+    style: { setProperty: (name: string, value: string) => (vars[name] = value), removeProperty: (name: string) => delete vars[name] },
+  };
+  const run = (script: string) => new Function('window', 'document', 'MutationObserver', script)({}, { documentElement }, class {});
+  run(tabBarMarkerScript(92));
+  assert.deepEqual([attributes, vars], [{ 'data-staff-app-tabbar': 'overlay' }, { '--staff-app-tabbar-h': '92px' }]);
+  run(tabBarMarkerScript(null));
+  assert.deepEqual([attributes, vars], [{ 'data-staff-app-tabbar': 'off' }, {}]);
 });

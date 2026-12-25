@@ -28,7 +28,7 @@ Routes / components:
 Implementation notes:
 
 - Visual design ported 1:1 into `src/components/suggestions/suggestions.css` (scoped under `.sg`); icons in `sg-icons.tsx`. Palette reuses the app theme (ivory + deep-ink navy).
-- Nav entry `suggestions` added to `mobileSidebarNavigation` (side menu + bottom-bar editor pool) and `routeAccess`; `LAUNCHER_META.suggestions` icon added to the shell.
+- Nav entry `suggestions` added to `mobileSidebarNavigation` (side menu + bottom-bar editor pool) and `routeAccess`; `NAV_GLYPHS.suggestions` icon added (`src/components/shell/nav-glyphs.tsx`).
 - Bottom bars, sheets, and the FAB are portaled to `document.body` (the shell scroll container's `transform` traps `position: fixed`). Sheets use the shared `useSheetDragDismiss` drag-to-close.
 - **i18n complete (Step 8):** every visible suggestions string (list tabs, filter pills, form labels,
   buttons, validation/error messages, empty states, status labels, hold/completion prompts, comment

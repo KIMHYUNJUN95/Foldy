@@ -19,8 +19,12 @@ export const STAFF_APP_CAPTCHA_PATH = "/auth/app-captcha";
 export type StaffWebMessage =
   /** 웹 머리줄의 햄버거를 눌렀다 — 앱이 네이티브 메뉴를 연다. */
   | { v: 1; type: "open-menu" }
-  /** 지금 화면이 하단 탭을 보여 주는 화면인가(상세 · 입력 화면은 false). 화면이 바뀔 때마다 보낸다. */
-  | { v: 1; type: "chrome"; tabBar: boolean }
+  /**
+   * 지금 화면이 하단 탭을 보여 주는 화면인가(상세 · 입력 화면은 false). 화면이 바뀔 때마다 보낸다.
+   * `scrolled` — 탭을 보여 주는 화면에서 탭 바를 **잠깐** 아래로 치울 때 true(아래로 스크롤해 웹 위 줄이 숨음 · 선택 막대가 탭 자리를 씀).
+   * 이 값이 바뀔 때도 신호 전체를 다시 보낸다(스크롤마다는 아니다). 없으면(옛 웹 · 셸 없는 화면) false 로 본다. `tabBar: false` 면 뜻이 없다.
+   */
+  | { v: 1; type: "chrome"; tabBar: boolean; scrolled?: boolean }
   /** 웹 시트 · 전체 화면 창이 열려 있는가. 열린 동안 앱은 탭 바 · 레일을 같이 어둡게 하고 누르지 못하게 한다(쓰던 입력 지키기). */
   | { v: 1; type: "modal"; open: boolean }
   /**
@@ -69,7 +73,9 @@ export function parseStaffWebMessage(raw: unknown): StaffWebMessage | null {
     case "captcha-error":
       return { v: 1, type: "captcha-error" };
     case "chrome":
-      return typeof message.tabBar === "boolean" ? { v: 1, type: "chrome", tabBar: message.tabBar } : null;
+      if (typeof message.tabBar !== "boolean") return null;
+      if (message.scrolled === undefined) return { v: 1, type: "chrome", tabBar: message.tabBar };
+      return typeof message.scrolled === "boolean" ? { v: 1, type: "chrome", tabBar: message.tabBar, scrolled: message.scrolled } : null;
     case "modal":
       return typeof message.open === "boolean" ? { v: 1, type: "modal", open: message.open } : null;
     case "badges": {

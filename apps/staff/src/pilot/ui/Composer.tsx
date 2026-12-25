@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from '
 import type { Dictionary } from '../i18n/dictionary';
 import { colors, composer, layout, MAX_FONT_SCALE, type ComposerMetrics } from '../theme';
 
-import { AppText } from '../../ui/AppText';
+import { AppText, useFontStyle } from '../../ui/AppText';
 
 /** KeyboardGestureArea 의 textInputNativeID 와 같아야 끌어서 닫기가 이 입력칸에 연결된다. */
 export const COMPOSER_INPUT_NATIVE_ID = 'pilot-composer-input';
@@ -38,6 +38,7 @@ export const Composer = memo(function Composer({
   bottomInset,
   onLayout,
 }: Props) {
+  const font = useFontStyle();
   const canSend = draft.trim().length > 0;
 
   return (
@@ -67,7 +68,7 @@ export const Composer = memo(function Composer({
             placeholderTextColor={colors.muted}
             accessibilityLabel={t.inputLabel}
             maxFontSizeMultiplier={MAX_FONT_SCALE}
-            style={[styles.input, { minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight }]}
+            style={[font, styles.input, { minHeight: metrics.inputMinHeight, maxHeight: metrics.inputMaxHeight }]}
           />
           <Pressable
             accessibilityRole="button"

@@ -33,6 +33,8 @@ const m = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   deleted: [] as string[],
   setSession: vi.fn(),
+  revalidate: vi.fn(),
+  profileError: null as null | Record<string, unknown>,
 }));
 
 vi.mock("@supabase/supabase-js", () => ({
@@ -72,7 +74,7 @@ vi.mock("@/lib/supabase/service", () => ({
       update: (values: Record<string, unknown>) => ({
         eq: async (_col: string, id: unknown) => {
           if (table === "profiles") m.profileUpdates.push({ values, id });
-          return { error: null };
+          return { error: m.profileError };
         },
       }),
       insert: async (row: Record<string, unknown>) => {
@@ -105,12 +107,16 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+vi.mock("next/cache", () => ({ revalidatePath: m.revalidate }));
 vi.mock("@/lib/push-subscription-device", () => ({ forgetDevicePushSubscription: m.forgetPush }));
 vi.mock("@/lib/attendance-trusted-device", () => ({ forgetTrustedDevice: m.forgetDevice }));
 
 import { POST as logout } from "@/app/api/app/v1/auth/logout/route";
 import { GET as me } from "@/app/api/app/v1/me/route";
+import { PUT as saveTabs } from "@/app/api/app/v1/bottom-tabs/route";
 import { POST as switchOrg } from "@/app/api/app/v1/organization/route";
+import { MAX_BOTTOM_NAV_TABS } from "@/config/navigation";
+import { APP_BOTTOM_TABS_MAX } from "@/lib/app-api/contract/bottom-tabs";
 import { GET as appSession } from "@/app/auth/app-session/route";
 
 function membership(orgId: string, tier: string, extra: Record<string, unknown> = {}) {
@@ -153,6 +159,7 @@ beforeEach(() => {
   m.signOutErrors = new Map();
   m.cookieUser = null;
   m.profileUpdates = [];
+  m.profileError = null;
   m.audits = [];
   m.cookies = new Map();
   m.deleted = [];
@@ -327,6 +334,119 @@ describe("GET /api/app/v1/me", () => {
     (m.identity as { memberships: unknown[] }).memberships = [membership(ORG_C, "admin", { status: "suspended" })];
     const out = await read(await call(MY_APP));
     expect(out).toMatchObject({ status: 403, body: { ok: false, errorKey: "suspended" } });
+  });
+});
+
+describe("GET /api/app/v1/me — 빠른 실행", () => {
+  const ids = async () => (await read(await me(api("/api/app/v1/me", { method: "GET", token: MY_APP })))).body.quickActions;
+
+  it.each(["admin", "manager", "staff"])("%s — 웹 시트와 같은 목록 · 같은 순서", async (tier) => {
+    (m.identity as { memberships: unknown[] }).memberships = [membership(ORG_A, tier)];
+    const { capabilities } = (await read(await me(api("/api/app/v1/me", { method: "GET", token: MY_APP })))).body;
+    const canClean = capabilities.includes("cleaning.assign") || capabilities.includes("cleaning.work");
+    expect(await ids()).toEqual([
+      ...(canClean ? [{ id: "cleaning", href: "/mobile/cleaning" }] : []),
+      { id: "maintenance", href: "/mobile/maintenance/new" },
+      { id: "lostItem", href: "/mobile/lost-found/new" },
+      { id: "order", href: "/mobile/orders/new" },
+    ]);
+  });
+});
+
+describe("PUT /api/app/v1/bottom-tabs", () => {
+  const call = (body: unknown, token: string | null = MY_APP, headers: Record<string, string> = {}) =>
+    saveTabs(api("/api/app/v1/bottom-tabs", { method: "PUT", token, body, headers }));
+
+  it("내 프로필에 저장하고 /me 와 같은 모양으로 돌려준다", async () => {
+    const out = await read(await call({ tabIds: ["cleaning", "home"] }));
+    expect(out).toMatchObject({ status: 200, cache: "no-store", body: { ok: true } });
+    expect(m.profileUpdates).toEqual([{ values: { bottom_nav_tabs: ["cleaning", "home"] }, id: ME }]);
+    expect(m.revalidate).toHaveBeenCalledWith("/", "layout");
+
+    (m.identity as { profile: Record<string, unknown> }).profile.bottom_nav_tabs = ["cleaning", "home"];
+    const after = await read(await me(api("/api/app/v1/me", { method: "GET", token: MY_APP })));
+    expect(out.body.bottomTabs).toEqual(after.body.bottomTabs);
+    expect(out.body.bottomTabs.map((tab: { id: string }) => tab.id)).toEqual(["cleaning", "home"]);
+  });
+
+  it("웹과 같은 정리 — 모르는 id · 중복은 빼고, 남는 것이 없으면 기본 탭", async () => {
+    await call({ tabIds: ["home", "home", "nope", "calendar"] });
+    await call({ tabIds: [] });
+    expect(m.profileUpdates.map((row) => row.values.bottom_nav_tabs)).toEqual([
+      ["home", "calendar"],
+      ["home", "calendar", "requests", "announcements"],
+    ]);
+  });
+
+  describe("지금 회사 · 권한에서 안 보이는 저장 탭", () => {
+    // 스태프에게 사용자 관리(users)는 안 보인다 — 앱은 이 탭이 저장돼 있는 줄 모른다.
+    const savedAs = async (stored: string[], tabIds: string[]) => {
+      const identity = m.identity as { profile: Record<string, unknown>; memberships: unknown[] };
+      identity.memberships = [membership(ORG_A, "staff")];
+      identity.profile.bottom_nav_tabs = stored;
+      const out = await read(await call({ tabIds }));
+      expect(out.status).toBe(200);
+      return { saved: m.profileUpdates.at(-1)?.values.bottom_nav_tabs, shown: out.body.bottomTabs.map((tab: { id: string }) => tab.id) };
+    };
+
+    it("빈자리만큼 뒤에 남긴다 — 응답에는 싣지 않는다", async () => {
+      expect(await savedAs(["users", "home", "calendar"], ["calendar", "home"])).toEqual({
+        saved: ["calendar", "home", "users"],
+        shown: ["calendar", "home"],
+      });
+    });
+
+    it("사용자가 뺀 보이는 탭은 되살아나지 않는다", async () => {
+      expect((await savedAs(["home", "users", "calendar"], ["home"])).saved).toEqual(["home", "users"]);
+    });
+
+    it("네 칸을 다 고르면 고른 것이 이긴다", async () => {
+      const four = ["home", "calendar", "requests", "announcements"];
+      expect((await savedAs(["users", "home"], four)).saved).toEqual(four);
+    });
+
+    it("빈 배열은 여전히 기본 탭이다 — 안 보이는 탭만 남지 않는다", async () => {
+      expect((await savedAs(["users", "home"], [])).saved).toEqual(["home", "calendar", "requests", "announcements"]);
+    });
+  });
+
+  it("다른 사람의 프로필은 못 바꾼다 — 몸통 · 헤더에 누구를 실어도 토큰의 사람", async () => {
+    const out = await read(await call({ tabIds: ["home"], userId: OTHER, id: OTHER, user_id: OTHER }, MY_APP, { "x-user-id": OTHER }));
+    expect(out.status).toBe(200);
+    expect(m.profileUpdates.map((row) => row.id)).toEqual([ME]);
+    expect(Object.keys(m.profileUpdates[0].values)).toEqual(["bottom_nav_tabs"]);
+  });
+
+  it.each([
+    ["배열 자체", ["home"]],
+    ["null", null],
+    ["없음", {}],
+    ["글자", { tabIds: "home" }],
+    ["숫자 섞임", { tabIds: ["home", 1] }],
+    ["빈 id", { tabIds: [""] }],
+    ["이상한 글자", { tabIds: ["home; drop"] }],
+    ["긴 id", { tabIds: ["a".repeat(61)] }],
+    ["5개", { tabIds: ["home", "calendar", "cleaning", "requests", "announcements"] }],
+    ["깨진 JSON", "{"],
+  ])("잘못된 몸통(%s) → 400, 저장하지 않는다", async (_name, body) => {
+    expect(await read(await call(body))).toMatchObject({ status: 400, body: { ok: false, errorKey: "invalid_request" } });
+    expect(m.profileUpdates).toEqual([]);
+  });
+
+  it("개수 한도는 웹과 같다", () => expect(APP_BOTTOM_TABS_MAX).toBe(MAX_BOTTOM_NAV_TABS));
+
+  it("쿠키만 → 401 · 잠긴 계정 403 · 확인 실패 503 · 저장 실패 500", async () => {
+    const body = { tabIds: ["home"] };
+    expect((await read(await call(body, null, { cookie: "sb-x-auth-token=abc" }))).status).toBe(401);
+    m.lock = "locked";
+    expect((await read(await call(body))).body).toEqual({ ok: false, errorKey: "locked" });
+    m.lock = "unknown";
+    expect((await read(await call(body))).status).toBe(503);
+    m.lock = "clear";
+    expect(m.profileUpdates).toEqual([]);
+    m.profileError = { message: "down" };
+    expect(await read(await call(body))).toMatchObject({ status: 500, body: { ok: false, errorKey: "failed" } });
+    expect(m.revalidate).not.toHaveBeenCalled();
   });
 });
 

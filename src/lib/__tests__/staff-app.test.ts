@@ -1,10 +1,12 @@
 // R2-2 — 직원 앱(React Native) 안 웹 화면: 앱 표시(UA) 판정과 웹 → 앱 신호 보내기.
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseStaffWebMessage } from "@/lib/app-api/contract/web-bridge";
 import { getDeviceSurface, isMobileUserAgent } from "@/lib/mobile-device";
 import {
   canPostStaffWebMessage,
+  createStaffChromeSender,
   hasOpenStaffOverlay,
   isStaffAppUserAgent,
   postStaffWebMessage,
@@ -13,6 +15,9 @@ import {
   sendStaffModal,
   staffBadgesMessage,
   staffChromeMessage,
+  STAFF_APP_TABBAR_ATTR,
+  STAFF_APP_TABBAR_COVER_SELECTOR,
+  STAFF_APP_TABBAR_OVERLAY,
 } from "@/lib/staff-app";
 
 const IPAD_AS_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
@@ -97,6 +102,12 @@ describe("웹 → 앱 신호", () => {
     expect(staffChromeMessage(true)).toEqual({ v: 1, type: "chrome", tabBar: false });
   });
 
+  it("chrome 신호의 scrolled 는 셸이 넣을 때만 실린다", () => {
+    expect(staffChromeMessage(false, true)).toEqual({ v: 1, type: "chrome", tabBar: true, scrolled: true });
+    expect(staffChromeMessage(false, false)).toEqual({ v: 1, type: "chrome", tabBar: true, scrolled: false });
+    expect(JSON.stringify(staffChromeMessage(false))).not.toContain("scrolled");
+  });
+
   it("보안 문자 토큰은 신호에만 실린다", () => {
     const { win, postMessage } = fakeWindow();
     postStaffWebMessage({ v: 1, type: "captcha", token: "tok_123" }, win);
@@ -104,7 +115,80 @@ describe("웹 → 앱 신호", () => {
   });
 });
 
+describe("탭 바 숨김 신호 — 바뀔 때만", () => {
+  const at = (scrolled: boolean, over: { hideBottomNav?: boolean; pathname?: string } = {}) =>
+    ({ hideBottomNav: false, pathname: "/mobile/board", scrolled, ...over });
+
+  it("처음 한 번, 숨을 때, 다시 나타날 때만 보낸다", () => {
+    const { win, postMessage } = fakeWindow();
+    const sender = createStaffChromeSender((message) => postStaffWebMessage(message, win));
+    for (const scrolled of [false, false, true, true, true, false, false]) sender.send(at(scrolled));
+    expect(postMessage.mock.calls.map(([raw]) => parseStaffWebMessage(raw))).toEqual([
+      { v: 1, type: "chrome", tabBar: true, scrolled: false },
+      { v: 1, type: "chrome", tabBar: true, scrolled: true },
+      { v: 1, type: "chrome", tabBar: true, scrolled: false },
+    ]);
+  });
+
+  it("탭이 없는 화면은 스크롤해도 다시 보내지 않는다(scrolled 는 늘 false)", () => {
+    const post = vi.fn(() => true);
+    const sender = createStaffChromeSender(post);
+    sender.send(at(false, { hideBottomNav: true }));
+    sender.send(at(true, { hideBottomNav: true }));
+    expect(post.mock.calls).toEqual([[{ v: 1, type: "chrome", tabBar: false, scrolled: false }]]);
+  });
+
+  it("화면이 바뀌거나 새 셸이 붙으면 같은 값이어도 알린다", () => {
+    const post = vi.fn(() => true);
+    const sender = createStaffChromeSender(post);
+    sender.send(at(false));
+    sender.send(at(false, { pathname: "/mobile/orders" }));
+    createStaffChromeSender(post).send(at(false, { pathname: "/mobile/orders" }));
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it("못 보낸 값은 기억하지 않고, forget 뒤에는 같은 값도 보낸다", () => {
+    const post = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const sender = createStaffChromeSender(post);
+    expect(sender.send(at(false))).toBe(false);
+    expect(sender.send(at(false))).toBe(true);
+    expect(sender.send(at(false))).toBe(false);
+    sender.forget();
+    expect(sender.send(at(false))).toBe(true);
+  });
+});
+
+describe("겹친 탭 바 — 표시 이름이 CSS 와 같다", () => {
+  const css = readFileSync("src/app/globals.css", "utf8");
+  it("표시가 있을 때만 걸리는 규칙", () => {
+    expect(`${STAFF_APP_TABBAR_ATTR}="${STAFF_APP_TABBAR_OVERLAY}"`).toBe('data-staff-app-tabbar="overlay"');
+    // 자리 계산을 바꾸는 규칙은 모두 표시를 요구한다 — 옛 앱 · 브라우저에는 걸리지 않는다.
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const mine = rules.filter(([, , body]) => body.includes("--staff-app-tabbar-h")).concat(rules.filter(([, sel]) => sel.includes("data-staff-app-tabs")));
+    expect(mine.length).toBeGreaterThanOrEqual(3);
+    for (const [, selector] of mine) {
+      for (const one of selector.split(/,\s*(?=html)/)) expect(one).toContain('data-staff-app-tabbar="overlay"');
+    }
+  });
+
+  it("탭 자리를 덮는 막대의 이름이 실제 화면과 같다", () => {
+    const files: Record<string, string> = {
+      ".nfw-bar": "src/components/notifications/notification-list.tsx",
+      ".tkw-selact": "src/components/tasks/tasks-workspace.tsx",
+      ".mops-dock": "src/components/mobile/ops/mobile-ops-calendar.tsx",
+    };
+    expect(STAFF_APP_TABBAR_COVER_SELECTOR.split(", ").sort()).toEqual(Object.keys(files).sort());
+    for (const [name, file] of Object.entries(files)) expect(readFileSync(file, "utf8")).toContain(name.slice(1));
+  });
+});
+
 describe("앱이 받는 쪽(계약 파서)", () => {
+  it("chrome 의 scrolled — 없는 옛 신호도 받고, 있으면 그대로", () => {
+    expect(parseStaffWebMessage('{"v":1,"type":"chrome","tabBar":true}')).toEqual({ v: 1, type: "chrome", tabBar: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"chrome","tabBar":true,"scrolled":true}')).toEqual({ v: 1, type: "chrome", tabBar: true, scrolled: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"chrome","tabBar":true,"scrolled":"yes"}')).toBeNull();
+  });
+
   it.each([
     "",
     "not json",

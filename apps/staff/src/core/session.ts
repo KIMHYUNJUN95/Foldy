@@ -3,12 +3,20 @@
 // ③ 누구 · 어느 회사인지 확신할 수 없으면 웹 화면을 열지 않는다 ④ 저장소 오류는 「로그인 안 함」이 아니다.
 import type { Api, ApiResult } from './api';
 import type { ConfigIssue } from './config';
-import { encodeAppWebSessionHeader, type AppGoogleLoginRequest, type AppMeSuccess } from './contract';
+import {
+  encodeAppWebSessionHeader,
+  type AppGoogleLoginRequest,
+  type AppMenuItem,
+  type AppMeSuccess,
+  type AppSaveBottomTabsRequest,
+} from './contract';
 import type { GoogleSignIn } from './google';
 import { handoffStep, type HandoffEvent, type HandoffStage } from './handoff';
 import { googleLoginOutcome, loginOutcome, meOutcome, type BlockReason, type LoginOutcome } from './login';
+import { cleanItems } from './menu';
 import type { ParsedLogin } from './parse';
 import type { RefreshOutcome } from './refresh';
+import { pickTabs } from './tabEdit';
 import type { Vault } from './vault';
 
 export type Phase =
@@ -48,6 +56,9 @@ export const INITIAL_SESSION: SessionState = {
 export type HandoffTicket = { kind: 'ok'; header: string } | { kind: 'rejected' } | { kind: 'unreachable' };
 
 export type SwitchResult = 'ok' | 'failed' | 'unavailable';
+
+/** `dropped` — 더 나중 저장이 있거나 회사 · 사람이 바뀌었다. 화면은 아무 안내도 하지 않는다. */
+export type SaveTabsResult = 'ok' | 'failed' | 'dropped';
 
 export type SessionLimits = {
   /** 지우기 한 번. 넘기면 지우지 못한 것으로 본다. */
@@ -129,6 +140,18 @@ export function createSessionController(deps: SessionDeps) {
   let googleAttempt: number | null = null;
   /** 들어가기로 정한 사람을 저장하는 중 — 이 짧은 사이에 온 새 로그인은 받지 않는다(둘 다 들어가면 앞의 세션이 서버에 남는다). */
   let committing = false;
+  /**
+   * 하단 탭 저장 — 먼저 화면에 반영하고(`wanted`) 실패하면 서버가 마지막으로 말한 값(`confirmed`)으로 되돌린다.
+   * `epoch` 가 다르면 앞 회사 · 앞 사람의 것이라 쓰지 않는다.
+   */
+  let tabEdit: { epoch: number; confirmed: AppMenuItem[]; wanted: AppMenuItem[] } | null = null;
+  let tabSeq = 0;
+  /** 탭을 고칠 때와 저장이 끝날 때마다 오른다 — `/me` 를 보낸 뒤 달라졌으면 그 답의 탭은 옛것일 수 있다. */
+  let tabMark = 0;
+  /** 마지막 저장이 끝나고 화면에 남은 탭. */
+  let settledTabs: { epoch: number; tabs: AppMenuItem[] } | null = null;
+  /** 저장 요청은 한 줄로 — 두 번 고치면 서버에도 고친 순서로 들어간다. */
+  let tabQueue: Promise<unknown> = Promise.resolve();
   const CANCELLED: LoginOutcome = { kind: 'cancelled' };
 
   /** 기기에 남은 Google 로그인 상태를 지운다 — 다음 사람이 계정을 고를 수 있게. 실패 · 시간 넘김은 넘어간다. */
@@ -242,7 +265,65 @@ export function createSessionController(deps: SessionDeps) {
     return wiped;
   }
 
-  async function applyMe(result: ApiResult<unknown>, silent: boolean): Promise<void> {
+  function showTabs(bottomTabs: AppMenuItem[]): void {
+    if (state.phase.kind === 'ready') show({ kind: 'ready', me: { ...state.phase.me, bottomTabs } });
+  }
+
+  async function saveBottomTabs(tabIds: readonly string[]): Promise<SaveTabsResult> {
+    if (ending || state.switching || state.phase.kind !== 'ready') return 'dropped';
+    const { me } = state.phase;
+    const { epoch } = state;
+    const wanted = pickTabs(tabIds, me.menu.tabCandidates, me.bottomTabs);
+    if (wanted.length === 0) return 'failed';
+    const mine = (tabSeq += 1);
+    const edit = { epoch, confirmed: tabEdit?.epoch === epoch ? tabEdit.confirmed : me.bottomTabs, wanted };
+    tabEdit = edit;
+    tabMark += 1;
+    showTabs(wanted);
+    /** 이 저장이 아직 화면의 주인인가. */
+    const current = () => mine === tabSeq && alive(epoch);
+
+    const controller = new AbortController();
+    const turn = tabQueue.then(async (): Promise<ApiResult<unknown>> => {
+      // 기다리는 사이 다시 고쳤거나 회사 · 사람이 바뀌었다 — 보내지 않는다.
+      if (!current()) return { kind: 'aborted' };
+      controllers.add(controller);
+      try {
+        const body: AppSaveBottomTabsRequest = { tabIds: wanted.map((item) => item.id) };
+        return await deps.api({ method: 'PUT', path: 'bottom-tabs', body, signal: controller.signal });
+      } finally {
+        controllers.delete(controller);
+      }
+    });
+    tabQueue = turn.catch(() => undefined);
+    const result = await turn.catch((): ApiResult<unknown> => ({ kind: 'network' }));
+
+    if (!alive(epoch)) return 'dropped';
+    tabMark += 1;
+    // 회사 바꾸기가 끊은 요청은 답이 와도 믿지 않는다.
+    const saved = result.kind === 'ok' && !controller.signal.aborted ? cleanItems((result.data as { bottomTabs?: unknown } | null)?.bottomTabs) : null;
+    if (mine !== tabSeq) {
+      // 더 나중에 고친 것이 있다 — 되돌릴 자리만 새로 적는다.
+      if (saved?.length && tabEdit?.epoch === epoch) tabEdit.confirmed = saved;
+      return 'dropped';
+    }
+    const back = tabEdit?.epoch === epoch ? tabEdit.confirmed : edit.confirmed;
+    tabEdit = null;
+    settledTabs = { epoch, tabs: saved ? (saved.length > 0 ? saved : wanted) : back };
+    if (saved) {
+      if (saved.length > 0) showTabs(saved);
+      return 'ok';
+    }
+    showTabs(back);
+    if (result.kind === 'error' && result.errorKey === 'unauthorized') {
+      void end(true);
+      return 'dropped';
+    }
+    return result.kind === 'aborted' || controller.signal.aborted ? 'dropped' : 'failed';
+  }
+
+  /** `mark` — 이 `/me` 를 보낼 때의 `tabMark`. */
+  async function applyMe(result: ApiResult<unknown>, silent: boolean, mark: number): Promise<void> {
     if (result.kind === 'aborted') return;
     const outcome = meOutcome(result);
     switch (outcome.kind) {
@@ -259,7 +340,15 @@ export function createSessionController(deps: SessionDeps) {
         await deps.vault.flush();
         if (!alive(epoch)) return;
         deps.onLanguage(me.user.language);
-        return show({ kind: 'ready', me });
+        // 탭을 저장하는 중에 온 `/me` 는 아직 옛 탭일 수 있다 — 화면은 고친 탭을 지키고, 되돌릴 자리만 새로 적는다.
+        const late = mark !== tabMark;
+        if (tabEdit?.epoch === epoch) {
+          if (!late) tabEdit.confirmed = me.bottomTabs;
+          return show({ kind: 'ready', me: { ...me, bottomTabs: tabEdit.wanted } });
+        }
+        // 보낸 뒤에 저장이 끝났다 — 탭만 저장한 값을 지킨다(회사가 바뀌었으면 epoch 가 달라 새 회사의 탭을 쓴다).
+        const bottomTabs = late && settledTabs?.epoch === epoch ? settledTabs.tabs : me.bottomTabs;
+        return show({ kind: 'ready', me: { ...me, bottomTabs } });
       }
       case 'onboarding':
         return show({ kind: 'onboarding' });
@@ -275,9 +364,10 @@ export function createSessionController(deps: SessionDeps) {
 
   async function loadMe(silent: boolean): Promise<void> {
     const epoch = state.epoch;
+    const mark = tabMark;
     const result = await readMe();
     if (!alive(epoch)) return;
-    await applyMe(result, silent);
+    await applyMe(result, silent, mark);
   }
 
   /** 들어가지 않는 로그인이 서버에 연 세션(앱 · 웹)을 닫는다 — 로그아웃과 같은 주소. 부른 쪽은 기다리지 않는다. 닿지 못했으면 한 번만 더. */
@@ -418,15 +508,19 @@ export function createSessionController(deps: SessionDeps) {
           if (result.errorKey === 'forbidden' || result.errorKey === 'not_found') return 'unavailable';
         }
         // 응답을 잃었다 — 바뀌었는지 모른다. `/me` 가 말하는 실제 회사로 맞춘다.
+        const mark = tabMark;
         const me = await readMe();
         if (!alive(epoch)) return 'failed';
         const actual = meOutcome(me);
-        await applyMe(me, false);
+        await applyMe(me, false, mark);
         return actual.kind === 'ready' && actual.me.organization.id === organizationId ? 'ok' : 'failed';
       } finally {
         if (state.switching) set({ switching: false });
       }
     },
+
+    /** 하단 탭 저장 — 먼저 화면에 반영하고, 실패하면 되돌린다. `failed` 일 때만 알려 준다. */
+    saveBottomTabs,
 
     async reload(): Promise<void> {
       if (state.phase.kind === 'storage-error') return boot();

@@ -21,6 +21,20 @@ export const STAFF_APP_HTML_ATTR = "data-staff-app";
  */
 export const STAFF_APP_NAV_ATTR = "data-staff-app-nav";
 
+/**
+ * 앱이 `<html>` 에 다는 표시 — 앱이 탭 바를 웹 화면 **위에 겹쳐** 그리는 동안 `data-staff-app-tabbar="overlay"` 와
+ * `--staff-app-tabbar-h`(px, 아래 안전 영역 포함). 겹쳐 그릴 줄 아는 앱이지만 지금은 탭 바가 없으면(레일 · 사이드바 · 자판) 다른 값(`off`).
+ * 아예 없으면 탭 바를 웹 화면 아래에 따로 두는 옛 앱(1.0.0) — 아무것도 달라지지 않는다. 자리 계산은 `globals.css` 한 곳.
+ */
+export const STAFF_APP_TABBAR_ATTR = "data-staff-app-tabbar";
+export const STAFF_APP_TABBAR_OVERLAY = "overlay";
+
+/**
+ * 폰에서 하단 탭 자리를 덮는 웹 막대 — 알림 선택 · 투두 선택 · 판매 캘린더 선택 도구줄. 웹에서는 웹 탭 바를 덮거나 내리지만 앱의 탭 바는
+ * 웹 위에 있어 거꾸로 막대를 가린다. 떠 있는 동안 앱 탭 바를 치운다(`chrome.scrolled`). 시트 · 창은 여기 넣지 않는다(`modal` 신호).
+ */
+export const STAFF_APP_TABBAR_COVER_SELECTOR = ".nfw-bar, .tkw-selact, .mops-dock";
+
 type BridgeWindow = {
   ReactNativeWebView?: { postMessage?: (data: string) => void };
   self?: unknown;
@@ -61,9 +75,36 @@ export function postStaffWebMessage(message: StaffWebMessage, win?: BridgeWindow
   }
 }
 
-/** 지금 화면이 하단 탭을 보여 주는 화면인가 — 셸의 `hideBottomNav` 와 같은 판정을 그대로 뒤집는다. */
-export function staffChromeMessage(hideBottomNav: boolean): StaffWebMessage {
-  return { v: 1, type: "chrome", tabBar: !hideBottomNav };
+/**
+ * 지금 화면이 하단 탭을 보여 주는 화면인가 — 셸의 `hideBottomNav` 와 같은 판정을 그대로 뒤집는다.
+ * `scrolled`(탭 바를 잠깐 치움)는 셸만 싣는다 — 셸 없는 화면은 빼고 보낸다(앱은 false 로 본다).
+ */
+export function staffChromeMessage(hideBottomNav: boolean, scrolled?: boolean): StaffWebMessage {
+  return { v: 1, type: "chrome", tabBar: !hideBottomNav, ...(scrolled === undefined ? {} : { scrolled }) };
+}
+
+export type StaffChromeState = { hideBottomNav: boolean; pathname: string; scrolled: boolean };
+
+/**
+ * 셸 하나의 `chrome` 신호 — 셸이 새로 붙었을 때 한 번, 그 뒤로는 주소 · 탭 화면 여부 · 숨김이 **바뀔 때만** 보낸다.
+ * 셸마다 새로 만든다(로딩 자리 셸 → 진짜 셸로 바뀌면 새 셸의 값으로 다시 알린다). 못 보냈으면 기억하지 않는다.
+ */
+export function createStaffChromeSender(post: (message: StaffWebMessage) => boolean = postStaffWebMessage) {
+  let lastKey: string | null = null;
+  return {
+    send({ hideBottomNav, pathname, scrolled }: StaffChromeState): boolean {
+      // 탭이 없는 화면에서는 숨김이 뜻이 없다 — 스크롤해도 다시 보내지 않게 늘 false.
+      const message = staffChromeMessage(hideBottomNav, !hideBottomNav && scrolled);
+      const key = `${pathname}\n${JSON.stringify(message)}`;
+      if (key === lastKey || !post(message)) return false;
+      lastKey = key;
+      return true;
+    },
+    /** 앱이 가진 값을 믿을 수 없을 때(뒤로 가기로 되살아난 문서) — 다음 `send` 는 같은 값이어도 보낸다. */
+    forget() {
+      lastKey = null;
+    },
+  };
 }
 
 const BADGE_ID_RE = /^[A-Za-z0-9_-]{1,60}$/;

@@ -76,17 +76,41 @@ keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -st
 - 마이크: `expo-image-picker` `microphonePermission: false` — iOS `NSMicrophoneUsageDescription` 없음, Android `RECORD_AUDIO` 는 다른 패키지가 넣어도 빠지게 막힌다. 앱은 사진만 찍고 고른다(`mediaTypes: ['images']`), 앱 안 웹 화면의 카메라도 소리 없이 영상만 연다.
 - Face ID: `expo-secure-store` `faceIDPermission: false` — 보안 저장소를 생체 인증 없이 쓴다(`requireAuthentication` 안 씀).
 
+## 글꼴
+
+웹과 같은 글꼴을 빌드 때 앱에 심는다(`app.json` 의 `expo-font`). 첫 화면부터 이 글꼴이라 바뀌며 깜빡이지 않는다. **글꼴 파일 · 설정을 바꾸면 네이티브 빌드를 다시 한다.**
+
+| 파일 | 쓰는 곳 | 글자 순서(웹 `globals.css` 와 같다) |
+| --- | --- | --- |
+| `assets/fonts/FoldySansKR.ttf` | 한국어 · 영어 화면 | Geist(라틴 · 숫자) → Noto Sans KR → Noto Sans JP |
+| `assets/fonts/FoldySansJP.ttf` | 일본어 화면 | Geist → Noto Sans JP → Noto Sans KR |
+
+- 글자는 `AppText`, 입력칸은 `useFontStyle()` 을 스타일 맨 앞에(`style={[font, styles.input]}`). `fontFamily` 를 직접 쓰지 않는다. 언어에 따른 고르기는 `src/app/_layout.tsx` 의 `FontProvider` 한 곳.
+- 굵기는 지금처럼 `fontWeight` 400 · 500 · 600 · 700. 파일 하나가 가변 굵기라 굵기마다 파일을 두지 않는다. 다른 굵기를 쓰려면 스크립트의 축 범위와 `app.json` 을 함께 넓힌다.
+- 두 파일을 합친 까닭: iOS 는 글꼴에 없는 글자를 앱이 고른 다음 글꼴이 아니라 기기 글꼴로 넘긴다.
+- 들어 있는 글자: 라틴 · 키릴 · 그리스 · 베트남어, 가나, 일본 한자(JIS 제1 · 2수준 + 이름용 확장), 기호. KR 은 한글 11,172자 전체와 한국 한자까지, JP 의 한글은 자주 쓰는 2,350자만(크기 때문). 이모지 · 중국어 간체 일부 · 태국어 · 아랍어 등은 기기 글꼴로 나온다.
+- Android 7.1 이하는 가변 굵기를 못 그려 기기 글꼴을 쓴다. Android 글꼴은 압축하지 않고 담는다(`app.config.ts` `withUncompressedFonts` — 메모리를 아낀다).
+
+다시 만들기(원본은 `google/fonts` 의 정해 둔 커밋에서만 받고 체크섬을 확인한다. 같은 입력이면 같은 파일이 나온다):
+
+```bash
+python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools==4.60.1
+<빈 폴더>/venv/bin/python -I scripts/build-fonts.py <원본을 받을 새 폴더>
+```
+
+라이선스는 셋 다 SIL OFL 1.1 이고 원문은 `assets/fonts/OFL-*.txt`. Noto 원본에 이름 예약(「Source」)이 있어 합친 글꼴은 「Foldy Sans」로 이름을 바꿨다.
+
 ## 구성
 
 | 위치 | 내용 |
 | --- | --- |
 | `src/app/` | Expo Router 화면: `index`(갈 곳 정하기) · `login` · `main`(앱 틀) · `dev/chat`(대화 시험판 — 개발 빌드에만 들어가고 정식 번들에는 코드가 없다) |
-| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `layout` |
+| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴 · 시트를 놓았을 때 여닫기 판정 · `tabEdit` 하단 탭 편집 · `layout` |
 | `src/session/SessionProvider.tsx` | `core/session` 을 네이티브 저장소 · API · 화면에 이어 붙이기만 한다. 흐름은 여기에 쓰지 않는다 |
 | `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 |
 | `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
 | `src/login/` | 비밀번호 로그인 화면 · 캡차 웹 화면 |
-| `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 웹이 `modal { open }` 을 보내면 탭 바 · 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮고 못 누르게 한다(`Dim.tsx`, 탭 바 높이는 그대로 · 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
+| `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
 | `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
 | `src/pilot/` | R1 대화 화면 시험판(가짜 데이터) — 아래 「대화 화면 시험판」 |
@@ -99,7 +123,10 @@ keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -st
 - 로그아웃은 서버 쪽 닫기(웹 3초 포함)를 6초로 묶고, 그 뒤 기기 것을 꼭 지운다.
 - 안내 창은 `Alert` 대신 `src/ui/NoticeDialog.tsx`(알림) · `src/shell/ConfirmDialog.tsx`(확인)를 쓴다. 글자는 `src/ui/AppText.tsx`(기기 글자 크기 1.35배까지).
 - 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 기기 브라우저로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
-- 아래 탭 가운데 단추는 메뉴 모양이고 메뉴를 연다(탭 편집은 저장 API 가 생긴 뒤).
+- 메뉴 · 하단 탭 · 레일의 모양과 움직임은 웹 셸(`src/components/shell/*`)과 같은 값이다. 웹에서 바꾸면 여기도 같이 바꾼다. 하나만 일부러 다르다: 메뉴의 고른 줄은 왼쪽 막대 없이 옅은 배경만.
+- 다른 탭을 보는 동안에도 화면은 그 자리 그 크기로 살아 있다. 숨기는 규칙은 `core/paneVisibility` 한 곳이다 — display none 으로 숨기면 iOS 가 웹 화면을 없애 돌아올 때 처음부터 다시 열린다(시험이 막는다). 숨은 웹 화면에는 `document.visibilityState` 를 `hidden` 으로 보여 주기 조회 · 실시간 다시 읽기를 쉬게 한다.
+- 메뉴는 뒤에 있고 본문 전체가 카드처럼 밀린다(`Reveal.tsx`). 본문의 부모를 바꾸거나 `key` 를 달지 않는다 — 웹 화면이 다시 읽힌다.
+- 가운데 단추 「실행」은 빠른 실행(`/me` 의 `quickActions`) → 하단바 편집 시트다. 편집은 시트를 닫을 때 `PUT /api/app/v1/bottom-tabs` 로 저장하고, 먼저 화면에 반영한 뒤 실패하면 되돌린다(`core/session` `saveBottomTabs`).
 
 ## 손님 메시지 읽기 (R2-3) — 네이티브 화면, 시험용 스위치
 

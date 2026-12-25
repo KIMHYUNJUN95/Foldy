@@ -310,7 +310,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/account/actions.ts#updateBottomNavTabs": { bundle: "people", risk: "low", stage: "Y6" },
 
   // src/app/admin/announcements/actions.ts
-  "src/app/admin/announcements/actions.ts#getAnnouncementReadStatusConsole": { bundle: "announcements", risk: "read", stage: "Y5-7" },
   "src/app/admin/announcements/actions.ts#saveAnnouncementConsole": { bundle: "announcements", risk: "medium", stage: "Y6" },
   "src/app/admin/announcements/actions.ts#setAnnouncementStatusConsole": { bundle: "announcements", risk: "medium", stage: "Y6" },
 

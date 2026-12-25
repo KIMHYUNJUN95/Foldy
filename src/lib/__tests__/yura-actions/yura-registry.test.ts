@@ -35,7 +35,7 @@ describe("등록부", () => {
     // `member` 도구(리넨 반납)는 회사 사람이면 누구나 — 문이 화면 쪽에만 있어 여기서 빼고 `yura-cleaning.test.ts` 가 본다.
     // `own` 도구(내 근무, Y5-6a)는 권한 키를 보지 않는다 — 회사가 없는 세션 거절 · 사람 입력 거절은 `yura-my-work.test.ts` 가 본다.
     const guarded = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => tool.guard === "loader" && tool.capability !== "member" && tool.capability !== "own");
-    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps", "recent_bookings", "revenue_report", "revenue_compare", "cleaning_rooms", "cleaning_records", "my_work_schedule", "cleaning_assignments", "guest_conversations", "find_guest_conversations", "guest_conversation", "saved_replies", "staff_attendance_roster", "attendance_review_overview", "staff_attendance_month", "leave_approval_request", "staff_leave_balances"]);
+    expect(guarded.map((tool) => tool.name)).toEqual(["sales_summary", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps", "recent_bookings", "revenue_report", "revenue_compare", "cleaning_rooms", "cleaning_records", "my_work_schedule", "cleaning_assignments", "guest_conversations", "find_guest_conversations", "guest_conversation", "saved_replies", "staff_attendance_roster", "attendance_review_overview", "staff_attendance_month", "leave_approval_request", "staff_leave_balances", "staff_directory", "invite_codes", "staff_document_status"]);
     for (const tool of guarded) {
       expect(await runYuraTool(tool.name, {}, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }
@@ -43,7 +43,7 @@ describe("등록부", () => {
 
   it("권한 키가 정해진 도구는 모두, 그 키가 없으면 읽지 않고 no_permission", async () => {
     const gated = YURA_BUNDLES.flatMap((bundle) => bundle.tools).filter((tool) => Array.isArray(tool.capability));
-    expect(gated).toHaveLength(55);
+    expect(gated).toHaveLength(60);
     for (const tool of gated) {
       expect(await runYuraTool(tool.name, { query: "kim" }, ctx([]), untouchable, [tool])).toEqual({ error: "no_permission", ok: false });
     }

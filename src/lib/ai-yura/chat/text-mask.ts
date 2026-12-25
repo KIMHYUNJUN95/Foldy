@@ -19,10 +19,11 @@ const SHORT_PAD = `\n${"·".repeat(48)}`;
 /**
  * 이름 · 위치처럼 짧은 글을 가린다. 등록된 비밀값(출입 번호 · 와이파이 · 건물 값) · 전화 · 메일은 가리되,
  * 「999」 「1204」 처럼 짧은 번호 모양이라는 이유만으로는 가리지 않는다(`outside-text.ts` 의 동작은 그대로 두고 여기서만 덧줄을 붙인다).
+ * 바깥 사람(지원자)이 쓴 이름은 `options` 에 `source: "guest"` 를 준다.
  * `changed` = 가리면서 글이 바뀌었다.
  */
-export async function maskShort(session: AppSession, labels: readonly string[]): Promise<{ text: string; changed: boolean }[]> {
-  const masked = await maskTexts(session, labels.map((label): MaskItem => (label ? { options: ORG_MASK, text: `${label}${SHORT_PAD}` } : "")));
+export async function maskShort(session: AppSession, labels: readonly string[], options: OutsideMaskOptions = ORG_MASK): Promise<{ text: string; changed: boolean }[]> {
+  const masked = await maskTexts(session, labels.map((label): MaskItem => (label ? { options, text: `${label}${SHORT_PAD}` } : "")));
   return masked.map((text, index) => {
     const label = labels[index]!;
     if (!label) return { changed: false, text: "" };

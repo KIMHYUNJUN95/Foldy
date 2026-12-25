@@ -603,6 +603,19 @@ const NOT_STAFF_REQUEST = {
   },
 } as const;
 
+/** 「체크아웃 몇 명 나왔어?」 는 출근이 아니다. 직원 · 출근 · 청소를 말하면 근태다. */
+const NOT_ROSTER = {
+  unless: {
+    en: ["staff", "employee", "clock", "shift", "attendance", "working", "cleaning"],
+    ja: ["スタッフ", "従業員", "出勤", "退勤", "勤務", "打刻", "清掃"],
+    ko: ["직원", "스태프", "알바", "출근", "퇴근", "근무", "일하고", "청소"],
+  },
+  words: {
+    en: ["booking", "reservation", "check-in", "check in", "checkin", "check-out", "check out", "checkout"],
+    ja: ["予約", "チェックイン", "チェックアウト", "宿泊"],
+    ko: ["예약", "체크인", "체크아웃", "퇴실", "입실", "숙박", "투숙"],
+  },
+} as const;
 export const YURA_ATTENDANCE_ROSTER_BUNDLE: YuraBundle = {
   allCapability: ["admin_web.access"],
   anyCapability: ["admin_web.access"],
@@ -616,11 +629,12 @@ export const YURA_ATTENDANCE_ROSTER_BUNDLE: YuraBundle = {
   },
   // 「나 퇴근 안 찍었나?」 는 본인 묶음의 일이다.
   keywordsWhenNotSelf: {
-    en: ["clocked in", "clock in yet", "clock out", "forgot to clock", "didn't clock", "did not clock", "hasn't clocked", "haven't clocked", "not clocked out"],
-    ja: ["出勤した", "出勤してる", "出勤している", "人出勤", "打刻していない", "打刻してない", "打刻漏れ", "退勤していない", "退勤してない", "退勤した"],
-    ko: ["출근했", "출근 했", "명 출근", "명이 출근", "퇴근 안", "퇴근 못", "퇴근 누락", "퇴근 찍", "퇴근했"],
+    en: ["clocked in", "clock in yet", "clock out", "forgot to clock", "staff worked", "employees worked", "people worked", "didn't clock", "did not clock", "hasn't clocked", "haven't clocked", "not clocked out"],
+    ja: ["出勤した", "出勤してる", "出勤している", "人出勤", "人働いた", "名働いた", "人来てる", "名来てる", "打刻していない", "打刻してない", "打刻漏れ", "退勤していない", "退勤してない", "退勤した"],
+    ko: ["출근했", "출근 했", "명 출근", "명이 출근", "명 나왔", "명이 나왔", "명 일했", "명이 일했", "퇴근 안", "퇴근 못", "퇴근 누락", "퇴근 찍", "퇴근했"],
   },
   screens: ["/admin/attendance/roster"],
+  softExclude: NOT_ROSTER,
   summary: "Everyone's clock-ins for a day: who is working, on break, finished, or has no clock-out",
   surfaces: ["admin", "mobile"],
   tools: ROSTER_TOOLS,
@@ -654,9 +668,9 @@ export const YURA_LEAVE_TRANSPORT_ADMIN_BUNDLE: YuraBundle = {
   key: "leave_transport_admin",
   keywords: { en: ["staff leave", "leave approval"], ja: ["休暇承認", "有給の承認"], ko: ["연차 승인", "휴가 승인", "교통비 검토"] },
   keywordsWhenNotSelf: {
-    en: ["paid leave", "annual leave", "leave request", "leave balance", "leave days", "on leave", "who is off", "who's off", "transport claim", "transport expense", "transport cost", "to approve", "pending approval", "waiting for approval"],
-    ja: ["有給", "さんの有給", "有休", "年休", "半休", "休暇", "休暇申請", "休みの人", "休みのスタッフ", "誰が休み", "交通費", "承認待ち", "承認する"],
-    ko: ["연차", "반차", "휴가", "누가 쉬어", "교통비", "승인할", "승인 대기", "결재할"],
+    en: ["paid leave", "annual leave", "leave request", "leave balance", "leave days", "on leave", "who is off", "who's off", "staff are off", "employees are off", "people are off", "transport claim", "transport expense", "transport cost", "to approve", "pending approval", "waiting for approval"],
+    ja: ["有給", "さんの有給", "有休", "年休", "半休", "休暇", "休暇申請", "休みの人", "休みのスタッフ", "誰が休み", "何人休み", "何名休み", "交通費", "承認待ち", "承認する"],
+    ko: ["연차", "반차", "휴가", "누가 쉬어", "명 쉬어", "명이 쉬어", "교통비", "승인할", "승인 대기", "결재할"],
   },
   screens: ["/admin/attendance/leave", "/admin/attendance/transport"],
   summary: "Staff leave requests waiting for approval, leave days left per staff member, and staff transport expense claims to check",

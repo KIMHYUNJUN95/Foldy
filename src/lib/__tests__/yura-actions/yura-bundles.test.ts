@@ -144,6 +144,12 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     expect(now(["admin_web.access", "attendance.manage"])).toEqual(["linen", ...open, "attendance_roster", "attendance_admin"]);
     expect(now(["admin_web.access", "transport.manage"])).toEqual(["linen", ...open, "attendance_roster", "leave_transport_admin"]);
     expect(now(["attendance.manage", "leave.approve", "transport.manage"])).toEqual(["linen", ...open]);
+    // 사람 · 서류 · 채용 · 공지 읽음(Y5-7b) — 이 세션의 회사는 채용을 켜지 않았다.
+    expect(now(["admin_web.access", "user.manage"])).toEqual(["linen", ...open, "attendance_roster", "people"]);
+    expect(now(["admin_web.access", "staff_documents.view"])).toEqual(["linen", ...open, "attendance_roster"]);
+    expect(now(["admin_web.access", "user.manage", "staff_documents.view"])).toEqual(["linen", ...open, "attendance_roster", "people", "staff_documents"]);
+    expect(now(["admin_web.access", "announcement.create", "job_application.read"])).toEqual(["linen", ...open, "attendance_roster", "announcement_reads"]);
+    expect(now(["user.manage", "staff_documents.view", "announcement.manage", "job_application.read"])).toEqual(["linen", ...open]);
     expect(now([])).toEqual(["linen", ...open]);
     expect(now([], { linen: "off" })).toEqual(open);
     // 기능 스위치가 꺼진 회사(새 회사 기본)에는 업무 관리 · 업무일지 · 업무 개선 제안 묶음이 없다.

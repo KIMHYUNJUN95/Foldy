@@ -6,6 +6,9 @@ export type FakeCall = { table: string; ops: [string, ...unknown[]][]; head: boo
 type Row = Record<string, unknown>;
 
 export const db = {
+  /** 로그인한 사람(`auth.getUser`) · 계정 목록(`auth.admin.listUsers`). 읽기는 표 `auth.users` 의 호출로 남는다. */
+  authUserId: null as null | string,
+  authUsers: [] as { id: string; email: string }[],
   calls: [] as FakeCall[],
   /** 오류 없이 빈 줄만 온다(수는 그대로) — 이어 읽기가 끊긴 경우. */
   empty: null as null | ((call: FakeCall) => boolean),
@@ -17,6 +20,8 @@ export const db = {
   writes: [] as string[],
 };
 export function resetDb() {
+  db.authUserId = null;
+  db.authUsers = [];
   db.calls.length = 0;
   db.empty = null;
   db.fail = null;
@@ -45,7 +50,24 @@ export function fakeClient(rls: boolean) {
     if (!link) throw new Error(`fake join: ${table}.${parent}`);
     return visible(parent).find((item) => item[link.to] === row[link.from]) ?? null;
   };
+  const authCall = (op: string) => {
+    const call: FakeCall = { head: false, ops: [[op]], rls, table: "auth.users" };
+    db.calls.push(call);
+    return db.fail?.(call) ? { message: "boom" } : null;
+  };
   return {
+    auth: {
+      admin: {
+        listUsers: async ({ page, perPage }: { page: number; perPage: number }) => {
+          const error = authCall("listUsers");
+          return { data: { users: error ? [] : db.authUsers.slice((page - 1) * perPage, page * perPage) }, error };
+        },
+      },
+      getUser: async () => {
+        const error = authCall("getUser");
+        return { data: { user: error || !db.authUserId ? null : { id: db.authUserId } }, error };
+      },
+    },
     from(table: string) {
       const call: FakeCall = { head: false, ops: [], rls, table };
       db.calls.push(call);
@@ -91,7 +113,7 @@ export function fakeClient(rls: boolean) {
         is: (col: string, value: unknown) => keep(col, (v) => (value === null ? v == null : v === value)),
         in: (col: string, values: unknown[]) => keep(col, (v) => values.includes(v)),
         gt: (col: string, value: string) => keep(col, (v) => String(v) > value),
-        lt: (col: string, value: string) => keep(col, (v) => v != null && String(v) < value),
+        lt: (col: string, value: string) => keep(col, (v) => v != null && (value.length > 10 ? Date.parse(String(v)) < Date.parse(value) : String(v) < value)),
         lte: (col: string, value: string) => keep(col, (v) => v != null && String(v) <= value),
         not: (col: string, op: string, value: unknown) => {
           if (op !== "eq" && op !== "is") throw new Error(`fake not(): ${op}`);

@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) main 반영(2026-12-24, 1f783e33) · Y5-6b-3(오늘 할 일 한 번에 답하기) main 반영(2026-12-24, 1525dc0d) · Y5-7a(관리자의 근태 · 연차 · 교통비 보기) main 반영(2026-12-25, 4e28fd6b) · Y5-7b(사람 · 초대 코드 · 직원 서류 · 채용 · 공지 읽음) main 반영(2026-12-25) · Y5-8(급여 보기) main 반영(2026-12-25) · Y5-9 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) main 반영(2026-12-24, 1f783e33) · Y5-6b-3(오늘 할 일 한 번에 답하기) main 반영(2026-12-24, 1525dc0d) · Y5-7a(관리자의 근태 · 연차 · 교통비 보기) main 반영(2026-12-25, 4e28fd6b) · Y5-7b(사람 · 초대 코드 · 직원 서류 · 채용 · 공지 읽음) main 반영(2026-12-25) · Y5-8(급여 보기) main 반영(2026-12-25) · Y5-9a(연결 · 자동화 · AI 설정 보기) main 반영(2026-12-27) · Y5-9b 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -232,7 +232,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
 > - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
 > - **Y5-6b-2(2026-12-24)** — 예정에서 7개가 빠졌다. 도구로 1: `listReportSchedules`(`my_report_schedule`). 제외로 6: 대체 4(`getConsoleTaskDetail` · `getConsoleProjectDetail` — 사진 주소와 사람 id 를 돌려주고 읽기 실패를 삼킨다, `getReportSchedule` — 하루치만, `generateConsoleReport` — `generateDailyReport` 의 얇은 감싸기), 화면에서만 2(`fetchPickerBuildings` · `fetchPickerRooms` — 만들기 창의 고르개). `generateDailyReport` 는 끝까지 읽어 **쓰기 · AI 호출 · 비용이 없는 틀 채우기**임을 확인했고 예정(Y5-6)에 남긴다 — 일지 글은 Y6 의 Slack 보내기 확인 카드와 함께 여는 것이 맞다. 그래서 수는 **도구 78 + 예정 352 + 제외 251**(서버 액션 651개 = 도구의 액션 48 + 예정 352 + 제외 251). 그 뒤 웹훅 채널 액션 11개와 AI 자동 응답 액션 13개가 예정에 더해져 지금은 **예정 376**(읽기 46 · 낮음 157 · 중간 124 · 높음 49), 서버 액션 675개다. 위험별 예정 수: 읽기 41 · 낮음 157 · 중간 117 · 높음 37.
-> - **Y5-8(2026-12-25)** — 예정에서 1개가 빠져 도구의 액션이 됐다: `previewPayrollCarryOver`(`payroll_carry_over_preview`). 나머지 새 도구 3개는 화면이 쓰는 본체(`src/lib/attendance-pay.ts` · `payroll-prep-server.ts` · `admin-attendance.ts`)를 가리킨다. 그래서 **지금 수는 도구 98 + 예정 368 + 제외 257**(서버 액션 677개 = 도구의 액션 52 + 예정 368 + 제외 257 — 자동 응답 「비교 보기」 액션 2개 포함). 위험별 예정 수: 읽기 38 · 낮음 157 · 중간 124 · 높음 49. 급여의 쓰기 액션은 Y6 · Y7 예정 그대로다.
+> - **Y5-9a(2026-12-27)** — 예정에서 읽기 22개가 빠져 모두 제외로 갔다(대체 13 · 화면에서만 9). 새 도구 7개는 서버 액션이 아니라 화면이 쓰는 본체를 가리킨다 — 액션은 세션을 스스로 다시 읽고 읽기 실패를 삼키는 것이 있어서다. 그래서 **지금 수는 도구 105 + 예정 346 + 제외 279**(서버 액션 677개 = 도구의 액션 52 + 예정 346 + 제외 279). 위험별 예정 수: 읽기 16 · 낮음 157 · 중간 124 · 높음 49. 판정은 §8-1 「Y5-9a 에서 정한 세부」. 연결 · 자동화 · AI 설정의 쓰기 액션은 Y6 · Y7 예정 그대로다.
+> - **Y5-8(2026-12-25)** — 예정에서 1개가 빠져 도구의 액션이 됐다: `previewPayrollCarryOver`(`payroll_carry_over_preview`). 나머지 새 도구 3개는 화면이 쓰는 본체(`src/lib/attendance-pay.ts` · `payroll-prep-server.ts` · `admin-attendance.ts`)를 가리킨다. 그래서 그때 수는 도구 98 + 예정 368 + 제외 257(서버 액션 677개 = 도구의 액션 52 + 예정 368 + 제외 257 — 자동 응답 「비교 보기」 액션 2개 포함). 위험별 예정 수: 읽기 38 · 낮음 157 · 중간 124 · 높음 49. 급여의 쓰기 액션은 Y6 · Y7 예정 그대로다.
 > - **Y5-7b(2026-12-25)** — 예정에서 1개가 빠져 도구의 액션이 됐다: `getAnnouncementReadStatusConsole`(`announcement_read_status`). 나머지 새 도구 4개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/user-management-data.ts` · `invite-codes-server.ts` · `staff-documents/roster-server.ts` · `recruit/applications.ts`)를 가리킨다. 그래서 그때 수는 도구 94 + 예정 368 + 제외 256(서버 액션 675개 = 도구의 액션 51 + 예정 368 + 제외 256). 위험별 예정 수: 읽기 38 · 낮음 157 · 중간 124 · 높음 49. 사람 · 초대 · 채용의 쓰기 액션은 Y6 · Y7 예정 그대로다.
 > - **Y5-7a(2026-12-25)** — 예정에서 5개가 빠졌다. 도구로 2: `loadAdminTransportDetail`(`transport_claim`) · `loadSessionAuditTrail`(`attendance_record_history`). 제외(대체)로 3: `loadAdminAttendanceRoster`(범위 밖 날짜를 조용히 오늘로 바꾼다) · `loadLeaveApprovalDetail`(권한 없음과 없는 신청이 똑같이 null) · `loadApplicantLeaveSummary`(직원별 잔여 도구가 답한다) — 새 도구가 같은 본체를 직접 부른다. 그래서 그때 수는 도구 89 + 예정 369 + 제외 256(서버 액션 675개 = 도구의 액션 50 + 예정 369 + 제외 256). 위험별 예정 수: 읽기 39 · 낮음 157 · 중간 124 · 높음 49. 제외 이유별: 화면 74 · 대체 60 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
 > - **Y5-6b-3(2026-12-24)** — 예정에서 2개가 빠져 둘 다 제외(화면에서만)로 갔다: `getNotificationIncident`(급한 알림 줄의 사건 id 가 입력이고, 읽기 실패를 「사건 없음」으로 돌려준다) · `listPushDevices`(「이 기기」 판정에 브라우저의 받는 주소가 입력으로 들고, 앱 기기가 빠진 목록이다). `getNativeNotificationSettings` 는 예정(Y5-6)에 남긴다. 새 도구 `my_day` 는 서버 액션이 아니라 `src/lib/ai-yura/tools/my-day-bundle.ts` 를 가리킨다. 그래서 그때 수는 도구 79 + 예정 374 + 제외 253(서버 액션 675개 = 도구의 액션 48 + 예정 374 + 제외 253). 위험별 예정 수: 읽기 44 · 낮음 157 · 중간 124 · 높음 49.
@@ -285,7 +286,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| loadAutomationLive (75) · previewAutomationMessage (86) · loadAutomationRunMessage (108) · loadAssigneeBoard (140) | 보기 | 읽기 | |
+| loadAutomationLive (75) · previewAutomationMessage (86) · loadAutomationRunMessage (108) · loadAssigneeBoard (140) | 보기 | 읽기 | **Y5-9a** — 상태 · 실행 결과는 `automation_status`. 글 원문 · 미리 보기 · 담당 이름표는 화면에서만 |
 | addCleaningExtraRoom (585) · removeCleaningExtraRoom (628) · saveCleaningAssignee (652) | 관리 | 낮음 | 서로가 되돌리기 |
 | setAutomationEnabled (469) | 관리 | 중간 | 자동 보내기가 시작 · 멈춤 |
 | saveAutomationJob (276) | 관리 | 높음 | 이후 자동으로 어디에 보내는지가 바뀜 |
@@ -415,7 +416,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| getAiSetupState (222) · getAiSettingsPage (227) · getPastConversationImport (404) · estimatePastConversations (371) · getAiTestQuestions (418) | 보기 · `manage` | 읽기 | |
+| getAiSetupState (222) · getAiSettingsPage (227) · getPastConversationImport (404) · estimatePastConversations (371) · getAiTestQuestions (418) | 보기 · `manage` | 읽기 | **Y5-9a** — 상태 · 동의 · 사용 비율 · 가져오기 상태는 `ai_settings_status`. 예상 금액 · 시험 질문은 화면에서만 |
 | cancelPastConversationImport (409) | `manage` | 낮음 | 멈추는 방향 |
 | setAiPaused (349) | 멈춤 = `reply`, 다시 = `manage` | 중간 | **멈춤만** 유라가 한다. 다시 켜기는 안 함(금지) |
 | startPastConversationImport (382) | `manage` | 높음 | AI 비용이 듦 |
@@ -666,9 +667,9 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | acknowledgeNotificationIncident (94) | 〃 | 세션(추정) | 안 함(금지) | 「내가 봤다」는 사람이 실제로 본 것이어야 함 |
 | listPushDevices (54) | src/actions/push-subscriptions.ts | 본인 | 안 함(화면) | Y5-6b-3 판정 — 입력이 브라우저의 받는 주소, 앱 기기는 빠진 목록 |
 | savePushSubscription (33) · removePushSubscription (40) · getPushSubscriptionState (47) · updatePushDevice (58) · removePushDevice (68) | 〃 | 본인 | 안 함(화면) | 브라우저 · 기기 값이 입력 |
-| loadNotificationChannelSettings (187) | src/actions/notification-channels.ts | B + `integrations.read` | 읽기 | |
+| loadNotificationChannelSettings (187) | src/actions/notification-channels.ts | B + `integrations.read` | 읽기 | **Y5-9a** — `notification_channels`(웹훅까지 한 목록) |
 | registerNotificationChannel (275) · removeNotificationChannel (342) · discardChannelSlot (376) · setChannelEvent (410) · saveChannelEventOptions (456) · enableChannelEvent (546) · saveChannelOptions (587) · applyChannelBundle (625) | 〃 | `integrations.manage` | 중간 | 바깥으로 나가는 범위가 바뀜 |
-| getSlackIntegrationStatus (79) · listSlackChannels (140) | src/actions/slack-integration.ts | `integrations.read` · `manage` | 읽기 | |
+| getSlackIntegrationStatus (79) · listSlackChannels (140) | src/actions/slack-integration.ts | `integrations.read` · `manage` | 읽기 | **Y5-9a** — 상태는 `integration_status` · `notification_channels`. `listSlackChannels` 는 바깥을 부르므로 화면에서만 |
 | recheckSlackTarget (264) | 〃 | `integrations.manage` | 낮음 | |
 | testSlackConnection (120) · testSlackTarget (131) · setSlackTargetChannel (198) | 〃 | 〃 | 중간 | 시험 글이 실제로 올라감 |
 | createSlackChannel (156) | 〃 | 〃 | 높음 | 바깥 작업 공간에 채널이 생김. 되돌리기 없음 |
@@ -935,7 +936,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-7a 관리자의 근태 · 연차 · 교통비** | 날짜별 출근자 명단 · 근태 검토 · 한 직원의 달 기록 · 정정 요청 대기 · 기록 변경 이력 · 연차 신청 · 직원별 연차 잔여 · 교통비 검토 | **main 반영(2026-12-25, 4e28fd6b)** — 묶음 3개(`attendance_roster` · `attendance_admin` · `leave_transport_admin`), 도구 10개, 모두 읽기. 매니저는 명단만. 금액은 교통비만. 세부는 §8-1 「Y5-7a 에서 정한 세부」 |
 | **Y5-7b 사람 · 채용 · 공지 읽음** | 직원 목록 · 초대 코드 현황 · 직원 서류 상태 · 채용 지원서(스위치 켜진 회사) · 공지 읽음 현황 | **main 반영(2026-12-25)** — 묶음 4개(`people` · `staff_documents` · `recruit` · `announcement_reads`), 도구 5개, 모두 읽기. 매니저는 직원 서류만 막힌다. 초대 코드 값은 어디에도 없다. 세부는 §8-1 「Y5-7b 에서 정한 세부」 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | **main 반영(2026-12-25)** — 묶음 3개(`my_pay` · `payroll` · `pay_allowances`), 도구 4개. 본인 급여는 금액까지, 남의 것은 합계 · 사람 수 · 상태만(합계는 금액이 굳은 달에, 다른 사람 3명 이상일 때만). 계좌 번호 없음 · 지원 보기에서 전부 막힘. 세부는 §8-1 「Y5-8 에서 정한 세부」 |
-| **Y5-9 설정 · 로그** | 체크인 도착 · 기기 · 설정, 자동화 상태, 받는 곳 · 연결 상태, AI 설정 상태, 활동 로그(어드민), 건물 정보 | 비밀값 없음. 활동 로그는 어드민만 |
+| **Y5-9a 연결 · 자동화 · AI 설정** | 예약 연결 · 메신저 상태, 알림 채널, 웹훅 발송 결과, 연결 사용량, 자동화 상태 · 실행 결과, AI 설정 상태, 자동 응답 상태 | **main 반영(2026-12-27)** — 묶음 4개(`integrations` · `automation` · `ai_settings` · `auto_reply`), 도구 7개. 바깥 호출 0 · 비밀값 없음 · 읽기 실패는 「연결 안 됨」이 아니라 실패. 세부는 §8-1 「Y5-9a 에서 정한 세부」 |
+| **Y5-9b 체크인 · 활동 로그 · 건물 정보** | 체크인 도착 · 기기 · 설정, 활동 로그(어드민), 건물 손님 안내 | 비밀값 없음. 활동 로그는 어드민만 |
 
 **Y5-0 진행(2026-12-22 구현)**
 
@@ -1487,6 +1489,34 @@ Y5-8 에서 정한 세부(2026-12-25):
 - **한계.** ① 결재 요청을 취소하거나 돌려보낸 뒤 다시 요청하면, 또는 옛 달의 마감을 풀고 다시 하면, 앞뒤 두 합계의 차이로 바뀐 한 사람의 금액이 정확히 나온다(빠졌던 사람이 들어왔으면 **전액**). 막지 않는 까닭: 합계를 묻는 사람은 급여 화면에서 사람별 금액을 이미 볼 수 있고, 돌려보내기는 흔해서 막으면 합계를 거의 못 쓴다. ② 굳힌 달끼리 빼면 새로 들어온 한 사람의 금액이나 변동을 짐작할 수 있다. ③ 모두에게 준 정액 수당이 하나뿐이면 합계를 사람 수로 나눠 한 사람 몫을 알 수 있다(그 금액은 받은 사람 모두가 이미 안다). ④ 3명 이상이어도 한 사람의 금액이 특히 크면 합계로 어림할 수 있다. ⑤ 까닭에 글자로 적은 금액(「삼만」 「三万円」)은 못 가린다. ⑥ 통화와 달 경계는 지금 열린 나라(일본)를 기준으로 맞다 — 급여 본체가 도쿄 날짜로 셈하므로 다른 시간대의 회사를 열 때 본체와 함께 고친다.
 - **낱말.** 교통비 · 연차 · 휴가는 급여를 가리키는 말이 함께 있을 때만 급여 질문이다(「급여에 교통비도 들어가?」). 「예약 많은 날 추가 수당」 처럼 손님 낱말이 있어도 수당을 가리키면 추가 수당 묶음이 실린다.
 - **시험용 가짜 DB.** `yura-fake-db.ts` 는 `src/types/database.ts` 에 없는 칸을 고르거나 거르면 진짜 DB 처럼 오류(42703)를 내고, 없는 표는 던진다. 고르지 않은 칸은 결과에서 빼고, `maybeSingle` 에 여러 줄이 오면 오류를 낸다. 자기 가짜 DB 를 쓰는 시험 4개도 끝날 때마다 같은 검사를 한다. `yura-db-columns.test.ts` 는 유라 코드에 글자로 적힌 질의 전부를 본다. 첫 구현이 `payroll_month_inputs` 의 없는 칸 `id` 를 읽어 실제 DB 에서 관리자 도구 3개가 모두 실패했는데 시험이 잡지 못했다.
+
+Y5-9a 에서 정한 세부(2026-12-27):
+
+| 묶음 | 도구 | 답하는 것 | 권한(화면과 같음) | 어드민 | 매니저 | 스태프 · 지원 보기 | 모바일에서 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `integrations` | `integration_status` | 예약 연결 · 메신저가 이어져 있는지, 마지막 정상 시각, 마지막 문제의 종류, 실시간 신호 | `integrations.read` + 관리자 웹 접근 | 됨 | 안 됨 | 안 됨 | 됨 |
+| 〃 | `notification_channels` | 어떤 알림이 어느 채널 · 웹훅으로 가는지, 채널마다의 상태 · 건물 범위 · 언어 · 조건 | 〃 | 됨 | 안 됨 | 안 됨 | 됨 |
+| 〃 | `webhook_delivery_status` | 웹훅마다 7일 발송 · 실패 수와 까닭 종류, 멈춘 까닭 | 〃 | 됨 | 안 됨 | 안 됨 | 됨 |
+| `automation` | `automation_status` | 자동화 켜짐 · 시각 · 다음 발송 · 받는 채널, 기간의 결과(성공 · 실패 · 건너뜀 · 보내는 중)와 까닭 | `ops_admin.access` + 관리자 웹 접근 | 됨 | 안 됨 | 안 됨 | 됨 |
+| 〃 | `connection_usage` | 예약 연결이 쓴 크레딧(직원 · 자동 · 바깥, 기능별)과 남은 양 | 〃 | 됨 | 안 됨 | 안 됨 | 됨 |
+| `ai_settings` | `ai_settings_status` | AI 켜짐 · 멈춤 · 동의 · 이번 달 사용 비율과 횟수 · 지난 대화 가져오기 | `guest_messages.view`(대시보드는 관리자 웹 접근도) | 됨 | 됨 | 안 됨 | 됨(가져오기 상태만 빠짐 — 모바일 화면에 없다) |
+| `auto_reply` | `auto_reply_status` | 자동 응답이 스스로 보내는지와 안 보내는 까닭, 주제별 방식 · 상태 · 점수, 기다리는 답 수 | `guest_messages.view` + 관리자 웹 접근 | 됨 | 됨 | 안 됨 | 안 됨(화면이 대시보드에만) |
+
+- **묶음을 나눈 까닭.** 자동 응답은 모바일 화면이 없고 낱말도 달라 `ai_settings` 와 따로 둔다. 크레딧은 자동화 화면에 있고 문도 같아 `automation` 에 둔다.
+- **받는 곳은 「알림 채널」 하나.** 서비스마다 도구를 만들지 않고 이름을 자료(`service`)로 준다. 모르는 서비스의 채널도 빼지 않고 `unknown` 으로 낸다. 상태 낱말은 화면의 규칙 함수(`status-rules.ts` · `display-rules.ts`) 그대로다 — 화면의 「보내지 않음」과 「연결 안 됨」은 `off` 하나로 합쳤다. 만들다 만 웹훅은 화면처럼 숨기고 수만 준다.
+- **비밀값.** 토큰 · 웹훅 비밀값은 저장돼 있는지만 보고 풀지 않는다(본체의 채널 목록 함수는 봇 토큰을 풀기 때문에 쓰지 않는다). 웹훅 주소는 이름과 **등록 도메인까지만**(`….example.com` — 앞마디가 받는 사람만의 열쇠인 서비스가 있다. `shop.co.jp` 처럼 두 마디 끝은 세 마디, 모르는 꼴 · 숫자 주소는 덜 보이는 쪽), 주소 · 비밀값 끝자리 · 계정 번호 · 숙소 번호는 고르지도 않는다. 저장된 오류 코드는 아는 종류와 `http_숫자` 만 넘기고 나머지는 `other`. 연결 · 채널 · 웹훅 · 메신저 이름에 붙여 넣은 주소 뒤쪽 · 알려진 토큰 앞머리 · 메신저 웹훅 길 · 긴 무작위 토막 · IPv6 주소 · 한 마디 호스트의 `/hooks/` 같은 받는 경로는 이 묶음의 `connection-names.ts` 가 공용 가리기보다 먼저 가린다(「#ops-team」 「TEAM/BOOKING」 같은 보통 이름은 그대로).
+- **바깥 호출 없음.** 저장된 마지막 상태만 읽는다 — 「지금 되는지」를 시험하지 않는다고 도구 설명에 적었다.
+- **읽기 실패.** 본체 가운데 실패를 「없음 · 0 · 꺼짐」 으로 삼키는 것이 있다. `watched-client.ts` 가 본체에 넘기는 DB 창구를 지켜보다 하나라도 실패하면 답 전체를 실패로 한다. 창구를 못 넘기는 본체(건물 카탈로그 · 메신저 웹훅 자리)는 확인 읽기로 견준다. `head` 읽기는 표가 없을 때 오류도 수도 없이 오므로 수가 없으면 실패다. 웹훅 합계 함수가 한 줄이라도 안 주면 0건이 아니라 실패다. **한 부분만 쓰는 읽기 둘은 그 칸만 `unreadable` 로 적고 나머지를 답한다**: `integration_status` 의 메신저, `ai_settings_status` 의 지난 대화 가져오기 — 「없음 · 정상」 으로 말하지 말라는 안내가 함께 간다.
+- **줄 타입.** 이 묶음의 줄 타입은 `src/types/database.ts` 에서 뽑는다. 유라 로더 전체에서 손으로 쓴 줄 타입이 null 이 올 수 있는 칸을 빠뜨리면 `yura-db-columns.test.ts` 가 실패한다. 표를 알아내지 못해 보지 않은 자리는 파일마다 수를 고정했다(건너뛴 자동화 실행은 채널 · 언어가 비어 있다).
+- **셀프 체크인 확인**(알림 목록이 화면과 같게)은 `limit(1)` 로 읽는다. 이 환경에 스키마 · 표가 없다는 코드(`checkin/server.ts`)면 꺼짐, 다른 오류는 실패.
+- **화면과 다른 말이 되는 회사.** 플랫폼이 준비한 연결로 예약을 받는 회사는 화면에 「연결 안 됨」으로 보인다. 도구는 화면 값을 그대로 주고 `runsOnPlatformLink` 와 안내를 붙인다 — 예약이 멈췄다고 말하지 않는다. 연결이 없는 회사의 사용량은 0 이 아니라 `connected: false`. **끊긴 연결과 설정이 빠진 플랫폼 연결은 「없음」 이 아니라 `reconnect`** — `integration_status` · `automation_status` · `connection_usage` 가 같은 말을 한다(플랫폼 연결은 화면에서 고칠 수 없어 지원팀에 알리라고 안내). 까닭은 고르기 본체의 첫 까닭보다 **이 회사의 연결 줄을 먼저** 본다. 연결이 오류 상태(`error`)면 동기화는 계속 시도되므로 자료 상태(`fresh` 등)와 사용량은 그대로 두고 `needsReconnect` 를 함께 준다. `booking.state` 는 연결 중 하나라도 끊기면 `reconnect` 이고 어느 쪽인지는 `links` 에 있다.
+- **자동화.** 다음 발송은 저장된 깨우기 시각이 아니라 실행기의 식(`nextScheduledSend`)으로 낸다. 보내는 시간대 안이면 시각 대신 `dueNow`. 「보내는 중」 으로 5분이 지난 줄은 `interrupted` 실패로 센다(실행기와 같은 뜻). 기간은 회사 날짜로 31일까지, 기본 7일. 줄은 20개까지, 수는 모두 센다. 보낸 글은 읽지 않는다. 마지막 발송은 `last_done_on`(건너뛰고 끝낸 날도 들어 있다)이 아니라 실제로 보낸 줄의 시각(`lastSentAt`, 기간과 상관없이). `correction_pending` 은 바뀐 명단을 모으는 정상 동작이라고 설명에 적었다.
+- **자동 응답.** 켜져 있어도 스스로 보내지 않는 일이 많아 `notSendingBecause`(발송 스위치 · 동의 · 이번 달 AI 한도 · 자동인 주제 없음 · 켜진 건물 없음 …)를 함께 준다. 한도는 자동 응답이 실제로 예약하는 금액(`AUTO_REPLY_RUN.reserveMicroUsd`)으로 본다 — 초안은 되고 자동 응답은 안 되는 구간이 있다. AI 설정의 상태는 화면과 같은 판정(초안 한 건) 그대로다. `waiting.sendsByItself` 는 `notSendingBecause` 가 비었을 때만 나간다. 기다리는 답은 화면과 같은 조건으로 끝까지 센다(화면 목록은 300줄에서 잘린다).
+- **AI 사용량은 비율과 횟수만** — 돈 금액은 화면도 주지 않는다. 한도가 0 인 회사는 비율이 없다. `autoReplies` 는 AI 가 돈 횟수이지 고객에게 보낸 수가 아니다. 상태 `consent` 는 옛 판 동의(AI 는 돈다)와 동의 없음(돌지 않는다)을 `statusNote` 로 가른다. 달은 화면처럼 도쿄 달이다.
+- **시각**은 회사 시간대의 현지 시각 + 시차(`zonedLocalTime`). 크레딧의 「오늘」만 화면처럼 도쿄 0시부터라 시작 시각(`since`)을 함께 준다.
+- **액션 판정 22개.** 대체 13: `getAutoReplyView` · `listWaitingAutoReplies` · `getAiSettingsPage` · `getAiSetupState` · `getPastConversationImport` · `loadBeds24CreditDetail` · `loadBeds24CreditSummary` · `getBeds24IntegrationStatus` · `loadNotificationChannelSettings` · `listNotificationWebhookDeliveries` · `loadNotificationWebhooks` · `loadAutomationLive` · `getSlackIntegrationStatus`. 화면에서만 9: `listAutoReplyComparisons` · `listConversationAutoReply`(손님 · 직원 글) · `estimatePastConversations`(예상 금액) · `getAiTestQuestions`(손님 질문) · `loadBeds24CreditCalls`(직원 이름) · `loadAssigneeBoard` · `loadAutomationRunMessage` · `previewAutomationMessage`(글 원문) · `listSlackChannels`(바깥 호출).
+- **낱말.** 「채널」 하나로는 싣지 않는다(예약 채널은 매출 묶음). 「연결」도 「연결 잘 · 연결 상태 · 연결 끊」 처럼 짝으로만 보고, 와이파이 · 전화 · 객실 · 도어락 · 키오스크 · 가전 · 항공편 이야기는 뺀다. 「청소 명단」 도 「언제 · 나갔」 같은 발송 말과 짝일 때만, 「이 대화」 나 「가져오기 이력」(지식베이스 관리)이 있으면 AI 설정을 싣지 않는다. 서비스 이름은 도구 설명에 넣지 않는다. 다만 「Beds24 잘 돼?」 처럼 이름으로만 묻는 말이 있어 고르기 낱말에 `beds24 잘 · beds24 work · beds24は正常` 같은 짝만 소문자로 둔다(모델에 가지 않는 글이다).
+- **한계.** ① 한 웹훅의 실패 까닭 종류는 회사의 최근 실패 1,000줄에서 센다 — 넘으면 `failureKindsCapped`. ② 연결 상태는 저장된 마지막 값이라 방금 끊긴 것은 다음 동기화 뒤에 보인다. 웹훅의 마지막 성공 시각에는 시험 발송도 들어간다. ③ 이름 가리기는 꼴로 판단한다 — 짧고 평범한 낱말처럼 생긴 비밀(예: 여덟 글자 비밀번호)은 알아보지 못한다. ④ 자동화 설정을 누가 바꿨는지는 답하지 않는다(9b 활동 로그).
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

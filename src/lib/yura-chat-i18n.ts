@@ -25,7 +25,7 @@ export const YURA_CHAT_BLOCK_REASONS = [
 export type YuraChatBlockReason = (typeof YURA_CHAT_BLOCK_REASONS)[number];
 
 /** 근거 칩 종류 — 서버 도구가 내는 값(`chat-tools.ts`). 모르는 종류는 `other`. */
-export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board", "tasks", "projects", "report_schedule", "suggestions", "staff", "invite_codes", "staff_documents", "recruit", "my_pay", "payroll"] as const;
+export const YURA_CHAT_EVIDENCE_KINDS = ["reservation", "arrivals_departures", "sales", "cleaning", "handoffs", "vacancy", "revenue", "occupancy", "countries", "cleaning_assign", "work_schedule", "linen", "cleaning_records", "guest_messages", "auto_messages", "saved_replies", "knowledge", "equipment", "reference_sources", "knowledge_review", "knowledge_import", "room_codes", "reply_ai", "reply_candidates", "maintenance", "lost_found", "orders", "complaints", "reviews", "attendance", "leave", "transport", "announcements", "notifications", "board", "tasks", "projects", "report_schedule", "suggestions", "staff", "invite_codes", "staff_documents", "recruit", "my_pay", "payroll", "integrations", "automation", "ai_settings", "auto_reply"] as const;
 export type YuraChatEvidenceKind = (typeof YURA_CHAT_EVIDENCE_KINDS)[number];
 
 /** 「찾아보는 중」 줄 — 서버 도구 이름(`chat-tools.ts`). 모르는 도구는 `other`. */
@@ -128,6 +128,13 @@ export const YURA_CHAT_TOOL_NAMES = [
   "payroll_status",
   "payroll_carry_over_preview",
   "pay_allowance_summary",
+  "integration_status",
+  "notification_channels",
+  "webhook_delivery_status",
+  "automation_status",
+  "connection_usage",
+  "ai_settings_status",
+  "auto_reply_status",
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
@@ -347,6 +354,13 @@ export const yuraChatDictionary = {
       payroll_status: "급여 준비 · 결재 상태를 보는 중",
       payroll_carry_over_preview: "지난달 급여 값 이어받기를 미리 보는 중",
       pay_allowance_summary: "추가 수당을 보는 중",
+      integration_status: "외부 서비스 연결 상태를 보는 중",
+      notification_channels: "알림 채널을 보는 중",
+      webhook_delivery_status: "웹훅 발송 결과를 보는 중",
+      automation_status: "자동화 상태를 보는 중",
+      connection_usage: "연결 사용량을 보는 중",
+      ai_settings_status: "AI 설정을 보는 중",
+      auto_reply_status: "AI 자동 응답 상태를 보는 중",
       other: "자료를 찾는 중",
     },
     ungrounded: "이 답의 숫자는 자료로 확인하지 못했어요. 화면에서 한 번 더 확인해 주세요.",
@@ -397,6 +411,10 @@ export const yuraChatDictionary = {
       recruit: "채용",
       my_pay: "내 급여",
       payroll: "급여",
+      integrations: "외부 서비스 연동",
+      automation: "운영 자동화",
+      ai_settings: "AI 설정",
+      auto_reply: "AI 자동 응답",
       other: "자료",
     },
     composerPlaceholder: "유라에게 물어보기",
@@ -590,6 +608,13 @@ export const yuraChatDictionary = {
       payroll_status: "給与の準備 · 決裁状況を確認中",
       payroll_carry_over_preview: "先月の給与の値の引き継ぎを確認中",
       pay_allowance_summary: "追加手当を確認中",
+      integration_status: "外部サービスの接続状況を確認中",
+      notification_channels: "通知チャンネルを確認中",
+      webhook_delivery_status: "Webhookの送信結果を確認中",
+      automation_status: "自動化の状況を確認中",
+      connection_usage: "接続の使用量を確認中",
+      ai_settings_status: "AI設定を確認中",
+      auto_reply_status: "AI自動応答の状況を確認中",
       other: "資料を確認中",
     },
     ungrounded: "この回答の数字は資料で確認できませんでした。画面でもう一度ご確認ください。",
@@ -640,6 +665,10 @@ export const yuraChatDictionary = {
       recruit: "採用",
       my_pay: "自分の給与",
       payroll: "給与",
+      integrations: "外部サービス連携",
+      automation: "運営自動化",
+      ai_settings: "AI設定",
+      auto_reply: "AI自動応答",
       other: "資料",
     },
     composerPlaceholder: "ユラに質問する",
@@ -833,6 +862,13 @@ export const yuraChatDictionary = {
       payroll_status: "Checking payroll status",
       payroll_carry_over_preview: "Previewing last month's payroll values",
       pay_allowance_summary: "Checking pay allowances",
+      integration_status: "Checking connected services",
+      notification_channels: "Checking notification channels",
+      webhook_delivery_status: "Checking webhook deliveries",
+      automation_status: "Checking automations",
+      connection_usage: "Checking connection usage",
+      ai_settings_status: "Checking AI settings",
+      auto_reply_status: "Checking AI auto-reply",
       other: "Looking it up",
     },
     ungrounded: "The numbers in this answer couldn't be verified from your data. Please check them on screen.",
@@ -883,6 +919,10 @@ export const yuraChatDictionary = {
       recruit: "Recruiting",
       my_pay: "Your pay",
       payroll: "Payroll",
+      integrations: "Integrations",
+      automation: "Automation",
+      ai_settings: "AI settings",
+      auto_reply: "AI auto-reply",
       other: "Source",
     },
     composerPlaceholder: "Ask Yura",

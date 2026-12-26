@@ -1,6 +1,7 @@
 /**
  * 유라 로더 시험용 가짜 DB(할 일 · 프로젝트 · 제안함) — 화면 본체를 대역하지 않고 그 아래만 바꾼다.
  * 쓰기 · RPC · 저장소 호출은 `writes` 에 남고, 모르는 연산은 `unknownOps` 에 남는다(둘 다 비어 있어야 한다).
+ * 읽기만 하는 RPC 는 시험이 `db.rpcs` 에 답을 적어 두면 표 `rpc.<이름>` 의 읽기로 남는다(적지 않은 RPC 는 쓰기로 본다).
  * **없는 칸을 고르거나 거르면 진짜 DB 처럼 오류를 낸다**(칸 목록은 `src/types/database.ts` 의 Row). 거기 없는 표는 던진다.
  * **고르지 않은 칸은 결과에 없다.** `maybeSingle` 에 여러 줄이 오면 오류다.
  */
@@ -8,6 +9,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DATABASE_TS = readFileSync(join(process.cwd(), "src/types/database.ts"), "utf8").split("\n");
+/** null 이 올 수 있는 칸(「표.칸」). */
+export const DB_NULLABLE: ReadonlySet<string> = new Set<string>();
 /** 표(뷰 포함) → 칸 이름. 시험 파일마다 한 번 읽는다. */
 export const DB_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   const out = new Map<string, Set<string>>();
@@ -21,6 +24,7 @@ export const DB_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
     else {
       const column = columns && /^ {10}([a-z0-9_]+)\??:/.exec(line)?.[1];
       if (column) columns!.add(column);
+      if (column && /\| null\b/.test(line)) (DB_NULLABLE as Set<string>).add(`${table}.${column}`);
     }
   }
   return out;
@@ -144,11 +148,16 @@ export const db = {
   calls: [] as FakeCall[],
   /** 오류 없이 빈 줄만 온다(수는 그대로) — 이어 읽기가 끊긴 경우. */
   empty: null as null | ((call: FakeCall) => boolean),
-  fail: null as null | ((call: FakeCall) => boolean),
+  /** 읽기 오류 — 글자를 돌려주면 그 코드의 오류다. */
+  fail: null as null | ((call: FakeCall) => boolean | string),
+  /** 표가 없을 때의 `head` 읽기 — 진짜는 오류도 수도 없이 204 로 온다(본문이 없는 404). */
+  lost: null as null | ((call: FakeCall) => boolean),
   maxRows: 1000,
   /** 없는 칸을 부른 자리(「표.칸」) — 비어 있어야 한다. */
   missingColumns: new Set<string>(),
   rls: {} as Record<string, (row: Row) => boolean>,
+  /** 읽기만 하는 RPC 의 답 — 줄 목록이면 이어 읽기(`range`)를 따른다. */
+  rpcs: {} as Record<string, (args: Row) => unknown>,
   tables: {} as Record<string, Row[]>,
   unknownOps: new Set<string>(),
   writes: [] as string[],
@@ -159,9 +168,11 @@ export function resetDb() {
   db.calls.length = 0;
   db.empty = null;
   db.fail = null;
+  db.lost = null;
   db.maxRows = 1000;
   db.missingColumns.clear();
   db.rls = {};
+  db.rpcs = {};
   db.tables = {};
   db.unknownOps.clear();
   db.writes.length = 0;
@@ -178,6 +189,10 @@ const PARENTS: Record<string, Record<string, { from: string; to: string }>> = {
   task_updates: { tasks: { from: "task_id", to: "id" } },
 };
 
+const failCode = (call: FakeCall) => {
+  const code = db.fail?.(call);
+  return typeof code === "string" ? code : "XX000";
+};
 export function fakeClient(rls: boolean) {
   const visible = (table: string) => (db.tables[table] ?? []).filter((row) => !rls || (db.rls[table]?.(row) ?? true));
   const parentOf = (table: string, name: string, row: Row) => {
@@ -238,6 +253,9 @@ export function fakeClient(rls: boolean) {
           // 퇴근을 안 찍고 넘어간 근무(넘어간 것 + 오늘보다 앞날의 열린 것).
           const missed = /^status\.eq\.abandoned,and\(status\.eq\.open,operating_date\.lt\.([\d-]+)\)$/.exec(filter)?.[1];
           if (missed) return void (rows = rows.filter((row) => row.status === "abandoned" || (row.status === "open" && String(row.operating_date) < missed)));
+          // 이 회사 줄 + 회사 없는 줄(계정 전체 작업).
+          const mine = /^and\(or\(organization_id\.eq\.([0-9a-f-]+),organization_id\.is\.null\)\)$/.exec(filter)?.[1];
+          if (mine) return void (rows = rows.filter((row) => row.organization_id == null || row.organization_id === mine));
           const tests = filter.split(",").map((part) => {
             const [, col, op, value] = /^([a-z_]+)\.(eq|gte)\.(.+)$/.exec(part) ?? [];
             if (!col || !value) throw new Error(`fake or(): ${filter}`);
@@ -248,6 +266,10 @@ export function fakeClient(rls: boolean) {
         eq: (col: string, value: unknown) => keep(col, (v) => v === value),
         neq: (col: string, value: unknown) => keep(col, (v) => v !== value),
         is: (col: string, value: unknown) => keep(col, (v) => (value === null ? v == null : v === value)),
+        like: (col: string, pattern: string) => {
+          if (!/^[^%]+%$/.test(pattern)) throw new Error(`fake like(): ${pattern}`);
+          keep(col, (v) => String(v).startsWith(pattern.slice(0, -1)));
+        },
         in: (col: string, values: unknown[]) => keep(col, (v) => values.includes(v)),
         gt: (col: string, value: string) => keep(col, (v) => String(v) > value),
         lt: (col: string, value: string) => keep(col, (v) => v != null && (value.length > 10 ? Date.parse(String(v)) < Date.parse(value) : String(v) < value)),
@@ -284,8 +306,10 @@ export function fakeClient(rls: boolean) {
               if (missing) db.missingColumns.add(missing);
               const result = missing
                 ? { count: null, data: null, error: { code: "42703", message: `column ${missing} does not exist` } }
+                : db.lost?.(call)
+                ? { count: null, data: null, error: null, status: 204 }
                 : db.fail?.(call)
-                ? { count: null, data: null, error: { code: "XX000", message: "boom" } }
+                ? { count: null, data: null, error: { code: failCode(call), message: "boom" } }
                 : { count: options.count ? rows.length : null, ...(options.head ? { data: null, error: null } : answerRows(call, db.empty?.(call) ? [] : paged, parentOf)) };
               return Promise.resolve(result).then(resolve, reject);
             };
@@ -301,7 +325,28 @@ export function fakeClient(rls: boolean) {
       });
       return proxy;
     },
-    rpc: (name: string) => (db.writes.push(`rpc.${name}`), Promise.resolve({ data: null, error: null })),
+    rpc: (name: string, args: Row = {}) => {
+      const answer = db.rpcs[name];
+      if (!answer) {
+        db.writes.push(`rpc.${name}`);
+        return Promise.resolve({ data: null, error: null });
+      }
+      const call: FakeCall = { head: false, ops: [["rpc", args]], rls, table: `rpc.${name}` };
+      db.calls.push(call);
+      let window: [number, number] = [0, Infinity];
+      const chain = {
+        order: () => chain,
+        range: (from: number, to: number) => ((window = [from, to]), chain),
+        then: (resolve: (v: unknown) => unknown, reject: (r: unknown) => unknown) => {
+          const data = db.fail?.(call) ? null : answer(args);
+          const paged = Array.isArray(data) ? data.slice(window[0], window[1] + 1).slice(0, db.maxRows) : data;
+          return Promise.resolve(db.fail?.(call) ? { data: null, error: { code: "XX000", message: "boom" } } : { data: paged, error: null }).then(resolve, reject);
+        },
+      };
+      return chain;
+    },
+    /** 다른 스키마의 표도 같은 규칙으로 읽는다. */
+    schema: () => ({ from: (table: string) => fakeClient(rls).from(table) }),
     storage: { from: () => (db.writes.push("storage"), {}) },
   };
 }

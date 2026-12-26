@@ -15,7 +15,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/activity-log.ts#loadActivityDetailExtrasAction": { bundle: "activity_log", risk: "read", stage: "Y5-9" },
 
   // src/actions/ai-auto-reply.ts — 손님에게 나가는 답을 바꾸는 설정. 「다시 켜기」(setAutoReplyPaused false) 등급은 사용자 결정 대기(51c).
-  "src/actions/ai-auto-reply.ts#getAutoReplyView": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-auto-reply.ts#saveAutoReplyBuilding": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#saveAutoReplyConditions": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#saveAutoReplyHandoffWords": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
@@ -24,9 +23,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/ai-auto-reply.ts#setAutoReplyTopicMode": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#startAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#cancelAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
-  "src/actions/ai-auto-reply.ts#listAutoReplyComparisons": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-auto-reply.ts#listConversationAutoReply": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-auto-reply.ts#listWaitingAutoReplies": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-auto-reply.ts#sendAutoReplyNow": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#sendConfirmedAutoReply": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
 
@@ -39,21 +35,10 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/ai-setup.ts
   "src/actions/ai-setup.ts#cancelPastConversationImport": { bundle: "ai_settings", risk: "low", stage: "Y6" },
-  "src/actions/ai-setup.ts#estimatePastConversations": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-setup.ts#getAiSettingsPage": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-setup.ts#getAiSetupState": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-setup.ts#getAiTestQuestions": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
-  "src/actions/ai-setup.ts#getPastConversationImport": { bundle: "ai_settings", risk: "read", stage: "Y5-9" },
   "src/actions/ai-setup.ts#setAiPaused": { bundle: "ai_settings", risk: "medium", stage: "Y6" },
   "src/actions/ai-setup.ts#startPastConversationImport": { bundle: "ai_settings", risk: "high", stage: "Y7" },
 
-  // src/actions/beds24-credit.ts
-  "src/actions/beds24-credit.ts#loadBeds24CreditCalls": { bundle: "integrations", risk: "read", stage: "Y5-9" },
-  "src/actions/beds24-credit.ts#loadBeds24CreditDetail": { bundle: "integrations", risk: "read", stage: "Y5-9" },
-  "src/actions/beds24-credit.ts#loadBeds24CreditSummary": { bundle: "integrations", risk: "read", stage: "Y5-9" },
-
   // src/actions/beds24-integration.ts
-  "src/actions/beds24-integration.ts#getBeds24IntegrationStatus": { bundle: "integrations", risk: "read", stage: "Y5-9" },
   "src/actions/beds24-integration.ts#setBeds24GuestMessagesFallback": { bundle: "integrations", risk: "medium", stage: "Y6" },
 
   // src/actions/board-moderation.ts
@@ -169,7 +154,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/notification-channels.ts#applyChannelBundle": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-channels.ts#discardChannelSlot": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-channels.ts#enableChannelEvent": { bundle: "integrations", risk: "medium", stage: "Y6" },
-  "src/actions/notification-channels.ts#loadNotificationChannelSettings": { bundle: "integrations", risk: "read", stage: "Y5-9" },
   "src/actions/notification-channels.ts#registerNotificationChannel": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-channels.ts#removeNotificationChannel": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-channels.ts#saveChannelEventOptions": { bundle: "integrations", risk: "medium", stage: "Y6" },
@@ -181,8 +165,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/notification-webhooks.ts#activateNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-webhooks.ts#changeNotificationWebhookUrl": { bundle: "integrations", risk: "high", stage: "Y7" },
   "src/actions/notification-webhooks.ts#createNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
-  "src/actions/notification-webhooks.ts#listNotificationWebhookDeliveries": { bundle: "integrations", risk: "read", stage: "Y5-9" },
-  "src/actions/notification-webhooks.ts#loadNotificationWebhooks": { bundle: "integrations", risk: "read", stage: "Y5-9" },
   "src/actions/notification-webhooks.ts#pauseNotificationWebhook": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/notification-webhooks.ts#removeNotificationWebhook": { bundle: "integrations", risk: "high", stage: "Y7" },
   "src/actions/notification-webhooks.ts#resendNotificationWebhookDelivery": { bundle: "integrations", risk: "medium", stage: "Y6" },
@@ -213,10 +195,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/ops-automation.ts
   "src/actions/ops-automation.ts#addCleaningExtraRoom": { bundle: "automation", risk: "low", stage: "Y6" },
-  "src/actions/ops-automation.ts#loadAssigneeBoard": { bundle: "automation", risk: "read", stage: "Y5-9" },
-  "src/actions/ops-automation.ts#loadAutomationLive": { bundle: "automation", risk: "read", stage: "Y5-9" },
-  "src/actions/ops-automation.ts#loadAutomationRunMessage": { bundle: "automation", risk: "read", stage: "Y5-9" },
-  "src/actions/ops-automation.ts#previewAutomationMessage": { bundle: "automation", risk: "read", stage: "Y5-9" },
   "src/actions/ops-automation.ts#removeCleaningExtraRoom": { bundle: "automation", risk: "low", stage: "Y6" },
   "src/actions/ops-automation.ts#saveAutomationJob": { bundle: "automation", outside: "channel", risk: "high", stage: "Y7" },
   "src/actions/ops-automation.ts#saveCleaningAssignee": { bundle: "automation", risk: "low", stage: "Y6" },
@@ -272,8 +250,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
 
   // src/actions/slack-integration.ts
   "src/actions/slack-integration.ts#createSlackChannel": { bundle: "integrations", outside: "channel", risk: "high", stage: "Y7" },
-  "src/actions/slack-integration.ts#getSlackIntegrationStatus": { bundle: "integrations", risk: "read", stage: "Y5-9" },
-  "src/actions/slack-integration.ts#listSlackChannels": { bundle: "integrations", risk: "read", stage: "Y5-9" },
   "src/actions/slack-integration.ts#recheckSlackTarget": { bundle: "integrations", risk: "low", stage: "Y6" },
   "src/actions/slack-integration.ts#setSlackTargetChannel": { bundle: "integrations", risk: "medium", stage: "Y6" },
   "src/actions/slack-integration.ts#testSlackConnection": { bundle: "integrations", risk: "medium", stage: "Y6" },

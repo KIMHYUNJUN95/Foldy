@@ -9,6 +9,7 @@ import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
 import type { YuraMyWorkLoaders } from "./my-work-types";
 import type { YuraNewsLoaders } from "./news-types";
+import type { YuraAiStatusLoaders, YuraConnectionsLoaders } from "./connections-types";
 import type { YuraPayrollLoaders } from "./payroll-types";
 import type { YuraPeopleAdminLoaders } from "./people-admin-types";
 import type { YuraSuggestionsLoaders } from "./suggestions-types";
@@ -243,7 +244,7 @@ export type YuraToolLoaders = {
   YuraSuggestionsLoaders &
   YuraAttendanceAdminLoaders &
   YuraPeopleAdminLoaders &
-  YuraPayrollLoaders & {
+  YuraPayrollLoaders & YuraConnectionsLoaders & YuraAiStatusLoaders & {
     /** 이 사람의 「지금 회사」 가 아직 이 세션의 회사인가 — `runYuraTool` 이 도구가 끝난 뒤 한 번 부른다(`company-guard.ts`). */
     sameCompany?(session: AppSession): Promise<boolean>;
   };

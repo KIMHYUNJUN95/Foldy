@@ -137,7 +137,7 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     const openOff = { maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off", news: "off", tasks: "off", my_pay: "off" } as const;
     const now = (capabilities: string[], rows: Record<string, YuraBundleLevel> = {}) =>
       keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true }), session: session({ capabilities }), surface: "admin" }));
-    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen", ...open, "attendance_roster", "my_pay"]);
+    expect(now(["ops_admin.access", "admin_web.access"])).toEqual(["sales_calendar", "sales_reports", "linen", ...open, "attendance_roster", "my_pay", "automation"]);
     expect(now(["ops_calendar.view", "admin_web.access"])).toEqual(["sales_calendar", "linen", ...open, "attendance_roster", "my_pay"]);
     // 출근자 명단(Y5-7a)은 관리자 웹 접근만 — 근태 · 연차 · 교통비 관리는 그 권한이 더 있어야 한다.
     expect(now(["admin_web.access"])).toEqual(["linen", ...open, "attendance_roster", "my_pay"]);
@@ -153,13 +153,18 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     // 급여(Y5-8) — 내 급여는 회사 사람이면 누구나, 급여 묶음은 급여 키(결재만 있어도), 추가 수당은 관리자 웹 접근까지.
     expect(now(["admin_web.access", "payroll.approve"])).toEqual(["linen", ...open, "attendance_roster", "my_pay", "payroll"]);
     expect(now(["admin_web.access", "payroll.view"])).toEqual(["linen", ...open, "attendance_roster", "my_pay", "payroll", "pay_allowances"]);
+    // 연결 · 자동화 · AI 설정(Y5-9a) — 저마다 화면의 권한. 관리자 웹 접근이 없으면 AI 설정만 남는다(모바일 화면이 그 권한만 본다).
+    expect(now(["admin_web.access", "integrations.read"])).toEqual(["linen", ...open, "attendance_roster", "my_pay", "integrations"]);
+    expect(now(["integrations.read"])).toEqual(["linen", ...open, "my_pay"]);
+    expect(now(["admin_web.access", "guest_messages.view"]).slice(-2)).toEqual(["ai_settings", "auto_reply"]);
+    expect(now(["guest_messages.view"]).at(-1)).toBe("ai_settings");
     expect(now([])).toEqual(["linen", ...open, "my_pay"]);
     expect(now([], { linen: "off" })).toEqual([...open, "my_pay"]);
     // 기능 스위치가 꺼진 회사(새 회사 기본)에는 업무 관리 · 업무일지 · 업무 개선 제안 묶음이 없다.
     const fresh = keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [], enabledFeatures: undefined }), surface: "admin" }));
     expect(fresh).toEqual(["linen", ...base.filter((key) => key !== "tasks"), "my_pay"]);
     expect(now([], { linen: "off", ...openOff })).toEqual([]);
-    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open, "attendance_roster", "my_pay"]);
+    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open, "attendance_roster", "my_pay", "automation"]);
     // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
     expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual(["linen", ...open, "my_pay"]);
     expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen", ...base, "my_pay"].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));

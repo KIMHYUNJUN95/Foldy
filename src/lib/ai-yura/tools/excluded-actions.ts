@@ -20,6 +20,11 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/ai-handoffs.ts#markHandoffSeen": { note: "유라가 읽었다고 사람이 본 것이 아님", reason: "screen_only" },
 
   // src/actions/ai-setup.ts
+  "src/actions/ai-setup.ts#estimatePastConversations": { note: "가져오기 시작 창의 예상 금액 · 한도 어림 — 시작은 화면에서", reason: "screen_only" },
+  "src/actions/ai-setup.ts#getAiSettingsPage": { note: "ai_settings_status 가 같은 본체를 읽는다 — 서명 · 동의한 사람 이름은 빼고", reason: "replaced" },
+  "src/actions/ai-setup.ts#getAiSetupState": { note: "ai_settings_status 가 상태 · 동의 · 세팅 단계를 준다", reason: "replaced" },
+  "src/actions/ai-setup.ts#getAiTestQuestions": { note: "시험 창에 띄울 손님 질문 원문", reason: "screen_only" },
+  "src/actions/ai-setup.ts#getPastConversationImport": { note: "ai_settings_status 가 대시보드에서 같은 본체를 읽는다", reason: "replaced" },
   "src/actions/ai-setup.ts#askAiTest": { note: "유라가 유라를 시험할 일이 없음", reason: "screen_only" },
   "src/actions/ai-setup.ts#finishAiSetup": { note: "유라가 자기 설정을 바꾸지 않는다", reason: "forbidden" },
   "src/actions/ai-setup.ts#revokeAiConsent": { note: "법적 동의는 사람이 직접", reason: "forbidden" },
@@ -28,6 +33,10 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/ai-setup.ts#signAiConsents": { note: "법적 동의는 사람이 직접", reason: "forbidden" },
 
   // src/actions/ai-auto-reply.ts
+  "src/actions/ai-auto-reply.ts#getAutoReplyView": { note: "auto_reply_status 가 같은 본체(loadAutoReplyView)를 읽는다 — 인계 낱말 · 안내 문구는 빼고", reason: "replaced" },
+  "src/actions/ai-auto-reply.ts#listAutoReplyComparisons": { note: "손님 글 · 직원 답 · AI 답 원문이 줄마다 실린다 — 주제별 점수는 auto_reply_status 가 준다", reason: "screen_only" },
+  "src/actions/ai-auto-reply.ts#listConversationAutoReply": { note: "대화 옆의 답 본문 — 대화마다의 AI 상태는 conversation_ai_state 가 준다", reason: "screen_only" },
+  "src/actions/ai-auto-reply.ts#listWaitingAutoReplies": { note: "auto_reply_status 가 같은 조건으로 수만 센다(본체는 300줄에서 잘린다)", reason: "replaced" },
   "src/actions/ai-auto-reply.ts#translateAutoReplyComparisons": { note: "비교 화면의 번역 보기 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
 
   // src/actions/beds24-connection.ts
@@ -35,7 +44,13 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/beds24-connection.ts#reconnectBeds24WithInviteCode": { note: "화면은 src/actions/beds24-integration.ts 의 같은 일을 부른다(얇은 감싸기) — 유라 판정은 그쪽 줄에 둔다", reason: "replaced" },
   "src/actions/beds24-connection.ts#setGuestMessagesFallbackToPrimary": { note: "화면은 src/actions/beds24-integration.ts 의 같은 일을 부른다(얇은 감싸기) — 유라 판정은 그쪽 줄에 둔다", reason: "replaced" },
 
+  // src/actions/beds24-credit.ts
+  "src/actions/beds24-credit.ts#loadBeds24CreditCalls": { note: "호출 한 건마다 직원 이름이 실린다 — 합계는 connection_usage", reason: "screen_only" },
+  "src/actions/beds24-credit.ts#loadBeds24CreditDetail": { note: "connection_usage 가 같은 본체를 읽는다 — 직원 이름은 빼고", reason: "replaced" },
+  "src/actions/beds24-credit.ts#loadBeds24CreditSummary": { note: "connection_usage 가 남은 양 · 오늘 합계까지 준다", reason: "replaced" },
+
   // src/actions/beds24-integration.ts
+  "src/actions/beds24-integration.ts#getBeds24IntegrationStatus": { note: "integration_status 가 같은 본체를 읽는다 — 숙소 번호 · 비밀값 끝자리는 빼고", reason: "replaced" },
   "src/actions/beds24-integration.ts#connectBeds24": { note: "초대 코드가 입력 — 비밀값이 대화에 실린다", reason: "secret" },
   "src/actions/beds24-integration.ts#disconnectBeds24Connection": { note: "연결이 끊겨 예약 · 손님 메시지 동기화가 멈춘다 — 받는 곳 연결 끊기와 같은 판정(51c §5-7)", reason: "forbidden" },
   "src/actions/beds24-integration.ts#issueBeds24WebhookSecretAction": { note: "웹훅 비밀값이 결과로 나온다 — 화면에서만", reason: "secret" },
@@ -109,15 +124,28 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/member-tier.ts
   "src/actions/member-tier.ts#changeMemberTier": { note: "유라가 권한을 올려 주는 길이 됨", reason: "forbidden" },
 
+  // src/actions/notification-channels.ts
+  "src/actions/notification-channels.ts#loadNotificationChannelSettings": { note: "notification_channels 가 같은 규칙으로 읽는다 — 본체는 건물 · 셀프 체크인 읽기 실패를 삼킨다", reason: "replaced" },
+
   // src/actions/notification-settings.ts
   "src/actions/notification-settings.ts#acknowledgeNotificationIncident": { note: "「내가 봤다」는 사람이 실제로 본 것이어야 함", reason: "forbidden" },
   "src/actions/notification-settings.ts#saveNotificationOffHoursRecipients": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 밤에 체크인 급한 호출이 누구에게 가는가", reason: "screen_only" },
+
+  // src/actions/notification-webhooks.ts
+  "src/actions/notification-webhooks.ts#listNotificationWebhookDeliveries": { note: "webhook_delivery_status 가 7일 합계와 까닭 종류를 준다 — 한 건씩은 화면에서", reason: "replaced" },
+  "src/actions/notification-webhooks.ts#loadNotificationWebhooks": { note: "notification_channels · webhook_delivery_status 가 나눠 준다 — 주소 · 비밀값 끝자리는 빼고", reason: "replaced" },
 
   // src/actions/notifications.ts
   "src/actions/notifications.ts#getNotificationBadge": { note: "my_notifications 가 같은 본체(countUnreadNotifications)로 안 읽은 수를 준다", reason: "replaced" },
   "src/actions/notifications.ts#getNotificationFollowId": { note: "「따라가기」 되돌리기용 줄 id — 화면 보조", reason: "screen_only" },
   "src/actions/notifications.ts#getNotificationIncident": { note: "입력이 급한 알림 한 줄의 사건 id — 그 줄을 연 화면이 맡기 단추를 다시 그리는 보조다(my_notifications 는 이 id 를 주지 않는다). 읽기 실패를 「사건 없음」(null)으로 돌려줘 답에 쓸 수도 없다", reason: "screen_only" },
   "src/actions/notifications.ts#loadOlderNotifications": { note: "my_notifications 가 같은 본체(listNotificationsForUser)를 쓴다 — 화면의 「더 보기」", reason: "replaced" },
+
+  // src/actions/ops-automation.ts
+  "src/actions/ops-automation.ts#loadAssigneeBoard": { note: "청소 명단에 적을 담당 이름표 — 입력 칸을 채우는 화면 보조", reason: "screen_only" },
+  "src/actions/ops-automation.ts#loadAutomationLive": { note: "automation_status 가 나눠 읽는다 — 본체는 실행 기록 읽기 실패를 빈 목록으로 삼키고 봇 토큰을 푼다", reason: "replaced" },
+  "src/actions/ops-automation.ts#loadAutomationRunMessage": { note: "보낸 글 원문 — 손님 · 직원 이름이 실린다", reason: "screen_only" },
+  "src/actions/ops-automation.ts#previewAutomationMessage": { note: "보낼 글 미리 보기 — 손님 · 직원 이름이 실린다", reason: "screen_only" },
 
   // src/actions/ops-calendar-search.ts
   "src/actions/ops-calendar-search.ts#loadOpsReservationPlacement": { note: "예약이 놓인 줄을 찾는 화면용 읽기 — 유라는 reservation_detail 로 답하고, reservation_move_targets 의 읽기가 안에서 부른다", reason: "replaced" },
@@ -172,6 +200,8 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/room-access-codes.ts#saveRoomAccessCode": { note: "번호를 채팅에 치거나 보이게 됨", reason: "secret" },
 
   // src/actions/slack-integration.ts
+  "src/actions/slack-integration.ts#getSlackIntegrationStatus": { note: "integration_status · notification_channels 가 같은 본체를 읽는다", reason: "replaced" },
+  "src/actions/slack-integration.ts#listSlackChannels": { note: "Slack 에 실제로 물어보는 채널 고르기 목록 — 바깥 호출", reason: "screen_only" },
   "src/actions/slack-integration.ts#disconnectSlack": { note: "비밀값이 대화에 실림 · 모든 Slack 알림이 멈춤", reason: "forbidden" },
   "src/actions/slack-integration.ts#saveSlackWebhook": { note: "비밀값이 대화에 실림 · 모든 Slack 알림이 멈춤", reason: "forbidden" },
 

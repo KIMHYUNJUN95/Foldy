@@ -145,7 +145,7 @@ describe("실제 등록부(Y5-2) — 판매 묶음 2개", () => {
     expect(h.names(0)).toEqual([...CORE_NAMES, "load_bundle"]);
     expect(h.requests[0].system).not.toContain("sales_reports");
     expect(h.requests[0].system).toContain("- sales_calendar: ");
-    const off = harness([text("네.")], { over: REAL, rows: { linen: "off", sales_calendar: "off", sales_reports: "off", maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off", news: "off", attendance_roster: "off", my_pay: "off" }, session: { capabilities: SALES } });
+    const off = harness([text("네.")], { over: REAL, rows: { linen: "off", sales_calendar: "off", sales_reports: "off", maintenance: "off", lost_found: "off", orders: "off", complaints: "off", my_work: "off", news: "off", attendance_roster: "off", my_pay: "off", automation: "off" }, session: { capabilities: SALES } });
     await off.run(ASK);
     expect(off.names(0)).toEqual(CORE_NAMES);
     expect(off.requests[0].system).toBe(YURA_SYSTEM_PROMPT);

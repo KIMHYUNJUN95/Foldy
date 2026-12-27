@@ -375,7 +375,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 앱 메뉴 · 시트가 열린 동안 올라온 자판은 세지 않는다 — 뒤의 웹 화면을 다시 배치할 까닭이 없다.
   const covered = drawer || sheetOpen || orgSheet || confirm;
   const keyboard = useKeyboardShown(covered);
-  /** 이 화면은 하단 탭 화면인가 — 네이티브 화면은 이때만 탭 바만큼 아래를 비운다. */
+  /** 이 화면은 하단 탭 화면인가 — 네이티브 화면은 상세가 탭을 덮고 있으면 아니다. */
   const tabScreen = mode === 'tabs' && !hiddenBar[active];
   // 웹 시트는 화면 바닥까지 내려오므로 그동안 탭 바를 치운다. Android 는 창이 자판만큼 줄어 탭 바가 자판 위로 올라오므로 자판에서도 치운다.
   const tabBarShown = tabScreen && !away[active] && !modal[active] && !(keyboard && Platform.OS === 'android');
@@ -445,6 +445,25 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     />
   );
 
+  /** 하단 탭 하나 — 웹 화면이면 앱 틀이 위에 겹치고, 네이티브 화면이면 그 화면의 목록이 안는다. 보이는 것은 늘 하나다. */
+  const tabBar = (shownNow: boolean, below: number) => (
+    <TabBar
+      tabs={tabs}
+      activeId={activeId}
+      locale={locale}
+      t={t}
+      bottomInset={insets.bottom}
+      below={below}
+      badges={badges.items}
+      shown={shownNow}
+      dimmed={dimmed}
+      onTab={openTab}
+      onCentre={() => openSheet('quick')}
+    />
+  );
+  /** 지금 화면이 탭을 스스로 그리는가 — 네이티브 화면이 실제로 붙어 있을 때만(웹 로그인을 기다리는 동안은 앱 틀이 그린다). */
+  const screenHasTabBar = nativeActive && webReady;
+
   const body = () => {
     if (webStage === 'unreachable') {
       return (
@@ -459,13 +478,14 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       const Native = nativeOf(id)?.component;
       if (Native) {
         const presence = panePresence(id === active);
-        // 메시지 목록은 탭 바가 화면 아래에 따로 있다고 보고 그린다 — 탭 바가 보이는 동안 그 높이만큼 비운다(스크롤로 숨기지 않는다).
-        const room = mode === 'tabs' && !hiddenBar[id] ? tabBarOver : 0;
+        // 자리는 늘 화면 끝까지 — 탭은 화면의 목록이 안고 함께 움직인다. 상세가 덮고 있는 동안은 자판이 떠도 탭을 치우지 않는다(돌아올 때 뒤늦게 올라오지 않게).
+        const typing = keyboard && Platform.OS === 'android' && id === active && !hiddenBar[id];
         return (
-          <View key={`${epoch}:${id}`} {...presence} style={[StyleSheet.absoluteFill, { bottom: room }, presence.style]}>
+          <View key={`${epoch}:${id}`} {...presence} style={[StyleSheet.absoluteFill, presence.style]}>
             <Native
               visible={id === active}
               mode={mode}
+              tabBar={mode === 'tabs' ? { bar: tabBar(!typing, bottomPad), height: tabBarOver } : null}
               onMenu={() => setDrawer(true)}
               target={nativeTarget?.screen === id ? nativeTarget : null}
               onTabBar={(hide) => setHiddenBar((current) => (!!current[id] === hide ? current : { ...current, [id]: hide }))}
@@ -577,6 +597,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
                 initial={initial}
                 rail={mode !== 'tabs'}
                 wide={width - insets.left - (sidebar ? metrics.sidebarWidth : metrics.railWidth) >= RAIL_MIN_WIDTH}
+                bottom={mode === 'tabs' && screenHasTabBar ? tabBarOver : 0}
               />
             </View>
             <View style={[styles.statusStrip, { height: insets.top }]} pointerEvents="none">
@@ -587,20 +608,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
                 <Dim on={dimmed} />
               </View>
             ) : null}
-            {mode === 'tabs' ? (
-              <TabBar
-                tabs={tabs}
-                activeId={activeId}
-                locale={locale}
-                t={t}
-                bottomInset={insets.bottom}
-                badges={badges.items}
-                shown={tabBarShown}
-                dimmed={dimmed}
-                onTab={openTab}
-                onCentre={() => openSheet('quick')}
-              />
-            ) : null}
+            {mode === 'tabs' && !screenHasTabBar ? tabBar(tabBarShown, 0) : null}
           </View>
         </View>
       </Reveal>

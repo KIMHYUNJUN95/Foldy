@@ -1,4 +1,4 @@
-// 예약 정보 시트의 출입 번호 — 「보기」를 누를 때만 받고, 가리거나 시트를 닫거나 대화 · 회사가 바뀌거나 앱이 뒤로 가면 메모리에서 지운다.
+// 손님 정보의 출입 번호 — 「보기」를 누를 때만 받고, 가리거나 손님 정보를 닫거나 다른 탭으로 가거나 대화 · 회사가 바뀌거나 앱이 뒤로 가면 메모리에서 지운다.
 // 번호는 이 화면 밖(저장소 · 로그 · 클립보드)으로 내보내지 않는다.
 import * as Haptics from 'expo-haptics';
 import { Lock } from 'lucide-react-native';
@@ -20,7 +20,7 @@ export function AccessCodes({ writer, conversationId, copy }: { writer: Writer; 
   const vault = useMemo(() => createCodeVault((signal) => writer.accessCodes(conversationId, signal)), [writer, conversationId]);
   const view = useSyncExternalStore(vault.subscribe, vault.getState);
 
-  // 시트가 닫히거나(이 줄이 사라짐) 대화 · 회사가 바뀌면 지운다.
+  // 손님 정보가 닫히거나(이 줄이 사라짐) 대화 · 회사가 바뀌면 지운다.
   useEffect(() => () => vault.wipe(), [vault]);
   // 앱이 뒤로 가면 지운다 — 앱 전환 화면에 번호가 남지 않게.
   useEffect(() => {

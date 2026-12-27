@@ -1,5 +1,6 @@
 // 폰의 하단 탭 — 흰 바 · 위 모서리 22 · 가운데 「실행 +」. 웹 탭 바(mobile-shell.tsx · globals.css `.tabbar`)와 같은 모양.
-// 웹 화면 위에 겹쳐 그리고, 숨길 때는 아래로 미끄러진다 — 웹 화면의 크기는 바뀌지 않는다. 글자는 웹처럼 기기 글자 크기를 따르지 않는다.
+// 웹 화면에서는 앱 틀이 위에 겹쳐 그리고, 숨길 때는 아래로 미끄러진다 — 웹 화면의 크기는 바뀌지 않는다.
+// 네이티브 화면에서는 그 화면의 첫 화면이 안고 있다(ui/NativeStack `TabRoot`). 글자는 웹처럼 기기 글자 크기를 따르지 않는다.
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -25,6 +26,8 @@ type Props = {
   locale: Locale;
   t: Copy;
   bottomInset: number;
+  /** 그려지는 자리의 아래가 이미 화면 끝에서 떨어진 만큼(Android 아래 안전 영역) — 그만큼 낮게 그려 같은 자리에 놓는다. */
+  below?: number;
   badges: Record<string, number>;
   shown: boolean;
   /** 웹 시트가 열린 동안 — 미끄러져 나가는 바도 웹의 막과 같은 어둡기로. */
@@ -33,9 +36,9 @@ type Props = {
   onCentre: () => void;
 };
 
-export function TabBar({ tabs, activeId, locale, t, bottomInset, badges, shown, dimmed, onTab, onCentre }: Props) {
+export function TabBar({ tabs, activeId, locale, t, bottomInset, below = 0, badges, shown, dimmed, onTab, onCentre }: Props) {
   const reduced = useReducedMotion();
-  const height = tabBarHeight(bottomInset);
+  const height = tabBarHeight(bottomInset) - below;
   const away = useSharedValue(shown ? 0 : 1);
 
   useEffect(() => {
@@ -78,7 +81,7 @@ export function TabBar({ tabs, activeId, locale, t, bottomInset, badges, shown, 
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
       pointerEvents={shown ? 'auto' : 'none'}
-      style={[styles.bar, { height, paddingBottom: Math.max(16, bottomInset) }, slide]}
+      style={[styles.bar, { height, paddingBottom: Math.max(16, bottomInset) - below }, slide]}
     >
       <View style={styles.side}>{tabs.slice(0, split).map(cell)}</View>
       <Press

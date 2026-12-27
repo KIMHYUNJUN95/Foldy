@@ -9,15 +9,21 @@ import type { ComponentType } from 'react';
 import type { NavMode } from '../core/layout';
 import type { NativeRoute } from '../core/nativeRoutes';
 import { MESSAGES_SCREEN_ID, matchMessages } from '../messages/switch';
+import type { TabBarSlot } from '../ui/NativeStack';
 
 export type NativeScreenProps = {
   visible: boolean;
   mode: NavMode;
+  /**
+   * 하단 탭(폰만, 아니면 null). 화면이 자기 첫 화면 아래에 그린다(`ui/NativeStack` 의 `TabRoot`) — 상세가 들어올 때 목록과 함께
+   * 밀려 나가고 함께 돌아온다. 네이티브 화면을 보는 동안 앱 틀은 탭을 따로 그리지 않으므로 꼭 그려야 한다.
+   */
+  tabBar: TabBarSlot;
   /** 폰 · 폴드에서 메뉴 열기(세 줄 단추). */
   onMenu: () => void;
   /** 알림 · 링크 · 메뉴의 주소로 열렸다. `id` = 바로 열 대화, null 이면 목록. `seq` 가 바뀌면 같은 값이라도 다시 따른다. */
   target: { id: string | null; seq: number } | null;
-  /** 폰에서 하단 탭을 가릴지(대화를 보는 동안). */
+  /** 폰에서 상세 화면이 하단 탭을 덮고 있는지 — 메뉴 끌어 열기 · 로고 다시 틀기 판정에 쓴다. */
   onTabBar: (hidden: boolean) => void;
   /** Android 뒤로 — 화면이 처리했으면 true 를 돌려주는 함수를 맡긴다. */
   registerBack: (handler: (() => boolean) | null) => void;

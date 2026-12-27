@@ -23,9 +23,11 @@ type Props = {
   rail: boolean;
   /** 웹 화면의 폭이 웹의 `fold:`(600) 이상 — 머리 줄이 없고 본문은 가운데 760. */
   wide: boolean;
+  /** 아래에 비워 둘 높이 — 네이티브 화면은 하단 탭을 화면 안에 그리므로, 걷히는 동안 탭을 덮지 않는다. */
+  bottom: number;
 };
 
-export function PagePlaceholder({ waiting, label, initial, rail, wide }: Props) {
+export function PagePlaceholder({ waiting, label, initial, rail, wide, bottom }: Props) {
   const opacity = useSharedValue(0);
   const [gone, setGone] = useState(!waiting);
   if (waiting && gone) setGone(false);
@@ -51,7 +53,7 @@ export function PagePlaceholder({ waiting, label, initial, rail, wide }: Props) 
       accessibilityRole="progressbar"
       accessibilityLabel={label}
       pointerEvents="none"
-      style={[StyleSheet.absoluteFill, styles.root, fade]}
+      style={[StyleSheet.absoluteFill, styles.root, { bottom }, fade]}
     >
       {rail || wide ? null : (
         <View style={styles.bar}>

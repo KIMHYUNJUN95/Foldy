@@ -6,33 +6,28 @@ import * as Haptics from 'expo-haptics';
 import { AlertCircle, ArrowDown, Check, ChevronLeft, Clock, Ellipsis, Lock } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Modal, Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { KeyboardGestureArea, KeyboardStickyView } from 'react-native-keyboard-controller';
+import { KeyboardGestureArea } from 'react-native-keyboard-controller';
 import Reanimated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { AppGuestEvidenceChip, AppGuestMessage, AppGuestMessageProvenance, AppGuestStateRequest, AppGuestThread } from '../../core/contract';
+import type { AppGuestEvidenceChip, AppGuestMessage, AppGuestMessageProvenance, AppGuestStateRequest } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { isAtLatest, jumpTimingAfterSend, latestOffset, offsetInset } from '../../pilot/scroll/atEnd';
 import { ChatScrollBridgeContext, ChatScrollView, type ChatScrollBridge } from '../../pilot/ui/ChatScrollView';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import { AppText } from '../../ui/AppText';
+import { useKeyboardDock } from '../../ui/keyboardDock';
 import { Press, useReducedMotion } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import { sourceLineOf } from '../assist';
 import { canRetryOutbox, translationFailureText, translationView, writeErrorText } from '../compose';
 import {
-  autoRunStatusText,
   bookingStateLabel,
   channelName,
-  formatAutoAt,
   formatDay,
-  formatStayParts,
   formatTime,
   formatWhen,
-  guestsText,
   hostFoot,
-  languageName,
-  nightsText,
   noteFoot,
 } from '../format';
 import { composerSizes, handoffInSub, headChip, hostFootParts, LIST_PANE_WIDTH, sideGap } from '../layout';
@@ -41,12 +36,11 @@ import type { Photos } from '../photos';
 import type { PlaceNamer } from '../places';
 import { threadRows, type ThreadRow } from '../rows';
 import type { MessagesState, MessagesStore } from '../store';
-import type { Writer } from '../write';
 
-import { AccessCodes } from './AccessCodes';
 import { AiChip, AiSheet, AiStatusLine, EvidenceSheet, SourceChips, useAiState, type EvidenceOpen } from './AiState';
 import { COLUMN_MAX, Empty, gm, Notice, Sheet, SHEET_SWAP_MS } from './common';
 import { Composer, COMPOSER_INPUT_ID } from './Composer';
+import { ReservationInfo } from './InfoPane';
 import { MessageBody, PhotoViewer } from './MessageBody';
 import { Row, SnoozeSheet } from './SnoozeSheet';
 import { TaskSheet } from './TaskSheet';
@@ -68,6 +62,9 @@ type Props = {
   /** 자동 안내로 나간 글을 다시 보내려면 이것까지. */
   canManage: boolean;
   photos: Photos | null;
+  /** 손님 정보 — 좁은 화면은 스택의 다음 화면으로 밀려 들어오고, 두 칸은 여기서 시트로 뜬다(그때만 true). */
+  info: boolean;
+  onInfo: (open: boolean) => void;
   /** 아직 웹인 화면(넘긴 일 · 만든 업무)을 앱 안에서 연다. */
   onOpenHref: (href: string) => void;
 };
@@ -81,14 +78,14 @@ const typeOf = (row: ThreadRow) => (row.type === 'day' ? 'day' : row.message.dir
 const OPENING_MS = 800;
 const success = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
 
-export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottomInset, namer, canReply, canManage, photos, onOpenHref }: Props) {
+export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottomInset, namer, canReply, canManage, photos, info, onInfo, onOpenHref }: Props) {
   const writer = store.writer;
   const ws = useSyncExternalStore(writer.subscribe, writer.getState);
   const insets = useSafeAreaInsets();
   const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const side = sideGap({ width: windowWidth, pane: onBack ? null : 'thread' });
   const reduceMotion = useReducedMotion();
-  const [sheet, setSheet] = useState<'info' | 'more' | 'snooze' | 'ai' | 'task' | null>(null);
+  const [sheet, setSheet] = useState<'more' | 'snooze' | 'ai' | 'task' | null>(null);
   // iOS 는 앞 시트(Modal)가 완전히 떨어지기 전에 다음 시트를 못 올린다 — 닫히는 움직임이 끝난 뒤에 연다.
   const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swapSheet = useCallback((next: 'info' | 'snooze' | 'task') => {
@@ -96,9 +93,10 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
     if (swapTimer.current) clearTimeout(swapTimer.current);
     swapTimer.current = setTimeout(() => {
       swapTimer.current = null;
-      setSheet(next);
+      if (next === 'info') onInfo(true);
+      else setSheet(next);
     }, SHEET_SWAP_MS);
-  }, []);
+  }, [onInfo]);
   useEffect(
     () => () => {
       if (swapTimer.current) clearTimeout(swapTimer.current);
@@ -222,7 +220,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
     }, OPENING_MS);
     return () => clearTimeout(timer);
   }, [loaded]);
-  const stickyOffset = useMemo(() => ({ closed: 0, opened: insets.bottom }), [insets.bottom]);
+  const dock = useKeyboardDock({ closed: 0, opened: insets.bottom });
 
   // ── 쓰기 ──
   const failText = useCallback(
@@ -438,7 +436,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
         ) : null}
         {conversation ? (
           <Press
-            onPress={() => setSheet('info')}
+            onPress={() => onInfo(true)}
             accessibilityRole="button"
             accessibilityLabel={[name, handoffLow ? copy.handoffMark : '', sub].filter(Boolean).join(', ')}
             accessibilityHint={copy.bookingInfo}
@@ -509,7 +507,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
         <ChatScrollBridgeContext.Provider value={bridge}>{body}</ChatScrollBridgeContext.Provider>
         <Toast toast={toast} onDone={hideToast} />
         {data && rows.length > 0 && !atEnd ? (
-          <KeyboardStickyView offset={stickyOffset} pointerEvents="box-none" style={[styles.jumpLayer, { bottom: (composing ? composerHeight : 0) + 12 }]}>
+          <Reanimated.View pointerEvents="box-none" style={[styles.jumpLayer, { bottom: (composing ? composerHeight : 0) + 12 }, dock]}>
             <Reanimated.View entering={FadeIn.duration(160).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}>
               <Press
                 onPress={() => scrollToLatest(!reduceMotion)}
@@ -521,10 +519,10 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
                 <ArrowDown size={20} color={ui.ink} strokeWidth={2} />
               </Press>
             </Reanimated.View>
-          </KeyboardStickyView>
+          </Reanimated.View>
         ) : null}
         {composing && data && conversationId ? (
-          <KeyboardStickyView offset={stickyOffset} style={styles.composerLayer}>
+          <Reanimated.View style={[styles.composerLayer, dock]}>
             <Composer
               conversationId={conversationId}
               data={data}
@@ -549,7 +547,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
             />
             {/* 반투명한 자판 뒤로 대화가 비치지 않게 입력 바 아래를 채운다. */}
             <View pointerEvents="none" style={styles.underKeyboard} />
-          </KeyboardStickyView>
+          </Reanimated.View>
         ) : null}
       </KeyboardGestureArea>
       {!composing && data ? (
@@ -559,14 +557,14 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       ) : null}
       <AiSheet open={sheet === 'ai'} onClose={() => setSheet(null)} ai={ai} copy={copy} t={t} />
       <EvidenceSheet open={evidence} onClose={() => setEvidence(null)} writer={writer} copy={copy} t={t} />
-      {data ? (
+      {data && !onBack ? (
         <Sheet
-          open={sheet === 'info'}
-          onClose={() => setSheet(null)}
+          open={info}
+          onClose={() => onInfo(false)}
           closeLabel={t.close}
           title={namer.place(data.reservation.propertyName, data.reservation.roomLabel) || copy.bookingInfo}
         >
-          <ReservationInfo data={data} copy={copy} t={t} locale={locale} writer={sheet === 'info' ? writer : null} />
+          <ReservationInfo data={data} copy={copy} t={t} locale={locale} writer={info ? writer : null} />
         </Sheet>
       ) : null}
       {canReply ? (
@@ -826,58 +824,6 @@ const MessageRow = memo(function MessageRow({
   );
 });
 
-function ReservationInfo({ data, copy, t, locale, writer }: { data: AppGuestThread; copy: GuestCopy; t: Copy; locale: string; writer: Writer | null }) {
-  const r = data.reservation;
-  const stay = formatStayParts(r.checkInDate, r.checkOutDate, locale);
-  const nights = nightsText(r, copy);
-  const guests = guestsText(r, copy);
-  const language = languageName(r.guestLanguage, locale);
-  // 채널 번호를 먼저(직원이 채널 화면에서 찾는 번호) — Beds24 번호는 그 아래.
-  const number = r.channelReference ?? r.bookingNumber;
-  return (
-    <View>
-      <InfoRow label={copy.dates} value={stay ? `${stay.from} – ${stay.to}` : copy.unknownValue} sub={stay ? nights : null} first />
-      <InfoRow label={copy.guests} value={guests ?? copy.unknownValue} />
-      <InfoRow label={copy.channel} value={[channelName(r.channel, copy), language].filter(Boolean).join(' · ')} />
-      <InfoRow label={copy.bookingNumber} value={number} sub={r.channelReference && r.bookingNumber ? fill(copy.beds24Number, { n: r.bookingNumber }) : null} selectable />
-      {r.guestEmail ? <InfoRow label={t.guestEmailLabel} value={r.guestEmail} selectable /> : null}
-      <View style={styles.runs}>
-        <AppText accessibilityRole="header" style={styles.runsTitle}>
-          {copy.autoPanelTitle}
-        </AppText>
-        {data.autoRuns.length === 0 ? (
-          <AppText style={styles.runsEmpty}>{copy.autoPanelEmpty}</AppText>
-        ) : (
-          data.autoRuns.map((run) => {
-            const status = autoRunStatusText(run, copy);
-            return (
-              <View key={run.id} style={styles.run}>
-                <AppText style={styles.runName}>{run.ruleName}</AppText>
-                <AppText style={[styles.runLine, status.urgent && styles.urgent]}>{`${formatAutoAt(run.scheduledAt, locale)} · ${status.text}`}</AppText>
-              </View>
-            );
-          })
-        )}
-      </View>
-      {writer ? <AccessCodes writer={writer} conversationId={data.conversation.id} copy={copy} /> : null}
-    </View>
-  );
-}
-
-function InfoRow({ label, value, sub, first, selectable }: { label: string; value: string; sub?: string | null; first?: boolean; selectable?: boolean }) {
-  return (
-    <View style={[styles.info, !first && styles.infoLine]} accessible={!selectable} accessibilityLabel={selectable ? undefined : [label, value, sub].filter(Boolean).join(', ')}>
-      <AppText style={styles.infoLabel}>{label}</AppText>
-      <View style={styles.infoValueBox}>
-        <AppText selectable={selectable} style={styles.infoValue}>
-          {value}
-        </AppText>
-        {sub ? <AppText style={styles.infoSub}>{sub}</AppText> : null}
-      </View>
-    </View>
-  );
-}
-
 function ThreadSkeleton({ label, side }: { label: string; side: number }) {
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={[styles.skeleton, rowGap(side)]}>
@@ -980,18 +926,6 @@ const styles = StyleSheet.create({
   },
   composerLayer: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   underKeyboard: { position: 'absolute', left: 0, right: 0, top: '100%', height: 600, backgroundColor: ui.background },
-  info: { minHeight: 44, flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10 },
-  infoLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ui.separator },
-  infoLabel: { width: 84, fontSize: 13, lineHeight: 20, color: ui.muted },
-  infoValueBox: { flex: 1, gap: 2 },
-  infoValue: { fontSize: 14, lineHeight: 20, color: ui.ink, fontVariant: ['tabular-nums'] },
-  infoSub: { fontSize: 12, lineHeight: 17, color: ui.muted, fontVariant: ['tabular-nums'] },
-  runs: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: ui.separator, paddingTop: 14, marginTop: 4, paddingBottom: 4 },
-  runsTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: ui.ink, marginBottom: 4 },
-  runsEmpty: { fontSize: 13, lineHeight: 19, color: ui.muted, paddingVertical: 6 },
-  run: { minHeight: 48, justifyContent: 'center', paddingVertical: 6, gap: 2 },
-  runName: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: ui.ink },
-  runLine: { fontSize: 12, lineHeight: 17, color: ui.muted },
   skeleton: { width: '100%', alignSelf: 'center', paddingTop: 20, gap: 16 },
   bone: { borderRadius: 18, backgroundColor: gm.fill },
 });

@@ -1,8 +1,8 @@
 // 대화 목록 — 제목 · 찾기 · 상태/건물/채널 고르기 · 줄. 웹 `/mobile/messages` 목록과 같은 모양 · 같은 말.
 import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list';
 import { Bell, ChevronDown, Search, X } from 'lucide-react-native';
-import { memo, useCallback, useMemo, useState, type RefObject } from 'react';
-import { ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
+import { ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { GUEST_CHANNEL_FILTERS, GUEST_MESSAGES_LIMITS, type AppGuestConversationRow } from '../../core/contract';
 import { fill, navLabel, type Copy, type GuestCopy, type Locale } from '../../i18n/copy';
@@ -22,8 +22,24 @@ import { StallNotice } from './StallNotice';
 
 export type InboxItem = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
 
+/** 목록에서 보던 자리 — 맨 위에 걸친 줄과, 그 줄의 윗선에서 내려온 만큼. */
+type RowPlace = { id: string; into: number };
+export type ListPlace = { read: () => RowPlace | null; write: (place: RowPlace | null) => void };
+
+export function createListPlace(): ListPlace {
+  let held: RowPlace | null = null;
+  return {
+    read: () => held,
+    write: (place) => {
+      held = place;
+    },
+  };
+}
+
 type Props = {
   listRef: RefObject<FlashListRef<InboxItem> | null>;
+  /** 목록 칸이 새로 만들어져도(폭이 바뀌어 옆 칸으로 옮길 때 등) 보던 자리에서 시작한다. */
+  place: ListPlace;
   scrollsToTop: boolean;
   store: MessagesStore;
   state: MessagesState;
@@ -55,6 +71,7 @@ type Picker = 'status' | 'building' | 'channel' | null;
 
 export function InboxPane({
   listRef,
+  place,
   scrollsToTop,
   store,
   state,
@@ -85,6 +102,28 @@ export function InboxPane({
   const items = useMemo<InboxItem[]>(
     () => (searching ? search.results.map(({ row, match }) => ({ row, match })) : (list?.rows ?? []).map((row) => ({ row, match: null }))),
     [searching, search.results, list],
+  );
+
+  // 처음 한 번만 정한다 — 그 뒤에는 스크롤이 주인이다.
+  const [start] = useState(() => {
+    const was = place.read();
+    const index = was ? items.findIndex((item) => item.row.id === was.id) : -1;
+    return was && index >= 0 ? { index, params: { viewOffset: was.into } } : null;
+  });
+  // 그 줄이 없어 맨 위에서 시작했으면 옛 자리를 잊는다.
+  useEffect(() => {
+    if (!start) place.write(null);
+  }, [place, start]);
+  const keepPlace = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const at = listRef.current;
+      const y = event.nativeEvent.contentOffset.y;
+      const index = y > 0 ? (at?.computeVisibleIndices().startIndex ?? -1) : -1;
+      const row = items[index];
+      const layout = row ? at?.getLayout(index) : undefined;
+      place.write(at && row && layout ? { id: row.row.id, into: y - at.getFirstItemOffset() - layout.y } : null);
+    },
+    [items, listRef, place],
   );
 
   const renderItem = useCallback<ListRenderItem<InboxItem>>(
@@ -277,6 +316,9 @@ export function InboxPane({
       <FlashList
         ref={listRef}
         scrollsToTop={scrollsToTop}
+        initialScrollIndex={start?.index}
+        initialScrollIndexParams={start?.params}
+        onScroll={keepPlace}
         data={items}
         renderItem={renderItem}
         keyExtractor={keyOf}
@@ -491,8 +533,8 @@ function ListSkeleton({ label, side }: { label: string; side: number }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
   rootSplit: { backgroundColor: gm.pane },
-  // 웹 셸 머리와 같은 자리 — 높이 64, 메뉴 단추는 왼쪽 16, 내 정보 동그라미는 오른쪽 22 에서 끝난다.
-  bar: { height: 64, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, paddingRight: 17 },
+  // 웹 셸 머리 · 자리 표시(web/PagePlaceholder)와 같은 자리 — 높이 64 안에서 위 8 부터 48 짜리 줄, 메뉴 단추는 왼쪽 16, 내 정보 동그라미는 오른쪽 22 에서 끝난다.
+  bar: { height: 64, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, paddingRight: 17 },
   // 보이는 크기는 웹과 같은 38, 누르는 자리는 44(옆 단추와 겹치지 않게 간격을 줄였다).
   barActions: { flexDirection: 'row', alignItems: 'center' },
   barAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

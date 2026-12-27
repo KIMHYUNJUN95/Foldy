@@ -110,7 +110,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 · `scrollTop` iOS 상태 줄 누르기 |
 | `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
 | `modules/foldy-scroll-top/` | 위 `scrollTop` 의 iOS 네이티브 모듈(Swift). Android 에는 없다. 고치면 앱을 다시 빌드해야 한다 |
-| `src/login/` | 로그인 화면 · 캡차 웹 화면. 웹 로그인의 모바일 모양과 같은 두 단계 — ① Google → 「또는」 → 이메일 ② 이메일 + 비밀번호(두 칸이 함께 있어 자동 채우기 · 저장이 된다). ①은 형식만 보고 서버를 부르지 않는다. 가입 · 비밀번호 찾기 · 약관 · 도움말은 기기 브라우저로 연다. 판단(형식 · 인사말 · 링크 · Android 뒤로)은 `core/loginForm` |
+| `src/login/` | 로그인 화면 · 캡차 웹 화면. 웹 로그인의 모바일 모양과 같은 두 단계 — ① Google → 「또는」 → 이메일 ② 이메일 + 비밀번호(두 칸이 함께 있어 자동 채우기 · 저장이 된다). ①은 형식만 보고 서버를 부르지 않는다. 약관 · 도움말은 앱 안 브라우저, 가입 · 비밀번호 찾기는 기기 브라우저로 연다(아래 「바깥 주소」). 판단(형식 · 인사말 · 링크 · Android 뒤로)은 `core/loginForm` |
 | `src/splash/` | 로고 화면: `SplashGate`(언제 띄우고 걷나) · `SplashLogo`(그림) · `signals`(첫 화면이 열렸다 · 로그인 단추 자리 · 다시 틀어도 되나) |
 | `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
@@ -129,15 +129,20 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
   - `locked` 는 iOS 만 막는다. Android 는 하는 중에도 내려가므로 결과를 따로 알려야 한다(`OrgSwitchSheet`).
   - 다른 탭으로 옮기면 그 화면의 시트를 닫는다(`SheetScope`). `useScrollTopLayer` 는 안에서 부른다.
   - 라이브러리가 「시험용」으로 표시한 API 라 판을 올릴 때 이 파일을 다시 본다. iOS 는 `RNS_GAMMA_ENABLED=1` 로 지은 앱에만 들어 있다 — expo-router 의 플러그인이 Podfile 에 넣어 prebuild 뒤에도 남는다.
-- **단추에 붙는 고르기는 OS 메뉴**: `src/ui/NativeMenu.tsx` 하나만 쓴다(`@react-native-menu/menu` 2.4.1 고정 — iOS UIMenu · Android PopupMenu, 다른 파일이 직접 부르면 시험이 실패한다). 대화 「더 보기」 · 번역 언어 · 사진 넣기 · 목록 거르기 셋이 쓴다. 안내 글이나 입력이 있으면 메뉴가 아니라 시트다(AI 켜고 끄기).
+- **단추에 붙는 고르기는 OS 메뉴**: `src/ui/NativeMenu.tsx` 하나만 쓴다(`@react-native-menu/menu` 2.4.1 고정 — iOS UIMenu · Android PopupMenu, 다른 파일이 직접 부르면 시험이 실패한다). 대화 「더 보기」 · 번역 언어 · 사진 넣기 · 목록 거르기 셋 · 메뉴 판의 계정 줄이 쓴다. 안내 글이나 입력이 있으면 메뉴가 아니라 시트다(AI 켜고 끄기).
   - 단추 모양은 `children` · `contentStyle` 로 그대로 그린다. 안에 `Press` 를 넣지 않는다. 누르는 반응(줄어들기 · `pressedStyle`)은 부품이 공용 `Press` 로 준다. 메뉴를 여는 것은 iOS 는 네이티브 단추, Android 는 `Press` 다(라이브러리가 짧은 탭만 받아 길게 누르면 안 열려서). 누르는 자리는 `contentStyle` 크기다 — `hitSlop` 은 Android 에서 듣지 않아 받지 않는다.
   - `target`(대화 · 회사)을 꼭 준다. 떠 있는 사이 대상이 바뀌거나 다른 탭으로 가면 메뉴를 닫고, 늦게 온 고르기는 버린다.
   - 시트 · 화면 · 사진 고르기를 여는 줄은 `opens: true` — 메뉴가 다 사라진 뒤에 부른다(iOS 는 닫히기 시작한 신호 뒤 0.45초, `MENU_LEAVE_MS`). 그사이에는 앱 틀의 `MenuShield` 가 누름을 막아 두 화면이 겹치지 않는다.
-  - 고른 것은 `on` 하나만. 자판은 내리지 않는다. Android 메뉴에는 제목 · 부제가 없으니 뜻은 단추 이름과 줄 글자로 전한다.
+  - 고른 것은 `on` 하나만. 자판은 내리지 않는다. 덧붙이는 짧은 말은 `note` — iOS 는 부제, 부제가 없는 Android 는 줄 끝에 「 · 」로 붙는다. Android 메뉴에는 제목도 없으니 뜻은 단추 이름과 줄 글자로 전한다.
   - 네이티브 코드가 있어 판을 바꾸면 앱을 다시 빌드한다.
 - **Android 강조 색**: `app.json` 의 `primaryColor` 하나(브랜드 보라). `app.config.ts` 가 앱 테마의 `colorAccent` 로도 넣어 확인 창 단추 · 메뉴 체크 · 커서가 이 색이 된다. 바꾸면 `npx expo prebuild` 부터.
 - 글자는 `src/ui/AppText.tsx`(기기 글자 크기 1.35배까지).
-- 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 기기 브라우저로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
+- **바깥 주소는 한 곳에서**: `src/native/openOutside.ts` 의 `useOpenOutside()(주소, 어디서)` 만 쓴다(다른 파일이 `expo-web-browser` 나 `openURL` 을 부르면 시험이 실패한다). 무엇으로 열지는 `core/outsideLink.ts`.
+  - 웹 주소는 앱 안 브라우저(iOS SFSafariViewController · Android Custom Tabs). 주소가 보이고, 쿠키가 앱 안 웹 화면과 따로라 우리 로그인 · 토큰은 실리지 않는다. 머리말(`additionalHeaderFields`)은 쓰지 않는다.
+  - OS 로 여는 것: 지도(Google · Apple) · Airbnb · Booking.com · 스토어 — 휴대폰에 앱이 있으면 앱으로, 없으면 기기 브라우저로. Google · Airbnb 의 국가 도메인은 앱 연결을 확인한 것만 적어 두었고, 목록 밖은 앱 안 브라우저로 연다. 전화 · 메일 · 문자(우리 화면 안의 링크만).
+  - 어디서: `message` 손님 글(웹 주소만) · `web` 우리 화면 · `device` 늘 기기 브라우저(가입 · 비밀번호 찾기 · PC 화면 · 스토어). **가입 · 비밀번호 찾기를 앱 안 브라우저로 바꾸지 않는다** — 확인 메일의 링크는 가입을 시작한 브라우저에서만 이어지고, 비밀번호 찾기 화면에서 가입 탭으로 넘어갈 수 있다.
+  - 그 밖의 주소(`javascript:` · `file:` · `intent:` · 사용자 정보가 든 주소)는 열지 않는다. 앱 안 브라우저를 못 띄우면 OS 로, 그것도 안 되면 안내 창.
+- 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 위 규칙으로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
 - 메뉴 · 하단 탭 · 레일의 모양과 움직임은 웹 셸(`src/components/shell/*`)과 같은 값이다. 웹에서 바꾸면 여기도 같이 바꾼다. 하나만 일부러 다르다: 메뉴의 고른 줄은 왼쪽 막대 없이 옅은 배경만.
 - 켤 때 · 로그인 직후 · 회사를 바꾼 뒤에는 하단 탭 순서와 상관없이 **항상 홈**(`/mobile`)이다. 홈을 하단 탭에서 뺀 사람은 메뉴 자리에서 홈이 열리고 고른 탭이 없다. Android 뒤로의 마지막도 홈 → 나가기.
 - 주소를 여는 길(메뉴 · 탭 · 웹 화면 안의 링크 · 네이티브 화면이 여는 링크)은 모두 `core/nativeRoutes` 의 `resolveHref` 로 정한다. 네이티브 화면이 「열 수 있다」고 한 주소만 네이티브로 가고, 모르는 하위 주소 · 스위치가 꺼진 화면 · 이 사람 메뉴에 없는 화면은 웹이다.
@@ -165,7 +170,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - **기본은 웹 화면이다.** `EXPO_PUBLIC_NATIVE_MESSAGES=1` 을 빌드(Metro) 때 넣어야만 메시지 탭 · 알림 · 링크가 네이티브 화면으로 열린다(스위치는 `src/shell/nativeScreens.ts`, 여는 주소는 `src/messages/switch.ts` — 목록과 대화뿐이고 과거 답장 후보 등은 웹).
   스위치가 꺼진 정식 번들에는 화면 코드가 들어가지 않고, `npm run check:bundle` 이 표식(`native-messages-screen`)으로 확인한다. R2-4 가 끝나기 전에는 출시 빌드에 이 값을 넣지 않는다.
 - 서버: `/api/app/v1/guest-messages`(목록 · `rows` · `search`(POST — 검색어를 주소 · 로그에 싣지 않는다) · 대화). 계약은 `src/core/contract.ts` 가 다시 내보낸다.
-- 순수 로직(시험 있음): `inbox.ts`(목록 합치기 · 처리 끝 더 보기) · `thread.ts` · `body.ts`(본문 조각) · `live.ts`(신호 묶기 · `liveMaxKeys` 넘으면 전체 다시 읽기) · `realtime.ts`(구독 수명) ·
+- 순수 로직(시험 있음): `inbox.ts`(목록 합치기 · 처리 끝 더 보기) · `thread.ts` · `body.ts`(본문 조각 — 웹과 다르게, 링크 글이 실제 주소 하나뿐일 때만 실제 주소를 숨기고, 글자 차례를 뒤집는 문자를 뺀다. 번역문은 그대로) · `live.ts`(신호 묶기 · `liveMaxKeys` 넘으면 전체 다시 읽기) · `realtime.ts`(구독 수명) ·
   `store.ts`(세대 규칙 — 늦게 온 응답 · 다른 회사 응답을 버린다) · `rows.ts` · `format.ts` · `switch.ts`. 화면은 `ui/`.
 - 실시간: 응답의 `live` 만으로 비공개 채널을 구독하고(`src/native/realtimeClient.ts`, 앱 접근 토큰 `setAuth`), 토큰이 바뀌면 다시 `setAuth`, 붙을 때마다(처음 포함) · 앱이 앞으로 오면 따라잡는다.
   접근 토큰은 끝나기 90초 전에 세션의 갱신 한 줄(`ensureFresh`)로 미리 바꾸고, 채널이 끊기면 갱신을 확인한 뒤 1초 → 최대 30초 간격으로 다시 붙는다. 앱이 뒤에 있으면 돌지 않는다. 구독을 끝내면 소켓의 토큰도 지운다.
@@ -185,7 +190,8 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - 시각은 웹 손님 메시지와 같이 도쿄 기준으로 고정이다(`format.ts`). 웹이 회사 시간대로 바뀌면 같이 바꾼다.
 - **메시지 본문 · 손님 정보는 메모리에만 둔다**(기기 저장소 · 로그에 남기지 않는다).
 - 사진은 `expo-image` 의 **메모리 전용 캐시**로 그린다(`src/native/photoCache.ts` — 작게 보기 · 크게 보기 모두, 기기 디스크에 남기지 않는다). 스토어가 비워질 때마다(로그아웃 · 회사 바꾸기 · 401 · 403) 메모리 캐시도 버린다.
-- 사진 크게 보기는 좌우 넘기기만 있다(웹과 같다 — 두 손가락 확대는 없다). 시트는 끌어내리기 · 바탕 누르기 · Android 뒤로 · 화면 읽기의 닫기 동작으로 닫는다.
+- 사진 크게 보기(`ui/PhotoViewer.tsx`, 셈은 `core/photoZoom.ts`): 좌우 넘기기 · 두 손가락 확대(4배까지) · 두 번 두드려 확대 · 아래로 밀어 닫기. 확대한 동안에는 넘기지 않는다. 손짓은 `react-native-gesture-handler`(직접 의존성)로 받는다. 확대하면 선명한 사진을 위에 겹치고, 그 사진을 못 읽으면 보이던 사진 그대로 둔다. 다른 쪽으로 넘어가면 겹친 사진을 놓는다. 쪽 번호와 닫기 단추는 밝은 사진 위에서도 보이게 어두운 바탕을 깐다. Android 의 `Modal` 안에는 `GestureHandlerRootView` 가 따로 있어야 한다.
+- 시트는 끌어내리기 · 바탕 누르기 · Android 뒤로 · 화면 읽기의 닫기 동작으로 닫는다.
 - 사진: `mediaExpiresAt` 이 지나면 대화를 다시 읽고, 그림을 못 불러오면 한 번만 다시 읽은 뒤 웹과 같은 대체 모양(「사진을 불러오지 못했어요」 + 원본 열기)을 보여 준다.
 - 폰 · 폴드는 목록 → 대화 → 손님 정보가 OS 스택으로 밀려 들어오고(위 「화면 쌓기」), 태블릿(기기 넓이 1000 · 높이 600 이상 — 웹의 태블릿 기준과 같다. 앱 틀이 레일인 1000~1247 도 든다)은 목록 | 대화 두 칸이다(`splitAt`). 두 칸에서 손님 정보는 시트다.
 

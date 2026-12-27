@@ -132,7 +132,8 @@ export function NativeMenu({ target, items, accessibilityLabel, disabled = false
         accessible
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        actions={menuActions(target, items)}
+        accessibilityState={{ expanded: life.open }}
+        actions={menuActions(target, items, Platform.OS)}
         // 위로 펼쳐질 때도 차례를 뒤집지 않는다.
         preferredMenuElementOrder="fixed"
         isAnchoredToRight={alignEnd}

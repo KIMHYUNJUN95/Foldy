@@ -1,7 +1,6 @@
 // 로그인 — 웹 로그인 화면(src/app/auth/login)의 모바일 모양과 같은 배치 · 문장 · 움직임. 새 디자인이 아니다.
 // 두 단계: 이메일(Google 먼저) → 이메일 + 비밀번호. 둘째 단계에 두 칸이 함께 있어 자동 채우기 · 저장이 한 번에 된다.
 // Google 단추는 빌드에 클라이언트 id 가 있을 때만 그린다(`googleEnabled`). 없으면 「또는」도 없다.
-import * as Linking from 'expo-linking';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackHandler, Keyboard, Platform, StyleSheet, View, type TextInputInstance } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -11,6 +10,7 @@ import type { BlockReason, LoginOutcome } from '../core/login';
 import { chooseGreeting, emailProblem, loginBack, loginLinks, tokyoHour, type LoginStep } from '../core/loginForm';
 import { blockCopy, loginMessageText } from '../i18n/messages';
 import { webCopy } from '../i18n/webCopy.generated';
+import { useOpenOutside } from '../native/openOutside';
 import { useSession } from '../session/SessionProvider';
 import { haptic } from '../shell/haptic';
 import { useScreenScrollsToTop } from '../shell/scrollTopLayers';
@@ -38,6 +38,7 @@ const newGreetingSeed = () => ({ hour: tokyoHour(Date.now()), roll: Math.random(
 
 export function LoginScreen({ ended }: { ended: boolean }) {
   const { t, locale, setLocale, signIn, signInWithGoogle, googleEnabled, config, version } = useSession();
+  const openOutside = useOpenOutside();
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<LoginStep>('entry');
   const [email, setEmail] = useState('');
@@ -143,9 +144,16 @@ export function LoginScreen({ ended }: { ended: boolean }) {
     apply(outcome);
   };
 
-  /** 웹 화면은 기기 브라우저에서 연다(비밀번호 찾기 · 가입 · 약관 · 도움말). */
+  /** 약관 · 개인정보 · 도움말 — 앱 안 브라우저. */
   const openWeb = (url: string) => {
-    if (origin) void Linking.openURL(url).catch(() => undefined);
+    if (origin) openOutside(url, 'web');
+  };
+  /**
+   * 가입 · 비밀번호 찾기는 기기 브라우저로 — 확인 메일의 링크는 가입을 시작한 브라우저에서만 이어진다(PKCE 쿠키). iOS 앱 안 브라우저의 쿠키는
+   * Safari 와 따로다. 비밀번호 찾기도 같은 웹 화면이라 거기서 가입 탭으로 넘어갈 수 있다.
+   */
+  const openOnDevice = (url: string) => {
+    if (origin) openOutside(url, 'device');
   };
 
   const sheetOpen = !!sheet?.open;
@@ -213,7 +221,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
 
   const forgot = (
     <View style={styles.under}>
-      <TextLink label={t.forgot} onPress={() => openWeb(links.reset)} />
+      <TextLink label={t.forgot} onPress={() => openOnDevice(links.reset)} />
     </View>
   );
 
@@ -246,7 +254,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
       </Rise>
       <Rise order={2} style={styles.help}>
         <AppText style={styles.helpText}>{t.noAccount}</AppText>
-        <TextLink strong label={t.signUpEmail} onPress={() => openWeb(links.signup)} />
+        <TextLink strong label={t.signUpEmail} onPress={() => openOnDevice(links.signup)} />
       </Rise>
       <Rise order={3}>
         <AppText style={styles.note}>{t.inviteNote}</AppText>
@@ -260,7 +268,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
         <View accessible accessibilityRole="tab" accessibilityState={{ selected: true }} accessibilityLabel={t.tabLogin} style={[styles.tab, styles.tabOn]}>
           <AppText style={[styles.tabText, styles.tabTextOn]}>{t.tabLogin}</AppText>
         </View>
-        <Press accessibilityRole="link" accessibilityLabel={t.tabSignup} onPress={() => openWeb(links.signup)} contentStyle={styles.tab}>
+        <Press accessibilityRole="link" accessibilityLabel={t.tabSignup} onPress={() => openOnDevice(links.signup)} contentStyle={styles.tab}>
           <AppText style={styles.tabText}>{t.tabSignup}</AppText>
         </Press>
       </Rise>

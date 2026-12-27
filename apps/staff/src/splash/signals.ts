@@ -38,6 +38,19 @@ export function takeLoginSpot(): Spot | null {
   return last && Date.now() - last.at < SPOT_FRESH_MS ? { x: last.x, y: last.y } : null;
 }
 
+let browsing = false;
+
+/** 앱 안 브라우저를 열었다 — Android 는 그동안 앱이 뒤로 간 것으로 치지만 사람은 앱을 떠나지 않았다. 돌아올 때 한 번 로고를 틀지 않는다. */
+export function markBrowsing(): void {
+  browsing = true;
+}
+
+export function takeBrowsing(): boolean {
+  const was = browsing;
+  browsing = false;
+  return was;
+}
+
 let calm = false;
 
 /** 앱 틀만 켠다: 탭 화면을 보고 있고 시트 · 메뉴 · 자판이 없을 때. */

@@ -4,6 +4,8 @@ export type MenuItem = {
   /** 이 메뉴 안에서 하나뿐인 값. */
   key: string;
   label: string;
+  /** 덧붙이는 짧은 말. */
+  note?: string;
   /** 지금 고른 것 — 체크. */
   on?: boolean;
   disabled?: boolean;
@@ -11,15 +13,17 @@ export type MenuItem = {
   danger?: boolean;
 };
 
-export type MenuAction = { id: string; title: string; state?: 'on'; attributes?: { disabled?: boolean; destructive?: boolean } };
+export type MenuAction = { id: string; title: string; subtitle?: string; state?: 'on'; attributes?: { disabled?: boolean; destructive?: boolean } };
 
 /** 메뉴의 값에 대상(대화 · 회사)을 함께 적는다 — 떠 있던 메뉴의 답이 바뀐 대상에 가지 않게. */
 const idOf = (target: string, key: string) => JSON.stringify([target, key]);
 
-export function menuActions(target: string, items: readonly MenuItem[]): MenuAction[] {
-  return items.map(({ key, label, on, disabled, danger }) => ({
+export function menuActions(target: string, items: readonly MenuItem[], os: string): MenuAction[] {
+  return items.map(({ key, label, note, on, disabled, danger }) => ({
     id: idOf(target, key),
-    title: label,
+    // Android 메뉴에는 부제가 없다 — 잃지 않게 줄 끝에 붙인다.
+    title: note && os !== 'ios' ? `${label} · ${note}` : label,
+    ...(note && os === 'ios' ? { subtitle: note } : null),
     // 안 고른 것에 「꺼짐」을 주면 Android 는 줄마다 빈 네모를 그려 여럿 고르기처럼 보인다.
     ...(on ? { state: 'on' as const } : null),
     ...(disabled || danger ? { attributes: { disabled, destructive: danger } } : null),

@@ -1,11 +1,11 @@
 // 로그인한 뒤의 화면 — 상태에 따라 틀 · 온보딩 · 막힘 · 점검 · 연결 끊김 · 업데이트 안내 중 하나를 그린다.
 import { Redirect } from 'expo-router';
-import * as Linking from 'expo-linking';
 import { Platform } from 'react-native';
 
 import { readStoreUrl } from '../core/config';
 import { isBelowMinimum } from '../core/version';
 import { blockCopy } from '../i18n/messages';
+import { useOpenOutside } from '../native/openOutside';
 import { useSession } from '../session/SessionProvider';
 import { Onboarding } from '../shell/Onboarding';
 import { Shell } from '../shell/Shell';
@@ -17,6 +17,7 @@ const STORE_URL = readStoreUrl(process.env.EXPO_PUBLIC_FOLDY_STORE_URL);
 
 export default function Main() {
   const { phase, t, version, reload, logout } = useSession();
+  const openOutside = useOpenOutside();
 
   switch (phase.kind) {
     case 'booting':
@@ -62,7 +63,7 @@ export default function Main() {
         return (
           <StateScreen title={t.updateTitle} body={t.updateBody}>
             {STORE_URL ? (
-              <Button label={t.updateAction} onPress={() => void Linking.openURL(STORE_URL).catch(() => undefined)} />
+              <Button label={t.updateAction} onPress={() => openOutside(STORE_URL, 'device')} />
             ) : null}
           </StateScreen>
         );

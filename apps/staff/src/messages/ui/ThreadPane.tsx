@@ -44,7 +44,8 @@ import { AiChip, AiSheet, AiStatusLine, EvidenceSheet, SourceChips, useAiState, 
 import { COLUMN_MAX, Empty, gm, Notice } from './common';
 import { Composer, COMPOSER_INPUT_ID } from './Composer';
 import { ReservationInfo } from './InfoPane';
-import { MessageBody, PhotoViewer } from './MessageBody';
+import { MessageBody } from './MessageBody';
+import { PhotoViewer } from './PhotoViewer';
 import { SnoozeSheet } from './SnoozeSheet';
 import { TaskSheet } from './TaskSheet';
 import { Toast, type ToastData } from './Toast';

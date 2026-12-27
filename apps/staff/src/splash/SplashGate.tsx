@@ -10,7 +10,7 @@ import { isBelowMinimum } from '../core/version';
 import { splashDayStore } from '../native/tokenStore';
 import { useSession } from '../session/SessionProvider';
 import { SplashLogo } from './SplashLogo';
-import { isCalm, takeLoginSpot, usePageShown, type Spot } from './signals';
+import { isCalm, takeBrowsing, takeLoginSpot, usePageShown, type Spot } from './signals';
 
 // 시스템 시작 화면은 앱의 로고가 그려진 뒤에 치운다. 같은 자리 · 같은 그림이라 흐리게 겹칠 것이 없다.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -53,7 +53,8 @@ export function SplashGate() {
         return;
       }
       const awayMs = awaySince === null ? null : Date.now() - awaySince;
-      const before = calmBefore ?? false;
+      const browsed = takeBrowsing();
+      const before = !browsed && (calmBefore ?? false);
       awaySince = null;
       calmBefore = null;
       void AccessibilityInfo.isReduceMotionEnabled()

@@ -1,7 +1,8 @@
 // 손님 메시지 본문 → 조각(글 · 사진 · 링크). 웹(src/lib/guest-messages/message-body.ts)의 규칙을 옮겼다. 순수 로직.
 // 진짜 `<a href="http(s)://…">…</a>` 만 조각으로 바꾸고 나머지 꺾쇠 글(`<truncated>` 등)은 글자 그대로 둔다.
 // 화면은 조각을 네이티브 요소로 그린다 — HTML 을 그대로 그리는 일은 없다.
-// 웹과 다른 점: Hermes 의 URL 이 덜 되어 있어 `core/urls.ts` 의 `parseHttpUrl` 로 나눈다(링크 주소는 본문에 적힌 그대로).
+// 웹과 다른 점 ①: 링크 글이 실제 주소 하나뿐일 때만 실제 주소를 숨긴다(`needsHost`) — 웹은 일부만 같아도 숨긴다. 글자 차례를 뒤집는 문자도 뺀다.
+// 웹과 다른 점 ②: Hermes 의 URL 이 덜 되어 있어 `core/urls.ts` 의 `parseHttpUrl` 로 나눈다(링크 주소는 본문에 적힌 그대로).
 import { parseHttpUrl } from '../core/urls';
 
 export type MessageSegment =
@@ -35,15 +36,26 @@ function canonicalImageUrl(url: { origin: string; path: string }): string | null
   return `${AIRBNB_IMAGE_ORIGIN}${url.path}`;
 }
 
+/**
+ * 글자 차례를 억지로 뒤집는 문자 — 남기면 뒤에 붙는 실제 주소까지 거꾸로 보인다. 아랍어 · 히브리어는 이것 없이도 제 방향으로 보이고,
+ * 방향 표시(U+200E · 200F · 061C)와 이모지를 잇는 문자(U+200D)는 남긴다.
+ */
+const FLIP_RE = /[\u202a-\u202e\u2066-\u2069]/g;
+
 function linkLabel(inner: string, host: string): string {
-  const text = decodeHtmlEntities(inner.replace(TAG_RE, '')).replace(/\s+/g, ' ').trim();
+  const text = decodeHtmlEntities(inner.replace(TAG_RE, '')).replace(FLIP_RE, '').replace(/\s+/g, ' ').trim();
   if (!text || /^https?:\/\//i.test(text) || text.length > 200) return host;
   return text;
 }
 
-/** 글에 실제 호스트(www. 뺀 것)가 없으면 호스트를 같이 보여야 한다(가는 곳을 속이지 못하게). */
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
+
+/**
+ * 호스트를 같이 보여야 하나(가는 곳을 속이지 못하게). 글이 실제 주소 하나뿐일 때만 숨긴다(`www.` · 끝 `/` 는 달라도 된다).
+ * 다른 말이 한 글자라도 섞이면 보인다.
+ */
 function needsHost(label: string, host: string): boolean {
-  return !label.toLowerCase().includes(host.replace(/^www\./i, '').toLowerCase());
+  return bareHost(label.replace(/\/$/, '')) !== bareHost(host);
 }
 
 export function parseMessageBody(body: string | null | undefined): MessageSegment[] {
@@ -52,7 +64,8 @@ export function parseMessageBody(body: string | null | undefined): MessageSegmen
   const out: MessageSegment[] = [];
   let cursor = 0;
   let imageIndex = 0;
-  const pushText = (text: string) => {
+  const pushText = (raw: string) => {
+    const text = raw.replace(FLIP_RE, '');
     if (!text) return;
     const last = out[out.length - 1];
     if (last && last.type === 'text') last.text += text;

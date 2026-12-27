@@ -1,8 +1,8 @@
 // 메뉴 — 뒤에서 나오는 메뉴(폰 · 폴드)와 펼친 사이드바(태블릿)가 같이 쓴다. 웹 메뉴(mobile-menu-panel.tsx · mobile-menu.css)와 같은 치수 · 규칙.
 // 줄은 `/me` 가 준 것만 그린다. 고른 줄은 옅은 연보라 배경만(왼쪽 막대 없음 — 사용자 결정).
-import { ArrowLeftRight, Bell, ChevronRight, ChevronsUpDown, PanelLeftClose, Search, X } from 'lucide-react-native';
+import { Bell, ChevronRight, ChevronsUpDown, PanelLeftClose, Search, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { AppMeSuccess } from '../core/contract';
@@ -12,6 +12,7 @@ import { EASE_PANEL } from '../core/reveal';
 import { fill, groupLabel, navLabel, searchNames, type Copy, type Locale } from '../i18n/copy';
 import { AppText, AppTextInput } from '../ui/AppText';
 import { FoldyMark } from '../ui/FoldyMark';
+import { NativeMenu, type NativeMenuItem } from '../ui/NativeMenu';
 import { Press, useReducedMotion } from '../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../ui/tokens';
 import { Badge } from './Badge';
@@ -25,7 +26,7 @@ export const ACCOUNT_HREF = '/account?mode=mobile';
 export const NOTIFICATIONS_HREF = '/mobile/notifications';
 
 type Props = {
-  /** 보이는가 — 닫히면 찾던 글과 내 정보 상자를 치운다. 펼친 묶음은 남는다. */
+  /** 보이는가 — 닫히면 찾던 글을 치운다. 펼친 묶음은 남는다. */
   open: boolean;
   menu: MenuModel;
   me: AppMeSuccess;
@@ -67,15 +68,12 @@ export function MenuPanel(props: Props) {
   const [expanded, setExpanded] = useState<MenuGroupId | null>(initialGroup);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  const [profile, setProfile] = useState(false);
-  const [meHeight, setMeHeight] = useState(60);
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
     if (!open) {
       setSearching(false);
       setQuery('');
-      setProfile(false);
     }
   }
 
@@ -104,7 +102,6 @@ export function MenuPanel(props: Props) {
   const go = (href: string) => {
     setSearching(false);
     setQuery('');
-    setProfile(false);
     onOpen(href);
   };
 
@@ -132,11 +129,15 @@ export function MenuPanel(props: Props) {
     );
   };
 
-  const popupRow = (label: string, onPress: () => void) => (
-    <Press accessibilityRole="button" onPress={onPress} contentStyle={styles.row} pressedStyle={styles.pressed}>
-      <AppText style={[styles.rowText, styles.pinnedText]}>{label}</AppText>
-    </Press>
-  );
+  // 모두 `opens` — OS 메뉴가 다 사라진 뒤에 메뉴 판을 닫는다. 두 움직임이 겹치면 사라지는 메뉴가 밀리는 단추를 따라간다.
+  const accountItems: NativeMenuItem[] = [
+    { key: 'profile', label: groupLabel(locale, 'profile'), opens: true, onPick: () => go(PROFILE_HREF) },
+    { key: 'account', label: t.accountSettings, opens: true, onPick: () => go(ACCOUNT_HREF) },
+    ...(me.switchableOrganizations.length >= 2
+      ? [{ key: 'switch', label: t.switchCompany, note: sidebar ? undefined : fill(t.moreCount, { count: others }), opens: true, onPick: onSwitchCompany }]
+      : []),
+    { key: 'logout', label: t.logout, danger: true, opens: true, onPick: onLogout },
+  ];
 
   return (
     <View
@@ -259,16 +260,13 @@ export function MenuPanel(props: Props) {
           </ScrollView>
         )}
 
-        {profile ? (
-          <Pressable accessibilityElementsHidden importantForAccessibility="no" onPress={() => setProfile(false)} style={StyleSheet.absoluteFill} />
-        ) : null}
-        <View onLayout={(event) => setMeHeight(event.nativeEvent.layout.height)}>
-          <Press
-            accessibilityRole="button"
-            accessibilityState={{ expanded: profile }}
+        {/* iOS 는 이 줄을 누르는 순간 OS 가 메뉴를 준비한다 — 같은 손짓이 메뉴 판까지 끌지 않게 한다. */}
+        <View onTouchStart={Platform.OS === 'ios' ? blockDrag : undefined}>
+          <NativeMenu
+            target={open ? me.user.id : null}
+            items={accountItems}
             accessibilityLabel={[t.account, name, sub].filter(Boolean).join(', ')}
-            onPress={() => setProfile(!profile)}
-            contentStyle={[styles.me, profile && styles.pressed]}
+            contentStyle={styles.me}
             pressedStyle={styles.pressed}
           >
             <View style={styles.avatar}>
@@ -287,45 +285,8 @@ export function MenuPanel(props: Props) {
               ) : null}
             </View>
             <ChevronsUpDown color="#262636" size={16} />
-          </Press>
+          </NativeMenu>
         </View>
-        {profile ? (
-          <View style={[styles.popup, { bottom: meHeight + 3 }]}>
-            <ScrollView alwaysBounceVertical={false} scrollsToTop={false} showsVerticalScrollIndicator={false} style={{ maxHeight: windowHeight * 0.6 }}>
-              {popupRow(groupLabel(locale, 'profile'), () => go(PROFILE_HREF))}
-              {popupRow(t.accountSettings, () => go(ACCOUNT_HREF))}
-              {me.switchableOrganizations.length >= 2 ? (
-                <Press
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setProfile(false);
-                    onSwitchCompany();
-                  }}
-                  style={styles.companySpace}
-                  contentStyle={styles.company}
-                >
-                  <ArrowLeftRight color={ui.muted} size={18} />
-                  <AppText style={styles.companyText}>{t.switchCompany}</AppText>
-                  {sidebar ? null : <AppText style={styles.companyMeta}>{fill(t.moreCount, { count: others })}</AppText>}
-                  <ChevronRight color="#b4b1bf" size={16} />
-                </Press>
-              ) : null}
-              <View style={styles.logout}>
-                <Press
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setProfile(false);
-                    onLogout();
-                  }}
-                  contentStyle={styles.row}
-                  pressedStyle={styles.pressed}
-                >
-                  <AppText style={[styles.rowText, styles.pinnedText, styles.logoutText]}>{t.logout}</AppText>
-                </Press>
-              </View>
-            </ScrollView>
-          </View>
-        ) : null}
       </View>
     </View>
   );
@@ -365,21 +326,4 @@ const styles = StyleSheet.create({
   meText: { flex: 1, minWidth: 0 },
   meName: { fontSize: 15, lineHeight: 20.25, fontWeight: '700', letterSpacing: tight(15), color: INK },
   meSub: { fontSize: 12, lineHeight: 16, letterSpacing: tight(12), color: ui.muted },
-  popup: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    padding: 7,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: '#ededf2',
-    backgroundColor: ui.background,
-    boxShadow: '0 8px 34px #1b153326, 0 1px 4px #1b15330d',
-  },
-  companySpace: { marginVertical: 8 },
-  company: { minHeight: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: '#f7f7f9' },
-  companyText: { flex: 1, paddingVertical: 10, fontSize: 15, lineHeight: 19.5, letterSpacing: tight(15), color: ui.ink },
-  companyMeta: { fontSize: 13, lineHeight: 18, color: ui.muted },
-  logout: { borderTopWidth: 1, borderTopColor: '#eeeeee' },
-  logoutText: { color: '#ab3544' },
 });

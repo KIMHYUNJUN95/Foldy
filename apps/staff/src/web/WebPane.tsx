@@ -1,6 +1,5 @@
-// 앱 안 웹 화면 하나. 우리 서버 주소만 안에서 열고, 바깥 주소는 시스템 브라우저로 보낸다.
+// 앱 안 웹 화면 하나. 우리 서버 주소만 안에서 열고, 바깥 주소는 `useOpenOutside` 로 보낸다.
 // 신호는 보낸 곳이 우리 서버일 때만, `parseStaffWebMessage` 로만 읽는다. 토큰은 여기를 지나가지 않는다(넘기기는 HandoffView).
-import * as Linking from 'expo-linking';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
@@ -17,6 +16,7 @@ import { promptResetScript } from '../core/promptReset';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
 import { userAgentTag } from '../core/version';
 import type { Copy } from '../i18n/copy';
+import { useOpenOutside } from '../native/openOutside';
 import { quietWebViews } from '../native/scrollTop';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
@@ -74,6 +74,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument, onShown },
   ref,
 ) {
+  const openOutside = useOpenOutside();
   const web = useRef<AppWebViewRef>(null);
   const root = useRef<React.ComponentRef<typeof View>>(null);
   const keyboard = useKeyboardOverlap(root, visible, covered);
@@ -128,8 +129,6 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const notInApp = () => {
     if (visible) notice(t.notInAppTitle, t.notInAppBody, t.ok);
   };
-
-  const openOutside = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
   /** 웹 화면을 새로 만든다(마지막 자리에서). */
   const restart = useCallback(() => {
@@ -227,7 +226,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
             const url = event.nativeEvent.targetUrl;
             const nav = classifyNavigation(url, origin);
             if (nav.kind === 'app') web.current?.injectJavaScript(`location.assign(${JSON.stringify(url)});true;`);
-            else if (nav.kind === 'external' || nav.kind === 'desktop') openOutside(url);
+            else if (nav.kind === 'external') openOutside(nav.url, 'web');
+            else if (nav.kind === 'desktop') openOutside(url, 'device');
             else if (nav.kind === 'file' || nav.kind === 'internal') notInApp();
           }}
           onFileDownload={notInApp}
@@ -248,10 +248,11 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
                 onEvent({ type: 'loaded', url: request.url });
                 return false;
               case 'external':
-                openOutside(nav.url);
+                openOutside(nav.url, 'web');
                 return false;
               case 'desktop':
-                openOutside(request.url);
+                // PC 화면은 기기 브라우저로 — 거기에 해 둔 로그인을 쓰고, 직원 앱 위에 겹치지 않는다.
+                openOutside(request.url, 'device');
                 return false;
               case 'file':
                 notInApp();

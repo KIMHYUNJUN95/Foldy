@@ -13,7 +13,7 @@ const ITEMS = [
 ];
 
 test('메뉴 항목: 고른 것만 체크를 단다 — 나머지에 꺼짐을 주면 Android 가 빈 네모를 그린다', () => {
-  const [all, building, note, danger] = menuActions('org-1', ITEMS);
+  const [all, building, note, danger] = menuActions('org-1', ITEMS, 'ios');
   assert.equal(all.state, 'on');
   assert.ok(!('state' in building));
   assert.equal(note.attributes?.disabled, true);
@@ -21,21 +21,27 @@ test('메뉴 항목: 고른 것만 체크를 단다 — 나머지에 꺼짐을 �
   assert.equal(building.title, '나무 집');
 });
 
+test('메뉴 항목: 덧붙이는 말은 iOS 는 부제로, 부제가 없는 Android 는 줄 끝에', () => {
+  const rows = [{ key: 'switch', label: '다른 회사로 이동', note: '1곳 더' }, { key: 'plain', label: '계정 설정' }];
+  assert.deepEqual(menuActions('u', rows, 'ios').map(({ title, subtitle }) => [title, subtitle]), [['다른 회사로 이동', '1곳 더'], ['계정 설정', undefined]]);
+  assert.deepEqual(menuActions('u', rows, 'android').map(({ title, subtitle }) => [title, subtitle]), [['다른 회사로 이동 · 1곳 더', undefined], ['계정 설정', undefined]]);
+});
+
 test('메뉴 고르기: 고른 줄을 그대로 돌려준다 — 이름에 따옴표 · 점이 있어도', () => {
   for (const item of ITEMS.filter((row) => !row.disabled)) {
-    const id = menuActions('org-1', ITEMS).find((action) => action.title === item.label)!.id;
+    const id = menuActions('org-1', ITEMS, 'ios').find((action) => action.title === item.label)!.id;
     assert.equal(pickedItem(id, 'org-1', ITEMS), item);
   }
 });
 
 test('메뉴 고르기: 떠 있는 사이 대상이 바뀌었거나 없어졌으면 하지 않는다', () => {
-  const id = menuActions('talk-1', ITEMS)[0].id;
+  const id = menuActions('talk-1', ITEMS, 'ios')[0].id;
   assert.equal(pickedItem(id, 'talk-2', ITEMS), null);
   assert.equal(pickedItem(id, null, ITEMS), null);
 });
 
 test('메뉴 고르기: 그사이 사라졌거나 막힌 줄 · 모르는 값은 하지 않는다', () => {
-  const id = menuActions('talk-1', ITEMS)[0].id;
+  const id = menuActions('talk-1', ITEMS, 'ios')[0].id;
   assert.equal(pickedItem(id, 'talk-1', ITEMS.slice(1)), null);
   assert.equal(pickedItem(id, 'talk-1', [{ ...ITEMS[0], disabled: true }]), null);
   for (const odd of ['', 'all', 'null', '[]', '{"a":1}']) assert.equal(pickedItem(odd, 'talk-1', ITEMS), null);

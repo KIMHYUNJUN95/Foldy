@@ -27,6 +27,55 @@ test('다른 링크는 이름 + 주소로 — 이름에 주소가 안 보이면 
   assert.equal(bare.type === 'link' && bare.showHost, false);
 });
 
+test('글에 적힌 주소가 실제와 통째로 같을 때만 주소를 숨긴다', () => {
+  const shows = (label: string, href: string) => {
+    const [link] = parseMessageBody(`<a href="${href}">${label}</a>`);
+    assert.equal(link.type, 'link', label);
+    return link.type === 'link' && link.showHost;
+  };
+  const same: [string, string][] = [
+    ['example.com', 'https://example.com/a'],
+    [' Example.com/ ', 'https://www.example.com/a'],
+    ['www.example.com', 'https://example.com/a'],
+    ['https://example.com:8443/a', 'https://example.com:8443/a'],
+  ];
+  for (const [label, href] of same) assert.equal(shows(label, href), false, label);
+  const differs: [string, string][] = [
+    ['booking.com', 'https://booking.co/'],
+    ['mybooking.co', 'https://booking.co/'],
+    ['booking.com.evil.co', 'https://evil.co/'],
+    ['booking.com evil.co', 'https://evil.co/'],
+    ['booking.com@evil.co', 'https://evil.co/'],
+    ['booking。com evil.co', 'https://evil.co/'],
+    ['evil.co-booking.com', 'https://evil.co/'],
+    ['bооking.com', 'https://booking.com/'], // о 는 키릴 글자
+    ['evil.co에서', 'https://evil.co/'],
+    ['evil\u200b.co', 'https://evil.co/'],
+    ['\u202etest evil.co', 'https://evil.co/'],
+    ['bücher.de', 'https://xn--bcher-kva.de/'],
+    ['example.com', 'https://example.com:8443/'],
+    ['Guide', 'https://example.com/'],
+    // 다른 말이 섞이면 보인다 — 점처럼 보이는 글자는 끝이 없어 하나씩 막지 않는다.
+    ['See example.com', 'https://example.com/'],
+    ['example.com/a', 'https://example.com/a'],
+    ['booking\ufe52com evil.co', 'https://evil.co/'],
+    ['booking\u00b7com evil.co', 'https://evil.co/'],
+    ['booking\ufe52com', 'https://evil.co/'],
+  ];
+  for (const [label, href] of differs) assert.equal(shows(label, href), true, JSON.stringify(label));
+});
+
+test('글자 차례를 뒤집는 문자만 뺀다 — 글 · 링크 글 모두, 가는 주소는 그대로', () => {
+  const flips = '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+  assert.deepEqual(parseMessageBody(`a${flips}b`), [{ type: 'text', text: 'ab' }]);
+  assert.deepEqual(parseMessageBody('hi \u202e<a href="https://evil.co/x">moc.gnikoob&#x202e;</a>\u2066!'), [
+    { type: 'text', text: 'hi ' },
+    { type: 'link', href: 'https://evil.co/x', label: 'moc.gnikoob', host: 'evil.co', showHost: true },
+    { type: 'text', text: '!' },
+  ]);
+  for (const text of ['مرحبا، متى الدخول؟', 'שלום \u200fabc\u200e', '\u061cنعم', '👨\u200d👩\u200d👧']) assert.deepEqual(parseMessageBody(text), [{ type: 'text', text }]);
+});
+
 test('http(s) 가 아닌 링크 · 사용자 정보가 든 주소는 글자 그대로 둔다', () => {
   for (const body of ['<a href="javascript:alert(1)">x</a>', '<a href="https://user:pw@example.com/">x</a>', '<a href="mailto:a@b.c">x</a>']) {
     assert.deepEqual(parseMessageBody(body), [{ type: 'text', text: body }]);

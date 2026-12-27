@@ -602,7 +602,9 @@ html[data-pane] .tabbar {
   display: none !important;
 }
 /* 앱(Capacitor) 안 — OS 시작 화면이 이미 있으므로 웹 시작 화면을 겹쳐 띄우지 않는다(N11, `split-pane.ts` 부트 스크립트). */
-html[data-native-app] [data-splash] {
+html[data-native-app] [data-splash],
+/* 새 직원 앱은 로고 화면을 앱이 그린다 — `/onboarding` · `/account` 에서 웹 로고가 또 뜨지 않게. */
+html[data-staff-app] [data-splash] {
   display: none !important;
 }
 /* 새 직원 앱(React Native) 안 웹 화면 — 하단 탭 · 메뉴는 앱이 그린다(서버가 UA `FoldyStaff/x.y.z` 로 `html[data-staff-app]`).

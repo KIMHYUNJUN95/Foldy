@@ -11,6 +11,7 @@ import { AppText } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import { aiStatusOf, chipLabelsOf, evidenceChipLabel, highlightUsed } from '../assist';
+import { headChip } from '../layout';
 import type { Writer } from '../write';
 
 import { gm, Sheet } from './common';
@@ -307,7 +308,7 @@ function EvidenceBody({ open, writer, copy }: { open: EvidenceOpen; writer: Writ
 }
 
 const styles = StyleSheet.create({
-  chip: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, paddingHorizontal: 8, backgroundColor: gm.fill },
+  chip: { minHeight: headChip.height, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: headChip.radius, paddingHorizontal: 8, backgroundColor: gm.fill },
   chipOn: { backgroundColor: gm.select },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: ui.muted },
   chipTextOn: { color: ui.active },

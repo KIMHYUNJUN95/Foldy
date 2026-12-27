@@ -94,15 +94,15 @@ test('가로채기 신호가 아닌 글은 무시한다', () => {
   for (const raw of ['', '{}', 'x', '{"v":1,"type":"open-menu"}', '{"foldyGuard":"other"}', null]) assert.equal(parsePageGuardMessage(raw), null);
 });
 
-const BACK = { locked: false, overlay: false, modalOpen: false, lastEscapeAt: 0, now: 10_000, canGoBack: true, onFirstTab: true };
+const BACK = { locked: false, overlay: false, modalOpen: false, lastEscapeAt: 0, now: 10_000, canGoBack: true, onHome: true };
 
-test('Android 뒤로 — 앱 창 → 웹 시트 → 웹 뒤로 → 첫 탭 → 나가기', () => {
+test('Android 뒤로 — 앱 창 → 웹 시트 → 웹 뒤로 → 홈 → 나가기', () => {
   assert.equal(backAction({ ...BACK, locked: true, overlay: true }), 'ignore');
   assert.equal(backAction({ ...BACK, overlay: true, modalOpen: true }), 'close-overlay');
   assert.equal(backAction({ ...BACK, modalOpen: true }), 'escape');
   assert.equal(backAction({ ...BACK, modalOpen: true, canGoBack: false }), 'escape');
   assert.equal(backAction(BACK), 'web-back');
-  assert.equal(backAction({ ...BACK, canGoBack: false, onFirstTab: false }), 'first-tab');
+  assert.equal(backAction({ ...BACK, canGoBack: false, onHome: false }), 'home');
   assert.equal(backAction({ ...BACK, canGoBack: false }), 'exit');
 });
 

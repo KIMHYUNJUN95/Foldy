@@ -21,6 +21,9 @@ function mountSplash(id: number, tagline: string, host: Element | null) {
   const w = window as unknown as { __foldySplashLast?: number };
   if (w.__foldySplashLast === id) return;
   w.__foldySplashLast = id;
+  // 새 직원 앱(React Native, 루트 `<html data-staff-app>`)은 로고를 앱이 직접 그리고 탭마다 웹 화면을 따로 연다 — 여기서도 띄우면
+  // 탭을 열 때마다 로고가 또 나온다.
+  if (document.documentElement.hasAttribute("data-staff-app")) return;
   try {
     if (document.documentElement.hasAttribute("data-pane") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   } catch {

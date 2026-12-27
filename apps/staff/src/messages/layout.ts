@@ -14,6 +14,14 @@ export function sideGap({ width, pane }: { width: number; pane: 'list' | 'thread
   return width >= 600 ? 28 : 20;
 }
 
+/** 대화 머리줄의 칩과 「처리 끝」 표시가 같이 쓰는 높이 · 모서리. */
+export const headChip = { height: 24, radius: 8 } as const;
+
+/** 대화 머리의 「넘긴 일」을 이름 아래 둘째 줄에 적을지 — 칩으로 두면 폰에서는 이름이 몇 글자만 남는다. `width` 는 대화 칸의 폭. */
+export function handoffInSub({ width, fontScale }: { width: number; fontScale: number }): boolean {
+  return width < 480 * Math.min(Math.max(fontScale, 1), MAX_FONT_SCALE);
+}
+
 export type ComposerTool = 'photo' | 'saved' | 'building' | 'note';
 
 /**

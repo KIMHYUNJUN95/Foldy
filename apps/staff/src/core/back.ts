@@ -4,7 +4,7 @@
 
 export const ESCAPE_GRACE_MS = 1200;
 
-export type BackAction = 'ignore' | 'close-overlay' | 'escape' | 'web-back' | 'first-tab' | 'exit';
+export type BackAction = 'ignore' | 'close-overlay' | 'escape' | 'web-back' | 'home' | 'exit';
 
 export function backAction(state: {
   /** 로그아웃 · 회사 바꾸는 중 — 아무것도 하지 않는다. */
@@ -16,11 +16,11 @@ export function backAction(state: {
   lastEscapeAt: number;
   now: number;
   canGoBack: boolean;
-  onFirstTab: boolean;
+  onHome: boolean;
 }): BackAction {
   if (state.locked) return 'ignore';
   if (state.overlay) return 'close-overlay';
   if (state.modalOpen && state.now - state.lastEscapeAt > ESCAPE_GRACE_MS) return 'escape';
   if (state.canGoBack) return 'web-back';
-  return state.onFirstTab ? 'exit' : 'first-tab';
+  return state.onHome ? 'exit' : 'home';
 }

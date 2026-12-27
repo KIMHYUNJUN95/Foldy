@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSession } from '../session/SessionProvider';
+import { markPageShown } from '../splash/signals';
 import { Button } from '../ui/Button';
 import { LoadingScreen, StateScreen } from '../ui/StateScreen';
 import { ui } from '../ui/tokens';
@@ -38,7 +39,10 @@ export function Onboarding() {
           href="/onboarding"
           visible
           t={t}
-          onEvent={webEvent}
+          onEvent={(event) => {
+            markPageShown(epoch);
+            webEvent(event);
+          }}
           onPath={(path) => {
             if (path === '/mobile' || path.startsWith('/mobile/')) void reload();
           }}

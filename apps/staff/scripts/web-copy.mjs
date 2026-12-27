@@ -108,6 +108,8 @@ const PICKS = {
   updateTitle: 'appShell.updateTitle',
   updateBody: 'appShell.updateBody',
   updateAction: 'appShell.updateAction',
+  // 로고 화면의 한 줄 소개
+  splashTagline: 'mobile.splashTagline',
   // 틀
   menu: 'common.menu',
   close: 'common.close',

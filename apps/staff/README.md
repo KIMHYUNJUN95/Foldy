@@ -105,11 +105,12 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | 위치 | 내용 |
 | --- | --- |
 | `src/app/` | Expo Router 화면: `index`(갈 곳 정하기) · `login` · `main`(앱 틀) · `dev/chat`(대화 시험판 — 개발 빌드에만 들어가고 정식 번들에는 코드가 없다) |
-| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴 · 시트를 놓았을 때 여닫기 판정 · `tabEdit` 하단 탭 편집 · `layout` |
+| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `home` 첫 화면은 늘 홈 · `splash` 로고 화면의 시간 · 자리 · 언제 트는가 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴 · 시트를 놓았을 때 여닫기 판정 · `tabEdit` 하단 탭 편집 · `layout` |
 | `src/session/SessionProvider.tsx` | `core/session` 을 네이티브 저장소 · API · 화면에 이어 붙이기만 한다. 흐름은 여기에 쓰지 않는다 |
 | `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 |
 | `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
 | `src/login/` | 로그인 화면 · 캡차 웹 화면. 웹 로그인의 모바일 모양과 같은 두 단계 — ① Google → 「또는」 → 이메일 ② 이메일 + 비밀번호(두 칸이 함께 있어 자동 채우기 · 저장이 된다). ①은 형식만 보고 서버를 부르지 않는다. 가입 · 비밀번호 찾기 · 약관 · 도움말은 기기 브라우저로 연다. 판단(형식 · 인사말 · 링크 · Android 뒤로)은 `core/loginForm` |
+| `src/splash/` | 로고 화면: `SplashGate`(언제 띄우고 걷나) · `SplashLogo`(그림) · `signals`(첫 화면이 열렸다 · 로그인 단추 자리 · 다시 틀어도 되나) |
 | `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
 | `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
@@ -124,6 +125,9 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - 안내 창은 `Alert` 대신 `src/ui/NoticeDialog.tsx`(알림) · `src/shell/ConfirmDialog.tsx`(확인)를 쓴다. 글자는 `src/ui/AppText.tsx`(기기 글자 크기 1.35배까지).
 - 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 기기 브라우저로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
 - 메뉴 · 하단 탭 · 레일의 모양과 움직임은 웹 셸(`src/components/shell/*`)과 같은 값이다. 웹에서 바꾸면 여기도 같이 바꾼다. 하나만 일부러 다르다: 메뉴의 고른 줄은 왼쪽 막대 없이 옅은 배경만.
+- 켤 때 · 로그인 직후 · 회사를 바꾼 뒤에는 하단 탭 순서와 상관없이 **항상 홈**(`/mobile`)이다. 홈을 하단 탭에서 뺀 사람은 메뉴 자리에서 홈이 열리고 고른 탭이 없다. Android 뒤로의 마지막도 홈 → 나가기.
+- 로고 화면은 웹 `app-splash.css` 와 같은 값이다(시험이 비교한다). 하루 첫 실행 · 로그인 직후는 전체 모션, 그 외 켤 때와 30초 넘게 떠났다 돌아올 때는 모인 로고만(떠난 사이 날짜가 바뀌었으면 그날 첫 실행이라 전체 모션). 하루는 **기기 날짜**. 홈의 첫 문서가 열릴 때까지 이어지고, 3.5초에 걷기 시작해 4초엔 무조건 치운다. 떠났다 돌아온 재생은 시트 · 메뉴 · 자판이 없고 탭 바가 보이는 웹 탭 화면에서만 튼다.
+- 시스템 시작 화면(`expo-splash-screen`)의 그림 `assets/splash.png` 은 앱의 첫 로고와 자리 · 색이 같아야 한다. 저장소 루트의 `scripts/dev/generate-app-icons.mjs` 가 만든다. 그림이나 `app.json` 설정을 바꾸면 `npx expo prebuild` 부터 다시 한다.
 - 다른 탭을 보는 동안에도 화면은 그 자리 그 크기로 살아 있다. 숨기는 규칙은 `core/paneVisibility` 한 곳이다 — display none 으로 숨기면 iOS 가 웹 화면을 없애 돌아올 때 처음부터 다시 열린다(시험이 막는다). 숨은 웹 화면에는 `document.visibilityState` 를 `hidden` 으로 보여 주기 조회 · 실시간 다시 읽기를 쉬게 한다.
 - 메뉴는 뒤에 있고 본문 전체가 카드처럼 밀린다(`Reveal.tsx`). 본문의 부모를 바꾸거나 `key` 를 달지 않는다 — 웹 화면이 다시 읽힌다.
 - 가운데 단추 「실행」은 빠른 실행(`/me` 의 `quickActions`) → 하단바 편집 시트다. 편집은 시트를 닫을 때 `PUT /api/app/v1/bottom-tabs` 로 저장하고, 먼저 화면에 반영한 뒤 실패하면 되돌린다(`core/session` `saveBottomTabs`).
@@ -148,6 +152,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - 다시 들어가기(`gate.ts`): 스토어가 비워졌는데 세션이 그대로 준비 상태면(회사 바꾸기가 거절 · 응답을 잃음, 401 뒤 조용한 갱신, 연결 문제) 화면이 보이는 동안 다시 채운다. 세션 결과별 상황표는 `__tests__/gate.test.ts`.
   로그아웃이 끝나기를 기다리는 동안(`session.ending`)과 회사 바꾸는 중에는 들어가지 않는다. 로그아웃이 중간에 실패해 세션이 남으면 다시 채운다. 알림 · 링크로 온 대화도 같은 문지기(`gate.open`)를 거친다.
 - 건물 이름: `/me` 의 `buildingNames` 와 계약의 `localizeAppBuildingName()` 으로 **그릴 때만** 바꾼다(`places.ts` — 목록 줄 · 대화 머리 · 예약 시트 · 건물 고르기 · 검색 결과). 거르기로 보내는 값은 기준 이름 그대로다.
+- 대화 머리: 처리 끝 표시는 AI 칩과 같은 높이 · 모서리(`headChip`), 좁은 폭에서는 넘긴 일을 둘째 줄에 적는다(`handoffInSub`).
 - 폰 머리: 메뉴 · 알림(숫자는 웹 화면이 알려 준 값) · 내 정보 — 웹 머리와 같은 자리. 알림 · 내 정보는 앱 안 웹 화면으로 연다. 레일 · 사이드바가 있으면 거기에 있어 숨긴다.
 - 「메시지 | 피드백」 탭 줄: 서버가 `/me` 메뉴의 `tabs` 로 둘 이상 줄 때만 보인다(웹과 같은 권한). 피드백은 웹 화면으로 열고, 거기서 「메시지」를 누르면 네이티브 화면으로 돌아온다(`nativeInboxFor`).
 - **「받는 통로 멈춤」 경고**는 웹과 같이 찾기 칸 위에 보인다(찾는 중에도 그대로)(`ui/StallNotice.tsx`, 아래 「R2-4 2차」).

@@ -7,6 +7,7 @@ import { webData } from './webData';
 
 const SESSION_KEY = 'foldy.session';
 const LOCALE_KEY = 'foldy.locale';
+const SPLASH_DAY_KEY = 'foldy.splashDay';
 
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -24,4 +25,24 @@ export const sessionStorage: VaultStorage = {
 export const localeStore = {
   load: () => SecureStore.getItemAsync(LOCALE_KEY, OPTIONS).catch(() => null),
   save: (value: string) => SecureStore.setItemAsync(LOCALE_KEY, value, OPTIONS).catch(() => undefined),
+};
+
+/** 로고 전체 모션을 마지막으로 본 날. 첫 그림 전에 정해야 해서 기다리지 않고 바로 읽고 쓴다(짧은 글 하나). */
+export const splashDayStore = {
+  /** 본 적 없으면 null, 저장소를 못 쓰면 undefined. */
+  load(): string | null | undefined {
+    try {
+      return SecureStore.getItem(SPLASH_DAY_KEY, OPTIONS);
+    } catch {
+      return undefined;
+    }
+  },
+  save(day: string): boolean {
+    try {
+      SecureStore.setItem(SPLASH_DAY_KEY, day, OPTIONS);
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };

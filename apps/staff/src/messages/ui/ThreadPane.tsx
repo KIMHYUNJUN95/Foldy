@@ -35,7 +35,7 @@ import {
   nightsText,
   noteFoot,
 } from '../format';
-import { composerSizes, hostFootParts, sideGap } from '../layout';
+import { composerSizes, handoffInSub, headChip, hostFootParts, LIST_PANE_WIDTH, sideGap } from '../layout';
 import { liveRowState } from '../model';
 import type { Photos } from '../photos';
 import type { PlaceNamer } from '../places';
@@ -146,6 +146,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const [composerHeight, setComposerHeight] = useState(baseHeight);
   /** 대화 머리 아래 자리의 잰 높이 — 가로 폰에서 입력 바가 머리를 덮지 않게 하는 한도. 자판이 떠도 바뀌지 않는다. */
   const [bodyHeight, setBodyHeight] = useState<number | null>(null);
+  const [paneWidth, setPaneWidth] = useState(onBack ? windowWidth : windowWidth - LIST_PANE_WIDTH);
   const [atEnd, setAtEnd] = useState(true);
   const listRef = useRef<FlashListRef<ThreadRow>>(null);
   const scrollYRef = useRef(0);
@@ -388,6 +389,8 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const sub = conversation
     ? [channel, namer.place(conversation.propertyName, conversation.roomLabel), bookingStateLabel(conversation, copy, now)].filter(Boolean).join(' · ')
     : '';
+  const handedOff = Boolean(data?.openHandoff?.id);
+  const handoffLow = handedOff && handoffInSub({ width: paneWidth, fontScale });
   const rowState = conversation ? liveRowState(conversation, now) : 'awaiting';
   const stating = Boolean(conversationId && ws.stating[conversationId]);
 
@@ -430,14 +433,14 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       <View style={styles.head}>
         {onBack ? (
           <Press onPress={onBack} accessibilityRole="button" accessibilityLabel={copy.back} contentStyle={styles.back} pressedStyle={styles.pressed}>
-            <ChevronLeft size={24} color={ui.ink} strokeWidth={2} />
+            <ChevronLeft size={HEAD_ICON} color={ui.ink} strokeWidth={2} />
           </Press>
         ) : null}
         {conversation ? (
           <Press
             onPress={() => setSheet('info')}
             accessibilityRole="button"
-            accessibilityLabel={[name, sub].filter(Boolean).join(', ')}
+            accessibilityLabel={[name, handoffLow ? copy.handoffMark : '', sub].filter(Boolean).join(', ')}
             accessibilityHint={copy.bookingInfo}
             scaleTo={0.985}
             style={styles.whoWrap}
@@ -447,9 +450,10 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
             <AppText numberOfLines={1} accessibilityRole="header" style={styles.name}>
               {name}
             </AppText>
-            {sub ? (
+            {sub || handoffLow ? (
               <AppText numberOfLines={1} style={styles.sub}>
-                {sub}
+                {handoffLow ? <AppText style={styles.subHandoff}>{copy.handoffMark}</AppText> : null}
+                {handoffLow && sub ? ` · ${sub}` : sub}
               </AppText>
             ) : null}
           </Press>
@@ -458,7 +462,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
         )}
         {ai.view && conversation ? <AiChip view={ai.view} copy={copy} onPress={() => setSheet('ai')} /> : null}
         {/* 넘긴 일이 열려 있다는 표시만 — 넘긴 일 화면은 아직 웹이라 누르는 곳이 아니다. */}
-        {data?.openHandoff?.id ? (
+        {handedOff && !handoffLow ? (
           <View style={styles.handoff}>
             <AppText style={styles.handoffText}>{copy.handoffMark}</AppText>
           </View>
@@ -471,13 +475,16 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
               accessibilityRole="button"
               accessibilityLabel={rowState === 'done' ? copy.reopen : copy.done}
               accessibilityState={{ disabled: stating, busy: stating }}
-              contentStyle={[styles.back, rowState === 'done' && styles.doneOn]}
-              pressedStyle={styles.pressed}
+              scaleTo={0.9}
+              contentStyle={styles.done}
             >
-              <Check size={22} color={rowState === 'done' ? ui.active : ui.ink} strokeWidth={rowState === 'done' ? 2.75 : 2} />
+              {/* 누르는 자리는 44, 보이는 표시는 옆 칩과 같은 높이 — 켜고 꺼도 바탕색과 체크 색만 바뀐다. */}
+              <View style={[styles.doneMark, rowState === 'done' && styles.doneOn]}>
+                <Check size={16} color={rowState === 'done' ? ui.active : ui.ink} strokeWidth={2} />
+              </View>
             </Press>
-            <Press onPress={() => setSheet('more')} accessibilityRole="button" accessibilityLabel={copy.more} contentStyle={styles.back} pressedStyle={styles.pressed}>
-              <Ellipsis size={22} color={ui.ink} strokeWidth={2} />
+            <Press onPress={() => setSheet('more')} accessibilityRole="button" accessibilityLabel={copy.more} hitSlop={MORE_SLOP} scaleTo={0.9} contentStyle={styles.more}>
+              <Ellipsis size={HEAD_ICON} color={ui.ink} strokeWidth={2} />
             </Press>
           </>
         ) : null}
@@ -493,7 +500,10 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       <KeyboardGestureArea
         interpolator="ios"
         textInputNativeID={COMPOSER_INPUT_ID}
-        onLayout={(event) => setBodyHeight(event.nativeEvent.layout.height)}
+        onLayout={(event) => {
+          setBodyHeight(event.nativeEvent.layout.height);
+          setPaneWidth(event.nativeEvent.layout.width);
+        }}
         style={styles.fill}
       >
         <ChatScrollBridgeContext.Provider value={bridge}>{body}</ChatScrollBridgeContext.Provider>
@@ -880,19 +890,29 @@ function ThreadSkeleton({ label, side }: { label: string; side: number }) {
 
 /** 대화 머리 줄의 가장 낮은 높이. */
 const HEAD_MIN = 56;
+/** 머리줄 단추(뒤로 · 점 셋)의 아이콘 크기. */
+const HEAD_ICON = 22;
+/** 점 셋은 폭 38 + 머리줄 오른쪽 여백 6 = 44. */
+const MORE_SLOP = { right: 6 };
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
   fill: { flex: 1 },
   head: { minHeight: HEAD_MIN, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 4 },
   back: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  // 표시를 점 셋 쪽으로 2 옮겨 칩 · 점 셋과의 사이를 고르게 한다(10 · 13).
+  done: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', paddingLeft: 4 },
+  doneMark: { width: 32, height: headChip.height, borderRadius: headChip.radius, alignItems: 'center', justifyContent: 'center' },
+  // 점 셋의 오른쪽 끝은 말풍선 끝(20)과 같은 줄이다.
+  more: { width: 38, height: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 11 },
   whoWrap: { flex: 1 },
   who: { minHeight: 44, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
   whoWide: { paddingHorizontal: 14 },
   pressed: { backgroundColor: ui.pressFill },
   name: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: ui.ink },
   sub: { fontSize: 12, lineHeight: 17, color: ui.muted },
-  handoff: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 15, backgroundColor: '#f4f1fd', marginRight: 10 },
+  handoff: { minHeight: 30, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 15, backgroundColor: '#f4f1fd', marginLeft: 4 },
+  subHandoff: { fontWeight: '600', color: '#5b3cc4' },
   handoffText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#5b3cc4' },
   stale: {
     flexDirection: 'row',

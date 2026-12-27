@@ -1,7 +1,7 @@
 // 로그인의 큰 단추 — 웹 login-motion.css 와 같은 움직임: 확인 중에는 가운데 보라 점으로 오므라들어 로고 막대 셋이 숨 쉬고,
 // 틀려서 돌아오면 한 번 흔들린다. 움직임 줄이기면 모양만 바로 바뀐다.
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ViewInstance } from 'react-native';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -14,11 +14,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { rememberLoginSpot } from '../splash/signals';
 import { AppText } from '../ui/AppText';
 import { Press } from '../ui/Press';
 import { ui } from '../ui/tokens';
 
 const HEIGHT = 52;
+/** 확인 중에 자판이 내려가면 단추도 움직인다 — 로고가 떠오를 자리를 이 간격으로 다시 잰다. */
+const SPOT_EVERY_MS = 200;
 const BARS = [15, 21, 29] as const;
 
 function Bar({ width, order, on }: { width: number; order: number; on: boolean }) {
@@ -59,6 +62,19 @@ export function SubmitButton({ label, onPress, testID, busy = false, disabled = 
     bars.set(withDelay(ms(busy ? 260 : 0), withTiming(busy ? 1 : 0, { duration: ms(180) })));
   }, [bars, busy, reduced, shrink, text]);
 
+  // 성공하면 이 화면은 바로 사라지고, 로고가 이 점 자리에서 떠오른다(splash/SplashGate.tsx).
+  const box = useRef<ViewInstance>(null);
+  useEffect(() => {
+    if (!busy) return rememberLoginSpot(null);
+    const read = () =>
+      box.current?.measureInWindow((x, y, w, h) => {
+        if (w > 0) rememberLoginSpot({ x: x + w / 2, y: y + h / 2 });
+      });
+    read();
+    const timer = setInterval(read, SPOT_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [busy]);
+
   // 새로 그려질 때(막힘 · 점검 안내에서 돌아옴) 이미 있던 실패로는 흔들지 않는다 — 보이는 동안 늘어난 것만.
   const seen = useRef(failures);
   useEffect(() => {
@@ -89,6 +105,7 @@ export function SubmitButton({ label, onPress, testID, busy = false, disabled = 
         onPress={onPress}
         contentStyle={styles.box}
       >
+        <View ref={box} collapsable={false} pointerEvents="none" style={StyleSheet.absoluteFill} />
         <Animated.View style={[styles.fill, disabled && !busy && styles.fillOff, fillStyle]} />
         <Animated.View style={textStyle}>
           <AppText numberOfLines={1} style={[styles.label, disabled && !busy && styles.labelOff]}>

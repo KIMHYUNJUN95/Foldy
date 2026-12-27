@@ -8,15 +8,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AppMeSuccess, StaffWebMessage } from '../core/contract';
 import { backAction } from '../core/back';
 import type { HandoffEvent } from '../core/handoff';
+import { HOME_HREF, homeScreen, isHomeScreen, reopensMenuPane } from '../core/home';
 import { allRows, bottomTabs, buildMenu, sectionTabsOf, tabCandidates, type MenuGroupId, type MenuRow } from '../core/menu';
 import { handleArea, inArea } from '../core/reveal';
 import { panePresence } from '../core/paneVisibility';
+import { isCalmScreen } from '../core/splash';
 import { awayAfterShow, nativePathStep, type PaneFlags } from '../core/paneState';
 import { quickActionsOf, tabsToSave } from '../core/tabEdit';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
 import { navModeOf, sheetCentredAt, tabBarHeight } from '../core/layout';
 import { MESSAGES_SCREEN_ID, nativeConversationFor, nativeInboxFor } from '../messages/switch';
 import { useSession } from '../session/SessionProvider';
+import { markPageShown, setCalm } from '../splash/signals';
 import { Button } from '../ui/Button';
 import { LoadingScreen, StateScreen } from '../ui/StateScreen';
 import { metrics, ui } from '../ui/tokens';
@@ -57,11 +60,14 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const candidates = useMemo(() => tabCandidates(me.menu), [me.menu]);
   const quickActions = useMemo(() => quickActionsOf(me.quickActions), [me.quickActions]);
   const known = useMemo(() => [...tabs, ...allRows(menu)], [tabs, menu]);
-  const firstId = tabs[0]?.id ?? MENU_PANE;
+  // 켤 때 · 로그인 직후 · 회사를 바꾼 뒤 모두 홈에서 시작한다(하단 탭의 첫 칸이 아니다).
+  const home = useMemo(() => homeScreen(tabs, MENU_PANE), [tabs]);
 
-  const [active, setActive] = useState(firstId);
-  const [opened, setOpened] = useState<string[]>([firstId]);
-  const [menuHref, setMenuHref] = useState(tabs[0] ? '' : '/mobile');
+  const [active, setActive] = useState(home.id);
+  const [opened, setOpened] = useState<string[]>([home.id]);
+  const [menuHref, setMenuHref] = useState(home.menuHref);
+  /** 오르면 메뉴 자리의 웹 화면을 새로 연다. */
+  const [menuRun, setMenuRun] = useState(0);
   const [paths, setPaths] = useState<Record<string, string>>({});
   const [hiddenBar, setHiddenBar] = useState<Record<string, boolean>>({});
   const [badges, setBadges] = useState<Badges>(NO_BADGES);
@@ -90,9 +96,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [seenEpoch, setSeenEpoch] = useState(epoch);
   if (seenEpoch !== epoch) {
     setSeenEpoch(epoch);
-    setActive(firstId);
-    setOpened([firstId]);
-    setMenuHref(tabs[0] ? '' : '/mobile');
+    setActive(home.id);
+    setOpened([home.id]);
+    setMenuHref(home.menuHref);
     setPaths({});
     setHiddenBar({});
     setBadges(NO_BADGES);
@@ -106,14 +112,26 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setConfirm(false);
     setNativeTarget(null);
   }
-  // 서버가 탭을 바꿔 보냈는데 보던 탭이 사라졌으면 첫 탭으로.
+  /** 홈이 메뉴 자리에 뜨는 사람 — 그 자리에 다른 화면이 있으면 비우고 홈으로 새로 연다(판정은 core/home.ts). */
+  const freshHome = useCallback(() => {
+    if (!reopensMenuPane(home, paths[MENU_PANE] ?? menuHref)) return;
+    const without = <T,>(current: Record<string, T>) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== MENU_PANE));
+    setPaths(without);
+    setHiddenBar(without);
+    setModal(without);
+    setAway(without);
+    setMenuHref(HOME_HREF);
+    setMenuRun((run) => run + 1);
+  }, [home, menuHref, paths]);
+  // 서버가 탭을 바꿔 보냈는데 보던 탭이 사라졌으면 홈으로.
   // 네이티브로 옮긴 화면은 탭이 아니어도(메뉴 줄) 제 자리를 갖는다 — 메뉴에서 사라졌으면 같이 닫는다.
   const nativeOpen = (id: string) => nativeScreenFor(id) !== null && known.some((row) => row.id === id);
   // 보고 있는 탭을 방금 하단 탭에서 뺀 경우(후보에는 남아 있다) 화면은 그대로 둔다.
   const removedTab = (id: string) => candidates.find((row) => row.id === id && opened.includes(id));
   if (active !== MENU_PANE && !tabs.some((tab) => tab.id === active) && !nativeOpen(active) && !removedTab(active)) {
-    setActive(firstId);
-    setOpened((list) => (list.includes(firstId) ? list : [...list, firstId]));
+    setActive(home.id);
+    setOpened((list) => (list.includes(home.id) ? list : [...list, home.id]));
+    freshHome();
   }
 
   if (drawer && mode === 'sidebar') setDrawer(false);
@@ -224,6 +242,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
 
   const onEvent = useCallback(
     (event: HandoffEvent) => {
+      markPageShown(epoch);
       // 로그아웃 중에 웹이 로그인 주소로 가는 것은 기다리던 일이다 — 세션 끊김으로 다루지 않는다.
       // 거절(403 등) · 연결 실패도 여기서 끝낸다 — 더 기다려도 되지 않고, 기기의 웹 쿠키 · 저장소는 앱이 직접 지운다.
       if (signOutWaiter.current && event.type !== 'timeout' && classifyNavigation(event.url, origin).kind === 'login') {
@@ -232,7 +251,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       }
       webEvent(event);
     },
-    [origin, webEvent],
+    [epoch, origin, webEvent],
   );
 
   const doLogout = useCallback(async () => {
@@ -289,7 +308,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const hideToast = useCallback(() => setToast(false), []);
   const sheetOpen = !!sheet?.open;
 
-  // Android 뒤로: 앱 창 닫기 → 웹 시트 닫기 → 웹 화면 뒤로 → 첫 탭 → 앱 나가기(판정은 core/back.ts).
+  // Android 뒤로: 앱 창 닫기 → 웹 시트 닫기 → 웹 화면 뒤로 → 홈 → 앱 나가기(판정은 core/back.ts).
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -303,7 +322,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         lastEscapeAt: lastEscapeAt.current,
         now: Date.now(),
         canGoBack: pane?.canGoBack() ?? false,
-        onFirstTab: active === firstId,
+        onHome: isHomeScreen(home, active, paths[active] ?? (active === MENU_PANE ? menuHref : undefined)),
       });
       lastEscapeAt.current = action === 'escape' ? Date.now() : 0;
       if (action === 'close-overlay') {
@@ -313,11 +332,14 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         else setDrawer(false);
       } else if (action === 'escape') pane?.closeSheet();
       else if (action === 'web-back') pane?.goBack();
-      else if (action === 'first-tab') show(firstId);
+      else if (action === 'home') {
+        freshHome();
+        show(home.id);
+      }
       return action !== 'exit';
     });
     return () => subscription.remove();
-  }, [active, closeSheet, confirm, drawer, firstId, leaving, modal, orgSheet, sheetOpen, show, switching]);
+  }, [active, closeSheet, confirm, drawer, freshHome, home, leaving, menuHref, modal, orgSheet, paths, sheetOpen, show, switching]);
 
   const name = me.user.name?.trim() || me.user.email;
   const initial = Array.from(name || '·')[0] ?? '·';
@@ -335,6 +357,21 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const bottomPad = Platform.OS === 'ios' ? 0 : insets.bottom;
   const tabBarOver = tabBarHeight(insets.bottom) - bottomPad;
   const nativeActive = nativeOpen(active);
+  // 돌아왔을 때 로고를 다시 틀어도 되는 화면인가(판정은 core/splash.ts).
+  const calm = isCalmScreen({
+    entered: webStage === 'entered',
+    covered,
+    webSheet: !!modal[active],
+    keyboard,
+    native: nativeActive,
+    tabBarHidden: !!hiddenBar[active],
+    tabBarAway: !!away[active],
+    locked: leaving || switching,
+  });
+  useEffect(() => {
+    setCalm(calm);
+    return () => setCalm(false);
+  }, [calm]);
 
   /** 끌어서 메뉴를 여는 햄버거 자리 — 메뉴 단추가 보이는 화면에서만. */
   const onHandle = (x: number, y: number) => {
@@ -427,7 +464,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       if (!href) return null;
       return (
         <WebPane
-          key={`${epoch}:${id}`}
+          key={id === MENU_PANE ? `${epoch}:${id}:${menuRun}` : `${epoch}:${id}`}
           ref={(handle) => {
             if (handle) panes.current.set(id, handle);
             else panes.current.delete(id);

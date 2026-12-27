@@ -16,6 +16,7 @@
  * - iOS   `Splash.imageset/splash-2732x2732*.png` (아이보리 바탕 + 가운데 로고, LaunchScreen 이 aspectFill)
  * - Android `mipmap-*` ic_launcher(둥근 네모) · ic_launcher_round(원) · 적응형 ic_launcher_foreground(막대) + ic_launcher_background(라벤더)
  * - Android `drawable-nodpi/splash_icon.png` — Android 12+ 시작 화면 아이콘(960px, 240dp 로 그려지므로 크게)
+ * - `apps/staff/assets/splash.png` — 직원 앱(React Native) 시스템 시작 화면(288dp 흰 캔버스 가운데 110 로고, 4배)
  * - `capacitor-www/icon.png` — 앱 연결 실패 화면 로고
  * - 스토어 원본 `store-assets/icon-1024.png` · `play-icon-512.png`
  */
@@ -151,6 +152,12 @@ for (const [d, k] of Object.entries(densities)) {
 }
 // 직원 앱(React Native, apps/staff) — 적응형 전경. 배경색은 apps/staff/app.json `adaptiveIcon.backgroundColor` = BG.
 await out("apps/staff/assets/icon-adaptive.png", await png(1024, { markScale: ADAPTIVE_MARK, background: false }));
+// 직원 앱 시스템 시작 화면 — 앱이 이어서 그리는 로고(apps/staff/src/splash/SplashLogo.tsx, 웹 app-splash.css `.spl__tile`)와 자리 · 색이
+// 똑같아야 넘어갈 때 튀지 않는다. 그래서 같은 로고를 그 치수(한 변 110 · 모서리 28 · 옅은 그라데이션 · 그림자)로 그린다.
+// 캔버스 288dp = Android 12+ 시작 아이콘 크기. 가운데 지름 192 원만 보이는데 로고의 가장 먼 점은 66 이라 잘리지 않는다.
+const STAFF_SPLASH = `<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1152" viewBox="-89 -89 288 288"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="24.1" y1="-11.25" x2="85.9" y2="121.25"><stop offset="0" stop-color="#F4EEFF"/><stop offset="1" stop-color="#EAE0FE"/></linearGradient><clipPath id="c"><rect width="110" height="110" rx="28"/></clipPath><filter id="s" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="24"/></filter></defs><rect x="22" y="46" width="66" height="66" rx="6" fill="#5B2BD6" fill-opacity="0.45" filter="url(#s)"/><g clip-path="url(#c)"><rect width="110" height="110" fill="#FFFFFF"/><rect y="1" width="110" height="110" rx="28" fill="url(#g)"/></g><rect x="21" y="68" width="68" height="18" rx="9" fill="#5B2BD6"/><rect x="29" y="48" width="52" height="18" rx="9" fill="#8A63F0"/><rect x="36" y="28" width="38" height="18" rx="9" fill="#B9A0FA"/><rect x="35" y="76" width="26" height="2.5" rx="1.25" fill="#EFE7FF"/></svg>`;
+// 투명을 남기지 않고 흰 바탕(app.json 의 splash `backgroundColor`)에 합친다 — expo prebuild 가 반투명 색을 두 번 곱해 그림자가 회색이 된다.
+await out("apps/staff/assets/splash.png", await sharp(Buffer.from(STAFF_SPLASH)).flatten({ background: "#ffffff" }).png().toBuffer());
 // Android 12+ 시작 화면 아이콘(아이콘 원 색 = BG, styles.xml). 240dp 중 가운데 160dp 원만 보인다 — 적응형과 같은 비율.
 await out(`${res}/drawable-nodpi/splash_icon.png`, await png(960, { markScale: ADAPTIVE_MARK, background: false }));
 

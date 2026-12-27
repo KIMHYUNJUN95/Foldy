@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { guestCopyFor } from '../../i18n/copy.ts';
-import { composerRoom, composerSizes, composerTools, hostFootParts, keyboardEvents, keyboardHeight, LIST_PANE_WIDTH, modeMark, sideGap } from '../layout.ts';
+import { composerRoom, composerSizes, composerTools, handoffInSub, hostFootParts, keyboardEvents, keyboardHeight, LIST_PANE_WIDTH, modeMark, sideGap } from '../layout.ts';
 
 const copy = guestCopyFor('ko');
 
@@ -147,6 +147,14 @@ test('입력칸: 답장과 메모가 저마다 칸을 갖고, 늦게 온 글은 
   assert.match(source, /key=\{kind\}\s+collapsable=\{false\}/);
   // 답장이 막힌 대화는 답장 칸이 곧 사라진다 — 거기로 포커스를 넘기지 않는다.
   assert.match(source, /typing && !\(next === 'reply' && replyBlock !== null\)/);
+});
+
+test('대화 머리: 폭이 모자라면 「넘긴 일」 표시는 둘째 줄로 가서 이름 자리를 남긴다', () => {
+  assert.equal(handoffInSub({ width: 390, fontScale: 1 }), true);
+  assert.equal(handoffInSub({ width: 440, fontScale: 1.35 }), true);
+  assert.equal(handoffInSub({ width: 540, fontScale: 1 }), false);
+  assert.equal(handoffInSub({ width: 540, fontScale: 1.35 }), true);
+  assert.equal(handoffInSub({ width: 760, fontScale: 3 }), false, '글자는 1.35배에서 멈춘다');
 });
 
 test('보낸 말 아래 줄: 상태가 먼저, 보낸 사람은 그 뒤(웹 SourceFoot 순서)', () => {

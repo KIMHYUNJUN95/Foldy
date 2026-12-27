@@ -41,9 +41,9 @@
 @keyframes spl-out2 { to { opacity: 0; visibility: hidden; } }
 @keyframes spl-away2 { to { opacity: 0; transform: scale(1.35); filter: blur(8px); } }
 
-/* 서버에서도 그리므로(첫 화면부터 흰 바탕) 동작 줄이기 · 태블릿 상세 칸(프레임)에선 CSS 로도 숨긴다. */
+/* 서버에서도 그리므로(첫 화면부터 흰 바탕) 동작 줄이기 · 태블릿 상세 칸(프레임) · 새 직원 앱(로고를 앱이 그린다)에선 CSS 로도 숨긴다. */
 @media (prefers-reduced-motion: reduce) { .spl { display: none; } }
-html[data-pane] .spl { display: none; }
+html[data-pane] .spl, html[data-staff-app] .spl { display: none; }
 /* 걷히지 않고 기다리는 동안(로딩 중 · 스크립트가 아직 못 돎) — 모인 로고 뒤 빛이 천천히 숨 쉰다. 보통은 0.7초쯤 걷혀 안 보임. */
 .spl__hold { position: absolute; top: -16px; width: 142px; height: 142px; border-radius: 44px; background: radial-gradient(circle, rgba(185, 160, 250, .45), rgba(185, 160, 250, 0) 70%); opacity: 0; pointer-events: none; }
 .spl__hold { animation: spl-hold 1400ms cubic-bezier(.37, 0, .63, 1) 900ms infinite; }

@@ -5,6 +5,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '../session/SessionProvider';
+import { SplashGate } from '../splash/SplashGate';
 import { FontProvider } from '../ui/AppText';
 
 /** 화면 전체의 글꼴을 보는 언어에 맞춘다. */
@@ -20,6 +21,7 @@ export default function RootLayout() {
           <AppFont>
             <StatusBar style="dark" />
             <Stack screenOptions={{ headerShown: false, animation: 'none', contentStyle: { backgroundColor: '#ffffff' } }} />
+            <SplashGate />
           </AppFont>
         </SessionProvider>
       </KeyboardProvider>

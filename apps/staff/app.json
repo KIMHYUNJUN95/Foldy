@@ -6,6 +6,7 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "primaryColor": "#7A52E6",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.foldy.staff.pilot",

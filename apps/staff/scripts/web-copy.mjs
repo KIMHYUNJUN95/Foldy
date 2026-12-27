@@ -408,7 +408,6 @@ const GM_KEYS = [
   'undo',
   'retryToast',
   'more',
-  'moreTitle',
   'liveNewMessages',
   // 메시지 쓰기 2차(R2-4) — 넣기 · 출입 번호 · 업무 만들기 · 받는 통로 멈춤
   'autoMessageLabel','checkNow','checkingNow','checkNowDone','checkNowSkipped','checkNowTooSoon','checkNowFailed',

@@ -9,15 +9,17 @@ import { fill, navLabel, type Copy, type GuestCopy, type Locale } from '../../i1
 import { Badge } from '../../shell/Badge';
 import { Hamburger } from '../../shell/Hamburger';
 import { AppText, AppTextInput } from '../../ui/AppText';
+import { NativeMenu, type NativeMenuItem } from '../../ui/NativeMenu';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { bookingStateLabel, channelDot, channelFilterLabel, channelName, lastLineText, outboxAlertText, searchHitText, waitBadge } from '../format';
 import { sideGap } from '../layout';
+import { buildingRows, keepBuildings, STATUS_ROWS } from '../menus';
 import { emptyKind, liveRowState, statusIncludesDone, type InboxFilter } from '../model';
 import type { PlaceNamer } from '../places';
 import type { MessagesState, MessagesStore, SearchResult } from '../store';
 
-import { COLUMN_MAX, Empty, gm, MenuSheet, Notice } from './common';
+import { COLUMN_MAX, Empty, gm, Notice } from './common';
 import { StallNotice } from './StallNotice';
 
 export type InboxItem = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
@@ -67,8 +69,6 @@ type Props = {
   onMenu: () => void;
 };
 
-type Picker = 'status' | 'building' | 'channel' | null;
-
 export function InboxPane({
   listRef,
   place,
@@ -95,9 +95,11 @@ export function InboxPane({
 }: Props) {
   const { width } = useWindowDimensions();
   const side = sideGap({ width, pane: split ? 'list' : null });
-  const [picker, setPicker] = useState<Picker>(null);
   const { filter, list, search } = state;
   const searching = search.active !== null;
+  const [held, setHeld] = useState(() => keepBuildings(null, state.organizationId, list?.buildings ?? null));
+  const known = keepBuildings(held, state.organizationId, list?.buildings ?? null);
+  if (known !== held) setHeld(known);
 
   const items = useMemo<InboxItem[]>(
     () => (searching ? search.results.map(({ row, match }) => ({ row, match })) : (list?.rows ?? []).map((row) => ({ row, match: null }))),
@@ -144,16 +146,24 @@ export function InboxPane({
     [copy, locale, now, namer, split, side, selectedId, items, onOpen],
   );
 
-  const statusLabel =
-    filter.status === 'awaiting'
-      ? list
-        ? fill(copy.filterAwaitingCount, { n: list.awaitingCount })
-        : copy.filterAwaiting
-      : filter.status === 'snoozed'
-        ? copy.filterSnoozed
-        : filter.status === 'done'
-          ? copy.filterDone
-          : copy.filterAll;
+  const statusName: Record<InboxFilter['status'], string> = {
+    awaiting: list ? fill(copy.filterAwaitingCount, { n: list.awaitingCount }) : copy.filterAwaiting,
+    snoozed: copy.filterSnoozed,
+    done: copy.filterDone,
+    all: copy.filterAll,
+  };
+  const statusItems = STATUS_ROWS.map((status) => ({ key: status, label: statusName[status], on: filter.status === status, onPick: () => store.setFilter({ status }) }));
+  // 거르기로 보내는 값은 기준 이름, 보이는 글자는 이 사람 언어의 이름.
+  const rows = buildingRows({ buildings: known?.buildings ?? null, selected: filter.building, phase: state.listPhase });
+  const buildingItems: NativeMenuItem[] = rows.values.map((building) => ({
+    key: building === null ? 'all' : `name:${building}`,
+    label: building === null ? copy.buildingAll : namer.building(building),
+    on: filter.building === building,
+    onPick: () => store.setFilter({ building }),
+  }));
+  if (rows.note) buildingItems.push({ key: 'note', label: { loading: copy.loading, offline: copy.offlineTitle, failed: copy.loadFailed }[rows.note], disabled: true });
+  const channelItems = GUEST_CHANNEL_FILTERS.map((channel) => ({ key: channel, label: channelFilterLabel(channel, copy), on: filter.channel === channel, onPick: () => store.setFilter({ channel }) }));
+  const menuTarget = state.organizationId;
 
   const tooShort = search.query.trim().length > 0 && !searching;
   const blocked = state.listPhase === 'denied' || state.listPhase === 'maintenance';
@@ -220,9 +230,9 @@ export function InboxPane({
           </View>
           {tooShort ? <AppText style={styles.hint}>{copy.searchTooShort}</AppText> : null}
           <View style={styles.filters}>
-            <FilterButton label={statusLabel} name={copy.filterStatus} strong onPress={() => setPicker('status')} />
-            <FilterButton label={filter.building ? namer.building(filter.building) : copy.buildingAll} name={copy.filterBuilding} onPress={() => setPicker('building')} />
-            <FilterButton label={channelFilterLabel(filter.channel, copy)} name={copy.filterChannel} onPress={() => setPicker('channel')} />
+            <FilterButton label={statusName[filter.status]} name={copy.filterStatus} strong target={menuTarget} items={statusItems} />
+            <FilterButton label={filter.building ? namer.building(filter.building) : copy.buildingAll} name={copy.filterBuilding} target={menuTarget} items={buildingItems} />
+            <FilterButton label={channelFilterLabel(filter.channel, copy)} name={copy.filterChannel} target={menuTarget} items={channelItems} />
           </View>
           {state.stale && !searching ? (
             <Notice text={state.stale === 'offline' ? copy.offlineTitle : copy.loadFailed} style={styles.stale}>
@@ -285,11 +295,6 @@ export function InboxPane({
     </View>
   ) : null;
 
-  const pick = (patch: Partial<InboxFilter>) => {
-    setPicker(null);
-    store.setFilter(patch);
-  };
-
   return (
     <View style={[styles.root, split && styles.rootSplit]} accessibilityLabel={copy.listLabel}>
       {showMenu ? (
@@ -337,23 +342,6 @@ export function InboxPane({
           )
         }
       />
-      <MenuSheet open={picker === 'status'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterStatus}>
-        <Option label={list ? fill(copy.filterAwaitingCount, { n: list.awaitingCount }) : copy.filterAwaiting} on={filter.status === 'awaiting'} onPress={() => pick({ status: 'awaiting' })} />
-        <Option label={copy.filterSnoozed} on={filter.status === 'snoozed'} onPress={() => pick({ status: 'snoozed' })} />
-        <Option label={copy.filterDone} on={filter.status === 'done'} onPress={() => pick({ status: 'done' })} />
-        <Option label={copy.filterAll} on={filter.status === 'all'} onPress={() => pick({ status: 'all' })} />
-      </MenuSheet>
-      <MenuSheet open={picker === 'building'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterBuilding}>
-        <Option label={copy.buildingAll} on={filter.building === null} onPress={() => pick({ building: null })} />
-        {(list?.buildings ?? []).map((name) => (
-          <Option key={name} label={namer.building(name)} on={filter.building === name} onPress={() => pick({ building: name })} />
-        ))}
-      </MenuSheet>
-      <MenuSheet open={picker === 'channel'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterChannel}>
-        {GUEST_CHANNEL_FILTERS.map((value) => (
-          <Option key={value} label={channelFilterLabel(value, copy)} on={filter.channel === value} onPress={() => pick({ channel: value })} />
-        ))}
-      </MenuSheet>
     </View>
   );
 }
@@ -363,22 +351,14 @@ const ROW_PAD = 8;
 
 const keyOf = (item: InboxItem) => item.row.id;
 
-function FilterButton({ label, name, strong, onPress }: { label: string; name: string; strong?: boolean; onPress: () => void }) {
+function FilterButton({ label, name, strong, target, items }: { label: string; name: string; strong?: boolean; target: string | null; items: readonly NativeMenuItem[] }) {
   return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityLabel={`${name}: ${label}`} style={styles.filterWrap} contentStyle={styles.filter}>
+    <NativeMenu target={target} items={items} accessibilityLabel={`${name}: ${label}`} style={styles.filterWrap} contentStyle={styles.filter} pressedStyle={styles.filterOpen}>
       <AppText numberOfLines={1} style={[styles.filterText, strong && styles.filterStrong]}>
         {label}
       </AppText>
       <ChevronDown size={12} color={strong ? ui.ink : ui.muted} strokeWidth={2} />
-    </Press>
-  );
-}
-
-function Option({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
-  return (
-    <Press onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} contentStyle={[styles.option, on && styles.optionOn]} pressedStyle={styles.pressed}>
-      <AppText style={[styles.optionText, on && styles.optionTextOn]}>{label}</AppText>
-    </Press>
+    </NativeMenu>
   );
 }
 
@@ -561,6 +541,7 @@ const styles = StyleSheet.create({
   filter: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 2 },
   action: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   filterText: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: ui.muted },
+  filterOpen: { opacity: 0.5 },
   filterStrong: { color: ui.ink, fontWeight: '600' },
   stale: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 12, backgroundColor: gm.fill, paddingHorizontal: 12 },
   staleText: { flex: 1, fontSize: 13, lineHeight: 18, color: ui.ink },
@@ -595,10 +576,6 @@ const styles = StyleSheet.create({
   moreButton: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: gm.select },
   moreButtonText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: ui.active },
   moreEnd: { fontSize: 12, lineHeight: 17, color: ui.muted },
-  option: { minHeight: 48, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, justifyContent: 'center', marginBottom: 2 },
-  optionOn: { backgroundColor: ui.activeFill },
-  optionText: { fontSize: 16, lineHeight: 22, color: ui.ink },
-  optionTextOn: { fontWeight: '600', color: ui.active },
   skeleton: { paddingVertical: 14, paddingHorizontal: ROW_PAD, gap: 8 },
   bone: { height: 10, borderRadius: 5, backgroundColor: gm.field },
 });

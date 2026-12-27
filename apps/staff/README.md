@@ -105,7 +105,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | 위치 | 내용 |
 | --- | --- |
 | `src/app/` | Expo Router 화면: `index`(갈 곳 정하기) · `login` · `main`(앱 틀) · `dev/chat`(대화 시험판 — 개발 빌드에만 들어가고 정식 번들에는 코드가 없다) |
-| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `nativeRoutes` 주소 → 네이티브 · 웹 · `scrollTop` 상태 줄을 누르면 무엇이 올라가나 · `openPage` 웹 화면 보내기 · 맨 위로 · `pagePainted` 웹 첫 문서가 그려졌나 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `home` 첫 화면은 늘 홈 · `splash` 로고 화면의 시간 · 자리 · 언제 트는가 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴를 놓았을 때 여닫기 판정 · `askGate` 확인 창의 답 한 번 · 한 번에 하나 · 대상 비교 · `sheetLife` OS 시트의 여닫기 순서와 크기 · `keyboard` 자판 신호와 높이 · `tabEdit` 하단 탭 편집 · `layout` |
+| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `nativeRoutes` 주소 → 네이티브 · 웹 · `scrollTop` 상태 줄을 누르면 무엇이 올라가나 · `openPage` 웹 화면 보내기 · 맨 위로 · `pagePainted` 웹 첫 문서가 그려졌나 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `home` 첫 화면은 늘 홈 · `splash` 로고 화면의 시간 · 자리 · 언제 트는가 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴를 놓았을 때 여닫기 판정 · `askGate` 확인 창의 답 한 번 · 한 번에 하나 · 대상 비교 · `sheetLife` OS 시트의 여닫기 순서와 크기 · `menuPick` OS 메뉴에서 고른 것을 누구에게 언제 하나 · `menuHold` 메뉴가 사라지는 동안 앱의 누름 막기 · `keyboard` 자판 신호와 높이 · `tabEdit` 하단 탭 편집 · `layout` |
 | `src/session/SessionProvider.tsx` | `core/session` 을 네이티브 저장소 · API · 화면에 이어 붙이기만 한다. 흐름은 여기에 쓰지 않는다 |
 | `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 · `scrollTop` iOS 상태 줄 누르기 |
 | `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
@@ -129,7 +129,13 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
   - `locked` 는 iOS 만 막는다. Android 는 하는 중에도 내려가므로 결과를 따로 알려야 한다(`OrgSwitchSheet`).
   - 다른 탭으로 옮기면 그 화면의 시트를 닫는다(`SheetScope`). `useScrollTopLayer` 는 안에서 부른다.
   - 라이브러리가 「시험용」으로 표시한 API 라 판을 올릴 때 이 파일을 다시 본다. iOS 는 `RNS_GAMMA_ENABLED=1` 로 지은 앱에만 들어 있다 — expo-router 의 플러그인이 Podfile 에 넣어 prebuild 뒤에도 남는다.
-  - 단추에 붙는 작은 고르기(더 보기 · 번역 언어 · 목록 거르기)는 다음 묶음에서 OS 메뉴가 된다. 그때까지만 손으로 만든 `MenuSheet`(`messages/ui/common.tsx` · `ui/Overlay.tsx`)를 쓴다.
+- **단추에 붙는 고르기는 OS 메뉴**: `src/ui/NativeMenu.tsx` 하나만 쓴다(`@react-native-menu/menu` 2.4.1 고정 — iOS UIMenu · Android PopupMenu, 다른 파일이 직접 부르면 시험이 실패한다). 대화 「더 보기」 · 번역 언어 · 사진 넣기 · 목록 거르기 셋이 쓴다. 안내 글이나 입력이 있으면 메뉴가 아니라 시트다(AI 켜고 끄기).
+  - 단추 모양은 `children` · `contentStyle` 로 그대로 그린다. 안에 `Press` 를 넣지 않는다. 누르는 반응(줄어들기 · `pressedStyle`)은 부품이 공용 `Press` 로 준다. 메뉴를 여는 것은 iOS 는 네이티브 단추, Android 는 `Press` 다(라이브러리가 짧은 탭만 받아 길게 누르면 안 열려서). 누르는 자리는 `contentStyle` 크기다 — `hitSlop` 은 Android 에서 듣지 않아 받지 않는다.
+  - `target`(대화 · 회사)을 꼭 준다. 떠 있는 사이 대상이 바뀌거나 다른 탭으로 가면 메뉴를 닫고, 늦게 온 고르기는 버린다.
+  - 시트 · 화면 · 사진 고르기를 여는 줄은 `opens: true` — 메뉴가 다 사라진 뒤에 부른다(iOS 는 닫히기 시작한 신호 뒤 0.45초, `MENU_LEAVE_MS`). 그사이에는 앱 틀의 `MenuShield` 가 누름을 막아 두 화면이 겹치지 않는다.
+  - 고른 것은 `on` 하나만. 자판은 내리지 않는다. Android 메뉴에는 제목 · 부제가 없으니 뜻은 단추 이름과 줄 글자로 전한다.
+  - 네이티브 코드가 있어 판을 바꾸면 앱을 다시 빌드한다.
+- **Android 강조 색**: `app.json` 의 `primaryColor` 하나(브랜드 보라). `app.config.ts` 가 앱 테마의 `colorAccent` 로도 넣어 확인 창 단추 · 메뉴 체크 · 커서가 이 색이 된다. 바꾸면 `npx expo prebuild` 부터.
 - 글자는 `src/ui/AppText.tsx`(기기 글자 크기 1.35배까지).
 - 웹 화면은 우리 서버 주소만 앱 안에서 열고, 다른 주소와 PC 화면(`/admin` · `/ops`)은 기기 브라우저로 넘긴다. 웹이 보내는 신호는 `parseStaffWebMessage` 를 통과한 것만 쓴다.
 - 메뉴 · 하단 탭 · 레일의 모양과 움직임은 웹 셸(`src/components/shell/*`)과 같은 값이다. 웹에서 바꾸면 여기도 같이 바꾼다. 하나만 일부러 다르다: 메뉴의 고른 줄은 왼쪽 막대 없이 옅은 배경만.
@@ -206,7 +212,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - **키보드**: 시험판(`src/pilot`)과 같은 방식(`KeyboardChatScrollView` + `KeyboardStickyView` + 뒤집은 FlashList). 「맨 끝」 판정에 쓰는 inset 은 `offsetInset()` 을 거친다 —
   Android 에는 contentInset 이 없어 자판이 열려도 맨 끝의 스크롤 위치가 0 이다(iOS 는 `-inset`). 여러 줄 초안이 있는 대화를 열면 처음 0.8초 안의 inset 신호에 맨 끝으로 맞춘다.
   목록으로 돌아갈 때는 자판을 먼저 닫는다.
-- 더 보기(`MenuSheet`)에서 다음 시트를 열 때는 앞의 것이 닫힌 뒤 연다(`SHEET_SWAP_MS` — iOS 는 닫히는 중인 창 위에 새 창을 못 띄운다). OS 시트끼리는 `onClosed` 를 쓴다.
+- 더 보기에서 다음 시트 · 화면을 열 때는 메뉴가 사라진 뒤 연다(`NativeMenu` 의 `opens`). OS 시트끼리는 `onClosed` 를 쓴다. iOS 는 닫히는 중인 창 위에 새 창을 못 띄운다.
 - 나중에의 「날짜와 시각」은 10분 단위다. 번역 언어 이름은 앱에 든 표에서 온다(Hermes 에 `Intl.DisplayNames` 가 없다).
 
 ## 손님 메시지 쓰기 (R2-4 2차)

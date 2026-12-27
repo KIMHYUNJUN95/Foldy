@@ -10,6 +10,8 @@
 // - FOLDY_APP_VARIANT=store 일 때만: 스토어에 올리는 정식 앱(`app.foldy.staff` · 「Foldy」)으로 바꾼다. 없으면 개발용(app.json 그대로)이라
 //   한 휴대폰에 둘 다 깔 수 있다. 정식 빌드는 필요한 값이 하나라도 없으면 멈춘다 — 설정 오류 화면만 뜨는 앱이 올라가지 않게.
 //
+// - 항상: Android 의 강조 색(확인 창 단추 · 메뉴의 체크 · 커서)을 app.json 의 `primaryColor` 로 맞춘다.
+//
 // - 항상: Android 에 심는 글꼴을 압축하지 않게 한다(글꼴 자체는 app.json 의 expo-font).
 //
 // 네이티브 설정이므로 값을 바꾸면 `npx expo prebuild` 부터 다시 한다(JS 만 다시 묶어서는 안 된다).
@@ -74,6 +76,27 @@ function withFontPackaging(config: ExpoConfig): ExpoConfig {
   const { withAppBuildGradle } = require('expo/config-plugins') as typeof import('expo/config-plugins');
   return withAppBuildGradle(config, (mod) => {
     mod.modResults.contents = withUncompressedFonts(mod.modResults.contents);
+    return mod;
+  });
+}
+
+type StylesXml = { resources: { style?: { $: { name: string }; item: { _: string; $: { name: string } }[] }[] } };
+
+/**
+ * 강조 색을 정하지 않으면 Android 는 확인 창 단추를 시스템 청록색으로 그린다. 값은 Expo 가 `primaryColor` 로 만드는 `colorPrimary` 하나를 같이 쓴다.
+ */
+export function withBrandAccent<T extends StylesXml>(styles: T): T {
+  const theme = styles.resources.style?.find((style) => style.$.name === 'AppTheme');
+  if (!theme) throw new Error('styles.xml 모양이 바뀌어 강조 색을 넣을 수 없다');
+  theme.item = [...(theme.item ?? []).filter((item) => item.$.name !== 'colorAccent'), { $: { name: 'colorAccent' }, _: '@color/colorPrimary' }];
+  return styles;
+}
+
+function withAccentColor(config: ExpoConfig): ExpoConfig {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { withAndroidStyles } = require('expo/config-plugins') as typeof import('expo/config-plugins');
+  return withAndroidStyles(config, (mod) => {
+    withBrandAccent(mod.modResults as unknown as StylesXml);
     return mod;
   });
 }
@@ -181,7 +204,7 @@ function withStoreNative(config: ExpoConfig): ExpoConfig {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const store = storeBuildFromEnv(process.env);
-  const base = withFontPackaging(withGooglePods(store ? withStoreNative(asStoreApp(config as ExpoConfig, store)) : (config as ExpoConfig)));
+  const base = withAccentColor(withFontPackaging(withGooglePods(store ? withStoreNative(asStoreApp(config as ExpoConfig, store)) : (config as ExpoConfig))));
   const iosUrlScheme = googleIosUrlSchemeFromEnv(process.env);
   if (!iosUrlScheme) return base;
   return {

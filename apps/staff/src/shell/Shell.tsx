@@ -25,6 +25,7 @@ import { useSession } from '../session/SessionProvider';
 import { markPageShown, setCalm } from '../splash/signals';
 import { Button } from '../ui/Button';
 import { dropNotices, useAlertOpen, useConfirm } from '../ui/confirm';
+import { MenuShield } from '../ui/NativeMenu';
 import { SheetScope } from '../ui/NativeSheet';
 import { StateScreen } from '../ui/StateScreen';
 import { metrics, ui } from '../ui/tokens';
@@ -551,8 +552,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const busy = leaving || (switching && !orgSheet);
   return (
     <View style={styles.root}>
-      {/* 막이 덮는 동안 뒤는 읽히지 않는다(iOS 는 막의 `accessibilityViewIsModal`). `collapsable` — 값이 바뀔 때 Android 가 안의 웹 화면을 떼었다 붙이지 않게. */}
-      <View collapsable={false} importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'} style={styles.behind}>
+      {/* 막이 덮는 동안 뒤는 읽히지 않는다(iOS 는 막의 `accessibilityViewIsModal`). */}
+      <MenuShield importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'} style={styles.behind}>
         <Reveal
           open={drawer}
           enabled={mode !== 'sidebar'}
@@ -651,7 +652,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           me={me}
           onClose={() => setOrgSheet(false)}
         />
-      </View>
+      </MenuShield>
       {/* 회사 바꾸기는 시트가 보여 준다 — Android 에서 그 시트를 내렸을 때만 덮는다. */}
       {busy ? <BusyCover label={leaving ? t.logout : t.switching} /> : null}
     </View>

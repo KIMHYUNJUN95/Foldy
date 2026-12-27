@@ -5,7 +5,7 @@ import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flas
 import * as Haptics from 'expo-haptics';
 import { AlertCircle, ArrowDown, Check, ChevronLeft, Clock, Ellipsis, Lock } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Keyboard, Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { KeyboardGestureArea } from 'react-native-keyboard-controller';
 import Reanimated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { ChatScrollBridgeContext, ChatScrollView, type ChatScrollBridge } from '
 import { AppText } from '../../ui/AppText';
 import { useConfirm } from '../../ui/confirm';
 import { useKeyboardDock } from '../../ui/keyboardDock';
+import { NativeMenu, type NativeMenuItem } from '../../ui/NativeMenu';
 import { NativeSheet } from '../../ui/NativeSheet';
 import { Press, useReducedMotion } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
@@ -32,6 +33,7 @@ import {
   noteFoot,
 } from '../format';
 import { composerSizes, handoffInSub, headChip, hostFootParts, LIST_PANE_WIDTH, sideGap } from '../layout';
+import { moreRows, type MoreRow } from '../menus';
 import { liveRowState } from '../model';
 import type { Photos } from '../photos';
 import type { PlaceNamer } from '../places';
@@ -39,11 +41,11 @@ import { threadRows, type ThreadRow } from '../rows';
 import type { MessagesState, MessagesStore } from '../store';
 
 import { AiChip, AiSheet, AiStatusLine, EvidenceSheet, SourceChips, useAiState, type EvidenceOpen } from './AiState';
-import { COLUMN_MAX, Empty, gm, MenuSheet, Notice, SHEET_SWAP_MS } from './common';
+import { COLUMN_MAX, Empty, gm, Notice } from './common';
 import { Composer, COMPOSER_INPUT_ID } from './Composer';
 import { ReservationInfo } from './InfoPane';
 import { MessageBody, PhotoViewer } from './MessageBody';
-import { Row, SnoozeSheet } from './SnoozeSheet';
+import { SnoozeSheet } from './SnoozeSheet';
 import { TaskSheet } from './TaskSheet';
 import { Toast, type ToastData } from './Toast';
 
@@ -86,24 +88,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const { fontScale, width: windowWidth, height: windowHeight } = useWindowDimensions();
   const side = sideGap({ width: windowWidth, pane: onBack ? null : 'thread' });
   const reduceMotion = useReducedMotion();
-  const [sheet, setSheet] = useState<'more' | 'snooze' | 'ai' | 'task' | null>(null);
-  // iOS 는 앞 시트(더 보기의 Modal)가 완전히 떨어지기 전에 다음 시트를 못 올린다 — 닫히는 움직임이 끝난 뒤에 연다.
-  const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const swapSheet = useCallback((next: 'info' | 'snooze' | 'task') => {
-    setSheet(null);
-    if (swapTimer.current) clearTimeout(swapTimer.current);
-    swapTimer.current = setTimeout(() => {
-      swapTimer.current = null;
-      if (next === 'info') onInfo(true);
-      else setSheet(next);
-    }, SHEET_SWAP_MS);
-  }, [onInfo]);
-  useEffect(
-    () => () => {
-      if (swapTimer.current) clearTimeout(swapTimer.current);
-    },
-    [],
-  );
+  const [sheet, setSheet] = useState<'snooze' | 'ai' | 'task' | null>(null);
   const [viewer, setViewer] = useState<{ messageId: string; index: number } | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   // 번역은 이 화면이 떠 있는 동안 메모리에만 둔다.
@@ -393,6 +378,17 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const handoffLow = handedOff && handoffInSub({ width: paneWidth, fontScale });
   const rowState = conversation ? liveRowState(conversation, now) : 'awaiting';
   const stating = Boolean(conversationId && ws.stating[conversationId]);
+  const openSheet = (next: 'snooze' | 'task') => {
+    Keyboard.dismiss();
+    setSheet(next);
+  };
+  const moreItem: Record<MoreRow, Omit<NativeMenuItem, 'key'>> = {
+    snooze: { label: copy.snooze, opens: true, onPick: () => openSheet('snooze') },
+    unsnooze: { label: copy.unsnooze, onPick: () => void setConversationState({ action: 'unsnooze' }) },
+    info: { label: copy.bookingInfo, opens: true, onPick: () => onInfo(true) },
+    task: { label: copy.taskMake, opens: true, onPick: () => openSheet('task') },
+  };
+  const more = moreRows(rowState).map((key) => ({ key, ...moreItem[key] }));
 
   const body = !data ? (
     thread.phase === 'missing' ? (
@@ -483,9 +479,9 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
                 <Check size={16} color={rowState === 'done' ? ui.active : ui.ink} strokeWidth={2} />
               </View>
             </Press>
-            <Press onPress={() => setSheet('more')} accessibilityRole="button" accessibilityLabel={copy.more} hitSlop={MORE_SLOP} scaleTo={0.9} contentStyle={styles.more}>
+            <NativeMenu target={conversationId} items={more} accessibilityLabel={copy.more} alignEnd scaleTo={0.9} style={styles.moreWrap} contentStyle={styles.more} pressedStyle={styles.moreOn}>
               <Ellipsis size={HEAD_ICON} color={ui.ink} strokeWidth={2} />
-            </Press>
+            </NativeMenu>
           </>
         ) : null}
       </View>
@@ -570,21 +566,6 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
       ) : null}
       {canReply ? (
         <>
-          <MenuSheet open={sheet === 'more'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.moreTitle}>
-            {rowState === 'snoozed' ? (
-              <Row
-                label={copy.unsnooze}
-                onPress={() => {
-                  setSheet(null);
-                  void setConversationState({ action: 'unsnooze' });
-                }}
-              />
-            ) : (
-              <Row label={copy.snooze} onPress={() => swapSheet('snooze')} />
-            )}
-            <Row label={copy.bookingInfo} onPress={() => swapSheet('info')} />
-            <Row label={copy.taskMake} onPress={() => swapSheet('task')} />
-          </MenuSheet>
           {data && conversationId ? (
             <TaskSheet
               open={sheet === 'task'}
@@ -822,8 +803,6 @@ function ThreadSkeleton({ label, side }: { label: string; side: number }) {
 const HEAD_MIN = 56;
 /** 머리줄 단추(뒤로 · 점 셋)의 아이콘 크기. */
 const HEAD_ICON = 22;
-/** 점 셋은 폭 38 + 머리줄 오른쪽 여백 6 = 44. */
-const MORE_SLOP = { right: 6 };
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
@@ -834,7 +813,10 @@ const styles = StyleSheet.create({
   done: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', paddingLeft: 4 },
   doneMark: { width: 32, height: headChip.height, borderRadius: headChip.radius, alignItems: 'center', justifyContent: 'center' },
   // 점 셋의 오른쪽 끝은 말풍선 끝(20)과 같은 줄이다.
-  more: { width: 38, height: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 11 },
+  // 누르는 자리는 44 — 머리줄 오른쪽 여백 6 까지 쓴다(OS 메뉴 단추는 Android 에서 hitSlop 을 받지 않는다).
+  moreWrap: { marginRight: -6 },
+  more: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 17 },
+  moreOn: { opacity: 0.5 },
   whoWrap: { flex: 1 },
   who: { minHeight: 44, justifyContent: 'center', borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
   whoWide: { paddingHorizontal: 14 },

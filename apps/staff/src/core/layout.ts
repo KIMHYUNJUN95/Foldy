@@ -6,23 +6,13 @@ export type NavMode = 'tabs' | 'rail' | 'sidebar';
 export const RAIL_MIN_WIDTH = 600;
 export const SIDEBAR_MIN_WIDTH = 1248;
 export const SIDEBAR_MIN_HEIGHT = 600;
-/** 시트를 가운데 카드로 띄우는 폭(웹의 tablet 과 같다). */
+/** 목록과 상세를 나란히 두는 폭(웹의 tablet 과 같다). */
 export const CARD_MIN_WIDTH = 1000;
 
 export function navModeOf(width: number, height: number): NavMode {
   if (!(width >= RAIL_MIN_WIDTH)) return 'tabs';
   if (width >= SIDEBAR_MIN_WIDTH && height >= SIDEBAR_MIN_HEIGHT) return 'sidebar';
   return 'rail';
-}
-
-export function sheetCentredAt(width: number, height: number): boolean {
-  return width >= CARD_MIN_WIDTH && height >= SIDEBAR_MIN_HEIGHT;
-}
-
-/** 손으로 그린 고르기 시트(`MenuSheet`)의 가장 큰 높이 — 보통은 화면의 86%, 위 안전 영역은 넘지 않는다. */
-export function sheetMaxHeight({ height, top, centred }: { height: number; top: number; centred: boolean }): number {
-  const room = centred ? height - 2 * Math.max(top, 24) : height - top - 8;
-  return Math.min(Math.round(height * 0.86), Math.max(120, room));
 }
 
 /**

@@ -27,12 +27,7 @@ export const metrics = {
   railWidth: 78,
   sidebarWidth: 248,
   drawerMaxWidth: 320,
-  sheetMaxWidth: 460,
 } as const;
-
-/** 서랍 · 시트 움직임 — cubic-bezier(0.32, 0.72, 0, 1). */
-export const DRAWER_EASING = [0.32, 0.72, 0, 1] as const;
-export const DRAWER_MS = 280;
 
 /** 기기 글자 크기를 따르는 위쪽 한도 — 웹(native-shell-bridge 의 TEXT_ZOOM_MAX)과 같다. */
 export const MAX_FONT_SCALE = 1.35;

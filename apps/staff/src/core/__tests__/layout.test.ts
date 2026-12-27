@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { navMarkerScript, navModeOf, sheetCentredAt, sheetMaxHeight, tabBarHeight, tabBarMarkerScript } from '../layout.ts';
+import { navMarkerScript, navModeOf, tabBarHeight, tabBarMarkerScript } from '../layout.ts';
 
 test('폭 600 미만은 하단 탭', () => {
   assert.equal(navModeOf(390, 844), 'tabs');
@@ -20,12 +20,6 @@ test('1248 이상이고 높이 600 이상이면 사이드바, 낮으면 레일',
   assert.equal(navModeOf(1248, 600), 'sidebar');
   assert.equal(navModeOf(1376, 1032), 'sidebar');
   assert.equal(navModeOf(1400, 599), 'rail');
-});
-
-test('시트 가운데 카드는 폭 1000 · 높이 600 부터', () => {
-  assert.equal(sheetCentredAt(999, 800), false);
-  assert.equal(sheetCentredAt(1000, 600), true);
-  assert.equal(sheetCentredAt(1200, 500), false);
 });
 
 test('표시 스크립트 — 달기 · 떼기, 문서가 아직 없으면 기다린다', () => {
@@ -62,13 +56,6 @@ test('표시 스크립트 — 달기 · 떼기, 문서가 아직 없으면 기�
   assert.deepEqual(calls, []);
   late.arrive();
   assert.deepEqual(calls, ['set data-staff-app-nav=rail', 'disconnect']);
-});
-
-test('고르기 시트 높이 한도 — 보통은 화면의 86%, 위 안전 영역은 넘지 않는다', () => {
-  assert.equal(sheetMaxHeight({ height: 800, top: 24, centred: true }), 688);
-  assert.equal(sheetMaxHeight({ height: 844, top: 47, centred: false }), Math.round(844 * 0.86));
-  assert.equal(sheetMaxHeight({ height: 700, top: 120, centred: false }), 700 - 120 - 8);
-  assert.equal(sheetMaxHeight({ height: 400, top: 150, centred: true }), 120);
 });
 
 test('하단 탭 높이와 웹에 다는 표시 — 겹치면 overlay 와 높이, 없으면 off', () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { asStoreApp, storeBuildFromEnv, withStoreXcodeEnv, withUploadSigning } from '../../../app.config.ts';
+import { asStoreApp, storeBuildFromEnv, withBrandAccent, withStoreXcodeEnv, withUploadSigning } from '../../../app.config.ts';
 
 const dev = JSON.parse(readFileSync(new URL('../../../app.json', import.meta.url), 'utf8')).expo;
 const ENV = {
@@ -105,4 +105,20 @@ test('위치 문구 — 「항상」 키는 앱스토어 올리기 검사용이�
     assert.ok(copy.ios.NSLocationWhenInUseUsageDescription);
     assert.equal(copy.ios.NSLocationAlwaysAndWhenInUseUsageDescription, copy.ios.NSLocationWhenInUseUsageDescription);
   }
+});
+
+test('Android 강조 색 — 앱 테마에만, 두 번 돌려도 한 줄. 색은 브랜드 보라 하나', () => {
+  const styles = () => ({
+    resources: {
+      style: [
+        { $: { name: 'AppTheme' }, item: [{ $: { name: 'colorPrimary' }, _: '@color/colorPrimary' }] },
+        { $: { name: 'Theme.App.SplashScreen' }, item: [] },
+      ],
+    },
+  });
+  const [app, splash] = withBrandAccent(withBrandAccent(styles())).resources.style;
+  assert.deepEqual(app.item.map((item) => `${item.$.name}=${item._}`), ['colorPrimary=@color/colorPrimary', 'colorAccent=@color/colorPrimary']);
+  assert.deepEqual(splash.item, []);
+  assert.throws(() => withBrandAccent({ resources: {} }), /styles.xml/);
+  assert.equal(dev.primaryColor.toLowerCase(), readFileSync(new URL('../../ui/tokens.ts', import.meta.url), 'utf8').match(/ primary: '(#[0-9a-fA-F]{6})'/)?.[1].toLowerCase());
 });

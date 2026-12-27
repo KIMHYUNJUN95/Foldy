@@ -13,7 +13,7 @@ import { AppText, AppTextInput } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
 import { useConfirm } from '../../ui/confirm';
 import { useKeyboardHeight } from '../../ui/keyboardHeight';
-import { NativeSheet } from '../../ui/NativeSheet';
+import { NativeMenu } from '../../ui/NativeMenu';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { blockingSlots, draftEraseAction, insertAt } from '../assist';
@@ -25,8 +25,7 @@ import { photoGate, type Photos, type PhotosState } from '../photos';
 import { charCount, type DraftMode, type SendInput, type Writer } from '../write';
 
 import { AssistRow, toolStyles, useAssist } from './AssistRow';
-import { COLUMN_MAX, gm, MenuSheet } from './common';
-import { Row } from './SnoozeSheet';
+import { COLUMN_MAX, gm } from './common';
 
 export const COMPOSER_INPUT_ID = 'guest-reply-input';
 
@@ -84,7 +83,6 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
   const { target, preview } = desk;
   /** 사진 고르기 같은 이 화면만의 알림. 보내기 · 저장 결과는 책상에서 읽는다. */
   const [notice, setNotice] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<'photo' | 'lang' | null>(null);
   const confirm = useConfirm(conversationId);
   const modeRef = useRef(mode);
   const alive = useRef(true);
@@ -212,12 +210,6 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
     await sendNow({ text, body: text, original: null, bodyLang: null });
   };
 
-  /** 시트가 다 내려간 뒤에 열 시스템 화면(사진 고르기 · 카메라) — 내려가는 중에 열면 iOS 가 무시한다. */
-  const nextPick = useRef<(() => Promise<PickResult>) | null>(null);
-  const addPhotos = (pick: () => Promise<PickResult>) => {
-    nextPick.current = pick;
-    setSheet(null);
-  };
   const pickPhotos = async (pick: () => Promise<PickResult>) => {
     const picked = await pick();
     if (!alive.current || !photos) return;
@@ -399,20 +391,19 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
     const note = mode === 'note';
     const photoOff = block !== null || room <= 0;
     const photoButton = photos ? (
-      <Press
-        onPress={() => {
-          Keyboard.dismiss();
-          setSheet('photo');
-        }}
+      <NativeMenu
+        target={conversationId}
+        items={[
+          { key: 'library', label: t.photoFromLibrary, opens: true, onPick: () => void pickPhotos(() => pickFromLibrary(Math.max(1, room))) },
+          { key: 'camera', label: t.photoTakeNew, opens: true, onPick: () => void pickPhotos(takePhoto) },
+        ]}
         disabled={photoOff}
-        accessibilityRole="button"
         accessibilityLabel={copy.photoAdd}
-        accessibilityState={{ disabled: photoOff }}
         contentStyle={[toolStyles.icon, photoOff && toolStyles.off]}
         pressedStyle={toolStyles.pressed}
       >
         <ImageIcon size={16} color={ui.muted} strokeWidth={2} />
-      </Press>
+      </NativeMenu>
     ) : null;
     const noteToggle =
       space.scroll.includes('mode') && (replyBlock === null || note) ? (
@@ -431,6 +422,15 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
         </Press>
       ) : null;
     const mark = modeMark(mode, copy);
+    const langItems = [
+      { key: 'none', label: copy.translateNone, on: target === null, onPick: () => writer.setTarget(conversationId, null) },
+      ...targets.map((lang) => ({
+        key: lang,
+        label: fill(lang === conversation.guestLanguage ? copy.translateToggleGuest : copy.translateToggle, { lang: languageName(lang, locale) ?? lang }),
+        on: target === lang,
+        onPick: () => writer.setTarget(conversationId, lang),
+      })),
+    ];
     const targetLabel = targetName ? fill(copy.translateToggle, { lang: targetName }) : copy.translateNone;
     content = (
       <>
@@ -587,12 +587,9 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
         {space.fixed.includes('lang') ? (
           <View style={styles.langLine}>
             {!note && targets.length > 0 ? (
-              <Press
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setSheet('lang');
-                }}
-                accessibilityRole="button"
+              <NativeMenu
+                target={conversationId}
+                items={langItems}
                 accessibilityLabel={`${copy.translateTargetLabel}, ${targetLabel}`}
                 style={styles.langWrap}
                 contentStyle={styles.lang}
@@ -602,7 +599,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
                   {targetLabel}
                 </AppText>
                 <ChevronDown size={14} color={ui.muted} strokeWidth={2} />
-              </Press>
+              </NativeMenu>
             ) : null}
             <AppText style={[styles.hint, styles.langHint]}>{hint}</AppText>
           </View>
@@ -635,43 +632,6 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
           ) : null}
         </View>
       </View>
-      <NativeSheet
-        open={sheet === 'photo'}
-        onClose={() => setSheet(null)}
-        onClosed={() => {
-          const pick = nextPick.current;
-          nextPick.current = null;
-          if (pick) void pickPhotos(pick);
-        }}
-        title={copy.photoAdd}
-      >
-        <Row label={t.photoFromLibrary} onPress={() => addPhotos(() => pickFromLibrary(Math.max(1, room)))} />
-        <Row label={t.photoTakeNew} onPress={() => addPhotos(takePhoto)} />
-      </NativeSheet>
-      <MenuSheet open={sheet === 'lang'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.translateTargetLabel}>
-        <Row
-          label={copy.translateNone}
-          selected={target === null}
-          onPress={() => {
-            writer.setTarget(conversationId, null);
-            setSheet(null);
-          }}
-        />
-        {targets.map((lang) => {
-          const name = languageName(lang, locale) ?? lang;
-          return (
-            <Row
-              key={lang}
-              label={fill(lang === conversation.guestLanguage ? copy.translateToggleGuest : copy.translateToggle, { lang: name })}
-              selected={target === lang}
-              onPress={() => {
-                writer.setTarget(conversationId, lang);
-                setSheet(null);
-              }}
-            />
-          );
-        })}
-      </MenuSheet>
     </View>
   );
 }

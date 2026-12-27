@@ -7,11 +7,12 @@ import type { AppGuestStateRequest } from '../../core/contract';
 import type { Copy, GuestCopy } from '../../i18n/copy';
 import { AppText } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import { snoozeDays, snoozeTargetOk, snoozeTimeOf, stripOffset } from '../compose';
 
-import { gm, Sheet } from './common';
+import { gm } from './common';
 
 type Props = { open: boolean; onClose: () => void; onPick: (request: AppGuestStateRequest) => void; copy: GuestCopy; t: Copy; locale: string; now: Date };
 
@@ -53,7 +54,7 @@ export function SnoozeSheet({ open, onClose, onPick, copy, t, locale, now }: Pro
   };
 
   return (
-    <Sheet open={open} onClose={close} closeLabel={t.close} title={copy.snoozeTitle}>
+    <NativeSheet open={open} onClose={close} title={copy.snoozeTitle}>
       {custom ? (
         <View style={styles.custom}>
           <AppText style={styles.label}>{copy.snoozeDate}</AppText>
@@ -101,7 +102,7 @@ export function SnoozeSheet({ open, onClose, onPick, copy, t, locale, now }: Pro
           <Row label={copy.snoozeCustom} onPress={() => setCustom(true)} />
         </View>
       )}
-    </Sheet>
+    </NativeSheet>
   );
 }
 

@@ -1,12 +1,10 @@
 // 언어 고르기 — 오른쪽 위 「Language」 와 그 시트. 웹 language-sheet.tsx 와 같은 글 · 같은 모양.
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StyleSheet, View } from 'react-native';
 
-import { sheetCentredAt } from '../core/layout';
-import { LANGUAGE_NAMES, LANGUAGE_PICKER, LOCALES, type Copy, type Locale } from '../i18n/copy';
-import { Sheet } from '../shell/Sheet';
+import { LANGUAGE_NAMES, LANGUAGE_PICKER, LOCALES, type Locale } from '../i18n/copy';
 import { haptic } from '../shell/haptic';
 import { AppText } from '../ui/AppText';
+import { NativeSheet } from '../ui/NativeSheet';
 import { Press } from '../ui/Press';
 import { ui } from '../ui/tokens';
 import { CheckIcon, GlobeIcon } from './icons';
@@ -28,18 +26,12 @@ export function LanguageButton({ locale, expanded, onPress }: { locale: Locale; 
   );
 }
 
-type Props = { open: boolean; locale: Locale; t: Copy; onSelect: (locale: Locale) => void; onClose: () => void; onClosed: () => void };
+type Props = { open: boolean; locale: Locale; onSelect: (locale: Locale) => void; onClose: () => void; onClosed: () => void };
 
-export function LanguageSheet({ open, locale, t, onSelect, onClose, onClosed }: Props) {
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+export function LanguageSheet({ open, locale, onSelect, onClose, onClosed }: Props) {
   return (
-    <Sheet
+    <NativeSheet
       open={open}
-      centred={sheetCentredAt(width, height)}
-      topInset={insets.top}
-      bottomInset={insets.bottom}
-      closeLabel={t.close}
       onClose={onClose}
       onClosed={onClosed}
       header={
@@ -77,7 +69,7 @@ export function LanguageSheet({ open, locale, t, onSelect, onClose, onClosed }: 
           );
         })}
       </View>
-    </Sheet>
+    </NativeSheet>
   );
 }
 

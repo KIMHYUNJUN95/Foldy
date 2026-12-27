@@ -365,7 +365,6 @@ export function LoginScreen({ ended }: { ended: boolean }) {
         <LanguageSheet
           open={sheet.open}
           locale={locale}
-          t={t}
           onSelect={(code) => {
             // 안내 문장은 만들어진 언어로 굳어 있다 — 언어가 바뀌면 지운다.
             if (code !== locale) {

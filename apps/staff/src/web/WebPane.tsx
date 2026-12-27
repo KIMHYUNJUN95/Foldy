@@ -20,7 +20,7 @@ import type { Copy } from '../i18n/copy';
 import { quietWebViews } from '../native/scrollTop';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
-import { NoticeDialog } from '../ui/NoticeDialog';
+import { notice } from '../ui/confirm';
 import { ui } from '../ui/tokens';
 import { AppWebView, type AppWebViewRef } from './AppWebView';
 import { useKeyboardOverlap } from './useKeyboardOverlap';
@@ -89,8 +89,6 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const lastCrashAt = useRef<number | null>(null);
   const [stale, setStale] = useState(false);
   const [uri, setUri] = useState(() => appUrl(origin, href) ?? `${origin}/mobile`);
-  /** 앱에서 아직 못 여는 창 · 파일 안내. */
-  const [notice, setNotice] = useState(false);
 
   // 회전 · 화면 나누기로 바뀌면 열려 있는 문서에도 바로 달고 뗀다. 새 문서는 아래 injectedJavaScriptBeforeContentLoaded 가 맡는다.
   const marker = navMarkerScript(rail) + tabBarMarkerScript(tabBar);
@@ -126,7 +124,10 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
     onDocument?.();
   }, [onDocument, onMessage]);
 
-  const notInApp = () => setNotice(true);
+  /** 앱에서 아직 못 여는 창 · 파일 안내. 숨은 화면이 뒤늦게 보낸 것은 띄우지 않는다. */
+  const notInApp = () => {
+    if (visible) notice(t.notInAppTitle, t.notInAppBody, t.ok);
+  };
 
   const openOutside = (url: string) => void Linking.openURL(url).catch(() => undefined);
 
@@ -295,7 +296,6 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           }}
         />
       )}
-      <NoticeDialog open={notice} title={t.notInAppTitle} body={t.notInAppBody} closeLabel={t.ok} onClose={() => setNotice(false)} />
     </View>
   );
 });

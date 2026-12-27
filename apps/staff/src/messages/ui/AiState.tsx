@@ -6,15 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { AppGuestConversationAiView, AppGuestEvidenceChip, AppGuestEvidenceText, AppGuestMessageProvenance } from '../../core/contract';
-import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
+import { fill, type GuestCopy } from '../../i18n/copy';
 import { AppText } from '../../ui/AppText';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import { aiStatusOf, chipLabelsOf, evidenceChipLabel, highlightUsed } from '../assist';
 import { headChip } from '../layout';
 import type { Writer } from '../write';
 
-import { gm, Sheet } from './common';
+import { gm } from './common';
 import { Row } from './SnoozeSheet';
 
 const success = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
@@ -102,7 +103,7 @@ export function AiChip({ view, copy, onPress }: { view: AppGuestConversationAiVi
   );
 }
 
-export function AiSheet({ open, onClose, ai, copy, t }: { open: boolean; onClose: () => void; ai: AiState; copy: GuestCopy; t: Copy }) {
+export function AiSheet({ open, onClose, ai, copy }: { open: boolean; onClose: () => void; ai: AiState; copy: GuestCopy }) {
   const view = ai.view;
   if (!view) return null;
   const locked = !view.canToggle || ai.pending;
@@ -116,11 +117,11 @@ export function AiSheet({ open, onClose, ai, copy, t }: { open: boolean; onClose
       ? copy['aiState.viewOnly']
       : [view.paused && view.pausedByName ? fill(copy['aiState.pausedBy'], { name: view.pausedByName }) : null, copy['aiState.whoCan']].filter(Boolean).join(' ');
   return (
-    <Sheet open={open} onClose={onClose} closeLabel={t.close} title={copy['aiState.menuAria']}>
+    <NativeSheet open={open} onClose={onClose} title={copy['aiState.menuAria']}>
       <Row label={copy['aiState.menuOn']} selected={!view.paused} disabled={locked} onPress={() => pick(false)} />
       <Row label={copy['aiState.menuOff']} selected={view.paused} disabled={locked} onPress={() => pick(true)} />
       <AppText style={styles.sheetNote}>{foot}</AppText>
-    </Sheet>
+    </NativeSheet>
   );
 }
 
@@ -206,15 +207,15 @@ export function SourceChips({ chips, conflict, copy, onOpen }: { chips: AppGuest
 
 type Loaded = { status: 'loading' } | { status: 'failed' } | { status: 'gone' } | { status: 'ok'; item: AppGuestEvidenceText };
 
-export function EvidenceSheet({ open, onClose, writer, copy, t }: { open: EvidenceOpen | null; onClose: () => void; writer: Writer; copy: GuestCopy; t: Copy }) {
+export function EvidenceSheet({ open, onClose, writer, copy }: { open: EvidenceOpen | null; onClose: () => void; writer: Writer; copy: GuestCopy }) {
   // 닫히는 움직임 동안 마지막 내용을 그대로 보여 준다.
   const [last, setLast] = useState<EvidenceOpen | null>(open);
   if (open && open !== last) setLast(open);
   const shown = open ?? last;
   return (
-    <Sheet open={open !== null} onClose={onClose} closeLabel={t.close} title={shown ? `${copy['aiState.evidenceTitle']} · ${copy[`aiState.scope.${shown.chip.scope}`]}` : copy['aiState.evidenceTitle']}>
+    <NativeSheet open={open !== null} onClose={onClose} title={shown ? `${copy['aiState.evidenceTitle']} · ${copy[`aiState.scope.${shown.chip.scope}`]}` : copy['aiState.evidenceTitle']}>
       {shown ? <EvidenceBody key={`${shown.chip.kind}:${shown.chip.id}`} open={shown} writer={writer} copy={copy} /> : null}
-    </Sheet>
+    </NativeSheet>
   );
 }
 

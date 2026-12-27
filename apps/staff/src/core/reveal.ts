@@ -1,5 +1,5 @@
-// 메뉴 · 시트의 여닫기 판정과 치수 — 웹(src/components/shell/reveal.css · use-drawer-drag-close.ts · use-sheet-drag-dismiss.ts ·
-// src/lib/panel-motion.ts)과 같은 값. 순수 함수만 둔다(그리기는 shell/Reveal.tsx · shell/Sheet.tsx).
+// 메뉴의 여닫기 판정과 치수 — 웹(src/components/shell/reveal.css · use-drawer-drag-close.ts ·
+// src/lib/panel-motion.ts)과 같은 값. 순수 함수만 둔다(그리기는 shell/Reveal.tsx).
 
 export type Bezier = readonly [number, number, number, number];
 export type Motion = { duration: number; bezier: Bezier };
@@ -8,8 +8,6 @@ export type Motion = { duration: number; bezier: Bezier };
 export const EASE_PANEL: Bezier = [0.25, 0.48, 0.3, 1];
 export const MENU_OPEN_MS = 420;
 export const MENU_CLOSE_MS = 400;
-export const SHEET_OPEN_MS = 480;
-export const SHEET_CLOSE_MS = 420;
 
 /** 끌기로 보기 시작하는 거리 · 튕김으로 보는 거리와 속도(px/ms). */
 const SLOP = 8;
@@ -73,13 +71,6 @@ export function menuRelease({ open, width, origin, offset, peak, velocity }: Rel
     open: next,
     motion: panelMotion(next ? width - x : x, next ? velocity : -velocity, next ? MENU_OPEN_MS : MENU_CLOSE_MS),
   };
-}
-
-/** 시트를 끌어내리다 놓았다 — 닫을지, 얼마 동안 움직일지. 거리 · 속도는 아래쪽이 +. */
-export function sheetRelease(offset: number, velocity: number, height: number): { dismiss: boolean; motion: Motion } {
-  const far = offset >= Math.max(80, height * 0.25) || (offset >= FLICK_MIN_DISTANCE && velocity >= 0.5);
-  const dismiss = far && velocity > -0.5;
-  return { dismiss, motion: panelMotion(dismiss ? height - offset : offset, dismiss ? velocity : -velocity, SHEET_CLOSE_MS) };
 }
 
 export type HandleArea = { left: number; right: number; top: number; bottom: number };

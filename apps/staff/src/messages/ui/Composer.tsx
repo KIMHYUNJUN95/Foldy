@@ -4,14 +4,16 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { AlertCircle, ArrowUp, ChevronDown, ChevronLeft, Image as ImageIcon, Lock, RotateCw, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Keyboard, Modal, ScrollView, StyleSheet, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View, type LayoutChangeEvent, type TextInputInstance } from 'react-native';
 
 import { GUEST_WRITE_LIMITS, type AppGuestThread } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { pickFromLibrary, takePhoto, type PickResult } from '../../native/replyPhotos';
-import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import { AppText, AppTextInput } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
+import { useConfirm } from '../../ui/confirm';
+import { useKeyboardHeight } from '../../ui/keyboardHeight';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { blockingSlots, draftEraseAction, insertAt } from '../assist';
@@ -23,7 +25,7 @@ import { photoGate, type Photos, type PhotosState } from '../photos';
 import { charCount, type DraftMode, type SendInput, type Writer } from '../write';
 
 import { AssistRow, toolStyles, useAssist } from './AssistRow';
-import { COLUMN_MAX, gm, Sheet, useKeyboardHeight } from './common';
+import { COLUMN_MAX, gm, MenuSheet } from './common';
 import { Row } from './SnoozeSheet';
 
 export const COMPOSER_INPUT_ID = 'guest-reply-input';
@@ -65,8 +67,6 @@ const noSubscribe = () => () => undefined;
 const noPhotos = () => NO_PHOTOS;
 const success = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
 const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-/** 시트가 다 닫힌 뒤에 시스템 화면(사진 고르기 · 카메라)을 연다 — 닫히는 중에 열면 iOS 가 무시한다. */
-const AFTER_SHEET_MS = 360;
 
 export function Composer({ conversationId, data, writer, photos, copy, t, locale, namer, bottomInset, side, windowHeight, area, safeBottom, inputMinHeight, inputMaxHeight, onLayout, above, onToast, onSent }: Props) {
   // 입력 바가 사라지면(뒤로 · 대화 바꾸기 · 회사 바꾸기) 자판도 함께 내린다.
@@ -85,8 +85,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
   /** 사진 고르기 같은 이 화면만의 알림. 보내기 · 저장 결과는 책상에서 읽는다. */
   const [notice, setNotice] = useState<string | null>(null);
   const [sheet, setSheet] = useState<'photo' | 'lang' | null>(null);
-  /** 결과를 모르는 답장 뒤에 고친 글 — 새 답장으로 보내기 전에 묻는다. */
-  const [ask, setAsk] = useState<Payload | null>(null);
+  const confirm = useConfirm(conversationId);
   const modeRef = useRef(mode);
   const alive = useRef(true);
   // 답장과 메모는 입력칸 · 커서가 따로다 — 조합 중에 모드를 바꿔 늦게 온 글도 쓰던 쪽에만 남는다.
@@ -183,7 +182,12 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
       confirmed ? { confirmed: true } : undefined,
     );
     if (!alive.current) return;
-    if (result.kind === 'confirm') return setAsk(payload);
+    if (result.kind === 'confirm') {
+      // 결과를 모르는 답장 뒤에 고친 글 — 새 답장으로 보내기 전에 묻는다(손님이 두 통을 받을 수 있다).
+      const yes = await confirm({ title: t.resendChangedTitle, body: t.resendChangedBody, confirmLabel: t.resendChangedYes, cancelLabel: t.resendChangedNo });
+      if (yes) await sendNow(payload, true);
+      return;
+    }
     if (result.kind !== 'ok') return;
     // 서버가 받았다고 한 뒤에만 성공을 알린다.
     success();
@@ -208,19 +212,20 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
     await sendNow({ text, body: text, original: null, bodyLang: null });
   };
 
+  /** 시트가 다 내려간 뒤에 열 시스템 화면(사진 고르기 · 카메라) — 내려가는 중에 열면 iOS 가 무시한다. */
+  const nextPick = useRef<(() => Promise<PickResult>) | null>(null);
   const addPhotos = (pick: () => Promise<PickResult>) => {
+    nextPick.current = pick;
     setSheet(null);
-    setTimeout(() => {
-      void (async () => {
-        const picked = await pick();
-        if (!alive.current || !photos) return;
-        if (picked.kind === 'denied') return setNotice(t.photoNoAccess);
-        if (picked.kind !== 'picked') return;
-        const added = await photos.add(picked.sources);
-        if (!alive.current || !added) return;
-        setNotice(added === 'max' ? fill(copy.photoMax, { n: GUEST_WRITE_LIMITS.photoMaxCount }) : added === 'too_large' ? copy.photoTooLarge : copy.photoUnreadable);
-      })();
-    }, AFTER_SHEET_MS);
+  };
+  const pickPhotos = async (pick: () => Promise<PickResult>) => {
+    const picked = await pick();
+    if (!alive.current || !photos) return;
+    if (picked.kind === 'denied') return setNotice(t.photoNoAccess);
+    if (picked.kind !== 'picked') return;
+    const added = await photos.add(picked.sources);
+    if (!alive.current || !added) return;
+    setNotice(added === 'max' ? fill(copy.photoMax, { n: GUEST_WRITE_LIMITS.photoMaxCount }) : added === 'too_large' ? copy.photoTooLarge : copy.photoUnreadable);
   };
   const room = GUEST_WRITE_LIMITS.photoMaxCount - mine.items.length - mine.preparing;
 
@@ -431,6 +436,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
       <>
         {!note ? (
           <AssistRow
+            conversationId={conversationId}
             assist={assist}
             text={text}
             copy={copy}
@@ -629,11 +635,20 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
           ) : null}
         </View>
       </View>
-      <Sheet open={sheet === 'photo'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.photoAdd}>
+      <NativeSheet
+        open={sheet === 'photo'}
+        onClose={() => setSheet(null)}
+        onClosed={() => {
+          const pick = nextPick.current;
+          nextPick.current = null;
+          if (pick) void pickPhotos(pick);
+        }}
+        title={copy.photoAdd}
+      >
         <Row label={t.photoFromLibrary} onPress={() => addPhotos(() => pickFromLibrary(Math.max(1, room)))} />
         <Row label={t.photoTakeNew} onPress={() => addPhotos(takePhoto)} />
-      </Sheet>
-      <Sheet open={sheet === 'lang'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.translateTargetLabel}>
+      </NativeSheet>
+      <MenuSheet open={sheet === 'lang'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.translateTargetLabel}>
         <Row
           label={copy.translateNone}
           selected={target === null}
@@ -656,24 +671,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
             />
           );
         })}
-      </Sheet>
-      <Modal visible={ask !== null} transparent statusBarTranslucent animationType="none" onRequestClose={() => setAsk(null)}>
-        <ConfirmDialog
-          open={ask !== null}
-          title={t.resendChangedTitle}
-          body={t.resendChangedBody}
-          confirmLabel={t.resendChangedYes}
-          cancelLabel={t.resendChangedNo}
-          closeLabel={t.close}
-          busy={false}
-          onCancel={() => setAsk(null)}
-          onConfirm={() => {
-            const payload = ask;
-            setAsk(null);
-            if (payload) void sendNow(payload, true);
-          }}
-        />
-      </Modal>
+      </MenuSheet>
     </View>
   );
 }

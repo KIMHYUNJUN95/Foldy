@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dragIntent, handleArea, inArea, menuRelease, panelMotion, revealShape, sheetRelease } from '../reveal.ts';
+import { dragIntent, handleArea, inArea, menuRelease, panelMotion, revealShape } from '../reveal.ts';
 
 test('메뉴 폭 · 배율 · 막 — 웹 reveal.css 와 같다', () => {
   assert.deepEqual(revealShape(360), { width: 360 * 0.79, scale: 0.07, shade: 0.3 });
@@ -37,14 +37,6 @@ test('놓은 뒤 시간 — 가깝거나 빠를수록 짧고 정한 시간을 �
   assert.ok(panelMotion(40, 0, 420).duration < 250);
   assert.equal(panelMotion(300, 10, 420).duration, 150);
   assert.ok(panelMotion(300, 1, 420).bezier[1] > panelMotion(300, 0, 420).bezier[1]);
-});
-
-test('시트 놓기 — 1/4(적어도 80) 또는 아래로 튕김이면 닫고, 위로 튕기면 남는다', () => {
-  assert.equal(sheetRelease(70, 0, 300).dismiss, false);
-  assert.equal(sheetRelease(85, 0, 300).dismiss, true);
-  assert.equal(sheetRelease(85, 0, 400).dismiss, false);
-  assert.equal(sheetRelease(20, 0.6, 400).dismiss, true);
-  assert.equal(sheetRelease(200, -0.6, 400).dismiss, false);
 });
 
 test('여는 손잡이 — 화면 왼쪽 끝(뒤로 손짓)은 비우고 햄버거 자리만', () => {

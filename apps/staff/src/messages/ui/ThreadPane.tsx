@@ -5,7 +5,7 @@ import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flas
 import * as Haptics from 'expo-haptics';
 import { AlertCircle, ArrowDown, Check, ChevronLeft, Clock, Ellipsis, Lock } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Modal, Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { KeyboardGestureArea } from 'react-native-keyboard-controller';
 import Reanimated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,9 +14,10 @@ import type { AppGuestEvidenceChip, AppGuestMessage, AppGuestMessageProvenance, 
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { isAtLatest, jumpTimingAfterSend, latestOffset, offsetInset } from '../../pilot/scroll/atEnd';
 import { ChatScrollBridgeContext, ChatScrollView, type ChatScrollBridge } from '../../pilot/ui/ChatScrollView';
-import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import { AppText } from '../../ui/AppText';
+import { useConfirm } from '../../ui/confirm';
 import { useKeyboardDock } from '../../ui/keyboardDock';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press, useReducedMotion } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import { sourceLineOf } from '../assist';
@@ -38,7 +39,7 @@ import { threadRows, type ThreadRow } from '../rows';
 import type { MessagesState, MessagesStore } from '../store';
 
 import { AiChip, AiSheet, AiStatusLine, EvidenceSheet, SourceChips, useAiState, type EvidenceOpen } from './AiState';
-import { COLUMN_MAX, Empty, gm, Notice, Sheet, SHEET_SWAP_MS } from './common';
+import { COLUMN_MAX, Empty, gm, MenuSheet, Notice, SHEET_SWAP_MS } from './common';
 import { Composer, COMPOSER_INPUT_ID } from './Composer';
 import { ReservationInfo } from './InfoPane';
 import { MessageBody, PhotoViewer } from './MessageBody';
@@ -86,7 +87,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const side = sideGap({ width: windowWidth, pane: onBack ? null : 'thread' });
   const reduceMotion = useReducedMotion();
   const [sheet, setSheet] = useState<'more' | 'snooze' | 'ai' | 'task' | null>(null);
-  // iOS 는 앞 시트(Modal)가 완전히 떨어지기 전에 다음 시트를 못 올린다 — 닫히는 움직임이 끝난 뒤에 연다.
+  // iOS 는 앞 시트(더 보기의 Modal)가 완전히 떨어지기 전에 다음 시트를 못 올린다 — 닫히는 움직임이 끝난 뒤에 연다.
   const swapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const swapSheet = useCallback((next: 'info' | 'snooze' | 'task') => {
     setSheet(null);
@@ -105,7 +106,6 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   );
   const [viewer, setViewer] = useState<{ messageId: string; index: number } | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
-  const [confirmRetry, setConfirmRetry] = useState<string | null>(null);
   // 번역은 이 화면이 떠 있는 동안 메모리에만 둔다.
   const [fetched, setFetched] = useState<Record<string, string>>({});
   const [original, setOriginal] = useState<Record<string, true>>({});
@@ -113,6 +113,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   const [translateError, setTranslateError] = useState<Record<string, string>>({});
   const data = thread.data;
   const conversationId = data?.conversation.id ?? null;
+  const confirm = useConfirm(conversationId);
   const rows = useMemo(() => (data ? threadRows(data.messages) : []), [data]);
   const composing = canReply && data !== null;
   const alive = useRef(true);
@@ -268,11 +269,12 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
   );
   // 결과를 모르는 글은 손님이 이미 받았을 수 있다 — 확인을 받고 다시 보낸다.
   const onRetry = useCallback(
-    (outboxId: string, uncertain: boolean) => {
-      if (uncertain) setConfirmRetry(outboxId);
-      else void retry(outboxId, false);
+    async (outboxId: string, uncertain: boolean) => {
+      const ask = { title: copy.retryUncertainTitle, body: copy.retryUncertainBody, confirmLabel: copy.retryUncertainConfirm, cancelLabel: copy.confirmCancel };
+      if (uncertain && !(await confirm(ask))) return;
+      await retry(outboxId, uncertain);
     },
-    [retry],
+    [confirm, copy, retry],
   );
 
   const onTranslate = useCallback(
@@ -339,7 +341,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
           onOpenEvidence={openEvidence}
           canRetry={canRetryOutbox(item.message.outbox, { canReply, canManage })}
           retrying={Boolean(item.message.outbox && ws.retrying[item.message.outbox.id])}
-          onRetry={onRetry}
+          onRetry={(outboxId, uncertain) => void onRetry(outboxId, uncertain)}
         />
       ),
     [
@@ -555,21 +557,20 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
           <AiStatusLine ai={ai} copy={copy} onOpenHandoff={openHandoff} />
         </View>
       ) : null}
-      <AiSheet open={sheet === 'ai'} onClose={() => setSheet(null)} ai={ai} copy={copy} t={t} />
-      <EvidenceSheet open={evidence} onClose={() => setEvidence(null)} writer={writer} copy={copy} t={t} />
+      <AiSheet open={sheet === 'ai'} onClose={() => setSheet(null)} ai={ai} copy={copy} />
+      <EvidenceSheet open={evidence} onClose={() => setEvidence(null)} writer={writer} copy={copy} />
       {data && !onBack ? (
-        <Sheet
+        <NativeSheet
           open={info}
           onClose={() => onInfo(false)}
-          closeLabel={t.close}
           title={namer.place(data.reservation.propertyName, data.reservation.roomLabel) || copy.bookingInfo}
         >
           <ReservationInfo data={data} copy={copy} t={t} locale={locale} writer={info ? writer : null} />
-        </Sheet>
+        </NativeSheet>
       ) : null}
       {canReply ? (
         <>
-          <Sheet open={sheet === 'more'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.moreTitle}>
+          <MenuSheet open={sheet === 'more'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy.moreTitle}>
             {rowState === 'snoozed' ? (
               <Row
                 label={copy.unsnooze}
@@ -583,7 +584,7 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
             )}
             <Row label={copy.bookingInfo} onPress={() => swapSheet('info')} />
             <Row label={copy.taskMake} onPress={() => swapSheet('task')} />
-          </Sheet>
+          </MenuSheet>
           {data && conversationId ? (
             <TaskSheet
               open={sheet === 'task'}
@@ -611,23 +612,6 @@ export function ThreadPane({ store, thread, copy, t, locale, now, onBack, bottom
             locale={locale}
             now={now}
           />
-          <Modal visible={confirmRetry !== null} transparent statusBarTranslucent animationType="none" onRequestClose={() => setConfirmRetry(null)}>
-            <ConfirmDialog
-              open={confirmRetry !== null}
-              title={copy.retryUncertainTitle}
-              body={copy.retryUncertainBody}
-              confirmLabel={copy.retryUncertainConfirm}
-              cancelLabel={copy.confirmCancel}
-              closeLabel={t.close}
-              busy={false}
-              onCancel={() => setConfirmRetry(null)}
-              onConfirm={() => {
-                const outboxId = confirmRetry;
-                setConfirmRetry(null);
-                if (outboxId) void retry(outboxId, true);
-              }}
-            />
-          </Modal>
         </>
       ) : null}
       {viewing && viewing.images.length > 0 ? (

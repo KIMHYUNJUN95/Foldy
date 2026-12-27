@@ -14,6 +14,7 @@ import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
 import { webCopy } from '../../i18n/webCopy.generated';
 import { AppText, AppTextInput } from '../../ui/AppText';
 import { Button } from '../../ui/Button';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press } from '../../ui/Press';
 import { MAX_FONT_SCALE, ui } from '../../ui/tokens';
 import { buildTaskPrefill, taskFailureView } from '../assist';
@@ -23,7 +24,7 @@ import type { PlaceNamer } from '../places';
 import { taskView } from '../taskForm';
 import type { TaskFields, Writer } from '../write';
 
-import { Empty, gm, Sheet } from './common';
+import { Empty, gm } from './common';
 import { Row } from './SnoozeSheet';
 
 const BUILDING_ONLY = '\u0000building-only';
@@ -503,9 +504,9 @@ export function TaskSheet({ open, onClose, writer, conversationId, messages, cop
   }
 
   return (
-    <Sheet open={open} onClose={onClose} closeLabel={copy.taskClose} title={sheetTitle} footer={footer}>
+    <NativeSheet open={open} onClose={onClose} title={sheetTitle} footer={footer}>
       {content}
-    </Sheet>
+    </NativeSheet>
   );
 }
 

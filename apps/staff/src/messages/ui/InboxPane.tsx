@@ -17,7 +17,7 @@ import { emptyKind, liveRowState, statusIncludesDone, type InboxFilter } from '.
 import type { PlaceNamer } from '../places';
 import type { MessagesState, MessagesStore, SearchResult } from '../store';
 
-import { COLUMN_MAX, Empty, gm, Notice, Sheet } from './common';
+import { COLUMN_MAX, Empty, gm, MenuSheet, Notice } from './common';
 import { StallNotice } from './StallNotice';
 
 export type InboxItem = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
@@ -337,23 +337,23 @@ export function InboxPane({
           )
         }
       />
-      <Sheet open={picker === 'status'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterStatus}>
+      <MenuSheet open={picker === 'status'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterStatus}>
         <Option label={list ? fill(copy.filterAwaitingCount, { n: list.awaitingCount }) : copy.filterAwaiting} on={filter.status === 'awaiting'} onPress={() => pick({ status: 'awaiting' })} />
         <Option label={copy.filterSnoozed} on={filter.status === 'snoozed'} onPress={() => pick({ status: 'snoozed' })} />
         <Option label={copy.filterDone} on={filter.status === 'done'} onPress={() => pick({ status: 'done' })} />
         <Option label={copy.filterAll} on={filter.status === 'all'} onPress={() => pick({ status: 'all' })} />
-      </Sheet>
-      <Sheet open={picker === 'building'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterBuilding}>
+      </MenuSheet>
+      <MenuSheet open={picker === 'building'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterBuilding}>
         <Option label={copy.buildingAll} on={filter.building === null} onPress={() => pick({ building: null })} />
         {(list?.buildings ?? []).map((name) => (
           <Option key={name} label={namer.building(name)} on={filter.building === name} onPress={() => pick({ building: name })} />
         ))}
-      </Sheet>
-      <Sheet open={picker === 'channel'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterChannel}>
+      </MenuSheet>
+      <MenuSheet open={picker === 'channel'} onClose={() => setPicker(null)} closeLabel={t.close} title={copy.filterChannel}>
         {GUEST_CHANNEL_FILTERS.map((value) => (
           <Option key={value} label={channelFilterLabel(value, copy)} on={filter.channel === value} onPress={() => pick({ channel: value })} />
         ))}
-      </Sheet>
+      </MenuSheet>
     </View>
   );
 }

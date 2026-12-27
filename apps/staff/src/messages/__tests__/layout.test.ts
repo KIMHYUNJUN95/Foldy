@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { guestCopyFor } from '../../i18n/copy.ts';
-import { composerRoom, composerSizes, composerTools, handoffInSub, hostFootParts, keyboardEvents, keyboardHeight, LIST_PANE_WIDTH, modeMark, sideGap } from '../layout.ts';
+import { composerRoom, composerSizes, composerTools, handoffInSub, hostFootParts, LIST_PANE_WIDTH, modeMark, sideGap } from '../layout.ts';
+import { keyboardEvents, keyboardHeight } from '../../core/keyboard.ts';
 
 const copy = guestCopyFor('ko');
 
@@ -121,6 +122,11 @@ test('자판 높이: 이미 떠 있으면 그 값으로 시작하고, Android �
   assert.equal(keyboardHeight(undefined, 390), 0);
   assert.equal(keyboardHeight({ height: 210, screenY: 180 }, 390), 210);
   assert.equal(keyboardHeight({ height: 237, screenY: 150 }, 411), 261);
+  // 하드웨어 자판(높이 0)은 가리는 것이 없다.
+  assert.equal(keyboardHeight({ height: 0, screenY: 0 }, 834), 0);
+  // iPad 의 떠 있는 작은 자판은 창보다 좁다 — 아래를 비우지 않는다.
+  assert.equal(keyboardHeight({ height: 270, screenY: 400, width: 320 }, 834, 1210), 0);
+  assert.equal(keyboardHeight({ height: 428, screenY: 406, width: 1210 }, 834, 1210), 428);
 });
 
 test('가로 폰: 사진이 올라가는 중이면 보내기가 막힌 까닭을 고정 영역에 적고, 평소에는 안내 줄이 맡는다', () => {

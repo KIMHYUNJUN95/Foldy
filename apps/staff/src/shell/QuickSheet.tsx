@@ -6,9 +6,9 @@ import type { MenuRow } from '../core/menu';
 import type { QuickActionId, TabSheet } from '../core/tabEdit';
 import type { Copy, Locale } from '../i18n/copy';
 import { AppText } from '../ui/AppText';
+import { NativeSheet } from '../ui/NativeSheet';
 import { Press } from '../ui/Press';
 import { ui } from '../ui/tokens';
-import { Sheet } from './Sheet';
 import { TabEditor } from './TabEditor';
 
 const LOOK: Record<QuickActionId, { icon: LucideIcon; label: keyof Copy }> = {
@@ -28,22 +28,15 @@ type Props = {
   candidates: MenuRow[];
   locale: Locale;
   t: Copy;
-  centred: boolean;
-  topInset: number;
-  bottomInset: number;
   onOpenHref: (href: string) => void;
   onClose: () => void;
 };
 
-export function QuickSheet({ state, setState, actions, pool, candidates, locale, t, centred, topInset, bottomInset, onOpenHref, onClose }: Props) {
+export function QuickSheet({ state, setState, actions, pool, candidates, locale, t, onOpenHref, onClose }: Props) {
   const editing = state.kind === 'edit';
   return (
-    <Sheet
+    <NativeSheet
       open={state.open}
-      centred={centred}
-      topInset={topInset}
-      bottomInset={bottomInset}
-      closeLabel={t.close}
       onClose={onClose}
       onClosed={() => setState(() => null)}
       header={
@@ -93,7 +86,7 @@ export function QuickSheet({ state, setState, actions, pool, candidates, locale,
           </Press>
         </>
       )}
-    </Sheet>
+    </NativeSheet>
   );
 }
 

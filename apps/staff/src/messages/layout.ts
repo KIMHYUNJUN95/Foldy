@@ -151,18 +151,6 @@ export function modeMark(mode: 'reply' | 'note', copy: GuestCopy): { text: strin
   return mode === 'note' ? { text: copy.noteLabel, hint: copy.replyPlaceholder } : { text: copy.replyLabel, hint: copy.writeNote };
 }
 
-/** 들을 자판 신호. iOS 는 움직이기 전 신호로 함께 움직이고, 다 뜬(내려간) 뒤 신호로 놓친 것을 바로잡는다. */
-export function keyboardEvents(os: string): { show: ('keyboardWillShow' | 'keyboardDidShow')[]; hide: ('keyboardWillHide' | 'keyboardDidHide')[] } {
-  return os === 'ios'
-    ? { show: ['keyboardWillShow', 'keyboardDidShow'], hide: ['keyboardWillHide', 'keyboardDidHide'] }
-    : { show: ['keyboardDidShow'], hide: ['keyboardDidHide'] };
-}
-
-/** 자판이 화면 아래에서 차지하는 높이. Android(화면 끝까지 그릴 때)는 높이에서 아래 시스템 줄이 빠져 온다 — 윗선부터 화면 아래까지를 잰다. */
-export function keyboardHeight(at: { height: number; screenY: number } | null | undefined, windowHeight: number): number {
-  return at ? Math.max(at.height, windowHeight - at.screenY) : 0;
-}
-
 /** 보낸 말풍선 아래 줄의 항목 — 상태가 먼저, 누가 보냈는지는 그 뒤(웹 `HostMessage` · `SourceFoot`). 넘치면 항목째 다음 줄로 간다. */
 export function hostFootParts(status: string, source: SourceLine, copy: GuestCopy): string[] {
   switch (source.kind) {

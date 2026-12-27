@@ -19,15 +19,10 @@ export function sheetCentredAt(width: number, height: number): boolean {
   return width >= CARD_MIN_WIDTH && height >= SIDEBAR_MIN_HEIGHT;
 }
 
-/**
- * 시트(아래 시트 · 가운데 카드)가 가질 수 있는 가장 큰 높이. 보통은 화면의 86%.
- * 가운데 카드는 자판 위에 남는 자리 가운데에 놓이므로 그 자리(위아래로 상태 줄만큼, 적어도 바탕 여백 24)를 넘지 않는다 —
- * 넘으면 위가 잘리고 아래(주 단추)가 자판 뒤로 들어간다. 아래 시트는 높이 안에 자판만큼의 아래 여백이 들어 있어 위쪽만 본다.
- */
-export function sheetMaxHeight({ height, keyboard, top, centred }: { height: number; keyboard: number; top: number; centred: boolean }): number {
-  const usual = Math.round(height * 0.86);
-  const room = centred ? height - keyboard - 2 * Math.max(top, 24) : height - top - 8;
-  return Math.min(usual, Math.max(120, room));
+/** 손으로 그린 고르기 시트(`MenuSheet`)의 가장 큰 높이 — 보통은 화면의 86%, 위 안전 영역은 넘지 않는다. */
+export function sheetMaxHeight({ height, top, centred }: { height: number; top: number; centred: boolean }): number {
+  const room = centred ? height - 2 * Math.max(top, 24) : height - top - 8;
+  return Math.min(Math.round(height * 0.86), Math.max(120, room));
 }
 
 /**

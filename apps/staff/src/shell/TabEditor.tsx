@@ -68,6 +68,8 @@ function Slot({ row, label, removeLabel, index, count, columnWidth, pop, leaving
         drag.current = { startX: nativeEvent.pageX, startIndex: index, moved: false };
         return true;
       }}
+      // true 여야 Android 가 끄는 동안 부모 스크롤을 막는다(RN 은 돌려준 값이 true 일 때만 막는다).
+      onResponderGrant={() => true}
       onResponderTerminationRequest={() => false}
       onResponderMove={({ nativeEvent }: GestureResponderEvent) => {
         const d = drag.current;

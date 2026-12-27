@@ -3,7 +3,7 @@
 import * as Haptics from 'expo-haptics';
 import { ChevronRight, Sparkles } from 'lucide-react-native';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ActivityIndicator, AppState, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, ScrollView, StyleSheet, View } from 'react-native';
 
 import {
   GUEST_ASSIST_WRONG_REASONS,
@@ -13,8 +13,9 @@ import {
   type AppGuestInsertKey,
 } from '../../core/contract';
 import { fill, type Copy, type GuestCopy } from '../../i18n/copy';
-import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import { AppText } from '../../ui/AppText';
+import { useConfirm } from '../../ui/confirm';
+import { NativeSheet } from '../../ui/NativeSheet';
 import { Press } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
 import {
@@ -35,7 +36,7 @@ import { tokyoDateKey } from '../model';
 import type { PlaceNamer } from '../places';
 import type { Writer } from '../write';
 
-import { gm, Sheet } from './common';
+import { gm } from './common';
 
 const warn = () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
 
@@ -216,6 +217,7 @@ function monthLabel(iso: string, locale: string): string {
 }
 
 type Props = {
+  conversationId: string;
   assist: Assist;
   text: string;
   copy: GuestCopy;
@@ -237,9 +239,9 @@ type Props = {
   noteToggle: ReactNode;
 };
 
-export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage, translateTarget, onInsert, onClearText, onToast, onBeforeSheet, tools, photo, noteToggle }: Props) {
+export function AssistRow({ conversationId, assist, text, copy, t, locale, namer, guestLanguage, translateTarget, onInsert, onClearText, onToast, onBeforeSheet, tools, photo, noteToggle }: Props) {
   const [sheet, setSheet] = useState<'similar' | 'saved' | 'building' | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const confirm = useConfirm(conversationId);
   const { overview, state, inserts } = assist;
   const ready = overview?.kind === 'ready' ? overview : null;
   const lang = insertLanguageFor(guestLanguage, translateTarget, locale);
@@ -259,16 +261,24 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
     assist.shelf.close();
   };
   /** 초안 쓰기 · 다시 시도 — 쓰던 글이 있으면 덮어쓰기 전에 묻는다. */
-  const askDraft = () => {
+  const askDraft = async () => {
     if (overwriteNeedsConfirm(text)) {
       onBeforeSheet();
-      setConfirm(true);
-    } else void assist.makeDraft();
+      const yes = await confirm({
+        title: copy['assist.overwriteTitle'],
+        body: copy['assist.overwriteBody'],
+        confirmLabel: copy['assist.overwriteYes'],
+        cancelLabel: copy['assist.overwriteNo'],
+        destructive: true,
+      });
+      if (!yes) return;
+    }
+    await assist.makeDraft();
   };
 
   const pressDraft = () => {
     if (drafting || capped) return;
-    askDraft();
+    void askDraft();
   };
 
   const pickReply = (reply: AppGuestComposerInserts['replies'][number]) => {
@@ -340,7 +350,7 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
       <View accessibilityRole="alert" style={styles.quiet}>
         <AppText style={styles.quietTitle}>{title}</AppText>
         <AppText style={styles.quietBody}>{body}</AppText>
-        {state.kind === 'fail' ? <Link label={copy['assist.retry']} strong onPress={askDraft} /> : null}
+        {state.kind === 'fail' ? <Link label={copy['assist.retry']} strong onPress={() => void askDraft()} /> : null}
       </View>
     );
   }
@@ -403,7 +413,7 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
           </View>
         ))}
       </View>
-      <Sheet open={sheet === 'similar'} onClose={() => setSheet(null)} closeLabel={t.close} title={copy['assist.similarTitle']}>
+      <NativeSheet open={sheet === 'similar'} onClose={() => setSheet(null)} title={copy['assist.similarTitle']}>
         <AppText style={styles.sheetNote}>{copy['assist.similarHint']}</AppText>
         {similar.map((item, index) => {
           const meta = [item.propertyName ? namer.building(item.propertyName) : null, monthLabel(item.askedAt, locale)].filter(Boolean).join(' · ');
@@ -415,8 +425,8 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
             </View>
           );
         })}
-      </Sheet>
-      <Sheet open={sheet === 'saved'} onClose={closeSheet} closeLabel={t.close} title={copy.insertSavedTitle}>
+      </NativeSheet>
+      <NativeSheet open={sheet === 'saved'} onClose={closeSheet} title={copy.insertSavedTitle}>
         <AppText style={styles.sheetNote}>{fill(copy.insertInLang, { lang: langName })}</AppText>
         {loadLine}
         {inserts.data && inserts.data.replies.length === 0 ? <AppText style={styles.sheetNote}>{copy.insertSavedEmpty}</AppText> : null}
@@ -439,11 +449,10 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
             </Press>
           );
         })}
-      </Sheet>
-      <Sheet
+      </NativeSheet>
+      <NativeSheet
         open={sheet === 'building'}
         onClose={closeSheet}
-        closeLabel={t.close}
         title={building ? fill(copy.insertBuildingTitle, { building: namer.building(building.canonicalName) }) : copy.insertBuildingShort}
       >
         {loadLine}
@@ -500,23 +509,7 @@ export function AssistRow({ assist, text, copy, t, locale, namer, guestLanguage,
             ) : null}
           </>
         ) : null}
-      </Sheet>
-      <Modal visible={confirm} transparent statusBarTranslucent animationType="none" onRequestClose={() => setConfirm(false)}>
-        <ConfirmDialog
-          open={confirm}
-          title={copy['assist.overwriteTitle']}
-          body={copy['assist.overwriteBody']}
-          confirmLabel={copy['assist.overwriteYes']}
-          cancelLabel={copy['assist.overwriteNo']}
-          closeLabel={t.close}
-          busy={false}
-          onCancel={() => setConfirm(false)}
-          onConfirm={() => {
-            setConfirm(false);
-            void assist.makeDraft();
-          }}
-        />
-      </Modal>
+      </NativeSheet>
     </View>
   );
 }

@@ -9,11 +9,13 @@ import { useSession } from '../session/SessionProvider';
 import { Overlay } from '../ui/Overlay';
 import { Press } from '../ui/Press';
 import { metrics, ui } from '../ui/tokens';
+import { useScrollTopLayer } from './scrollTopLayers';
 
 type Props = { open: boolean; centred: boolean; me: AppMeSuccess; bottomInset: number; onClose: () => void };
 
 export function OrgSwitchSheet({ open, centred, me, bottomInset, onClose }: Props) {
   const { t, switchOrganization, switching } = useSession();
+  const scrollsToTop = useScrollTopLayer(open);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +51,7 @@ export function OrgSwitchSheet({ open, centred, me, bottomInset, onClose }: Prop
           <AppText style={styles.errorText}>{error}</AppText>
         </View>
       ) : null}
-      <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+      <ScrollView scrollsToTop={scrollsToTop} style={styles.list} showsVerticalScrollIndicator={false}>
         {me.switchableOrganizations.map((org) => {
           const current = org.id === me.organization.id;
           const busy = busyId === org.id;

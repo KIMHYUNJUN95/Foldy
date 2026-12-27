@@ -1,7 +1,8 @@
 // 손님 메시지(읽기) — 네이티브 화면. 폰 · 폴드는 목록 → 대화, 태블릿(≥1000)은 목록 | 대화 두 칸.
 // 시험용 스위치(`EXPO_PUBLIC_NATIVE_MESSAGES=1`)를 켠 빌드에만 들어간다 — `shell/nativeScreens.ts`.
 // 메시지 · 손님 정보는 메모리(`messages/store.ts`)에만 있다. 기기 저장소 · 로그에 남기지 않는다.
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { FlashListRef } from '@shopify/flash-list';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, Easing, Keyboard, Platform, StyleSheet, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,7 +17,7 @@ import { placeNamerOf, sessionBuildingNames } from '../places';
 import type { MessagesStore } from '../store';
 
 import { Empty, gm, useNow } from './common';
-import { InboxPane } from './InboxPane';
+import { InboxPane, type InboxItem } from './InboxPane';
 import { ThreadPane } from './ThreadPane';
 
 /** 번들 확인(`scripts/check-bundle.mjs`)이 찾는 표식 — 스위치를 끈 번들에는 이 글자가 없어야 한다. */
@@ -39,6 +40,8 @@ function Screen({
   target,
   onTabBar,
   registerBack,
+  registerRetap,
+  scrollsToTop,
   notifications,
   initial,
   tabs,
@@ -90,6 +93,17 @@ function Screen({
     if (targetId === null || switching || ending) return;
     once(`${targetId}:${targetSeq}`, () => openMessage(targetId));
   }, [once, openMessage, organizationId, targetId, targetSeq, switching, ending]);
+  // 목록 주소로 열렸으면 앞서 연 대화를 덮은 채 두지 않는다(그리기 전에 닫아 대화가 비치지 않게). 쓰던 답장은 남는다. 두 칸이면 목록이 이미 보인다.
+  useLayoutEffect(() => {
+    if (targetSeq === null || targetId !== null) return;
+    once(`list:${targetSeq}`, () => {
+      if (covering) {
+        Keyboard.dismiss();
+        store.closeThread();
+      }
+      return true;
+    });
+  }, [once, covering, store, targetId, targetSeq]);
   // 화면이 안 보이면 끊김 뒤 다시 읽기를 멈춘다(보이면 바로 한 번).
   useEffect(() => {
     store.shown(visible);
@@ -102,9 +116,9 @@ function Screen({
   }, [now, visible, store]);
 
   // 앱 틀이 주는 함수는 그릴 때마다 새것이라 ref 로 잡아 둔다.
-  const shell = useRef({ onTabBar, registerBack });
+  const shell = useRef({ onTabBar, registerBack, registerRetap });
   useEffect(() => {
-    shell.current = { onTabBar, registerBack };
+    shell.current = { onTabBar, registerBack, registerRetap };
   });
 
   // 폰에서 대화를 보는 동안은 하단 탭을 가린다.
@@ -133,6 +147,17 @@ function Screen({
     return () => shell.current.registerBack(null);
   }, [covering, back]);
 
+  // 탭 다시 누르기 — 대화가 목록을 덮고 있으면 목록으로(뒤로 단추와 같은 길이라 쓰던 답장은 남는다), 목록이 보이면 맨 위로.
+  const listRef = useRef<FlashListRef<InboxItem>>(null);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    shell.current.registerRetap(() => {
+      if (covering) back();
+      else listRef.current?.scrollToOffset({ offset: 0, animated: !reduced });
+    });
+    return () => shell.current.registerRetap(null);
+  }, [covering, back, reduced]);
+
   const openThread = useCallback((id: string) => store.openThread(id), [store]);
 
   // iOS 는 탭 바가 가려지면(대화) · 레일/사이드바 모드면 아래 안전 영역을 화면이 직접 띄운다. Android 는 앱 틀이 띄운다.
@@ -141,6 +166,9 @@ function Screen({
 
   const list = (
     <InboxPane
+      listRef={listRef}
+      // 대화 화면은 받지 않는다(읽던 자리). 두 칸이면 목록 쪽만 켠다.
+      scrollsToTop={scrollsToTop && !covering}
       store={store}
       state={state}
       copy={copy}

@@ -4,6 +4,7 @@ import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { Overlay } from '../ui/Overlay';
 import { ui } from '../ui/tokens';
+import { useScrollTopLayer } from './scrollTopLayers';
 
 type Props = {
   open: boolean;
@@ -19,6 +20,7 @@ type Props = {
 
 /** 가운데 확인 창(로그아웃). 웹의 확인 창과 같은 문구 · 같은 순서(취소 → 확인). */
 export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, closeLabel, busy, onConfirm, onCancel }: Props) {
+  useScrollTopLayer(open);
   return (
     <Overlay open={open} onClose={busy ? () => undefined : onCancel} closeLabel={closeLabel} from="center" panelStyle={styles.card}>
       <AppText accessibilityRole="header" style={styles.title}>

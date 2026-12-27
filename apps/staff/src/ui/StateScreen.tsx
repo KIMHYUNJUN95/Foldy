@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useScreenScrollsToTop } from '../shell/scrollTopLayers';
 import { AppText } from './AppText';
 import { FoldyMark } from './FoldyMark';
 import { metrics, ui } from './tokens';
@@ -16,9 +17,10 @@ type Props = {
 };
 
 export function StateScreen({ eyebrow, title, body, note, children }: Props) {
+  const scrollsToTop = useScreenScrollsToTop();
   return (
     <SafeAreaView style={styles.root}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView scrollsToTop={scrollsToTop} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.column}>
           <FoldyMark size={44} />
           {eyebrow ? <AppText style={styles.eyebrow}>{eyebrow}</AppText> : null}

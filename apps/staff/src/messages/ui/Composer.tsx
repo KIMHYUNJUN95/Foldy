@@ -450,7 +450,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
         ) : null}
         {note && noteToggle ? <View style={toolStyles.tools}>{noteToggle}</View> : null}
         {!note && usePhotos && (mine.items.length > 0 || mine.preparing > 0) ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.strip} contentContainerStyle={styles.stripContent}>
+          <ScrollView horizontal scrollsToTop={false} showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.strip} contentContainerStyle={styles.stripContent}>
             {mine.items.map((item, index) => {
               const n = index + 1;
               return (
@@ -610,6 +610,7 @@ export function Composer({ conversationId, data, writer, photos, copy, t, locale
       <View style={[styles.bar, { paddingHorizontal: side, paddingBottom: space.padBottom + bottomInset }]}>
         <View style={[styles.column, { paddingTop: space.padTop }]}>
           <ScrollView
+            scrollsToTop={false}
             style={[styles.scroll, space.topMax !== null && { maxHeight: space.topMax }, space.topMax === 0 && styles.hidden]}
             scrollEnabled={space.topMax !== null}
             accessibilityElementsHidden={space.topMax === 0}

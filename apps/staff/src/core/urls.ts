@@ -32,7 +32,7 @@ export function originOf(url: unknown): string | null {
  * 경로를 비교할 수 있는 한 모양으로 — 서버(Next)와 브라우저가 같은 화면으로 보는 `%6C` · `//` · `/./` · `\\` · 끝 `/` 를 편다.
  * 풀 수 없는 글자가 있으면 null.
  */
-function normalizePath(path: string): string | null {
+export function normalizePath(path: string): string | null {
   let decoded: string;
   try {
     decoded = decodeURIComponent(path);

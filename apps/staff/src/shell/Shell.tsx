@@ -13,17 +13,21 @@ import { allRows, bottomTabs, buildMenu, sectionTabsOf, tabCandidates, type Menu
 import { handleArea, inArea } from '../core/reveal';
 import { panePresence } from '../core/paneVisibility';
 import { isCalmScreen } from '../core/splash';
-import { awayAfterShow, nativePathStep, type PaneFlags } from '../core/paneState';
+import { openNatives, resolveHref } from '../core/nativeRoutes';
+import { awayAfterShow, nativePathStep, nextTarget, shownWhile, tabPress, type NativeTarget, type PaneFlags } from '../core/paneState';
+import { screenScroll } from '../core/scrollTop';
 import { quickActionsOf, tabsToSave } from '../core/tabEdit';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
-import { navModeOf, sheetCentredAt, tabBarHeight } from '../core/layout';
-import { MESSAGES_SCREEN_ID, nativeConversationFor, nativeInboxFor } from '../messages/switch';
+import { RAIL_MIN_WIDTH, navModeOf, sheetCentredAt, tabBarHeight } from '../core/layout';
+import { matchMessages } from '../messages/switch';
+import { ScrollTopWatcher } from '../native/scrollTop';
 import { useSession } from '../session/SessionProvider';
 import { markPageShown, setCalm } from '../splash/signals';
 import { Button } from '../ui/Button';
-import { LoadingScreen, StateScreen } from '../ui/StateScreen';
+import { StateScreen } from '../ui/StateScreen';
 import { metrics, ui } from '../ui/tokens';
 import { HandoffView } from '../web/HandoffView';
+import { PagePlaceholder } from '../web/PagePlaceholder';
 import { WebPane, type WebPaneHandle } from '../web/WebPane';
 import { useKeyboardShown } from '../web/useKeyboardShown';
 import { Dim } from './Dim';
@@ -36,7 +40,8 @@ import { Reveal } from './Reveal';
 import { TabBar } from './TabBar';
 import { Toast } from './Toast';
 import { haptic } from './haptic';
-import { nativeScreenFor } from './nativeScreens';
+import { NATIVE_SCREENS } from './nativeScreens';
+import { useScreenScrollsToTop } from './scrollTopLayers';
 
 /** 탭에 없는 화면(메뉴 줄 · 알림 · 내 정보)이 뜨는 자리. */
 const MENU_PANE = 'menu';
@@ -60,6 +65,10 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const candidates = useMemo(() => tabCandidates(me.menu), [me.menu]);
   const quickActions = useMemo(() => quickActionsOf(me.quickActions), [me.quickActions]);
   const known = useMemo(() => [...tabs, ...allRows(menu)], [tabs, menu]);
+  // 이 사람에게 켜진 네이티브 화면. 주소를 여는 길은 모두 `resolveHref` 하나로 정한다.
+  const natives = useMemo(() => openNatives(NATIVE_SCREENS, known), [known]);
+  const nativeOf = useCallback((id: string) => natives.find((screen) => screen.id === id) ?? null, [natives]);
+  const nativeTabs = useMemo(() => new Map(natives.map(({ id }) => [id, sectionTabsOf(me.menu, id)])), [me.menu, natives]);
   // 켤 때 · 로그인 직후 · 회사를 바꾼 뒤 모두 홈에서 시작한다(하단 탭의 첫 칸이 아니다).
   const home = useMemo(() => homeScreen(tabs, MENU_PANE), [tabs]);
 
@@ -75,6 +84,12 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [modal, setModal] = useState<Record<string, boolean>>({});
   // 웹이 탭 바를 잠깐 치워 달라고 한 화면(아래로 스크롤 · 웹 선택 막대). 화면마다 따로 두고, 새 문서가 열리거나 화면이 닫히면 푼다.
   const [away, setAway] = useState<PaneFlags>({});
+  // 첫 문서가 그려진 웹 화면 — 그 전까지 자리 표시를 덮는다.
+  const [shown, setShown] = useState<PaneFlags>({});
+  // 웹 화면은 로그인 넘기기가 끝난 동안만 붙어 있다. 떨어지면(연결 실패 · 다시 시도) 다음 첫 문서를 다시 기다린다.
+  const webReady = webStage === 'moving' || webStage === 'entered';
+  const stillShown = shownWhile(webReady, shown);
+  if (stillShown !== shown) setShown(stillShown);
   const [drawer, setDrawer] = useState(false);
   // 웹과 같이 태블릿은 접힌 레일로 시작한다. `group` = 레일에서 고른 묶음(그 묶음을 펼친 채 사이드바를 연다).
   const [collapsed, setCollapsed] = useState(true);
@@ -88,8 +103,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const panes = useRef(new Map<string, WebPaneHandle>());
   const lastEscapeAt = useRef(0);
   const signOutWaiter = useRef<(() => void) | null>(null);
-  // 네이티브 화면: 바로 열 대화 · 화면이 맡긴 Android 뒤로.
-  const [nativeTarget, setNativeTarget] = useState<{ id: string; seq: number } | null>(null);
+  // 네이티브 화면: 바로 열 것(대화 등) · 화면이 맡긴 Android 뒤로 · 탭 다시 누르기.
+  const [nativeTarget, setNativeTarget] = useState<NativeTarget | null>(null);
+  const nativeRetap = useRef(new Map<string, () => void>());
   const nativeBack = useRef(new Map<string, () => boolean>());
 
   // 회사가 바뀌거나 다시 들어오면(epoch) 앞 회사의 화면 · 배지 · 열린 창을 남기지 않는다.
@@ -104,6 +120,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setBadges(NO_BADGES);
     setModal({});
     setAway({});
+    setShown({});
     setDrawer(false);
     setGroup(null);
     setSheet(null);
@@ -120,15 +137,15 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setHiddenBar(without);
     setModal(without);
     setAway(without);
+    setShown(without);
     setMenuHref(HOME_HREF);
     setMenuRun((run) => run + 1);
   }, [home, menuHref, paths]);
   // 서버가 탭을 바꿔 보냈는데 보던 탭이 사라졌으면 홈으로.
   // 네이티브로 옮긴 화면은 탭이 아니어도(메뉴 줄) 제 자리를 갖는다 — 메뉴에서 사라졌으면 같이 닫는다.
-  const nativeOpen = (id: string) => nativeScreenFor(id) !== null && known.some((row) => row.id === id);
   // 보고 있는 탭을 방금 하단 탭에서 뺀 경우(후보에는 남아 있다) 화면은 그대로 둔다.
   const removedTab = (id: string) => candidates.find((row) => row.id === id && opened.includes(id));
-  if (active !== MENU_PANE && !tabs.some((tab) => tab.id === active) && !nativeOpen(active) && !removedTab(active)) {
+  if (active !== MENU_PANE && !tabs.some((tab) => tab.id === active) && !nativeOf(active) && !removedTab(active)) {
     setActive(home.id);
     setOpened((list) => (list.includes(home.id) ? list : [...list, home.id]));
     freshHome();
@@ -140,21 +157,35 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     (id: string) => {
       setActive(id);
       // 하단 탭에서 뺀 화면은 떠날 때 닫는다.
-      const stays = (item: string) => item === id || item === MENU_PANE || known.some((row) => row.id === item && (tabs.includes(row) || nativeScreenFor(item) !== null));
+      const stays = (item: string) => item === id || item === MENU_PANE || nativeOf(item) !== null || tabs.some((tab) => tab.id === item);
       setAway((current) => awayAfterShow(current, stays));
+      setShown((current) => awayAfterShow(current, stays));
       setOpened((list) => {
         const kept = list.filter(stays);
         const next = kept.includes(id) ? kept : [...kept, id];
         return next.length === list.length && next.every((item, index) => item === list[index]) ? list : next;
       });
     },
-    [known, tabs],
+    [nativeOf, tabs],
+  );
+
+  /** 주소로 네이티브 화면을 연다 — 그 안의 하나를 가리키면 그것을, 아니면 목록을. */
+  const openNative = useCallback(
+    (screen: string, target: string | null) => {
+      setNativeTarget((current) => nextTarget(current, screen, target));
+      show(screen);
+    },
+    [show],
   );
 
   const openTab = useCallback(
     (tab: MenuRow) => {
-      // 보고 있는 탭을 다시 누르면 그 탭의 첫 화면으로(이미 첫 화면이면 맨 위로).
-      if (tab.id === active) panes.current.get(tab.id)?.open(tab.href);
+      // 보고 있는 탭을 다시 누르면 그 탭의 첫 화면으로(이미 첫 화면이면 맨 위로). 웹 탭의 규칙은 openPageScript, 네이티브는 화면이 맡긴 함수.
+      if (tabPress(tab.id, active) === 'root') {
+        haptic('light');
+        panes.current.get(tab.id)?.open(tab.href, tab.id);
+        nativeRetap.current.get(tab.id)?.();
+      }
       show(tab.id);
     },
     [active, show],
@@ -163,8 +194,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const openHref = useCallback(
     (href: string) => {
       const tab = tabs.find((item) => item.href === href);
-      const native = known.find((item) => item.href === href && nativeScreenFor(item.id) !== null);
-      if (native) show(native.id);
+      const to = resolveHref(href, natives);
+      if (to.kind === 'native') openNative(to.screen, to.target);
       else if (tab) {
         panes.current.get(tab.id)?.open(tab.href);
         show(tab.id);
@@ -176,7 +207,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       }
       setDrawer(false);
     },
-    [known, show, tabs],
+    [natives, openNative, show, tabs],
   );
 
   const onMessage = useCallback((id: string, message: StaffWebMessage) => {
@@ -197,34 +228,29 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     }
   }, [active]);
 
-  const messageTabs = useMemo(() => sectionTabsOf(me.menu, MESSAGES_SCREEN_ID), [me.menu]);
   const pathsRef = useRef(paths);
   useEffect(() => {
     pathsRef.current = paths;
   }, [paths]);
-  const messagesNative = nativeScreenFor(MESSAGES_SCREEN_ID) !== null && known.some((row) => row.id === MESSAGES_SCREEN_ID);
-  /** 대화 · 메시지 목록 주소에서 오던 자리로 되돌리는 중인 웹 화면 — 같은 주소 신호가 거듭 와도 한 번만 되돌린다. */
+  /** 네이티브 화면의 주소에서 오던 자리로 되돌리는 중인 웹 화면 — 같은 주소 신호가 거듭 와도 한 번만 되돌린다. */
   const returning = useRef(new Map<string, string>());
   const onPath = useCallback(
     (id: string, path: string) => {
-      // 웹 화면(알림 · 넘긴 일 · 링크 · 피드백의 「메시지」 탭)이 대화나 메시지 목록을 열려 하면, 스위치가 켜진 번들에서만 네이티브 화면이 받는다.
-      const conversation = nativeConversationFor(path, messagesNative);
-      if (conversation || nativeInboxFor(path, messagesNative)) {
-        const key = conversation ?? 'inbox';
+      // 웹 화면(알림 · 넘긴 일 · 링크 · 피드백의 「메시지」 탭)이 네이티브로 옮긴 화면의 주소로 가면 네이티브 화면이 받는다.
+      const to = resolveHref(path, natives);
+      if (to.kind === 'native') {
+        const key = `${to.screen}:${to.target ?? ''}`;
         const pane = panes.current.get(id);
         const last = pathsRef.current[id];
-        const before = last && !nativeConversationFor(last, true) && !nativeInboxFor(last, true) ? last : null;
+        const before = last && resolveHref(last, natives).kind === 'web' ? last : null;
         const { take, revert } = nativePathStep({
-          target: conversation ? 'conversation' : 'inbox',
+          target: to.target ? 'detail' : 'root',
           visible: id === active,
           reverting: returning.current.get(id) === key,
           canGoBack: pane?.canGoBack() ?? false,
           hasBefore: before !== null,
         });
-        if (take) {
-          if (conversation) setNativeTarget((current) => ({ id: conversation, seq: (current?.seq ?? 0) + 1 }));
-          show(MESSAGES_SCREEN_ID);
-        }
+        if (take) openNative(to.screen, to.target);
         if (pane && revert) {
           returning.current.set(id, key);
           if (revert === 'back') pane.goBack();
@@ -237,7 +263,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       if (isAccount(pathsRef.current[id]) && !isAccount(path)) refreshMe();
       setPaths((current) => (current[id] === path ? current : { ...current, [id]: path }));
     },
-    [active, messagesNative, refreshMe, show],
+    [active, natives, openNative, refreshMe],
   );
 
   const onEvent = useCallback(
@@ -356,7 +382,11 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 아래 안전 영역: iOS 는 웹이 env() 로 한 번 처리한다. Android 웹 화면은 그 값을 못 받는 판이 있어 앱이 늘 띄운다(탭 바가 숨고 나와도 크기는 그대로).
   const bottomPad = Platform.OS === 'ios' ? 0 : insets.bottom;
   const tabBarOver = tabBarHeight(insets.bottom) - bottomPad;
-  const nativeActive = nativeOpen(active);
+  const nativeActive = nativeOf(active) !== null;
+  const placeholder = webStage !== 'unreachable' && (!webReady || (!nativeActive && !shown[active]));
+  // iOS 상태 줄 누르기 — 메뉴 · 시트가 없을 때 이 화면의 무엇이 받는가. 웹 대화는 네이티브 스위치와 상관없이 읽던 자리를 지킨다.
+  const scroller = screenScroll({ ready: webReady, native: nativeActive, webSheet: !!modal[active], keepsPlace: !!matchMessages(paths[active] ?? '')?.target });
+  const screenScrolls = useScreenScrollsToTop(scroller);
   // 돌아왔을 때 로고를 다시 틀어도 되는 화면인가(판정은 core/splash.ts).
   const calm = isCalmScreen({
     entered: webStage === 'entered',
@@ -423,17 +453,10 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         </StateScreen>
       );
     }
-    if (webStage !== 'moving' && webStage !== 'entered') {
-      return (
-        <>
-          <LoadingScreen label={t.loading} />
-          <HandoffView />
-        </>
-      );
-    }
+    if (!webReady) return <HandoffView />;
     return opened.map((id) => {
       const tab = tabs.find((item) => item.id === id) ?? removedTab(id);
-      const Native = id !== MENU_PANE && known.some((row) => row.id === id) ? nativeScreenFor(id) : null;
+      const Native = nativeOf(id)?.component;
       if (Native) {
         const presence = panePresence(id === active);
         // 메시지 목록은 탭 바가 화면 아래에 따로 있다고 보고 그린다 — 탭 바가 보이는 동안 그 높이만큼 비운다(스크롤로 숨기지 않는다).
@@ -444,15 +467,20 @@ export function Shell({ me }: { me: AppMeSuccess }) {
               visible={id === active}
               mode={mode}
               onMenu={() => setDrawer(true)}
-              target={id === MESSAGES_SCREEN_ID ? nativeTarget : null}
+              target={nativeTarget?.screen === id ? nativeTarget : null}
               onTabBar={(hide) => setHiddenBar((current) => (!!current[id] === hide ? current : { ...current, [id]: hide }))}
               registerBack={(handler) => {
                 if (handler) nativeBack.current.set(id, handler);
                 else nativeBack.current.delete(id);
               }}
+              registerRetap={(handler) => {
+                if (handler) nativeRetap.current.set(id, handler);
+                else nativeRetap.current.delete(id);
+              }}
+              scrollsToTop={id === active && scroller === 'native' && screenScrolls}
               notifications={badges.notifications}
               initial={initial}
-              tabs={id === MESSAGES_SCREEN_ID ? messageTabs : NO_TABS}
+              tabs={nativeTabs.get(id) ?? NO_TABS}
               onOpenHref={openHref}
               onNotifications={() => openHref(NOTIFICATIONS_HREF)}
               onAccount={() => openHref(ACCOUNT_HREF)}
@@ -480,6 +508,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           onEvent={onEvent}
           onPath={(path) => onPath(id, path)}
           onMessage={(message) => onMessage(id, message)}
+          onShown={(next) => setShown((current) => (!!current[id] === next ? current : { ...current, [id]: next }))}
           onDocument={() => setAway((current) => (current[id] ? { ...current, [id]: false } : current))}
         />
       );
@@ -533,7 +562,23 @@ export function Shell({ me }: { me: AppMeSuccess }) {
             </View>
           ) : null}
           <View style={[styles.main, { paddingTop: insets.top }]}>
-            <View style={[styles.stage, { marginBottom: bottomPad }]}>{body()}</View>
+            {/* 상태 줄 자리까지 화면 뒤에 깔린다. 터치 · 화면 읽기에는 없다. */}
+            <ScrollTopWatcher
+              enabled={scroller === 'web' && screenScrolls}
+              onScrollToTop={() => panes.current.get(active)?.scrollToTop()}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={[styles.stage, { marginBottom: bottomPad }]}>
+              {body()}
+              <PagePlaceholder
+                key={`placeholder:${epoch}:${active}`}
+                waiting={placeholder}
+                label={t.loading}
+                initial={initial}
+                rail={mode !== 'tabs'}
+                wide={width - insets.left - (sidebar ? metrics.sidebarWidth : metrics.railWidth) >= RAIL_MIN_WIDTH}
+              />
+            </View>
             <View style={[styles.statusStrip, { height: insets.top }]} pointerEvents="none">
               <Dim on={dimmed} />
             </View>

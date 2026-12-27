@@ -4,6 +4,7 @@ import { AccessibilityInfo, Dimensions, Keyboard, Modal, Platform, ScrollView, S
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { sheetCentredAt, sheetMaxHeight } from '../../core/layout';
+import { useScrollTopLayer } from '../../shell/scrollTopLayers';
 import { AppText } from '../../ui/AppText';
 import { Overlay } from '../../ui/Overlay';
 import { Press } from '../../ui/Press';
@@ -85,6 +86,7 @@ export function Sheet({ open, onClose, closeLabel, title, children, footer = nul
   const keyboard = useKeyboardHeight();
   // 자판이 열려 있으면 아래 자리가 입력 칸을 가리므로 스크롤 안으로 넣는다.
   const typing = keyboard > 0;
+  const scrollsToTop = useScrollTopLayer(open);
 
   useEffect(() => {
     if (open) return;
@@ -111,7 +113,7 @@ export function Sheet({ open, onClose, closeLabel, title, children, footer = nul
         <AppText accessibilityRole="header" style={styles.title}>
           {title}
         </AppText>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} bounces={false} keyboardShouldPersistTaps="handled">
+        <ScrollView scrollsToTop={scrollsToTop} style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} bounces={false} keyboardShouldPersistTaps="handled">
           {children}
           {footer && typing ? <View style={styles.footer}>{footer}</View> : null}
         </ScrollView>

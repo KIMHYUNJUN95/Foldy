@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { matchMessages } from '../../messages/switch.ts';
+import { openNatives, resolveHref, type NativeRoute } from '../nativeRoutes.ts';
+
+const ID = '0b9d2c1e-1111-4222-8333-444455556666';
+const messages: NativeRoute = { id: 'messages', match: matchMessages };
+const tasks: NativeRoute = { id: 'tasks', match: (path) => (path === '/mobile/tasks' ? { target: null } : null) };
+
+test('네이티브가 열 수 있는 주소만 네이티브로 — 대화 · 목록', () => {
+  const on = [messages, tasks];
+  assert.deepEqual(resolveHref('/mobile/messages', on), { kind: 'native', screen: 'messages', target: null });
+  assert.deepEqual(resolveHref('/mobile/messages/?status=done#x', on), { kind: 'native', screen: 'messages', target: null });
+  assert.deepEqual(resolveHref(`/mobile/messages/${ID}`, on), { kind: 'native', screen: 'messages', target: ID });
+  assert.deepEqual(resolveHref(`/mobile/%6Dessages//${ID.toUpperCase()}/`, on), { kind: 'native', screen: 'messages', target: ID });
+  assert.deepEqual(resolveHref('/mobile/tasks', on), { kind: 'native', screen: 'tasks', target: null });
+});
+
+test('모르는 주소 · 하위 화면은 웹 그대로', () => {
+  for (const href of ['/mobile/messages/candidates', `/mobile/messages/${ID}/x`, '/mobile/complaints', '/mobile/complaints/reviews', '/mobile/messagesx', '/mobile', '/account', '/mobile/%zz', 'https://evil.example/mobile/messages', '//evil.example/mobile/messages', '']) {
+    assert.deepEqual(resolveHref(href, [messages]), { kind: 'web', href }, href);
+  }
+});
+
+test('꺼진 화면은 웹 — 스위치를 끈 번들(빈 등록표)과 이 사람 메뉴에 없는 화면', () => {
+  assert.deepEqual(resolveHref('/mobile/messages', []), { kind: 'web', href: '/mobile/messages' });
+  assert.deepEqual(openNatives([messages, tasks], [{ id: 'tasks', href: '/mobile/tasks' }]), [tasks]);
+  assert.deepEqual(openNatives([messages], [{ id: 'messages', href: '/mobile/messages' }]), [messages]);
+});
+
+test('메시지를 못 보는 사람의 「메시지」 칸은 피드백 주소다 — 네이티브 메시지로 열지 않는다', () => {
+  assert.deepEqual(openNatives([messages], [{ id: 'messages', href: '/mobile/complaints' }]), []);
+});

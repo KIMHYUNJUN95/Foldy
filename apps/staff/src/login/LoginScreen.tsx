@@ -13,6 +13,7 @@ import { blockCopy, loginMessageText } from '../i18n/messages';
 import { webCopy } from '../i18n/webCopy.generated';
 import { useSession } from '../session/SessionProvider';
 import { haptic } from '../shell/haptic';
+import { useScreenScrollsToTop } from '../shell/scrollTopLayers';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { FoldyMark } from '../ui/FoldyMark';
@@ -56,6 +57,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
   const [bad, setBad] = useState<BadField>(null);
   const [failures, setFailures] = useState(0);
   /** 언어 시트 — 다 내려간 뒤에 치운다. */
+  const scrollsToTop = useScreenScrollsToTop();
   const [sheet, setSheet] = useState<{ open: boolean } | null>(null);
   const [seed] = useState(newGreetingSeed);
   const greeting = chooseGreeting(webCopy[locale].greetings, seed.hour, seed.last, seed.roll);
@@ -316,6 +318,7 @@ export function LoginScreen({ ended }: { ended: boolean }) {
       >
         <KeyboardAwareScrollView
           key={step}
+          scrollsToTop={scrollsToTop}
           bottomOffset={120}
           contentContainerStyle={[styles.scroll, { paddingTop: Math.max(0, 12 - insets.top), paddingBottom: Math.max(0, 12 - insets.bottom) }]}
           keyboardShouldPersistTaps="handled"

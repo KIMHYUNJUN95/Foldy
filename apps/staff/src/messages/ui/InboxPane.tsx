@@ -1,7 +1,7 @@
 // 대화 목록 — 제목 · 찾기 · 상태/건물/채널 고르기 · 줄. 웹 `/mobile/messages` 목록과 같은 모양 · 같은 말.
-import { FlashList, type ListRenderItem } from '@shopify/flash-list';
+import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list';
 import { Bell, ChevronDown, Search, X } from 'lucide-react-native';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState, type RefObject } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { GUEST_CHANNEL_FILTERS, GUEST_MESSAGES_LIMITS, type AppGuestConversationRow } from '../../core/contract';
@@ -20,9 +20,11 @@ import type { MessagesState, MessagesStore, SearchResult } from '../store';
 import { COLUMN_MAX, Empty, gm, Notice, Sheet } from './common';
 import { StallNotice } from './StallNotice';
 
-type Item = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
+export type InboxItem = { row: AppGuestConversationRow; match: SearchResult['match'] | null };
 
 type Props = {
+  listRef: RefObject<FlashListRef<InboxItem> | null>;
+  scrollsToTop: boolean;
   store: MessagesStore;
   state: MessagesState;
   copy: GuestCopy;
@@ -52,6 +54,8 @@ type Props = {
 type Picker = 'status' | 'building' | 'channel' | null;
 
 export function InboxPane({
+  listRef,
+  scrollsToTop,
   store,
   state,
   copy,
@@ -78,12 +82,12 @@ export function InboxPane({
   const { filter, list, search } = state;
   const searching = search.active !== null;
 
-  const items = useMemo<Item[]>(
+  const items = useMemo<InboxItem[]>(
     () => (searching ? search.results.map(({ row, match }) => ({ row, match })) : (list?.rows ?? []).map((row) => ({ row, match: null }))),
     [searching, search.results, list],
   );
 
-  const renderItem = useCallback<ListRenderItem<Item>>(
+  const renderItem = useCallback<ListRenderItem<InboxItem>>(
     ({ item, index }) => (
       <ConversationRow
         item={item}
@@ -271,6 +275,8 @@ export function InboxPane({
         </View>
       ) : null}
       <FlashList
+        ref={listRef}
+        scrollsToTop={scrollsToTop}
         data={items}
         renderItem={renderItem}
         keyExtractor={keyOf}
@@ -313,7 +319,7 @@ export function InboxPane({
 /** 줄 안쪽 좌우 여백 — 고른 줄의 옅은 배경이 글자보다 이만큼 넓다. */
 const ROW_PAD = 8;
 
-const keyOf = (item: Item) => item.row.id;
+const keyOf = (item: InboxItem) => item.row.id;
 
 function FilterButton({ label, name, strong, onPress }: { label: string; name: string; strong?: boolean; onPress: () => void }) {
   return (
@@ -358,7 +364,7 @@ function SearchStatus({ search, copy, onRetry }: { search: MessagesState['search
 }
 
 type RowProps = {
-  item: Item;
+  item: InboxItem;
   copy: GuestCopy;
   locale: string;
   now: Date;

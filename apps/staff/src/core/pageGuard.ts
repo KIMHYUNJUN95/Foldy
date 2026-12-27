@@ -5,7 +5,8 @@
 //    열린 시트를 닫힌 것으로 안다. 새 문서마다 한 번 도는 이 스크립트가 직접 알린다.
 // 앱이 넣고 앱이 읽는 신호라 웹 계약(`parseStaffWebMessage`)과 섞지 않는다.
 
-export type PageGuardNotice = 'window' | 'file' | 'document';
+/** `painted` 는 core/pagePainted.ts 가 보낸다. */
+export type PageGuardNotice = 'window' | 'file' | 'document' | 'painted';
 
 export function pageGuardScript(): string {
   return (
@@ -27,7 +28,7 @@ export function parsePageGuardMessage(raw: unknown): PageGuardNotice | null {
   if (typeof raw !== 'string' || raw.length > 64) return null;
   try {
     const kind = (JSON.parse(raw) as { foldyGuard?: unknown } | null)?.foldyGuard;
-    return kind === 'window' || kind === 'file' || kind === 'document' ? kind : null;
+    return kind === 'window' || kind === 'file' || kind === 'document' || kind === 'painted' ? kind : null;
   } catch {
     return null;
   }

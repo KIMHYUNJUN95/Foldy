@@ -1,0 +1,25 @@
+// 주소 → 화면. 메뉴 · 하단 탭 · 웹 화면 안의 링크 · 네이티브 화면이 여는 링크가 모두 여기로 정한다. 순수 함수.
+// 네이티브 화면이 스스로 「내가 열 수 있다」고 한 주소만 네이티브로 가고, 나머지(모르는 주소 · 꺼진 화면)는 웹이다.
+import { normalizePath } from './urls';
+
+/** 네이티브 화면이 아는 주소. `target` = 그 화면에서 바로 열 것(예: 대화 id), 첫 화면이면 null. 모르는 주소면 null 을 돌려준다. */
+export type NativeRoute = { id: string; match: (path: string) => { target: string | null } | null };
+
+export type Destination = { kind: 'native'; screen: string; target: string | null } | { kind: 'web'; href: string };
+
+/** 이 사람에게 켜진 네이티브 화면 — 서버가 준 메뉴 · 탭의 주소가 그 화면의 것일 때만(같은 id 라도 다른 주소를 줄 때가 있다). */
+export function openNatives<T extends NativeRoute>(routes: readonly T[], rows: readonly { id: string; href: string }[]): T[] {
+  return routes.filter((route) => rows.some((row) => row.id === route.id && resolveHref(row.href, [route]).kind === 'native'));
+}
+
+/** `natives` — 지금 켜진 화면만 준다(`openNatives`). */
+export function resolveHref(href: string, natives: readonly NativeRoute[]): Destination {
+  const path = href.startsWith('/') && !href.startsWith('//') ? normalizePath(href.split(/[?#]/)[0]) : null;
+  if (path) {
+    for (const { id, match } of natives) {
+      const found = match(path);
+      if (found) return { kind: 'native', screen: id, target: found.target };
+    }
+  }
+  return { kind: 'web', href };
+}

@@ -7,14 +7,17 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { parseStaffWebMessage, type StaffWebMessage } from '../core/contract';
 import type { HandoffEvent } from '../core/handoff';
 import { navMarkerScript, tabBarMarkerScript } from '../core/layout';
-import { openPageScript } from '../core/openPage';
+import { openPageScript, scrollTopScript } from '../core/openPage';
 import { pageGuardScript, parsePageGuardMessage, settledProbeScript, settledUrl } from '../core/pageGuard';
+import { pagePaintedScript } from '../core/pagePainted';
 import { paneAfterCrash } from '../core/pane';
+import { blockedFirst } from '../core/paneState';
 import { panePresence, paneVisibilityScript } from '../core/paneVisibility';
 import { promptResetScript } from '../core/promptReset';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
 import { userAgentTag } from '../core/version';
 import type { Copy } from '../i18n/copy';
+import { quietWebViews } from '../native/scrollTop';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { NoticeDialog } from '../ui/NoticeDialog';
@@ -28,8 +31,9 @@ export type WebPaneHandle = {
   goBack: () => void;
   /** 열린 웹 시트를 닫는다 — 지금 앱의 뒤로 단추처럼 Esc 를 보낸다(native-shell-bridge.tsx). */
   closeSheet: () => void;
-  /** 이 주소로 간다. 이미 그 화면이면 맨 위로 올린다. */
-  open: (href: string) => void;
+  /** 이 주소로 간다. 이미 그 화면이면 맨 위로 올린다. `retapId` = 하단 탭을 다시 눌렀을 때 그 탭. */
+  open: (href: string, retapId?: string) => void;
+  scrollToTop: () => void;
   /** 웹 세션을 닫는다(쿠키 지우기) — 웹의 로그아웃 주소를 화면 안에서 부른다. */
   signOut: () => void;
 };
@@ -51,6 +55,8 @@ type Props = {
   onMessage?: (message: StaffWebMessage) => void;
   /** 새 문서가 시작됐다 — 앞 문서가 알린 잠깐 숨김은 더 이상 맞지 않는다. */
   onDocument?: () => void;
+  /** 보여 줄 것이 생겼다(첫 문서가 그려짐 · 오류 화면) / 처음부터 다시 읽는다. */
+  onShown?: (shown: boolean) => void;
 };
 
 const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method='POST';f.action='/auth/sign-out';document.body.appendChild(f);f.submit();}catch(e){}})();true;`;
@@ -58,13 +64,14 @@ const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method=
 const ESCAPE = `(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));}catch(e){}})();true;`;
 
 const GUARD = pageGuardScript();
+const PAINTED = pagePaintedScript();
 const SETTLED_PROBE = settledProbeScript();
 
 /** 이 값은 앱 프로세스가 새로 시작될 때 한 번 정해진다. */
 const PROMPT_RESET = promptResetScript(String(Date.now()));
 
 export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
-  { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument },
+  { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument, onShown },
   ref,
 ) {
   const web = useRef<AppWebViewRef>(null);
@@ -77,6 +84,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const lastUrl = useRef<string | null>(null);
   /** Android — 「읽는 중」으로만 온 주소. 문서가 다 열렸다고 답하거나 「다 열림」이 오면 비운다. */
   const waitingUrl = useRef<string | null>(null);
+  /** 이번에 만든 웹 화면에 우리 문서가 한 번이라도 떴다. */
+  const landed = useRef(false);
   const lastCrashAt = useRef<number | null>(null);
   const [stale, setStale] = useState(false);
   const [uri, setUri] = useState(() => appUrl(origin, href) ?? `${origin}/mobile`);
@@ -102,9 +111,10 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
       canGoBack: () => canGoBack.current,
       goBack: () => web.current?.goBack(),
       closeSheet: () => web.current?.injectJavaScript(ESCAPE),
-      open: (next) => {
-        if (appUrl(origin, next)) web.current?.injectJavaScript(openPageScript(next));
+      open: (next, retapId) => {
+        if (appUrl(origin, next)) web.current?.injectJavaScript(openPageScript(next, retapId));
       },
+      scrollToTop: () => web.current?.injectJavaScript(scrollTopScript()),
       signOut: () => web.current?.injectJavaScript(SIGN_OUT),
     }),
     [origin],
@@ -123,17 +133,24 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   /** 웹 화면을 새로 만든다(마지막 자리에서). */
   const restart = useCallback(() => {
     canGoBack.current = false;
+    landed.current = false;
     modalClosed();
+    onShown?.(false);
     if (lastUrl.current) setUri(lastUrl.current);
     setFailed(false);
     setStale(false);
     setAttempt((n) => n + 1);
-  }, [modalClosed]);
+  }, [modalClosed, onShown]);
 
   // 숨은 동안 프로세스가 죽었던 화면은 다시 볼 때 새로 읽는다.
   useEffect(() => {
     if (visible && stale) restart();
   }, [restart, stale, visible]);
+
+  const fail = () => {
+    setFailed(true);
+    onShown?.(true);
+  };
 
   const crashed = () => {
     const now = Date.now();
@@ -142,7 +159,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
     if (next === 'reload') restart();
     else {
       modalClosed();
-      if (next === 'failed') setFailed(true);
+      if (next === 'failed') fail();
       else setStale(true);
     }
   };
@@ -200,8 +217,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
           mediaPlaybackRequiresUserAction
           geolocationEnabled
-          injectedJavaScriptBeforeContentLoaded={GUARD + PROMPT_RESET + marker + visibility}
-          injectedJavaScript={GUARD + marker + visibility}
+          injectedJavaScriptBeforeContentLoaded={GUARD + PAINTED + PROMPT_RESET + marker + visibility}
+          injectedJavaScript={GUARD + PAINTED + marker + visibility}
           javaScriptEnabled
           // 새 창은 지금 화면을 덮지 않게 따로 받는다(아래 onOpenWindow). 빈 창은 GUARD 가 먼저 막는다.
           setSupportMultipleWindows
@@ -218,6 +235,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           onShouldStartLoadWithRequest={(request) => {
             if (request.isTopFrame === false) return true;
             const nav = classifyNavigation(request.url, origin);
+            // 첫 주소를 서버가 앱에서 못 여는 곳으로 넘겼다 — 자리 표시가 끝없이 남지 않게 실패로 끝낸다.
+            if (blockedFirst(nav.kind, landed.current)) fail();
             switch (nav.kind) {
               case 'app':
               case 'internal':
@@ -247,8 +266,10 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
             waitingUrl.current = state.url;
             web.current?.injectJavaScript(SETTLED_PROBE);
           }}
+          onLoadStart={quietWebViews}
           onLoadEnd={(event) => {
             if ('code' in event.nativeEvent) return;
+            if (isOwnOrigin(event.nativeEvent.url, origin)) landed.current = true;
             seen(event.nativeEvent.url);
           }}
           onHttpError={(event) =>
@@ -256,7 +277,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           }
           onError={(event) => {
             modalClosed();
-            setFailed(true);
+            fail();
             onEvent({ type: 'load-error', url: event.nativeEvent.url });
           }}
           onContentProcessDidTerminate={crashed}
@@ -266,6 +287,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
             const settled = settledUrl(event.nativeEvent.data, waitingUrl.current);
             if (settled) return seen(settled);
             const guard = parsePageGuardMessage(event.nativeEvent.data);
+            if (guard === 'document') landed.current = true;
+            if (guard === 'painted') return onShown?.(true);
             if (guard) return guard === 'document' ? modalClosed() : notInApp();
             const message = parseStaffWebMessage(event.nativeEvent.data);
             if (message && message.type !== 'captcha' && message.type !== 'captcha-error') onMessage?.(message);

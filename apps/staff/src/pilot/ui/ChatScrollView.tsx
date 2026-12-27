@@ -35,6 +35,8 @@ export const ChatScrollView = forwardRef<KeyboardChatScrollViewRef, ScrollViewPr
       // 메시지 영역을 누르면 키보드가 내려간다(RN ScrollView 기본 동작을 명시).
       keyboardShouldPersistTaps="never"
       {...props}
+      // 읽던 자리를 지킨다.
+      scrollsToTop={false}
       // FlashList 는 inverted 를 스크롤 뷰에 넘기지 않고 바깥 뷰를 scaleY(-1) 로 뒤집는다.
       // 라이브러리에는 직접 알려 줘야 inset · 이동을 위쪽(화면에서는 아래쪽)에 적용한다.
       inverted

@@ -17,6 +17,7 @@ import { MAX_FONT_SCALE, ui } from '../ui/tokens';
 import { Badge } from './Badge';
 import { EXPAND_MS, Expand } from './Expand';
 import { useBlockMenuDrag } from './Reveal';
+import { useScrollTopLayer } from './scrollTopLayers';
 
 export const HOME_HREF = '/mobile';
 export const PROFILE_HREF = '/account?mode=mobile&fill=identity';
@@ -61,6 +62,8 @@ export function MenuPanel(props: Props) {
   const blockDrag = useBlockMenuDrag();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
+  // 늘 떠 있는 사이드바는 받지 않는다 — 본문이 받는다.
+  const scrollsToTop = useScrollTopLayer(open && !sidebar);
   const [expanded, setExpanded] = useState<MenuGroupId | null>(initialGroup);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -206,6 +209,7 @@ export function MenuPanel(props: Props) {
           onLayout={(event) => (view.current.height = event.nativeEvent.layout.height)}
           onScroll={(event) => (view.current.scroll = event.nativeEvent.contentOffset.y)}
           scrollEventThrottle={32}
+          scrollsToTop={scrollsToTop}
           showsVerticalScrollIndicator={false}
           style={styles.scroll}
         >
@@ -250,7 +254,7 @@ export function MenuPanel(props: Props) {
         </ScrollView>
 
         {q ? null : (
-          <ScrollView alwaysBounceVertical={false} showsVerticalScrollIndicator={false} style={[styles.pinned, { maxHeight: windowHeight * 0.32 }]}>
+          <ScrollView alwaysBounceVertical={false} scrollsToTop={false} showsVerticalScrollIndicator={false} style={[styles.pinned, { maxHeight: windowHeight * 0.32 }]}>
             {menu.bottom.map((item) => row(item, 'pinned'))}
           </ScrollView>
         )}
@@ -287,7 +291,7 @@ export function MenuPanel(props: Props) {
         </View>
         {profile ? (
           <View style={[styles.popup, { bottom: meHeight + 3 }]}>
-            <ScrollView alwaysBounceVertical={false} showsVerticalScrollIndicator={false} style={{ maxHeight: windowHeight * 0.6 }}>
+            <ScrollView alwaysBounceVertical={false} scrollsToTop={false} showsVerticalScrollIndicator={false} style={{ maxHeight: windowHeight * 0.6 }}>
               {popupRow(groupLabel(locale, 'profile'), () => go(PROFILE_HREF))}
               {popupRow(t.accountSettings, () => go(ACCOUNT_HREF))}
               {me.switchableOrganizations.length >= 2 ? (

@@ -9,6 +9,7 @@ import { Image } from 'expo-image';
 import type { AppGuestMessageImage } from '../../core/contract';
 import { PHOTO_CACHE } from '../../native/photoCache';
 import { fill, type GuestCopy } from '../../i18n/copy';
+import { useScrollTopLayer } from '../../shell/scrollTopLayers';
 import { AppText } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 import { ui } from '../../ui/tokens';
@@ -192,6 +193,7 @@ export function PhotoViewer({ images, at, copy, mediaEpoch, onImageFailed, onClo
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [page, setPage] = useState(at);
+  useScrollTopLayer(true);
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View style={styles.viewer} accessibilityViewIsModal>
@@ -201,6 +203,7 @@ export function PhotoViewer({ images, at, copy, mediaEpoch, onImageFailed, onClo
           data={images}
           keyExtractor={photoKey}
           horizontal
+          scrollsToTop={false}
           pagingEnabled
           initialScrollIndex={Math.min(page, images.length - 1)}
           getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}

@@ -152,6 +152,7 @@ function Strip({
     <ScrollView
       ref={ref}
       horizontal
+      scrollsToTop={false}
       showsHorizontalScrollIndicator={false}
       style={styles.strip}
       contentContainerStyle={styles.stripContent}

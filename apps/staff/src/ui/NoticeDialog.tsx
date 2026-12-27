@@ -1,5 +1,6 @@
 import { Modal, StyleSheet } from 'react-native';
 
+import { useScrollTopLayer } from '../shell/scrollTopLayers';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { Overlay } from './Overlay';
@@ -9,6 +10,7 @@ type Props = { open: boolean; title: string; body: string; closeLabel: string; o
 
 /** 알려 주기만 하는 가운데 창(단추 하나) — 웹 화면 안에서 열려도 탭 바 · 레일까지 화면 전체를 덮는다. */
 export function NoticeDialog({ open, title, body, closeLabel, onClose }: Props) {
+  useScrollTopLayer(open);
   return (
     <Modal transparent statusBarTranslucent navigationBarTranslucent visible={open} animationType="fade" onRequestClose={onClose}>
       <Overlay open={open} onClose={onClose} closeLabel={closeLabel} from="center" panelStyle={styles.card}>

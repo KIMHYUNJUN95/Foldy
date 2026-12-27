@@ -8,6 +8,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { EASE_PANEL, SHEET_CLOSE_MS, SHEET_OPEN_MS, STILL_MS, sheetRelease, type Motion } from '../core/reveal';
 import { useReducedMotion } from '../ui/Press';
 import { metrics, ui } from '../ui/tokens';
+import { useScrollTopLayer } from './scrollTopLayers';
 
 const HANDLE = 44;
 /** 태블릿 카드는 화면 밖이 아니라 조금 아래에서 올라온다. */
@@ -29,6 +30,7 @@ type Props = {
 export function Sheet({ open, centred, topInset, bottomInset, closeLabel, onClose, onClosed, header, children }: Props) {
   const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
+  const scrollsToTop = useScrollTopLayer(open);
   const bottom = centred ? 20 : Math.max(20, bottomInset);
   const room = (centred ? height * 0.86 : Math.min(height * 0.94, height - topInset)) - HANDLE - bottom;
   /** 내용의 본래 높이 — 재기 전에는 그리지 않는다. */
@@ -155,6 +157,7 @@ export function Sheet({ open, centred, topInset, bottomInset, closeLabel, onClos
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
               scrollEnabled={content > room + 1}
+              scrollsToTop={scrollsToTop}
               showsVerticalScrollIndicator={false}
               style={styles.scroll}
             >

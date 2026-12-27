@@ -536,6 +536,7 @@ function ChipStrip({ children }: { children: ReactNode }) {
     <View style={styles.strip}>
       <ScrollView
         horizontal
+        scrollsToTop={false}
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}

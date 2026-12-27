@@ -1,4 +1,5 @@
 // 화면(웹 화면 · 네이티브 화면)마다 들고 있는 값의 규칙. 순수 함수.
+import type { Navigation } from './urls.ts';
 
 export type PaneFlags = Readonly<Record<string, boolean>>;
 
@@ -11,14 +12,42 @@ export function awayAfterShow(away: PaneFlags, stays: (id: string) => boolean): 
   return kept.length === Object.keys(away).length ? away : Object.fromEntries(kept);
 }
 
+const NO_FLAGS: PaneFlags = {};
+
+/** 첫 문서가 그려진 웹 화면 표시 — 웹 화면이 떨어져 있는 동안(`attached` = false) 비운다. 남기면 다시 붙을 때 자리 표시 없이 흰 화면이 보인다. */
+export function shownWhile(attached: boolean, shown: PaneFlags): PaneFlags {
+  return attached || Object.keys(shown).length === 0 ? shown : NO_FLAGS;
+}
+
 /**
- * 웹 화면이 네이티브 화면의 주소(대화 · 메시지 목록)로 갔을 때.
+ * 하단 탭 · 레일을 눌렀을 때. `root` = 그 탭의 첫 화면으로(이미 첫 화면이면 맨 위로) — 지금 보고 있는 탭만.
+ * 메뉴로 연 화면 때문에 불만 켜진 탭은 옮기기만 한다 — 안 보이는 탭을 첫 화면으로 돌리면 거기서 쓰던 글이 말없이 사라진다.
+ */
+export function tabPress(tab: string, active: string): 'root' | 'show' {
+  return tab === active ? 'root' : 'show';
+}
+
+/** 주소로 연 네이티브 화면. `id` 가 null 이면 목록. */
+export type NativeTarget = { screen: string; id: string | null; seq: number };
+
+/** 주소로 열 때마다 새 신호(`seq`)를 만든다 — 목록 주소도 신호가 있어야 앞서 연 대화를 닫는다. 탭으로 돌아올 때는 만들지 않는다. */
+export function nextTarget(current: NativeTarget | null, screen: string, id: string | null): NativeTarget {
+  return { screen, id, seq: (current?.seq ?? 0) + 1 };
+}
+
+/** 첫 문서가 뜨기 전에 앱이 막은 이동 — 보여 줄 문서가 없으니 실패 화면으로 끝낸다. 로그인 주소는 세션이 따로 처리한다. */
+export function blockedFirst(kind: Navigation['kind'], landed: boolean): boolean {
+  return !landed && kind !== 'app' && kind !== 'internal' && kind !== 'login';
+}
+
+/**
+ * 웹 화면이 네이티브 화면의 주소(목록 같은 첫 화면 `root` · 그 안의 하나 `detail`)로 갔을 때.
  * `take` — 네이티브 화면을 띄운다. 보고 있는 화면이 간 것만 — 숨은 화면이 뒤늦게 가도 지금 화면을 빼앗지 않는다.
- * `revert` — 웹 화면은 어느 쪽이든 오던 자리로 돌려 둔다(그 탭에 돌아왔을 때 웹 대화가 보이지 않게).
- *   목록은 웹 탭 줄이 기록을 바꿔치기해서 뒤로 가기로 못 돌린다 — 보던 주소를 다시 연다.
+ * `revert` — 웹 화면은 어느 쪽이든 오던 자리로 돌려 둔다(그 탭에 돌아왔을 때 같은 화면의 웹 판이 보이지 않게).
+ *   첫 화면은 웹 탭 줄이 기록을 바꿔치기해서 뒤로 가기로 못 돌린다 — 보던 주소를 다시 연다.
  */
 export function nativePathStep(state: {
-  target: 'conversation' | 'inbox';
+  target: 'detail' | 'root';
   visible: boolean;
   /** 같은 주소에서 이미 되돌리는 중 — 신호는 한 번 옮길 때 여러 번 온다. */
   reverting: boolean;
@@ -27,7 +56,7 @@ export function nativePathStep(state: {
   hasBefore: boolean;
 }): { take: boolean; revert: 'back' | 'open' | null } {
   if (state.reverting) return { take: false, revert: null };
-  const back = state.target === 'conversation' && state.canGoBack;
+  const back = state.target === 'detail' && state.canGoBack;
   return { take: state.visible, revert: back ? 'back' : state.hasBefore ? 'open' : null };
 }
 

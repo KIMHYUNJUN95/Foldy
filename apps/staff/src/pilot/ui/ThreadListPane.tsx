@@ -22,7 +22,7 @@ export const ThreadListPane = memo(function ThreadListPane({ t, threads, selecte
       <AppText accessibilityRole="header" style={styles.title}>
         {t.threadListTitle}
       </AppText>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
+      <ScrollView scrollsToTop={false} contentContainerStyle={{ paddingBottom: bottomInset + 12 }} keyboardShouldPersistTaps="handled">
         {threads.map((thread) => {
           const selected = thread.id === selectedId;
           return (

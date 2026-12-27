@@ -9,6 +9,7 @@ import { STAFF_APP_CAPTCHA_PATH, parseStaffWebMessage } from '../core/contract';
 import { userAgentTag } from '../core/version';
 import { captchaSignalAllowed, classifyNavigation, isOwnPath, withQuery } from '../core/urls';
 import type { Copy, Locale } from '../i18n/copy';
+import { useScrollTopLayer } from '../shell/scrollTopLayers';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { ui } from '../ui/tokens';
@@ -24,6 +25,8 @@ type Props = {
 };
 
 export function CaptchaModal({ open, origin, version, locale, t, onToken, onCancel }: Props) {
+  // 뒤의 로그인 화면이 멈춘다 — 이 안에서는 웹뷰가 스스로 받는다.
+  useScrollTopLayer(open);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const done = useRef(false);

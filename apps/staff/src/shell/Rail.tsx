@@ -87,6 +87,7 @@ export function Rail(props: Props) {
 
   return (
     <ScrollView
+      scrollsToTop={false}
       showsVerticalScrollIndicator={false}
       alwaysBounceVertical={false}
       style={[styles.rail, { width: metrics.railWidth + leftInset }]}

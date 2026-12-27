@@ -187,7 +187,7 @@ export function TabEditor({ pool, candidates, ids, setIds, locale, t, onDone }: 
       <AppText accessibilityLiveRegion="polite" style={styles.guide}>
         {isFull ? t.bottomBarFull : t.tabEditAddable}
       </AppText>
-      <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={false} style={{ maxHeight: height * 0.46 }}>
+      <ScrollView nestedScrollEnabled scrollsToTop={false} showsVerticalScrollIndicator={false} style={{ maxHeight: height * 0.46 }}>
         <View style={styles.grid}>
           {addable.map((row) => {
             const Icon = iconFor(row.glyph);

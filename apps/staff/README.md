@@ -170,7 +170,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 - **기본은 웹 화면이다.** `EXPO_PUBLIC_NATIVE_MESSAGES=1` 을 빌드(Metro) 때 넣어야만 메시지 탭 · 알림 · 링크가 네이티브 화면으로 열린다(스위치는 `src/shell/nativeScreens.ts`, 여는 주소는 `src/messages/switch.ts` — 목록과 대화뿐이고 과거 답장 후보 등은 웹).
   스위치가 꺼진 정식 번들에는 화면 코드가 들어가지 않고, `npm run check:bundle` 이 표식(`native-messages-screen`)으로 확인한다. R2-4 가 끝나기 전에는 출시 빌드에 이 값을 넣지 않는다.
 - 서버: `/api/app/v1/guest-messages`(목록 · `rows` · `search`(POST — 검색어를 주소 · 로그에 싣지 않는다) · 대화). 계약은 `src/core/contract.ts` 가 다시 내보낸다.
-- 순수 로직(시험 있음): `inbox.ts`(목록 합치기 · 처리 끝 더 보기) · `thread.ts` · `body.ts`(본문 조각 — 웹과 다르게, 링크 글이 실제 주소 하나뿐일 때만 실제 주소를 숨기고, 글자 차례를 뒤집는 문자를 뺀다. 번역문은 그대로) · `live.ts`(신호 묶기 · `liveMaxKeys` 넘으면 전체 다시 읽기) · `realtime.ts`(구독 수명) ·
+- 순수 로직(시험 있음): `inbox.ts`(목록 합치기 · 처리 끝 더 보기) · `thread.ts` · `body.ts`(본문 조각 — 웹과 같이, 링크 글이 실제 주소 하나뿐일 때만 실제 주소를 숨기고, 글자 차례를 뒤집는 문자를 뺀다. 번역문은 그대로) · `live.ts`(신호 묶기 · `liveMaxKeys` 넘으면 전체 다시 읽기) · `realtime.ts`(구독 수명) ·
   `store.ts`(세대 규칙 — 늦게 온 응답 · 다른 회사 응답을 버린다) · `rows.ts` · `format.ts` · `switch.ts`. 화면은 `ui/`.
 - 실시간: 응답의 `live` 만으로 비공개 채널을 구독하고(`src/native/realtimeClient.ts`, 앱 접근 토큰 `setAuth`), 토큰이 바뀌면 다시 `setAuth`, 붙을 때마다(처음 포함) · 앱이 앞으로 오면 따라잡는다.
   접근 토큰은 끝나기 90초 전에 세션의 갱신 한 줄(`ensureFresh`)로 미리 바꾸고, 채널이 끊기면 갱신을 확인한 뒤 1초 → 최대 30초 간격으로 다시 붙는다. 앱이 뒤에 있으면 돌지 않는다. 구독을 끝내면 소켓의 토큰도 지운다.

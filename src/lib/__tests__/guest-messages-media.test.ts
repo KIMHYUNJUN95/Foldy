@@ -177,11 +177,36 @@ next line`);
     expect(messageTextForTranslation(anchor("https://x.com/a", "guide"))).toBe("guide");
   });
 
-  it("피싱 — 글에 실제 호스트가 없으면 호스트를 같이", () => {
+  it("피싱 — 글이 실제 호스트 하나뿐이 아니면 호스트를 같이", () => {
     const [bad] = parseMessageBody(anchor("https://evil.example/login", "booking.com 로그인"));
     expect(bad).toMatchObject({ type: "link", host: "evil.example", showHost: true });
-    const [ok] = parseMessageBody(anchor("https://www.booking.com/x", "Booking.com help"));
+    const [ok] = parseMessageBody(anchor("https://www.booking.com/x", "Booking.com"));
     expect(ok).toMatchObject({ host: "www.booking.com", showHost: false });
+  });
+
+  it("링크 글이 실제 주소 하나뿐일 때만 주소를 생략한다 — 비슷한 주소 · 다른 말이 섞이면 함께 보인다", () => {
+    const shows = (label: string, href: string) => {
+      const [link] = parseMessageBody(`<a href="${href}">${label}</a>`);
+      return link.type === "link" && link.showHost;
+    };
+    expect(shows("booking.com", "https://booking.co/x")).toBe(true);
+    expect(shows("www.airbnb.com", "https://nb.co/x")).toBe(true);
+    expect(shows("booking.com booking.co", "https://booking.co/x")).toBe(true);
+    expect(shows("See example.com", "https://example.com/x")).toBe(true);
+    expect(shows("Example.com/", "https://www.example.com/x")).toBe(false);
+    expect(shows("example.com", "https://example.com:8443/x")).toBe(true);
+    expect(shows("example\u200b.com", "https://example.com/x")).toBe(true);
+  });
+
+  it("글자 차례를 뒤집는 문자는 글 · 링크 글에서 빼고, 아랍어 방향 표시 · 이모지 연결은 남긴다", () => {
+    expect(parseMessageBody('a\u202eb <a href="https://evil.co/x">\u202emoc.gnikoob\u202c</a>')).toEqual([
+      { type: "text", text: "ab " },
+      { type: "link", href: "https://evil.co/x", label: "moc.gnikoob", host: "evil.co", showHost: true },
+    ]);
+    // 엔티티로 적어도 푼 뒤에 뺀다.
+    expect(parseMessageBody('<a href="https://evil.co/x">&#x202e;moc.gnikoob</a>')).toMatchObject([{ label: "moc.gnikoob", showHost: true }]);
+    const kept = "\u200fمرحبا 👩\u200d💻";
+    expect(parseMessageBody(kept)).toEqual([{ type: "text", text: kept }]);
   });
 
   it("이상한 본문도 빠르다(256KB < 50ms) · 앵커 안 태그는 글로", () => {

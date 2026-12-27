@@ -1,8 +1,7 @@
 // 손님 메시지 본문 → 조각(글 · 사진 · 링크). 웹(src/lib/guest-messages/message-body.ts)의 규칙을 옮겼다. 순수 로직.
 // 진짜 `<a href="http(s)://…">…</a>` 만 조각으로 바꾸고 나머지 꺾쇠 글(`<truncated>` 등)은 글자 그대로 둔다.
 // 화면은 조각을 네이티브 요소로 그린다 — HTML 을 그대로 그리는 일은 없다.
-// 웹과 다른 점 ①: 링크 글이 실제 주소 하나뿐일 때만 실제 주소를 숨긴다(`needsHost`) — 웹은 일부만 같아도 숨긴다. 글자 차례를 뒤집는 문자도 뺀다.
-// 웹과 다른 점 ②: Hermes 의 URL 이 덜 되어 있어 `core/urls.ts` 의 `parseHttpUrl` 로 나눈다(링크 주소는 본문에 적힌 그대로).
+// 웹과 다른 점: Hermes 의 URL 이 덜 되어 있어 `core/urls.ts` 의 `parseHttpUrl` 로 나눈다(링크 주소는 본문에 적힌 그대로).
 import { parseHttpUrl } from '../core/urls';
 
 export type MessageSegment =

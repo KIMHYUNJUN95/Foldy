@@ -30,9 +30,9 @@ export type MessageSegment =
       type: "link";
       href: string;
       label: string;
-      /** 링크가 실제로 가는 호스트 — 글과 다르면 화면이 옆에 같이 보인다(피싱 막기). */
+      /** 링크가 실제로 가는 호스트(기본이 아닌 포트 포함) — 글과 다르면 화면이 옆에 같이 보인다(피싱 막기). */
       host: string;
-      /** 글(label)만 보고는 가는 곳을 알 수 없다 — 호스트를 같이 보여야 한다. */
+      /** 글(label)이 실제 주소 하나뿐이 아니다 — 호스트를 같이 보여야 한다. */
       showHost: boolean;
     };
 
@@ -128,16 +128,26 @@ export function signedImageExpiresAt(href: string): string | null {
 /** 서명 없이 열리는 `im_w` 값(2026-11-13 실측). */
 export const AIRBNB_IM_WIDTHS = [240, 320, 480, 960, 1200, 1440, 1920, 2560] as const;
 
+/**
+ * 글자 차례를 억지로 뒤집는 문자 — 남기면 뒤에 붙는 실제 주소까지 거꾸로 보인다. 아랍어 · 히브리어는 이것 없이도 제 방향으로 보이고,
+ * 방향 표시(U+200E · 200F · 061C)와 이모지를 잇는 문자(U+200D)는 남긴다.
+ */
+const FLIP_RE = /[\u202a-\u202e\u2066-\u2069]/g;
+
 function linkLabel(inner: string, url: URL): string {
-  const text = decodeHtmlEntities(inner.replace(TAG_RE, "")).replace(/\s+/g, " ").trim();
-  if (!text || /^https?:\/\//i.test(text) || text.length > 200) return url.hostname;
+  const text = decodeHtmlEntities(inner.replace(TAG_RE, "")).replace(FLIP_RE, "").replace(/\s+/g, " ").trim();
+  if (!text || /^https?:\/\//i.test(text) || text.length > 200) return url.host;
   return text;
 }
 
-/** 글에 실제 호스트(www. 뺀 것)가 들어 있지 않으면 호스트를 같이 보여야 한다. */
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, "");
+
+/**
+ * 호스트를 같이 보여야 하나(가는 곳을 속이지 못하게). 글이 실제 주소 하나뿐일 때만 숨긴다(`www.` · 끝 `/` 는 달라도 된다).
+ * 일부만 견주면 글 「booking.com」 → 실제 `booking.co` 를 놓친다. 직원 앱(`apps/staff/src/messages/body.ts`)과 같은 규칙.
+ */
 function needsHost(label: string, host: string): boolean {
-  const bare = host.replace(/^www\./i, "").toLowerCase();
-  return !label.toLowerCase().includes(bare);
+  return bareHost(label.replace(/\/$/, "")) !== bareHost(host);
 }
 
 /**
@@ -150,7 +160,8 @@ export function parseMessageBody(body: string | null | undefined): MessageSegmen
   const out: MessageSegment[] = [];
   let cursor = 0;
   let imageIndex = 0;
-  const pushText = (text: string) => {
+  const pushText = (raw: string) => {
+    const text = raw.replace(FLIP_RE, "");
     if (!text) return;
     const last = out[out.length - 1];
     if (last && last.type === "text") last.text += text;
@@ -171,7 +182,7 @@ export function parseMessageBody(body: string | null | undefined): MessageSegmen
       } else if (canonical) out.push({ type: "image", url: canonical, index: imageIndex++ });
       else {
         const label = linkLabel(inner, url);
-        out.push({ type: "link", href: url.toString(), label, host: url.hostname, showHost: needsHost(label, url.hostname) });
+        out.push({ type: "link", href: url.toString(), label, host: url.host, showHost: needsHost(label, url.host) });
       }
       cursor = match.index + whole.length;
     }

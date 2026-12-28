@@ -237,6 +237,23 @@ describe("금지 규칙 · 짐 안내", () => {
     expect(draft.mock.calls[0][0].text ?? JSON.stringify(draft.mock.calls[0])).toContain("standing luggage storage rule");
   });
 
+  it("모델이 직원에게 넘기면 답 없이 기록만 남는다 — 비교 · 발송 · 넘긴 일을 만들지 않는다", async () => {
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "direct", text: "", checks: [], needsHuman: true, reason: "not in notes" }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    ask();
+    await run();
+    expect(replies()[0]).toMatchObject({ status: "shadow", body: null });
+    expect(replies()[0].reason_codes).toEqual(expect.arrayContaining(["model_not_confident", "no_answer"]));
+    expect(openOrMergeHandoff).not.toHaveBeenCalled();
+  });
+
+  it("「확인하고 다시 알려 드릴게요」가 새어 나오면 모델이 확신해도 자동으로 보내지 않는다", async () => {
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text: "We will check and get back to you.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    ask();
+    await run();
+    expect(replies()[0].status).toBe("shadow");
+    expect(replies()[0].reason_codes).toContain("model_not_confident");
+  });
+
   it("다른 주제에는 붙이지 않는다", async () => {
     ask();
     await run();

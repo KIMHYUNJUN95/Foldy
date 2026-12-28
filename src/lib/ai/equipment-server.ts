@@ -37,6 +37,7 @@ import {
   equipmentKindDefs,
   equipmentKindName,
   equipmentPlaceTags,
+  equipmentAutoPromptText,
   equipmentPromptText,
   groupEquipmentRooms,
   isCurrentListingFill,
@@ -441,7 +442,16 @@ export async function loadEquipmentFacts(service: Service, organizationId: strin
   return { facts, hasAnyData: true };
 }
 
-/** 초안 · 시험 채팅 프롬프트에 붙일 설비 줄(가린 글). 넣을 것이 없으면 null. */
+const UNREADABLE_AUTO_TEXT =
+  "Equipment checklist: unavailable right now. Never state whether any equipment or amenity exists or not; if the guest asks about one, hand over.";
+
+/** 자동 응답용 — `equipmentAutoPromptText`. */
+export function equipmentAutoPromptBlock(loaded: EquipmentFacts, secrets: readonly string[] = []): MaskedText | null {
+  const text = loaded.failed ? UNREADABLE_AUTO_TEXT : equipmentAutoPromptText(loaded.facts, loaded.hasAnyData);
+  return text ? maskForModel(text, { source: "org", secrets: [...secrets] }) : null;
+}
+
+/** 직원용 초안 프롬프트에 붙일 설비 줄(가린 글). 넣을 것이 없으면 null. */
 export function equipmentPromptBlock(loaded: EquipmentFacts, secrets: readonly string[] = []): MaskedText | null {
   const text = loaded.failed ? UNREADABLE_TEXT : equipmentPromptText(loaded.facts, loaded.hasAnyData);
   return text ? maskForModel(text, { source: "org", secrets: [...secrets] }) : null;

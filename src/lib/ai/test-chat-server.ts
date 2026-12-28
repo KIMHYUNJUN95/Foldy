@@ -26,7 +26,7 @@ import { MASKED_CODE } from "@/lib/guest-messages/auto-model";
 type Service = ReturnType<typeof getSupabaseServiceClient>;
 
 export const TEST_CHAT = {
-  promptVersion: "test_chat_v1",
+  promptVersion: "test_chat_v2",
   /** 주제 고르기 + 답 쓰기 두 번까지. 끝나면 실제 값으로 정산한다. */
   reserveMicroUsd: 80_000,
   maxTextChars: 1_000,

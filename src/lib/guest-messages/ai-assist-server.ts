@@ -664,7 +664,13 @@ export async function buildAssistOverview(
 // ── 초안 ──────────────────────────────────────────────────────────────────────
 // 지시문은 ai-business-context.ts 의 buildDraftSystemPrompt — 첫 줄 「어떤 숙소인가」 만 회사 데이터(PMS 0-A-1 ⑤).
 
-const OUTPUT_SCHEMA = {
+const DRAFT_EQUIPMENT_FIELD =
+  "Bracketed keys from the equipment checklist in the request for every item the guest asks about or the reply mentions or relies on. Empty when there is no checklist or none applies.";
+/** 자동 응답용 — 승인된 답변만으로 답했으면 미확인 항목의 키를 적지 않는다(적으면 판정이 자동을 막는다, 51d §5-12). */
+export const AUTO_EQUIPMENT_FIELD =
+  "Bracketed keys of checklist items the reply relies on, following the checklist's own rules. Leave out items that are only mentioned in passing or that the building notes answer, unless the checklist says to always list them. Writing {wifi} or pointing to where the Wi-Fi details are is not relying on an item. Empty when there is no checklist or none applies.";
+
+const outputSchema = (equipmentField: string) => ({
   type: "object",
   properties: {
     kind: { type: "string", enum: ["draft", "direct"] },
@@ -683,13 +689,12 @@ const OUTPUT_SCHEMA = {
     equipment: {
       type: "array",
       items: { type: "string" },
-      description:
-        "Bracketed keys from the equipment checklist in the request for every item the guest asks about or the reply mentions or relies on. Empty when there is no checklist or none applies.",
+      description: equipmentField,
     },
   },
   required: ["kind", "text", "checks", "needsHuman", "reason", "equipment"],
   additionalProperties: false,
-} as const;
+});
 
 const LANG_NAMES: Record<GuestLang, string> = { ko: "Korean", ja: "Japanese", en: "English" };
 
@@ -827,12 +832,12 @@ type ModelCall =
   | ({ ok: true; output: DraftOutput } & ModelUsage)
   | ({ ok: false; reason: "unavailable" | "failed" } & ModelUsage);
 
-export async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestLang): Promise<ModelCall> {
+export async function callDraftModel(system: MaskedText, user: MaskedText, lang: GuestLang, equipmentField: string = DRAFT_EQUIPMENT_FIELD): Promise<ModelCall> {
   if (isGuestAiFake()) return { ok: true, output: FAKE_DRAFTS[lang], model: FAKE_DRAFT_MODEL, inputTokens: 0, outputTokens: 0, costMicroUsd: 0 };
   const call = await callGuestJsonModel({
     system,
     user,
-    schema: OUTPUT_SCHEMA,
+    schema: outputSchema(equipmentField),
     maxTokens: GUEST_AI_CONFIG.draftMaxTokens,
     timeoutMs: 60_000,
     logTag: "[guest-ai]",

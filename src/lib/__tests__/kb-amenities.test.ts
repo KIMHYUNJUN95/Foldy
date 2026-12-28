@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { beds24CodeKind, codedAirbnbMatches, isCodedAirbnbName, readBeds24Features } from "@/lib/ai/equipment-amenity-codes";
-import { DEFAULT_EQUIPMENT_KINDS, equipmentBlocksAuto, equipmentPromptText, type EquipmentFact } from "@/lib/ai/equipment-model";
+import { DEFAULT_EQUIPMENT_KINDS, equipmentAutoPromptText, equipmentBlocksAuto, equipmentPromptText, type EquipmentFact } from "@/lib/ai/equipment-model";
 import { eqGroupKinds, eqGroups } from "@/components/admin/knowledge-base/kb-equipment-view";
 import type { EquipmentKind } from "@/lib/ai/equipment-types";
 
@@ -63,6 +63,24 @@ describe("손님 답장 문구", () => {
     expect(text).toContain("booking channels");
     expect(text).toContain("Bidet");
     expect(equipmentPromptText([fact({ value: null, origin: null })], true)).toBeNull();
+  });
+});
+
+describe("자동 응답용 편의시설 줄(51d §5-12)", () => {
+  const of = (over: Partial<EquipmentFact>): EquipmentFact => ({ kindKey: "wifi", name: "Wi-Fi", names: ["Wi-Fi"], value: "present", origin: "ai", core: false, ...over });
+  it("사람이 정한 값만 사실로 준다 — AI 가 읽은 값은 이름만, 핵심 항목은 늘 직원에게", () => {
+    const text = equipmentAutoPromptText([of({}), of({ kindKey: "elevator", name: "Elevator", core: true }), of({ kindKey: "safe", name: "Safe", value: null, origin: null, core: true }), of({ kindKey: "tv", name: "TV", value: "absent", origin: "human" })], true)!;
+    expect(text).toContain("Confirmed by staff: [tv] TV: not available");
+    expect(text).toContain("Not confirmed: [elevator] Elevator, [safe] Safe.");
+    expect(text).toContain("No information here: [wifi] Wi-Fi.");
+    expect(text).not.toMatch(/\[(wifi|elevator|safe)\][^,.;]*: (?:not )?available/);
+    // 직원용 문구(확인할 점 · 확인해 드리겠다)는 자동용에 없다.
+    expect(text).not.toContain("checks");
+    expect(text).not.toContain("will check");
+  });
+  it("값이 없는 회사 · 값 없는 새 항목은 넣지 않는다", () => {
+    expect(equipmentAutoPromptText([of({})], false)).toBeNull();
+    expect(equipmentAutoPromptText([of({ value: null, origin: null })], true)).toBeNull();
   });
 });
 

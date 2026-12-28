@@ -97,6 +97,9 @@ describe("시험 채팅", () => {
     expect(result).toMatchObject({ ok: true, answer: { action: "draft", topicKey: "parking", evidence: [{ kind: "knowledge", id: "k-park", topicKey: "parking", title: null, buildingId: BLD, companyWide: false }] } });
     // 채널 규칙(51d §7) — 고객 연락처를 묻지 말라는 줄이 실제로 나가는 지시문에 있다.
     expect(JSON.stringify(draft.mock.calls[0])).toContain("Never ask the guest for a phone number, email, home address or messenger ID");
+    // 직원용 초안이 아니라 자동 응답 전용 지시문을 쓴다(51d §5-12).
+    expect(draft.mock.calls[0][0].text).toContain("without anyone reading it first");
+    expect(draft.mock.calls[0][0].text).not.toContain("A staff member reads your draft");
     expect(classify).not.toHaveBeenCalled();
     expect(service.tables.ai_runs).toEqual([expect.objectContaining({ kind: "test_chat", organization_id: ORG, cost_micro_usd: 2_000 })]);
     expect(openOrMergeHandoff).not.toHaveBeenCalled();

@@ -17,7 +17,30 @@ export {
 } from '../../../../src/lib/app-api/contract/headers';
 export { localizeAppBuildingName } from '../../../../src/lib/app-api/contract/building-names';
 export type { AppBuildingAlias, AppBuildingNames } from '../../../../src/lib/app-api/contract/building-names';
-export type { AppMenuItem, AppMeSuccess } from '../../../../src/lib/app-api/contract/me';
+export { APP_NATIVE_SCREENS } from '../../../../src/lib/app-api/contract/me';
+export type { AppMenuItem, AppMeSuccess, AppNativeScreen } from '../../../../src/lib/app-api/contract/me';
+export { HOME_BUILDING_MAP_PATH, HOME_PATH } from '../../../../src/lib/app-api/contract/home';
+export type {
+  AppHomeActivity,
+  AppHomeActivityType,
+  AppHomeBuildingMapSuccess,
+  AppHomeCleaning,
+  AppHomeCleaningTask,
+  AppHomeClock,
+  AppHomeImportantNotice,
+  AppHomeLive,
+  AppHomeMapBuilding,
+  AppHomeMapFeedItem,
+  AppHomePlatformNotice,
+  AppHomePopupNotice,
+  AppHomeReservation,
+  AppHomeReservationGroup,
+  AppHomeReservationList,
+  AppHomeRoomState,
+  AppHomeSection,
+  AppHomeSuccess,
+  AppHomeSupportRequest,
+} from '../../../../src/lib/app-api/contract/home';
 export { APP_BOTTOM_TABS_MAX } from '../../../../src/lib/app-api/contract/bottom-tabs';
 export type { AppSaveBottomTabsRequest, AppSaveBottomTabsSuccess } from '../../../../src/lib/app-api/contract/bottom-tabs';
 export {

@@ -11,18 +11,15 @@ import {
   Timer,
   Wrench,
 } from "lucide-react";
-import {
-  HomeCheckInOut,
-  type HomeReservationGroup,
-} from "@/components/mobile/home-checkinout";
-import { groupByBuilding } from "@/lib/home-reservation-groups";
+import { HomeCheckInOut } from "@/components/mobile/home-checkinout";
 import { HomeBuildingMap } from "@/components/mobile/home-building-map";
 import { HomeElapsedTimer } from "@/components/mobile/home-elapsed-timer";
 import { HomeRefreshButton } from "@/components/mobile/home-refresh-button";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { getCurrentOpenSession } from "@/lib/attendance-sessions";
-import { cleanActivityPlace, getActivityWhat } from "@/lib/home-activity";
+import { getActivityWhat } from "@/lib/home-activity";
 import { formatTokyoDateTitle } from "@/lib/home-date-title";
+import { homeActivityPlace, localizeHomeRoomLabel, toHomeReservationGroups } from "@/lib/home-view";
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import {
@@ -31,15 +28,10 @@ import {
   getHomeCheckInOutReservations,
   getHomeTodayActivity,
   type HomeActivityEvent,
-  type HomeReservationRow,
 } from "@/lib/home";
 import { resolveCleaningTaskLabel } from "@/lib/dashboard-format";
 import { getHomeImportantAnnouncement, getHomePopupAnnouncements } from "@/lib/announcements";
 import { AnnouncementPopup } from "@/components/announcements/announcement-popup";
-import {
-  getCanonicalPropertyName,
-  getDisplayRoomLabel,
-} from "@/lib/room-label-normalization";
 import { getCurrentAppSession, hasOrganizationContext, type AppSession } from "@/lib/session";
 import type { Dictionary } from "@/lib/i18n";
 import "@/components/mobile/home-screen.css";
@@ -52,35 +44,6 @@ import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingNamesFor, buildingOrderOf, EMPTY_BUILDING_NAMES } from "@/lib/buildings/catalog-model";
 
 import { homeQuickActions } from "@/components/shell/quick-actions";
-
-// 건물별로 묶는다(2026-10-22) — 시트에서 건물 머리줄 아래 객실 · 손님이 이어진다.
-function toReservationGroups(
-  rows: HomeReservationRow[],
-  buildingLabels: Record<string, string>,
-  buildingOrder: readonly string[],
-): HomeReservationGroup[] {
-  return groupByBuilding(rows, (row) => row.propertyName, (row) => row.roomLabel, buildingLabels, buildingOrder).map((group) => ({
-    items: group.items.map((row) => ({
-      guestName: row.guestName,
-      id: row.id,
-      place: row.roomLabel,
-      source: row.source,
-    })),
-    key: group.key,
-    label: group.label,
-  }));
-}
-
-function localizeRoomLabel(rawRoom: string, buildingLabels: Record<string, string>): string {
-  const canonicalProperty = getCanonicalPropertyName(rawRoom);
-  // 회사 건물 이름 표(0-D ②)에 없는 건물이면 그대로.
-  if (!Object.hasOwn(buildingLabels, canonicalProperty)) return rawRoom;
-  const localizedBuilding = buildingLabels[canonicalProperty];
-  const roomPart = rawRoom.slice(canonicalProperty.length).trim().replace(/^-$/, "");
-  // Arakicho 하위 호실(201_2 → 201)을 합쳐서 다른 방 화면들과 라벨이 같게 한다.
-  const displayRoom = roomPart ? getDisplayRoomLabel(canonicalProperty, roomPart) : "";
-  return displayRoom ? `${localizedBuilding} ${displayRoom}` : localizedBuilding;
-}
 
 function getActivityLogIcon(event: HomeActivityEvent) {
   if (event.type === "lost_item_reported") return <Search aria-hidden="true" />;
@@ -212,8 +175,8 @@ async function HomeBody({
               checkOutLabel={dictionary.admin.stats.checkOuts}
               checkInTile={m.homeStatsCheckIn}
               checkOutTile={m.homeStatsCheckOut}
-              checkIns={toReservationGroups(checkInOut.data.checkIns, buildingLabels, buildingOrder)}
-              checkOuts={toReservationGroups(checkInOut.data.checkOuts, buildingLabels, buildingOrder)}
+              checkIns={toHomeReservationGroups(checkInOut.data.checkIns, buildingLabels, buildingOrder)}
+              checkOuts={toHomeReservationGroups(checkInOut.data.checkOuts, buildingLabels, buildingOrder)}
               emptyCheckIn={m.homeCheckInEmpty}
               emptyCheckOut={m.homeCheckOutEmpty}
               guestFallback={m.homeGuestUnknown}
@@ -239,7 +202,7 @@ async function HomeBody({
                 <Timer aria-hidden="true" />
               </span>
               <div className="hm__task-b">
-                <div className="hm__task-t">{localizeRoomLabel(activeSession.data.room_label, buildingNames)}</div>
+                <div className="hm__task-t">{localizeHomeRoomLabel(activeSession.data.room_label, buildingNames)}</div>
                 <div className="hm__task-s">{resolveCleaningTaskLabel(activeSession.data.task_label, dictionary.cleaning.taskOptions, dictionary.cleaning.taskUnknown)}</div>
               </div>
               <div className="hm__task-right">
@@ -306,7 +269,7 @@ async function HomeBody({
           ) : (
             <div className="hm__log">
               {todayActivity.data.map((event) => {
-                const place = cleanActivityPlace(localizeRoomLabel(event.room, buildingLabels));
+                const place = homeActivityPlace(event.room, buildingLabels);
                 const what = getActivityWhat(
                   event.type,
                   m.homeActivityWhat,

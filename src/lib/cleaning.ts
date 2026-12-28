@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { tiersWithCapability } from "@/config/capabilities";
 import { roomRecordDecision, sameRoomRecords } from "@/lib/cleaning-assign/room-key";
 import type { CleaningExportFilters } from "@/lib/export/cleaning-filters";
@@ -300,6 +302,8 @@ export async function getCleaningSessionsForDate(
   options?: {
     filters?: Omit<CleaningExportFilters, "startDate" | "endDate">;
     roomCatalog?: readonly ActiveRoomCatalogItem[];
+    /** 사용자 권한(RLS) 클라이언트 — 쿠키가 없는 앱 API 가 넘긴다. 없으면 쿠키 클라이언트. */
+    db?: SupabaseClient<Database>;
   },
 ) {
   return getOrgCleaningSessionsFiltered(
@@ -310,6 +314,7 @@ export async function getCleaningSessionsForDate(
       ...options?.filters,
     },
     options?.roomCatalog,
+    options?.db,
   );
 }
 
@@ -323,12 +328,12 @@ export async function getCleaningSessionsInRange(
 
 async function attachStaffNames(
   sessions: CleaningSessionRow[],
+  supabase: SupabaseClient<Database>,
 ): Promise<CleaningSessionWithStaff[]> {
   if (sessions.length === 0) {
     return [];
   }
 
-  const supabase = await getSupabase();
   const staffIds = Array.from(new Set(sessions.map((item) => item.staff_user_id)));
   const { data: profiles, error: profileError } = await supabase
     .from("profiles")
@@ -369,8 +374,9 @@ export async function getOrgCleaningSessionsFiltered(
   session: AppSession,
   filters: CleaningExportFilters,
   roomCatalog?: readonly ActiveRoomCatalogItem[],
+  db?: SupabaseClient<Database>,
 ): Promise<CleaningSessionWithStaff[]> {
-  const supabase = await getSupabase();
+  const supabase = db ?? (await getSupabase());
   let query = supabase
     .from("cleaning_sessions")
     .select("*")
@@ -398,5 +404,5 @@ export async function getOrgCleaningSessionsFiltered(
     sessions = filterSessionsByProperty(sessions, filters.propertyName, roomCatalog);
   }
 
-  return attachStaffNames(sessions);
+  return attachStaffNames(sessions, supabase);
 }

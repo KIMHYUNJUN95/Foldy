@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import type { AppSession } from "@/lib/session";
 import type { CleaningSessionWithStaff } from "@/lib/cleaning";
 import {
@@ -16,6 +18,7 @@ import {
   buildGlobalExternalRoomToCanonical,
   buildPropertyRoomLookups,
   getActiveRoomCatalog,
+  getActiveRoomCatalogOrThrow,
   resolveReservationCanonicalRoomLabel,
   type ActiveRoomCatalogItem,
 } from "@/lib/rooms";
@@ -93,9 +96,17 @@ export type BuildingMapSource = {
 
 const FEED_LIMIT = 8;
 
-/** 오늘에 걸친 예약(오늘 체크인 · 체크아웃 · 묵는 중)과 오늘 들어온 예약 + 객실 마스터. */
-export async function fetchBuildingMapSource(session: AppSession, today: string): Promise<BuildingMapSource> {
-  const supabase = await getSessionSupabaseClient(session);
+/**
+ * 오늘에 걸친 예약(오늘 체크인 · 체크아웃 · 묵는 중)과 오늘 들어온 예약 + 객실 마스터.
+ * `db` — 쿠키가 없는 앱 API 가 넘기는 사용자 권한 클라이언트(없으면 쿠키 클라이언트).
+ * `strict` — 객실 마스터 · 새 예약 · 청소 배정을 못 읽으면 빈 지도 · 빈 소식 · 틀린 청소 수로 넘어가지 않고 던진다(앱 API).
+ */
+export async function fetchBuildingMapSource(
+  session: AppSession,
+  today: string,
+  options: { db?: SupabaseClient<Database>; strict?: boolean } = {},
+): Promise<BuildingMapSource> {
+  const supabase = options.db ?? (await getSessionSupabaseClient(session));
   // 예약은 서버 키 + 조직 칸으로 읽는다 — `raw_payload` 는 일반 사용자 칸 권한에서 빠진다(202611200003, 05 → reservations).
   const reservationsDb = getSupabaseServiceClient();
   const columns = "id, property_name, room_label, source, check_in_date, check_out_date, status, created_at, raw_payload";
@@ -119,9 +130,10 @@ export async function fetchBuildingMapSource(session: AppSession, today: string)
     )
       .order("created_at", { ascending: false })
       .limit(FEED_LIMIT),
-    getActiveRoomCatalog(session.organization.id, supabase),
+    (options.strict ? getActiveRoomCatalogOrThrow : getActiveRoomCatalog)(session.organization.id, supabase),
   ]);
   if (around.error) throw around.error;
+  if (options.strict && fresh.error) throw fresh.error;
   // `cleaning_assignments` 는 service_role 전용(authenticated 권한 회수, 마이그레이션 202610200007) — 호출자(관리자 웹 접근 확인 뒤)가 조직으로 좁혀 읽는다.
   const assignRes = await getSupabaseServiceClient()
     .from("cleaning_assignments")
@@ -129,6 +141,7 @@ export async function fetchBuildingMapSource(session: AppSession, today: string)
     .eq("organization_id", session.organization.id)
     .eq("work_date", today);
   let assignees: Record<string, string[]> | undefined;
+  if (options.strict && assignRes.error) throw assignRes.error;
   if (assignRes.error) {
     console.error("[admin-building-map] cleaning_assignments read failed", assignRes.error.message);
   } else {

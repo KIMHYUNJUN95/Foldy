@@ -14,6 +14,7 @@ import {
   type NavigationItem,
 } from "@/config/navigation";
 import type { AppMenuItem, AppMeSuccess } from "@/lib/app-api/contract/me";
+import { nativeScreensFor } from "@/lib/app-api/native-screens";
 import type { AppSession } from "@/lib/session";
 
 /**
@@ -69,6 +70,7 @@ export function buildAppMe(session: AppSession): AppMeSuccess {
       pinned: visible([mobileNavActivityLog], session),
       tabCandidates: visible(customizableBottomNavItems, session),
     },
+    nativeScreens: nativeScreensFor(session),
     minimumClientVersion: { ...MINIMUM_APP_CLIENT_VERSION },
   };
 }

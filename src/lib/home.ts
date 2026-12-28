@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { joinBuildingRoom } from "@/lib/home-activity";
 import type { AppSession } from "@/lib/session";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
@@ -13,6 +15,7 @@ import {
   buildGlobalExternalRoomToCanonical,
   buildPropertyRoomLookups,
   getActiveRoomCatalog,
+  getActiveRoomCatalogOrThrow,
   resolveReservationCanonicalRoomLabel,
 } from "@/lib/rooms";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
@@ -78,9 +81,17 @@ export type HomeResult<T> =
   | { status: "empty" }
   | { status: "error" };
 
+/** 아래 읽기 함수의 선택 값 — 웹은 넘기지 않는다. */
+type HomeReadOptions = {
+  /** 사용자 권한(RLS) 클라이언트. 없으면 쿠키 클라이언트 — 쿠키가 없는 앱 API 는 꼭 넘긴다(안 넘기면 오류 대신 「기록 없음」이 된다). */
+  db?: SupabaseClient<Database>;
+  /** 「오늘」을 정하는 시각. 한 요청의 여러 읽기가 자정을 사이에 두고 다른 날을 보지 않게. */
+  now?: Date;
+};
+
 /** JST(Asia/Tokyo = UTC+9) 기준 오늘 00:00–24:00 을 덮는 UTC 구간. */
-function getTodayJstUtcRange() {
-  const today = getCleaningOperatingDateKey();
+function getTodayJstUtcRange(now?: Date) {
+  const today = getCleaningOperatingDateKey(now);
   const start = new Date(`${today}T00:00:00+09:00`);
   const end = new Date(start.getTime() + 86_400_000);
   return { end: end.toISOString(), start: start.toISOString() };
@@ -124,10 +135,12 @@ export async function getHomeCheckInOutCounts(
  */
 export async function getHomeCheckInOutReservations(
   session: AppSession,
+  /** `strict` — 방 목록을 못 읽으면 `error`. 방 목록 없이는 저장된 방 이름으로 대신하는데, Beds24 유닛과 다르면 손님이 다른 방에 붙는다. */
+  options: HomeReadOptions & { strict?: boolean } = {},
 ): Promise<HomeResult<HomeCheckInOutLists>> {
   try {
-    const supabase = await getSessionSupabaseClient(session);
-    const today = getCleaningOperatingDateKey();
+    const supabase = options.db ?? (await getSessionSupabaseClient(session));
+    const today = getCleaningOperatingDateKey(options.now);
     // 예약 + 방 마스터 카탈로그를 함께 가져와 각 예약을
     // 캘린더와 똑같이 정식 방으로 해석한다 (카탈로그가
     // 권위 있는 방 축이며, `raw_payload.roomId` 로 계정 2개짜리 방을 구분한다).
@@ -142,7 +155,7 @@ export async function getHomeCheckInOutReservations(
           .eq("organization_id", session.organization.id)
           .or(`check_in_date.eq.${today},check_out_date.eq.${today}`),
       ),
-      getActiveRoomCatalog(session.organization.id, supabase),
+      (options.strict ? getActiveRoomCatalogOrThrow : getActiveRoomCatalog)(session.organization.id, supabase),
     ]);
     if (error) return { status: "error" };
 
@@ -225,11 +238,12 @@ export async function getHomeCheckInOutReservations(
 export async function getHomeTodayActivity(
   session: AppSession,
   limit = 5,
+  options: HomeReadOptions = {},
 ): Promise<HomeResult<HomeActivityEvent[]>> {
   try {
-    const supabase = await getSessionSupabaseClient(session);
-    const today = getCleaningOperatingDateKey();
-    const { start, end } = getTodayJstUtcRange();
+    const supabase = options.db ?? (await getSessionSupabaseClient(session));
+    const today = getCleaningOperatingDateKey(options.now);
+    const { start, end } = getTodayJstUtcRange(options.now);
 
     const [cleaningRes, lostRes, maintRes, orderRes, linenRes] = await Promise.all([
       supabase
@@ -350,10 +364,11 @@ export async function getHomeTodayActivity(
 
 export async function getHomeActiveCleaningSession(
   session: AppSession,
+  options: HomeReadOptions = {},
 ): Promise<HomeResult<HomeActiveSession>> {
   try {
-    const supabase = await getSessionSupabaseClient(session);
-    const today = getCleaningOperatingDateKey();
+    const supabase = options.db ?? (await getSessionSupabaseClient(session));
+    const today = getCleaningOperatingDateKey(options.now);
     const { data, error } = await supabase
       .from("cleaning_sessions")
       .select("id, room_label, task_label, started_at")

@@ -11,6 +11,7 @@ import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import { tokyoDayStart, tokyoToday } from "@/lib/tokyo-date";
 import { localizeAttendanceSiteName, type AttendanceSiteDisplayRow } from "@/lib/attendance-site-display";
 import { getOrgBuildingNames } from "@/lib/buildings/catalog";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 import { readMissingClockOutClock } from "@/lib/notifications/attendance-reminders";
 
 // 문자열 리터럴이어야 타입 수준 파싱이 된다(배열 join 은 GenericStringError 로 떨어진다).
@@ -115,6 +116,14 @@ export async function getCurrentOpenSession(
   userId: string,
   /** 근무지 이름을 이 언어로(2026-10-22) — 빠지면 한국어. 사무실 · 건물 근무지가 일본어 · 영어 화면에 한국어로 남았다. */
   locale = "ko",
+  options: {
+    /** 근무 · 휴게 줄을 못 읽었을 때 부른다 — 돌려주는 값은 그대로(null · 휴게 없음)라, 「출근 전」과 「못 읽음」을 가르려는 앱 API 가 쓴다. */
+    onReadError?: () => void;
+    /** 이미 읽고 있는 건물 이름 표(같은 회사 · 같은 언어) — 있으면 카탈로그를 다시 읽지 않는다. */
+    buildingNames?: Promise<BuildingNames>;
+    /** 오늘 근무인지 볼 시각(없으면 지금). */
+    now?: Date;
+  } = {},
 ): Promise<OpenAttendanceSession | null> {
   const service = getSupabaseServiceClient();
   const { data, error } = await service
@@ -124,10 +133,11 @@ export async function getCurrentOpenSession(
     .eq("user_id", userId)
     .eq("status", "open")
     .maybeSingle();
+  if (error) options.onReadError?.();
   if (error || !data) return null;
 
   const session = data as AttendanceSessionRow;
-  if (isStaleOpenSession(session.operating_date, await attendanceOperatingDate(organizationId))) return null;
+  if (isStaleOpenSession(session.operating_date, await attendanceOperatingDate(organizationId, options.now))) return null;
 
   // 쿼리 2(site name)와 쿼리 3(break rows)는 sessionId/siteId만 있으면 독립적으로 실행 가능하므로
   // Promise.all로 병렬 실행하여 직렬 대기 시간을 제거한다.
@@ -150,9 +160,10 @@ export async function getCurrentOpenSession(
     .order("started_at", { ascending: true });
 
   const [siteRes, breaksRes] = await Promise.all([sitePromise, breaksPromise]);
+  if (breaksRes.error) options.onReadError?.();
 
   const site = siteRes.data as AttendanceSiteDisplayRow | null;
-  const siteBuildingNames = await getOrgBuildingNames(organizationId, locale);
+  const siteBuildingNames = await (options.buildingNames ?? getOrgBuildingNames(organizationId, locale));
   const siteName = site ? localizeAttendanceSiteName(site, locale, siteBuildingNames) : "—";
   const breaks = (breaksRes.data ?? []) as { started_at: string; ended_at: string | null }[];
 

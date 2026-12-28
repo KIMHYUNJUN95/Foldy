@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import { sessionOrganizationId } from "@/lib/org-scope/organization-id";
@@ -15,20 +17,22 @@ import {
   type SupportAccessView,
   withCity,
 } from "@/lib/support-access";
+import type { Database } from "@/types/database";
 
 export type SupportAccessLoad = { ok: true; view: SupportAccessView } | { ok: false; reason: "forbidden" | "failed" };
 
 /**
  * 회사 쪽 「Foldy 지원 접근」 읽기 — PC 설정 탭 · 모바일 화면 · 홈 띠가 같이 쓴다.
  * 어드민 단계만(아니면 `forbidden`). 로그인한 사용자 클라이언트로 `org_support_access_grants` 를 부른다 — 함수가 `is_organization_owner` 를 한 번 더 본다.
+ * `db` — 쿠키가 없는 앱 API 가 넘기는 사용자 권한 클라이언트(없으면 쿠키 클라이언트).
  * 시각은 그 회사 시간대로 도시 이름까지 글자로 만들어 내려준다(도쿄 고정 아님).
  */
-export async function loadSupportAccessView(session: AppSession): Promise<SupportAccessLoad> {
+export async function loadSupportAccessView(session: AppSession, db?: SupabaseClient<Database>): Promise<SupportAccessLoad> {
   if (!canManageSupportAccess(session)) return { ok: false, reason: "forbidden" };
   const organizationId = sessionOrganizationId(session);
   if (!organizationId) return { ok: false, reason: "forbidden" };
   try {
-    const supabase = await getSupabaseServerClient({ organizationId });
+    const supabase = db ?? (await getSupabaseServerClient({ organizationId }));
     const [rpc, locale] = await Promise.all([
       supabase.rpc("org_support_access_grants", { p_org: organizationId }),
       getOrgLocale(organizationId),

@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { AppSession } from "@/lib/session";
@@ -228,13 +230,20 @@ export async function getVisibleAnnouncements(session: AppSession) {
   );
 }
 
-export async function getHomeImportantAnnouncement(session: AppSession) {
+/**
+ * 홈 공지 읽기의 선택 값. `db` — 사용자 권한(RLS) 클라이언트(쿠키가 없는 앱 API 가 넘긴다, 없으면 쿠키 클라이언트).
+ * `onReadError` — 읽기가 실패했을 때 부른다. 돌려주는 값은 그대로라 웹 홈은 지금처럼 조용히 숨긴다.
+ * `now` — 팝업이 끝났는지 볼 시각(없으면 지금).
+ */
+type HomeAnnouncementReadOptions = { db?: SupabaseClient<Database>; onReadError?: () => void; now?: Date };
+
+export async function getHomeImportantAnnouncement(session: AppSession, options: HomeAnnouncementReadOptions = {}) {
   if (!session.organization.id) {
     return null;
   }
 
-  const supabase = await getSupabaseServerClient();
-  const { data } = await supabase
+  const supabase = options.db ?? (await getSupabaseServerClient());
+  const { data, error } = await supabase
     .from("announcements")
     .select("id, title, content")
     .eq("organization_id", session.organization.id)
@@ -244,6 +253,7 @@ export async function getHomeImportantAnnouncement(session: AppSession) {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) options.onReadError?.();
 
   return (
     (data as Pick<AnnouncementRow, "id" | "title" | "content"> | null) ?? null
@@ -255,11 +265,11 @@ export async function getHomeImportantAnnouncement(session: AppSession) {
  * 끝나지 않았고 · 읽지 않았고 · 7일 숨기지 않은 것. 목록 화면과 같은 규칙(selectPopupCandidates).
  * 실패하면 빈 목록 — 홈을 막지 않는다.
  */
-export async function getHomePopupAnnouncements(session: AppSession) {
+export async function getHomePopupAnnouncements(session: AppSession, options: HomeAnnouncementReadOptions = {}) {
   if (!session.organization.id) return [];
   try {
-    const supabase = await getSupabaseServerClient();
-    const { data } = await supabase
+    const supabase = options.db ?? (await getSupabaseServerClient());
+    const { data, error } = await supabase
       .from("announcements")
       .select("id, organization_id, title, content, image_urls, is_important, published_at, show_popup_on_app_open, popup_until")
       .eq("organization_id", session.organization.id)
@@ -268,6 +278,7 @@ export async function getHomePopupAnnouncements(session: AppSession) {
       .order("is_pinned", { ascending: false })
       .order("published_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false });
+    if (error) options.onReadError?.();
     const rows = (data ?? []) as Pick<
       AnnouncementRow,
       | "id"
@@ -283,10 +294,10 @@ export async function getHomePopupAnnouncements(session: AppSession) {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const [dismissedIds, readIds] = await Promise.all([
-      getPopupDismissals(session.user.id, ids, session.organization.id),
-      getReadAnnouncementIds(session.user.id, ids, session.organization.id),
+      getPopupDismissals(session.user.id, ids, session.organization.id, options.onReadError),
+      getReadAnnouncementIds(session.user.id, ids, session.organization.id, options.onReadError),
     ]);
-    return selectPopupCandidates(rows, { dismissedIds, readIds, now: new Date() }).map((row) => ({
+    return selectPopupCandidates(rows, { dismissedIds, readIds, now: options.now ?? new Date() }).map((row) => ({
       content: row.content,
       id: row.id,
       imageUrls: row.image_urls,
@@ -296,6 +307,7 @@ export async function getHomePopupAnnouncements(session: AppSession) {
       title: row.title,
     }));
   } catch {
+    options.onReadError?.();
     return [];
   }
 }
@@ -358,17 +370,23 @@ export async function getAnnouncementReadAt(
 }
 
 /** 이 사람이 이미 읽은 공지 id — 모바일 목록의 안 읽음 점(2026-10-15 화이트 리디자인). 본인 기록만 읽는다. */
-export async function getReadAnnouncementIds(userId: string, announcementIds: string[], organizationId: string): Promise<Set<string>> {
+export async function getReadAnnouncementIds(
+  userId: string,
+  announcementIds: string[],
+  organizationId: string,
+  onReadError?: () => void,
+): Promise<Set<string>> {
   if (announcementIds.length === 0) return new Set();
   const orgId = organizationId;
   if (!orgId) return new Set();
   const service = getSupabaseServiceClient();
-  const { data } = await service
+  const { data, error } = await service
     .from("announcement_reads")
     .select("announcement_id")
     .eq("organization_id", orgId)
     .eq("user_id", userId)
     .in("announcement_id", announcementIds);
+  if (error) onReadError?.();
   return new Set(((data ?? []) as { announcement_id: string }[]).map((row) => row.announcement_id));
 }
 
@@ -473,6 +491,7 @@ export async function getPopupDismissals(
   userId: string,
   announcementIds: string[],
   organizationId: string,
+  onReadError?: () => void,
 ): Promise<Set<string>> {
   if (announcementIds.length === 0) return new Set();
   const orgId = organizationId;
@@ -480,13 +499,14 @@ export async function getPopupDismissals(
 
   const service = getSupabaseServiceClient();
   const now = new Date().toISOString();
-  const { data } = await service
+  const { data, error } = await service
     .from("announcement_popup_dismissals")
     .select("announcement_id, hide_until")
     .eq("organization_id", orgId)
     .eq("user_id", userId)
     .in("announcement_id", announcementIds)
     .gt("hide_until", now);
+  if (error) onReadError?.();
   const rows = (data ?? []) as PopupDismissalRow[];
 
   return new Set(rows.map((row) => row.announcement_id));

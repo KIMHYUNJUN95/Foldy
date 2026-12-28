@@ -2,6 +2,10 @@
 import type { AppBuildingNames } from "./building-names";
 import type { AppApiError } from "./errors";
 
+/** 앱이 네이티브로 그릴 줄 아는 화면(서버가 켜고 끄는 것). */
+export const APP_NATIVE_SCREENS = ["home"] as const;
+export type AppNativeScreen = (typeof APP_NATIVE_SCREENS)[number];
+
 export type AppMenuItem = {
   /** 메뉴 id — 앱 사전 · 아이콘의 키. */
   id: string;
@@ -53,6 +57,10 @@ export type AppMeSuccess = {
    * 없을 수 있다(옛 서버 · 카탈로그를 못 읽음) — 그때는 받은 이름 그대로 그린다. 회사를 바꾸면 `/me` 를 다시 읽어 새 표를 쓴다.
    */
   buildingNames?: AppBuildingNames;
+  /**
+   * 웹 대신 네이티브로 열 화면 — 서버가 켠 것만. 비었거나 없으면(옛 서버) 웹 화면을 연다. 앱이 모르는 값은 무시한다.
+   */
+  nativeScreens?: string[];
   /** 이보다 낮은 앱은 업데이트를 안내한다. */
   minimumClientVersion: { ios: string; android: string };
 };

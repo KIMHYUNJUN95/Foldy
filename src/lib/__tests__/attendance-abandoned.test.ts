@@ -61,7 +61,7 @@ describe("abandoned attendance session contract", () => {
     const src = await import("fs").then((fs) =>
       fs.readFileSync("src/lib/attendance-sessions.ts", "utf8"),
     );
-    expect(src).toContain("if (isStaleOpenSession(session.operating_date, await attendanceOperatingDate(organizationId))) return null;");
+    expect(src).toContain("if (isStaleOpenSession(session.operating_date, await attendanceOperatingDate(organizationId, options.now))) return null;");
     // 배너는 아직 `open` 인 지난 근무도 같이 보여 준다.
     expect(src).toContain("and(status.eq.open,operating_date.lt.");
   });

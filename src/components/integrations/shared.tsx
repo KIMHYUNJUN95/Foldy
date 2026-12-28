@@ -1,10 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useToastMotion } from "@/components/shell/use-toast-motion";
 import type { IntegrationRowTone } from "@/lib/integrations/status-rules";
+import { isPaneDocument, paneLinkReplaces } from "@/lib/split-pane";
 
 import type { ChannelDisplayTone } from "./display-rules";
 import type { Dictionary } from "@/lib/i18n";
@@ -12,6 +15,35 @@ import type { Dictionary } from "@/lib/i18n";
 /** 설정 「연결」(PMS 0-C-3) 화면 조각 — 상태 낱말 · 로고 · 확인 창 · 결과 한 줄. 문서 56. */
 
 export type IntegrationsCopy = Dictionary["integrations"];
+
+/**
+ * 하위 화면 링크(Slack 알림 채널 · 리포트 · 예비 웹훅 줄, 웹훅 목록 줄) — 태블릿 칸 안에서만 history 를 바꿔 넣는다(칸 안 「‹ 뒤로」가 replace).
+ * 폰 · 폴드는 push 그대로(밀어서 뒤로). 판정은 누를 때(`paneLinkReplaces`).
+ */
+export function PaneSubLink({ href, onClick, ...rest }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
+  const router = useRouter();
+  return (
+    <Link
+      {...rest}
+      href={href}
+      onClick={(event) => {
+        onClick?.(event);
+        const replaces = paneLinkReplaces({
+          inPane: isPaneDocument(document.documentElement),
+          button: event.button,
+          metaKey: event.metaKey,
+          ctrlKey: event.ctrlKey,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          defaultPrevented: event.defaultPrevented,
+        });
+        if (!replaces) return;
+        event.preventDefault();
+        router.replace(href);
+      }}
+    />
+  );
+}
 
 export function ToneLabel({ tone, copy }: { tone: ChannelDisplayTone; copy: IntegrationsCopy }) {
   return <span className={`itg-tone is-${tone}`}>{copy.tone[tone]}</span>;
@@ -32,7 +64,7 @@ export function ServiceLogo({ kind, size = "row" }: { kind: "slack" | "beds24" |
       </span>
     );
   }
-  // suppressHydrationWarning — 모바일 공용 `ImageFadeIn` 이 수화 전에 `data-loaded` 를 붙인다(아래 ServiceVia 도 같다).
+  // suppressHydrationWarning — 모바일 공용 `ImageFadeIn` 이 수화 전에 `data-loaded` 를 붙인다.
   return (
     <span className={`itg-logo is-${kind} is-${size}`} aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG, 이미지 최적화가 필요 없다 */}
@@ -44,18 +76,21 @@ export function ServiceLogo({ kind, size = "row" }: { kind: "slack" | "beds24" |
 /**
  * 상세 머리(문서 56 §14 1안) — 44px 로고(폴드 이상 52px) + 이름 + 「● 상태 · 자세히」 한 줄.
  * tone 이 없으면(상태를 못 읽음) 자세히만, 자세히도 없으면 둘째 줄을 그리지 않는다.
+ * `sub` = 상태 아래 따로 한 줄(Slack 「워크스페이스 이름 · 연결 날짜」) — 줄이 접혀도 앞에 「·」가 남지 않게 상태 줄과 나눈다.
  */
 export function ServiceHead({
   kind,
   name,
   tone,
   detail,
+  sub = null,
   copy,
 }: {
   kind: "slack" | "beds24";
   name: string;
   tone: IntegrationRowTone | null;
   detail: string | null;
+  sub?: string | null;
   copy: IntegrationsCopy;
 }) {
   return (
@@ -69,19 +104,9 @@ export function ServiceHead({
             {detail ? <span>{detail}</span> : null}
           </p>
         ) : null}
+        {sub ? <p className="itg-hd__ws">{sub}</p> : null}
       </div>
     </div>
-  );
-}
-
-/** 묶음 제목 옆 작은 로고 + 서비스 이름(「알림 보내기  [로고] Slack」). */
-export function ServiceVia({ kind, name }: { kind: "slack" | "beds24"; name: string }) {
-  return (
-    <span className="itg-via">
-      {/* eslint-disable-next-line @next/next/no-img-element -- 2KB 안팎 SVG */}
-      <img src={LOGO_SRC[kind]} alt="" draggable={false} suppressHydrationWarning />
-      {name}
-    </span>
   );
 }
 

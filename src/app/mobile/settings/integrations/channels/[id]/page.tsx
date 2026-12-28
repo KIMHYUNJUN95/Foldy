@@ -1,3 +1,5 @@
+import { ChevronLeft } from "lucide-react";
+import Link from "next/link";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { ChannelPanel } from "@/components/integrations/channel-panel";
 import "@/components/integrations/integrations.css";
@@ -39,9 +41,23 @@ export default async function MobileChannelPage({
     <MobileShell activeItem="integrations" badges={navBadges} title={panel?.name ?? webhook?.name ?? copy.channels.group} wide>
       <div className="itg itg-m">
         {panel ? (
-          <ChannelPanel {...panel} copy={copy} eventsHref={`${base}/channels/${panel.channel.id}/events`} listHref={base} openPicker={openPicker} variant="mobile" />
+          <>
+            {/* 태블릿 오른쪽 칸에서만 보이는 「‹ Slack」(폰은 스와이프 뒤로) */}
+            <Link className="itg-paneback" href={`${base}/slack`} replace>
+              <ChevronLeft aria-hidden="true" size={20} />
+              {copy.slackName}
+            </Link>
+            <ChannelPanel {...panel} workspaceName={null} copy={copy} eventsHref={`${base}/channels/${panel.channel.id}/events`} listHref={`${base}/slack`} openPicker={openPicker} variant="mobile" />
+          </>
         ) : webhook ? (
-          <WebhookPanel {...webhook} copy={copy} eventsHref={`${base}/channels/${webhook.hook.id}/events`} listHref={base} logHref={`${base}/channels/${webhook.hook.id}/log`} variant="mobile" />
+          <>
+            {/* 태블릿 오른쪽 칸에서만 보이는 「‹ 웹훅」(폰은 스와이프 뒤로) */}
+            <Link className="itg-paneback" href={`${base}/webhooks`} replace>
+              <ChevronLeft aria-hidden="true" size={20} />
+              {webhook.wh.name}
+            </Link>
+            <WebhookPanel {...webhook} copy={copy} eventsHref={`${base}/channels/${webhook.hook.id}/events`} listHref={`${base}/webhooks`} logHref={`${base}/channels/${webhook.hook.id}/log`} variant="mobile" />
+          </>
         ) : (
           <p className="itg-note">{webhookData ? webhookMissText(webhookData, copy.channels.notFound, channelData) : copy.channels.notFound}</p>
         )}

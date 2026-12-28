@@ -53,13 +53,16 @@ export function AddWebhookFlow({
   copy,
   config,
   eventTitles,
+  direct = false,
   onBack,
   onDone,
 }: {
   copy: IntegrationsCopy;
   config: AddWebhookConfig;
   eventTitles: Record<string, string>;
-  /** 서비스 선택으로 돌아가기. */
+  /** 웹훅 목록 안에서 열었다 — 서비스 단계 없이 2단계(URL → 받을 알림), 첫 단계 단추는 「취소」. */
+  direct?: boolean;
+  /** 서비스 선택으로 돌아가기 — `direct` 면 취소(웹훅 목록으로 · 시트 닫기). */
   onBack: () => void;
   /** 켜진 뒤 — 시트를 닫고 새 웹훅 상세를 연다. */
   onDone: (id: string) => void;
@@ -165,22 +168,24 @@ export function AddWebhookFlow({
   };
 
   const saved = draft ? config.hooks.find((hook) => hook.id === draft.id) : undefined;
-  const stepIndex = step === "events" ? 2 : 1;
-  const labels = [wh.stepService, wh.stepUrl, wh.stepEvents];
+  // 서명 키 화면은 URL 단계 안에 든다(번호를 따로 두지 않는다).
+  const labels = direct ? [wh.stepUrl, wh.stepEvents] : [wh.stepService, wh.stepUrl, wh.stepEvents];
+  const stepIndex = labels.length - (step === "events" ? 1 : 2);
+  const title = direct ? copy.webhookHub.add : ch.add;
 
   return (
     <div className="itg-detail itg-add">
       <div className="itg-hd">
         <WebhookLogo kind="generic" size="head" />
         <div>
-          <h2>{ch.add}</h2>
+          <h2>{title}</h2>
           <p className="itg-hd__st">
             <span>{wh.name}</span>
           </p>
         </div>
       </div>
 
-      <ol className="itg-steps" aria-label={ch.add}>
+      <ol className="itg-steps" aria-label={title}>
         {labels.map((label, index) => (
           <li aria-current={index === stepIndex ? "step" : undefined} className={index < stepIndex ? "done" : index === stepIndex ? "on" : undefined} key={label}>
             <i>{index < stepIndex ? <Check aria-hidden="true" size={12} /> : index + 1}</i>
@@ -222,7 +227,7 @@ export function AddWebhookFlow({
               {pending ? wh.sending : wh.sendTest}
             </button>
             <button className="itg-btn" disabled={pending} onClick={onBack} type="button">
-              {wh.back}
+              {direct ? copy.cancel : wh.back}
             </button>
           </div>
         </form>

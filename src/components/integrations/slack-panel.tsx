@@ -1,7 +1,9 @@
 "use client";
 
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 
 import {
   createSlackChannel,
@@ -14,11 +16,14 @@ import {
 } from "@/actions/slack-integration";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { haptic } from "@/lib/haptics";
-import { automationTargetLabel, automationTargets, slackFocusTarget, slackTargetTone, type SlackRowFocus } from "@/lib/integrations/status-rules";
+import { automationTargetLabel, automationTargets, slackTargetTone, type SlackRowFocus } from "@/lib/integrations/status-rules";
 import type { SlackChannelInfo, SlackIntegrationStatusView } from "@/lib/slack/integration";
 import { dotDateOfIso } from "@/lib/users-display";
 
-import { ConfirmModal, ServiceHead, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
+import type { ChannelDisplayTone } from "./display-rules";
+import { backupTargets, isReportSlot, slackAddTriggerShown, slackBrokenNotice, slackHasActiveBackup, slackHeadSubline, slackHubFocusTarget, slackPanelMode, slackReportRowTone } from "@/lib/integrations/report-slots";
+import type { SlackHubData } from "./screen-display";
+import { ConfirmModal, PaneSubLink, ServiceHead, ToneLabel, useResultToast, type IntegrationsCopy } from "./shared";
 
 /**
  * Slack 상세(PMS 0-C-3) — PC 오른쪽 패널 · 모바일 상세 화면 공용. 문서 56 「Slack」.
@@ -59,6 +64,9 @@ export function errorText(copy: IntegrationsCopy, code: string): string {
   return map[code] ?? copy.slackErrors.failed;
 }
 
+/** Slack 상세 안에서 연 화면 — null 이면 첫 화면(알림 채널 · 리포트 채널 · 연결 설정). */
+export type SlackPanelView = { kind: "report"; slot: string } | { kind: "backup" } | null;
+
 export function SlackPanel({
   copy,
   status,
@@ -67,6 +75,10 @@ export function SlackPanel({
   flashCode,
   variant,
   focus = null,
+  hub,
+  addSlot = null,
+  hrefs,
+  view = null,
 }: {
   copy: IntegrationsCopy;
   status: Status | null;
@@ -74,16 +86,26 @@ export function SlackPanel({
   canManage: boolean;
   flashCode?: string | null;
   variant: "pc" | "mobile";
-  /** 목록에서 누른 알림 줄 — 열릴 때 그 알림의 채널 줄로 스크롤하고 옅게 강조한다. */
+  /** 목록 · 자동화 화면에서 누른 알림 — 열릴 때 그 자리의 줄로 스크롤하고 옅게 강조한다. */
   focus?: SlackRowFocus | null;
+  hub: SlackHubData;
+  /** 「채널 추가」 단추 — PC 는 주소 링크, 모바일은 시트. 바꿀 권한이 없거나 열 수 없으면 null. */
+  addSlot?: ReactNode;
+  /** slack = Slack 첫 화면, report = 리포트 상세 주소 앞부분(자리 이름을 붙인다), backup = 예비 웹훅 화면. */
+  hrefs: { slack: string; report: string; backup: string };
+  view?: SlackPanelView;
 }) {
   const router = useRouter();
   const toast = useResultToast();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [disconnecting, startDisconnect] = useTransition();
+  const [retrying, startRetry] = useTransition();
   const closeConfirm = useCallback(() => setConfirmOpen(false), []);
 
-  const focusTarget = status ? slackFocusTarget(focus, ["daily_report", ...automationTargets(status, automationTargetNames), "ops_alert"]) : null;
+  const targets = status ? ["daily_report", ...automationTargets(status, automationTargetNames), "ops_alert"] : [];
+  // 번호는 리포트 자리 안에서만 센다 — 알림 채널 자리를 건너뛰어 「자동화 채널 3」처럼 띄엄띄엄 되지 않게.
+  const automationOnly = hub.reportSlots.filter((t) => t.startsWith("automation."));
+  const focusTarget = view ? null : slackHubFocusTarget(focus, targets, hub.reportSlots);
   const connected = status?.connection != null;
   useEffect(() => {
     if (!focusTarget || !connected) return;
@@ -98,20 +120,46 @@ export function SlackPanel({
     };
   }, [focusTarget, connected]);
 
-  if (!status) {
+  const mode = slackPanelMode(status);
+  const connection = status?.connection ?? null;
+  const live = mode === "live";
+  const broken = mode === "broken";
+  const flash = isSlackFlashCode(flashCode) ? flashCode : null;
+  const ordinalOf = (target: string) => automationOnly.indexOf(target) + 1;
+  const back = <BackLink copy={copy} href={hrefs.slack} variant={variant} />;
+  const savedBackups = status ? status.webhooks.filter((w) => Boolean(w.last4)).map((w) => w.target) : [];
+  const backupSlots = backupTargets({ dailyReportOn: hub.dailyReportOn, savedTargets: savedBackups });
+
+  if (status && view?.kind === "report" && isReportSlot(view.slot, hub.reportSlots)) {
     return (
-      <div className="itg-detail">
-        <ServiceHead kind="slack" name={copy.slackName} tone={null} detail={null} copy={copy} />
-        <p className="itg-alert">{copy.loadFailed}</p>
-      </div>
+      <>
+        <ReportDetail
+          key={view.slot}
+          back={back}
+          copy={copy}
+          status={status}
+          target={view.slot}
+          ordinal={ordinalOf(view.slot)}
+          canManage={canManage && live}
+          variant={variant}
+          onToast={toast.show}
+        />
+        {toast.node}
+      </>
     );
   }
 
-  const connection = status.connection;
-  const live = connection?.status === "connected";
-  const broken = connection?.status === "needs_reconnect" || connection?.status === "error";
-  const flash = isSlackFlashCode(flashCode) ? flashCode : null;
-  const targets = ["daily_report", ...automationTargets(status, automationTargetNames), "ops_alert"];
+  if (status && view?.kind === "backup" && canManage) {
+    return (
+      <div className="itg-detail">
+        {back}
+        <ServiceHead kind="slack" name={copy.slackHub.backupTitle} tone={null} detail={null} copy={copy} />
+        <p className="itg-note">{copy.webhookHint}</p>
+        <WebhookSection copy={copy} status={status} targets={backupSlots} canManage={canManage} onToast={toast.show} />
+        {toast.node}
+      </div>
+    );
+  }
 
   const onDisconnect = () => {
     startDisconnect(async () => {
@@ -136,35 +184,45 @@ export function SlackPanel({
     });
   };
 
+  const alertRows = hub.alertRows;
+  // 봇이 끊겨도 예비 웹훅을 저장한 자리는 destination.ts 순서대로 웹훅으로 계속 간다(업무일지는 기능이 켜졌을 때만).
+  const hasBackup = status ? slackHasActiveBackup({ webhooks: status.webhooks, dailyReportOn: hub.dailyReportOn }) : false;
+
+  // 상태 · 연결이 바뀌어도(못 읽음 · 끊김) 같은 트리를 그린다 — 「알림 채널」 칸과 「채널 추가」(모바일 시트)는 늘 같은 자리에 붙어 있고 숨기기만 한다.
   return (
     <div className="itg-detail">
       <ServiceHead
         kind="slack"
         name={copy.slackName}
-        tone={live ? "connected" : broken ? "reconnect" : "off"}
-        detail={
-          live && connection
-            ? [connection.teamName ? copy.slackWorkspace.replace("{team}", connection.teamName) : null, connection.connectedAt ? copy.connectedOn.replace("{date}", dotDateOfIso(connection.connectedAt)) : null]
-                .filter(Boolean)
-                .join(" · ")
-            : null
-        }
+        tone={mode === "load_failed" ? "load_failed" : live ? "connected" : broken ? "reconnect" : "off"}
+        detail={null}
+        sub={slackHeadSubline(connection, copy.connectedOn, dotDateOfIso)}
         copy={copy}
       />
 
-      {flash ? (
+      {mode === "load_failed" ? (
+        <div className="itg-alert" role="status">
+          <span>{copy.slackStatusFailed}</span>
+          <div className="itg-actions">
+            <button type="button" className="itg-btn is-pri" disabled={retrying} onClick={() => startRetry(() => router.refresh())}>
+              {copy.retry}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {flash && status ? (
         <p className={`itg-alert${flash === "connected" ? " is-ok" : ""}`} role="status">
           {copy.slackFlash[flash]}
         </p>
       ) : null}
 
-      {!canManage ? <p className="itg-note">{copy.readOnly}</p> : null}
+      {status && !canManage ? <p className="itg-note">{copy.readOnly}</p> : null}
 
-      {broken ? (
+      {broken && status ? (
         <div className="itg-alert" role="status">
           <b>{copy.appRemovedTitle}</b>
-          <span>{copy.appRemovedBody}</span>
-          <span>{copy.appRemovedKeep}</span>
+          <span>{slackBrokenNotice(copy, hasBackup)}</span>
           {canManage && status.oauthAvailable ? (
             <div className="itg-actions">
               <a className="itg-btn is-pri" href={INSTALL_HREF} target="_top">
@@ -175,7 +233,7 @@ export function SlackPanel({
         </div>
       ) : null}
 
-      {!live && !broken ? (
+      {status && mode === "off" ? (
         <section className="itg-sec" aria-labelledby="itg-slack-connect">
           <h3 id="itg-slack-connect">{copy.slackConnectTitle}</h3>
           <p>{status.oauthAvailable ? copy.slackConnectBody : copy.slackOauthOff}</p>
@@ -189,29 +247,53 @@ export function SlackPanel({
         </section>
       ) : null}
 
-      {live || broken ? (
-        <section className="itg-sec" aria-labelledby="itg-slack-channels">
-          <h3 id="itg-slack-channels">{copy.slackChannelsTitle}</h3>
-          <p>{copy.slackChannelHint}</p>
-          <div className="itg-targets">
-            {targets.map((target) => (
-              <TargetItem
-                key={target}
-                ordinal={targets.filter((t) => t.startsWith("automation.")).indexOf(target) + 1}
-                copy={copy}
-                status={status}
-                target={target}
-                row={status.targets.find((t) => t.target === target) ?? null}
-                canManage={canManage && live}
-                variant={variant}
-                onToast={toast.show}
-              />
-            ))}
+      <section className="itg-hub" aria-labelledby="itg-slack-alerts" hidden={!live && !broken}>
+        <div className="itg-hub__hd">
+          <h3 id="itg-slack-alerts">{alertRows ? copy.slackHub.alertsTitle.replace("{n}", String(alertRows.length)) : copy.channels.group}</h3>
+          <span className="itg-hub__add" hidden={!slackAddTriggerShown(mode)}>
+            {addSlot}
+          </span>
+        </div>
+        {!live && !broken ? null : alertRows === null ? (
+            // 모바일 「채널 추가」 단추가 꺼졌을 때(채널 설정을 못 읽음) 이 줄이 단추의 설명이 된다.
+            <p className="itg-note" id="itg-slack-alerts-failed">
+              {copy.channels.loadFailed}
+            </p>
+          ) : alertRows.length === 0 ? <p className="itg-note">{copy.channels.empty}</p> : null}
+        {live || broken
+          ? alertRows?.map((row) => <HubRow key={row.id} title={row.name} hint={row.hint} tone={row.tone} href={row.href} slot={row.slot} copy={copy} />)
+          : null}
+      </section>
+
+      {status && (live || broken) && hub.reportSlots.length > 0 ? (
+        <section className="itg-hub" aria-labelledby="itg-slack-reports">
+          <div className="itg-hub__hd">
+            <h3 id="itg-slack-reports">{copy.slackHub.reportsTitle}</h3>
           </div>
+          {hub.reportSlots.map((target) => (
+            <HubRow
+              key={target}
+              title={reportTitle(copy, target, ordinalOf(target))}
+              hint={reportChannelText(copy, status, target)}
+              tone={slackReportRowTone(status, target)}
+              // 보기 권한만이면 상세에서 할 일이 없다 — 줄만 보인다.
+              href={canManage ? `${hrefs.report}${encodeURIComponent(target)}` : null}
+              slot={target}
+              copy={copy}
+            />
+          ))}
         </section>
       ) : null}
 
-      <WebhookSection copy={copy} status={status} canManage={canManage} onToast={toast.show} />
+      {status ? (
+        <section className="itg-hub" aria-labelledby="itg-slack-settings">
+          <div className="itg-hub__hd">
+            <h3 id="itg-slack-settings">{copy.slackHub.settingsTitle}</h3>
+          </div>
+          {/* 보기 권한만이면 누르지 못하는 줄 — 예비 웹훅이 있는지(끝자리)만 보인다. */}
+          <HubRow title={copy.slackHub.backupTitle} hint={canManage ? copy.slackHub.backupHint : backupStateText(copy, status, backupSlots)} tone={null} href={canManage ? hrefs.backup : null} copy={copy} />
+        </section>
+      ) : null}
 
       {canManage && connection && connection.status !== "disconnected" ? (
         <div className="itg-actions">
@@ -224,7 +306,7 @@ export function SlackPanel({
       <ConfirmModal
         open={confirmOpen}
         title={copy.slackDisconnectTitle}
-        body={copy.slackDisconnectBody}
+        body={hasBackup ? `${copy.slackDisconnectBody} ${copy.slackDisconnectBackup}` : copy.slackDisconnectBody}
         cancelLabel={copy.cancel}
         okLabel={copy.slackDisconnect}
         danger
@@ -237,27 +319,89 @@ export function SlackPanel({
   );
 }
 
-function targetTitle(copy: IntegrationsCopy, target: string, ordinal = 1): string {
-  if (target === "daily_report") return copy.slackDaily;
-  if (target === "ops_alert") return copy.slackOps;
-  return `${copy.slackAutomation} · ${automationTargetLabel(target, ordinal, copy.slackAutomationNames, copy.slackAutomationChannelN)}`;
+/** PC 상세는 「‹ Slack」 링크, 모바일은 태블릿 오른쪽 칸에서만 보이는 한 줄(폰 · 폴드는 밀어서 뒤로). */
+function BackLink({ copy, href, variant }: { copy: IntegrationsCopy; href: string; variant: "pc" | "mobile" }) {
+  return (
+    <Link className={variant === "pc" ? "itg-back" : "itg-paneback"} href={href} replace={variant === "mobile"}>
+      <ChevronLeft aria-hidden="true" size={variant === "pc" ? 16 : 20} />
+      {copy.slackName}
+    </Link>
+  );
 }
 
-function TargetItem({
+/** Slack 상세의 줄 하나 — 연결됨 · 다시 연결 필요는 머리줄이 이미 말하므로 줄에는 그 밖의 상태만 적는다. */
+function HubRow({
+  title,
+  hint,
+  tone,
+  href,
+  slot,
+  copy,
+}: {
+  title: string;
+  hint: string;
+  tone: ChannelDisplayTone | null;
+  href: string | null;
+  slot?: string;
+  copy: IntegrationsCopy;
+}) {
+  const body = (
+    <>
+      <span className="itg-row__t">
+        <b>{title}</b>
+        <span>{hint}</span>
+      </span>
+      {tone && tone !== "connected" && tone !== "reconnect" ? <ToneLabel tone={tone} copy={copy} /> : null}
+      {href ? <ChevronRight aria-hidden="true" /> : null}
+    </>
+  );
+  return href ? (
+    <PaneSubLink className="itg-hub-row" href={href} data-slack-target={slot}>
+      {body}
+    </PaneSubLink>
+  ) : (
+    <div className="itg-hub-row is-static" data-slack-target={slot}>
+      {body}
+    </div>
+  );
+}
+
+function backupStateText(copy: IntegrationsCopy, status: Status, targets: readonly string[]): string {
+  return targets.map((target) => {
+    const last4 = status.webhooks.find((w) => w.target === target)?.last4 ?? null;
+    return `${reportTitle(copy, target, 1)} ${last4 ? copy.webhookEnding.replace("{last4}", last4) : copy.webhookNone}`;
+  }).join(" · ");
+}
+
+function reportTitle(copy: IntegrationsCopy, target: string, ordinal: number): string {
+  if (target === "daily_report") return copy.slackDaily;
+  if (target === "ops_alert") return copy.slackOps;
+  return automationTargetLabel(target, ordinal, copy.slackAutomationNames, copy.slackAutomationChannelN);
+}
+
+function reportChannelText(copy: IntegrationsCopy, status: Status, target: string): string {
+  const row = status.targets.find((t) => t.target === target) ?? null;
+  const channel = row?.channelId ? row.channelName ?? row.channelId : null;
+  if (channel) return `#${channel}`;
+  return status.webhooks.some((w) => w.target === target && w.last4) ? copy.viaWebhook : copy.slackHub.noChannel;
+}
+
+/** 리포트 채널 상세 — 채널 바꾸기 · 시험 발송 · 문제 안내. 바꾸기 단추는 canManage(연결이 살아 있을 때)만. */
+function ReportDetail({
+  back,
   ordinal,
   copy,
   status,
   target,
-  row,
   canManage,
   variant,
   onToast,
 }: {
+  back: ReactNode;
   ordinal: number;
   copy: IntegrationsCopy;
   status: Status;
   target: string;
-  row: TargetRow | null;
   canManage: boolean;
   variant: "pc" | "mobile";
   onToast: (text: string, bad?: boolean) => void;
@@ -265,13 +409,12 @@ function TargetItem({
   const router = useRouter();
   const [picking, setPicking] = useState(false);
   const [pending, startTransition] = useTransition();
+  const row: TargetRow | null = status.targets.find((t) => t.target === target) ?? null;
   const tone = slackTargetTone(status, target);
   const channel = row?.channelId ? row.channelName ?? row.channelId : null;
   const problem = row?.channelId && row.enabled ? row.status : null;
-  const hasWebhook = status.webhooks.some((w) => w.target === target && w.last4);
-  const channelLabel = channel ? `#${channel}` : hasWebhook ? copy.viaWebhook : copy.webhookNone;
 
-  const run = (job: () => Promise<{ ok: boolean; error?: string }>, okText: string) => {
+  const run = (job: () => Promise<{ ok: boolean; error?: string }>, okText: string, failText?: string) => {
     startTransition(async () => {
       try {
         const result = await job();
@@ -281,7 +424,7 @@ function TargetItem({
           router.refresh();
         } else {
           haptic("error");
-          onToast(errorText(copy, result.error ?? "failed"), true);
+          onToast(failText ?? errorText(copy, result.error ?? "failed"), true);
         }
       } catch {
         haptic("error");
@@ -303,14 +446,9 @@ function TargetItem({
   ) : null;
 
   return (
-    <div className="itg-target" data-slack-target={target}>
-      <div className="itg-target__top">
-        <span className="itg-target__t">
-          <b>{targetTitle(copy, target, ordinal)}</b>
-          <span className="itg-target__ch">{channelLabel}</span>
-        </span>
-        <ToneLabel tone={tone} copy={copy} />
-      </div>
+    <div className="itg-detail" data-slack-target={target}>
+      {back}
+      <ServiceHead kind="slack" name={reportTitle(copy, target, ordinal)} tone={tone} detail={reportChannelText(copy, status, target)} copy={copy} />
 
       {problem === "not_in_channel" && channel ? (
         <div className="itg-alert is-info">
@@ -357,36 +495,38 @@ function TargetItem({
 
       {canManage ? (
         <div className="itg-actions">
-          <button type="button" className="itg-btn is-sm" disabled={pending} onClick={() => setPicking((v) => !v)} aria-expanded={variant === "pc" ? picking : undefined}>
-            {channel ? copy.changeChannel : copy.pickChannel}
-          </button>
           {channel ? (
             <button
               type="button"
-              className="itg-btn is-sm is-quiet"
+              className="itg-btn is-sm"
               disabled={pending}
               onClick={() =>
                 run(async () => {
                   const result = await testSlackTarget(target);
                   return result.ok ? { ok: true } : { ok: false, error: "failed" };
-                }, copy.slackTestOk)
+                }, copy.slackTestOk, copy.slackTestFailed)
               }
             >
               {copy.slackTest}
             </button>
           ) : null}
+          <button type="button" className="itg-btn is-sm" disabled={pending} onClick={() => setPicking((v) => !v)} aria-expanded={variant === "pc" ? picking : undefined}>
+            {channel ? copy.changeChannel : copy.pickChannel}
+          </button>
         </div>
       ) : null}
 
       {variant === "pc" ? picker : null}
       {variant === "mobile" && picking ? (
-        <BottomSheet onClose={() => setPicking(false)} ariaLabel={copy.pickerTitle}>
+        <BottomSheet className="itg" onClose={() => setPicking(false)} ariaLabel={copy.pickerTitle}>
           <div className="itg" style={{ padding: "4px 20px 24px" }}>
             <h2 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 600 }}>{copy.pickerTitle}</h2>
             {picker}
           </div>
         </BottomSheet>
       ) : null}
+
+      {target.startsWith("automation.") ? <p className="itg-note">{copy.slackHub.reportNote}</p> : null}
     </div>
   );
 }
@@ -572,32 +712,30 @@ export function ChannelPicker({
 function WebhookSection({
   copy,
   status,
+  targets,
   canManage,
   onToast,
 }: {
   copy: IntegrationsCopy;
   status: Status;
+  /** 보일 자리 — 업무일지는 기능을 켰거나 이미 저장한 URL 이 있을 때만(`backupTargets`). */
+  targets: readonly string[];
   canManage: boolean;
   onToast: (text: string, bad?: boolean) => void;
 }) {
-  const targets = ["daily_report", "ops_alert"];
   return (
-    <section className="itg-sec" aria-labelledby="itg-slack-webhook">
-      <h3 id="itg-slack-webhook">{copy.webhookTitle}</h3>
-      <p>{copy.webhookHint}</p>
-      <div className="itg-targets">
-        {targets.map((target) => (
-          <WebhookRow
-            key={target}
-            copy={copy}
-            target={target}
-            last4={status.webhooks.find((w) => w.target === target)?.last4 ?? null}
-            canManage={canManage}
-            onToast={onToast}
-          />
-        ))}
-      </div>
-    </section>
+    <div className="itg-targets">
+      {targets.map((target) => (
+        <WebhookRow
+          key={target}
+          copy={copy}
+          target={target}
+          last4={status.webhooks.find((w) => w.target === target)?.last4 ?? null}
+          canManage={canManage}
+          onToast={onToast}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -644,7 +782,7 @@ function WebhookRow({
     <div className="itg-target">
       <div className="itg-target__top">
         <span className="itg-target__t">
-          <b>{targetTitle(copy, target)}</b>
+          <b>{reportTitle(copy, target, 1)}</b>
           <span>{last4 ? copy.webhookEnding.replace("{last4}", last4) : copy.webhookNone}</span>
         </span>
       </div>
@@ -657,7 +795,7 @@ function WebhookRow({
           }}
         >
           <label className="itg-field">
-            <span className="sr-only">{copy.webhookTitle}</span>
+            <span className="sr-only">{copy.slackHub.backupTitle}</span>
             <input
               type="url"
               inputMode="url"

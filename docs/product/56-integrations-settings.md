@@ -7,13 +7,15 @@
 > 「다른 회사가 오늘 가입해도 동작하나?」 — 회사 id · env 로 화면을 가르지 않는다. 회사는 세션에서만.
 > **2026-12-08 기획 확정 · 구현 전 — 연결 넓히기**: 연결 ↔ 자동화 역할 나누기(§9) · 서비스와 상관없는 받는 곳(§10) · 최대 범위 원칙과 권한 표(§11) · AI 묶음(§12) · 넓히는 순서(§13) · 서비스별 권한 조사(부록 [56a](56a-integrations-provider-scopes.md)). 결정 로그 2026-12-08 「연결 넓히기」 · 진행표 22 「0-I」. 아래 §1~§8 은 **지금 구현된 모습**이고, §9~ 가 바뀔 모습이다.
 
+> **연동 목록 개편(2026-12-25, 묶음 ①~④ 구현 끝 · 커밋 전)**: 첫 목록은 서비스마다 한 줄(Slack · 웹훅 · Beds24)이고, 채널마다의 설정은 서비스 안으로 들어갔다(§3). Slack 상세는 알림 채널 / 리포트 채널 / 연결 설정으로 나뉘고(§4), 웹훅 목록 화면이 생겼다(§3-1). 확정 시안: 2차 캔버스 https://claude.ai/artifact/S7iJN56kPTHun6Vcu7wt13 (2026-12-25 확정).
+
 ## 1. 어디에 있나
 
 | 화면 | 주소 | 모양 |
 | --- | --- | --- |
-| PC | `/admin/settings/integrations` (설정 탭 「외부 서비스 연동」) | 왼쪽 목록 + 오른쪽 패널(`stw-split`), 고른 줄은 `?item=slack` · `?item=beds24` |
+| PC | `/admin/settings/integrations` (설정 탭 「외부 서비스 연동」) | 왼쪽 목록(서비스마다 한 줄) + 오른쪽 패널(`stw-split`). 주소는 §3-2 |
 | 모바일 목록 | `/mobile/settings/integrations` (왼쪽 메뉴 「외부 서비스 연동」, 아이콘 Plug) | 목록 한 화면, 태블릿은 `SplitList detail="integrations"` 로 오른쪽 상세 칸 |
-| 모바일 상세 | `/mobile/settings/integrations/slack` · `/beds24` | PC 패널과 같은 컴포넌트(`variant="mobile"`) |
+| 모바일 상세 | `/mobile/settings/integrations/slack` · `/slack/reports/[slot]` · `/slack/backup` · `/webhooks` · `/beds24` · `/channels/[id]`(+ `/events` · `/log`) | PC 패널과 같은 컴포넌트(`variant="mobile"`) |
 
 - Slack 설치가 끝나면 콜백이 `/admin/settings/integrations?slack=<결과 코드>` 로 돌려보낸다(`SLACK_SETTINGS_PATH`) → Slack 패널이 열리고 결과 한 줄(`integrations.slackFlash.*`, `install_conflict` 포함). 모바일에서 시작해도 PC 주소로 돌아온다(1차 한계 — 모바일 돌아오는 주소는 2차). 설치 링크는 `target="_top"` — 태블릿 칸(iframe) 안에서 눌러도 Slack 화면이 칸이 아니라 창 전체로 열린다.
 - 설정 첫 화면(`/admin/settings`)은 현장 · 급여 권한이 없고 `integrations.read` 만 있으면 여기로 보낸다.
@@ -23,32 +25,99 @@
 - 보기 = **`integrations.read`**(어드민 기본 + 개인 부여, 개발자 통과) **+ 회사 정보(`hasOrganizationContext`)**. PC 는 한 함수 `canOpenIntegrationsSettings()`(`src/lib/integrations/access.ts`)로 설정 탭 · 설정 첫 화면 넘김 · 이 화면 문을 모두 가른다. 없으면 PC 는 `/admin/settings?error=forbidden`, 모바일은 `/mobile`.
 - 모바일 문 · 메뉴는 공용 `canSeeMobileNavItem()`(`src/config/navigation.ts`, `MOBILE_ADMIN_WEB_ONLY_IDS`)을 같이 쓴다 — `integrations.read` 가 있어도 **`admin_web.access` 가 없으면 막힌다**(의도: 공용 액션 가드 `getAdminSessionForApi()` 가 `admin_web.access` 를 요구하므로, 문을 열어 줘도 액션이 `forbidden` 이 되는 화면을 만들지 않는다).
 - 모바일은 여기에 **관리자 웹 접근(`hasAdminWebAccess`)** 까지 — 왼쪽 메뉴 줄과 화면 문(`gate.ts`)이 같은 함수 `canSeeMobileNavItem()`(`src/config/navigation.ts`, `integrations` 는 `MOBILE_ADMIN_WEB_ONLY_IDS`)을 써서 메뉴에 안 보이는 사람은 주소로 들어와도 막힌다(시험 `integrations-mobile-gate.test.ts`).
-- 바꾸기 = **`integrations.manage`**. 없으면 목록 · 상태는 보이고 **단추가 없다**(「연결을 볼 수 있어요 …」 한 줄). 서버 액션이 다시 막는다(`forbidden`, `redirect()` 없음 — `getAdminSessionForApi()`).
+- 바꾸기 = **`integrations.manage`**. 없으면 목록 · 상태는 보이고 **단추가 없다**(「보기 권한만 있어 변경할 수 없습니다.」 한 줄 — `integrations.readOnly`). 연동 목록 개편(2026-12-25) 뒤로는 목록 줄 끝 「연결하기」, Slack 「채널 추가」 · 「Slack 연결 해제」, 리포트 채널 · 예비 웹훅으로 들어가는 줄, 웹훅 「웹훅 추가」도 모두 숨는다 — 리포트 채널 · 예비 웹훅 줄은 누를 수 없는 정적인 줄이 된다(예비 웹훅 줄은 끝 4자리 여부만). 알림 채널 줄 · 웹훅 줄은 그대로 상세(읽기만)로 열린다. 서버 액션이 다시 막는다(`forbidden`, `redirect()` 없음 — `getAdminSessionForApi()`).
 - 비밀값(토큰 · 웹훅 주소 · 초대 코드)은 화면으로 오지 않는다. 웹훅은 끝 4자리만.
 
 ## 3. 목록
 
-묶음 두 개, 줄마다 상태 점 + 낱말(`integrations.tone.*`: 연결됨 · 못 보냄 · 다시 연결 필요 · 안 보냄 · 연결 안 됨).
+> 2026-12-25 연동 목록 개편으로 바뀜. 예전 모양(「알림 보내기」 묶음에 Slack 업무일지 · 자동화 알림 · 운영 알림 세 줄, 그 뒤 0-I ① 의 「알림 채널」 줄 + 「Slack 연결 관리」 줄, PriceLabs 회색 「준비 중」 줄)은 없어졌다. 아래가 지금 모양.
 
-- **알림 보내기** — Slack 업무일지(`daily_report`) · 자동화 알림(회사의 `automation_destinations.channel_key` 마다 `automation.<key>` 자리 — 한 줄, 가장 나쁜 상태) · 운영 알림(`ops_alert`). 세 줄 모두 Slack 상세로 — 누른 줄만 선택(줄마다 `?item=slack&focus=daily|automation|ops`, 모바일 `/slack?focus=`, `focus` 없으면 Slack 줄은 칠하지 않음) · 상세는 그 알림의 채널 줄로 스크롤 + 옅게 잠깐 강조(`slackFocusTarget`).
-- **예약 · 가격** — Beds24(연결 여러 개 중 가장 나쁜 상태) · PriceLabs(회색 「준비 중」, 눌리지 않음).
-- (2026-12-08 확정 · 구현 전) 「알림 보내기」 묶음은 공급자 중립 「받는 곳」 목록 + 「받는 곳 더하기」로 바뀌고(§9 · §10), 「AI」 묶음이 더해진다(§12). 자동화 줄이 이미 있어야 보이는 지금 방식은 새 회사 막힘의 한쪽 원인(§9-1).
-- 상태 계산은 순수 규칙 `src/lib/integrations/status-rules.ts`(시험 `integrations-status-rules.test.ts`).
-- **채널 선택 필요(2026-12-22, 0-I ①-b)**: 알림 채널 줄에서 Slack 채널을 아직 고르지 않은 자리는 빨간 「보내지 못함」 · 회색 「보내지 않음」 대신 **주황 「채널 선택 필요」**(`tone.needs_channel`) — 고장이 아니라 할 일이다. 바꿀 권한이 있으면 그 줄을 누를 때 상세가 채널 고르기를 편 채로 열린다(PC `&change=1`, 모바일 `?change=1`). 연결이 끊긴 줄(다시 연결 필요 · 연결 안 됨)과 못 읽은 줄은 그 낱말이 먼저다. 화면 규칙은 `src/components/integrations/display-rules.ts` `channelDisplayTone()`(시험 `integrations-display-rules.test.ts`) — 상태 계산(`status-rules.ts`)은 그대로다.
-- **못 읽음**: Slack · Beds24 상태 중 한쪽만 못 읽으면 그쪽 줄만 「불러오지 못함」(`tone.load_failed`, 회색 빈 점 — `rowTone()`) + 위에 「일부를 불러오지 못했어요」(`loadPartial`). 둘 다 못 읽으면 `loadFailed`. 「연결 안 됨」으로 잘못 보이지 않게 — PC · 모바일 같음.
-- PriceLabs 줄은 흐리게(opacity) 하지 않고 회색 글자 `#6b6878`(대비 4.5:1).
+**서비스마다 한 줄**(PC 왼쪽 목록 · 모바일 첫 화면 공용 서버 컴포넌트 `integrations-list.tsx`). 묶음 두 개:
+
+- **알림 · 자동화**(`list.groupAlerts`) — Slack · 웹훅.
+- **예약 · 가격**(`groupBooking`) — Beds24.
+- 쓸 수 없는 서비스는 줄을 두지 않는다(PriceLabs 「준비 중」 줄 없음). 채널 줄도 목록에 없다 — 채널마다의 설정은 그 서비스 안에서 한다(Slack → §4, 웹훅 → §3-1).
+
+줄 = 로고 + 이름 + 설명 줄 + 줄 끝 상태 한 칸.
+
+- **설명 줄**(`serviceListDisplay()`, `screen-display.ts`):
+  - Slack = 「채널 N개 · 마지막 발송 …」(채널이 없으면 「채널 없음」, 채널을 못 읽으면 「채널을 불러오지 못함」, 연결이 끊겼으면 「· 발송 중지」). 연결 안 됨이면 서비스 설명(`list.slackHint`).
+  - 웹훅 = 웹훅이 하나면 그 서비스 이름(Zapier · Make) 또는 붙인 이름, 여럿이면 「웹훅 N개」 + 「· 마지막 발송 …」. 없으면 서비스 설명(`list.webhookHint`).
+  - Beds24 = `beds24Hint`.
+  - 「마지막 발송」은 회사 시간대 기준 오늘이면 시각만, 어제면 「어제 시각」, 그 밖은 날짜 + 시각(`sentDayKind()`), 기록이 없으면 「발송 기록 없음」.
+- **줄 끝 상태 — 서비스 안에서 가장 급한 것 하나**(순수 규칙 `src/lib/integrations/list-status.ts`, 시험 `integration-list-status.test.ts`):
+  - 우선순위는 **불러오지 못함 > 다시 연결 필요 > 확인 필요 N개 > 연결됨 > 연결 안 됨**.
+  - 「확인 필요 N개」(`list.attention`)는 고장(보내지 못함 · 다시 연결 필요 · 멈춘 웹훅)이 하나라도 섞이면 빨강(`failing`), 채널 선택만 남았으면 주황(`needs_channel`).
+  - **Slack**: Slack 상태를 못 읽음 → 불러오지 못함. 워크스페이스가 다시 연결 필요 → 다시 연결 필요. 연결이 없고 예비 웹훅도 없음 → 연결 안 됨. 알림 채널 목록만 못 읽음 → 「연결됨」을 그대로 두고 그 부분만 설명 줄로 알린다(`partFailed` — 줄 전체를 덮지 않는다). 그 밖에는 알림 채널 줄의 화면 낱말(`channelDisplayTone()`) 중 보내지 못함 · 다시 연결 필요 · 채널 선택 필요의 수.
+  - **웹훅**: 만드는 중(초안)은 세지 않는다. 멈춤(직접 · 자동)과 계속 실패 중인 웹훅 수가 「확인 필요」. 웹훅이 없는데 채널 설정을 못 읽었으면(추가 흐름을 열 수 없음) 「연결 안 됨」 대신 불러오지 못함.
+  - **Beds24**: 기존 `beds24Tone()` 그대로(연결 여러 개 중 가장 나쁜 상태).
+- **「연결하기」**: 연결 안 됨이면 바꿀 권한(`integrations.manage`)이 있는 사람에게만 줄 끝이 「연결하기」(`serviceRowEnd()`), 보기만 하면 「연결 안 됨」 낱말.
+- **누르면**: Slack → Slack 상세(§4), 웹훅 → 웹훅 목록(§3-1, 웹훅이 0개여도), Beds24 → Beds24 상세(§5).
+- **못 읽음**: Slack · Beds24 상태 중 한쪽만 못 읽으면 그쪽 줄만 「불러오지 못함」(`tone.load_failed`) + 위에 `loadPartial` 한 줄. 둘 다 못 읽으면 `loadFailed`. 「연결 안 됨」으로 잘못 보이지 않게 — PC · 모바일 같음.
+- **고른 줄**: PC 는 오른쪽에 열린 것이 속한 서비스 줄을 칠한다(`pcSelectedService()`, `add-entry.ts`) — Slack 리포트 채널 · 예비 웹훅 · Slack 알림 채널 상세 · Slack 안 「채널 추가」 → Slack 줄, 웹훅 목록 · 웹훅 상세 · 「웹훅 추가」(막혀도) → 웹훅 줄, 서비스 선택부터인 옛 `?item=add` → 칠하지 않음. 칠하기는 옅은 보라 바탕만(`#f3effd`, 왼쪽 막대 · 테두리 없음).
+- **채널 선택 필요(2026-12-22, 0-I ①-b)**: Slack 채널을 아직 고르지 않은 알림 채널은 빨간 「보내지 못함」 · 회색 「보내지 않음」 대신 **주황 「채널 선택 필요」**(`tone.needs_channel`) — 고장이 아니라 할 일이다. 이 낱말은 이제 목록이 아니라 Slack 상세의 알림 채널 줄 · 채널 상세 머리에 보이고, 목록 Slack 줄에는 「확인 필요 N개」로 모인다. 연결이 끊긴 줄(다시 연결 필요 · 연결 안 됨)과 못 읽은 줄은 그 낱말이 먼저다. 화면 규칙은 `src/components/integrations/display-rules.ts` `channelDisplayTone()`(시험 `integrations-display-rules.test.ts`) — 상태 계산(`status-rules.ts`)은 그대로다.
+- (2026-12-08 확정) 공급자 중립 「받는 곳」 · 「AI」 묶음 계획은 §9 · §10 · §12. 「알림 채널」 부분은 0-I ① 에서 구현됐고, AI 줄은 아직 없다.
+
+### 3-1. 웹훅 목록 · 웹훅 추가 (연동 목록 개편 ③)
+
+- **웹훅 목록**(PC `?item=webhooks`, 모바일 `/mobile/settings/integrations/webhooks`, 공용 서버 컴포넌트 `webhook-list-panel.tsx`): 머리(웹훅 로고 + 「웹훅」) · 소개 한 줄(`webhookHub.intro`) · 「웹훅 URL N」 머리 + 「웹훅 추가」 단추 · 웹훅마다 한 줄(이름 · 서비스 로고 · 「받는 알림 N개 · 마지막 발송 …」, 멈춘 웹훅은 상세 머리와 같은 「발송 중지됨」 낱말) → 기존 웹훅 상세(PC `?item=channel&id=`, 모바일 `/channels/[id]`, 56b). 없으면 「등록한 웹훅이 없습니다.」, 못 읽으면 불러오지 못함 한 줄. 화면 값은 `webhookHubDisplay()`(시험 `integration-webhook-hub.test.ts` · `integration-webhook-list.test.ts`).
+- **「웹훅 추가」 = 2단계**(URL → 받을 알림). 서명 키 화면은 URL 단계 안에 있다(56b). 첫 단계 단추는 「취소」 — PC 는 웹훅 목록(`?item=webhooks`)으로, 모바일은 시트가 닫힌다. 끝나면 새 웹훅 상세로 간다. PC 는 `?item=add&service=webhook`, 모바일은 공용 `BottomSheet`(`AddChannelButton webhookDirect`).
+- **막힘**(회사 한도 5개에 닿음 · 웹훅 목록이나 채널 설정을 못 읽음 — `webhookListAdd()`, `webhook-display.ts`):
+  - 「웹훅 추가」 단추가 꺼진 채 같은 자리에 남고, 아래에 까닭 한 줄(한도 글 · 불러오지 못함 글)이 단추의 설명(`aria-describedby`)이 된다.
+  - 막힌 직접 주소 `?item=add&service=webhook` 은 까닭 화면(까닭 한 줄 + 「취소」)을 보이고, PC 왼쪽 목록은 웹훅 줄을 칠한다.
+  - 보기 권한만이면 단추가 없다(막힌 단추도 아님).
+- **열린 흐름 보호**: 한 번 열린 추가 흐름은 새로 고침(`router.refresh()`) 때 한도 · 목록 · 채널 설정 읽기 실패로 내려가지 않는다 — 첫 화면은 열릴 때 한 번만 판정하고(`addFlowStart()`), 설정을 못 읽으면 마지막으로 읽은 설정으로 이어 간다(`keptWebhookConfig()`). 작성 중인 서명 키 · 초안을 잃지 않게. **권한이 없어졌을 때만** 내려간다(PC 는 웹훅 목록으로, 모바일은 단추 · 시트가 사라짐). 모바일은 막혀도 같은 시트 단추를 꺼서 넘겨, 이미 열린 시트가 새로 고침에 내려가지 않게 한다. 웹훅만 못 읽어 `failed`(빈 목록)로 와도 앞의 설정을 쓴다(켜 둔 받을 알림이 0 으로 보이지 않게).
+- **Slack 「채널 추가」도 같은 보호**: 채널을 고르면 `automation.ch_*` 자리를 먼저 만들고 `router.refresh()` 한다 — 이때 채널 설정 읽기가 한 번 실패해도 흐름이 내려가지 않는다(내려가면 정리 단계가 그 자리를 지우고 고른 값 · 단계가 사라졌다). PC `addView` 는 `service=slack` 이면 설정을 못 읽어도 Slack 2단계를 유지하고, 흐름은 자리 · 묶음 · 알림 이름을 마지막으로 읽은 값으로 이어 간다(`keptSlackSetup()`). 모바일은 설정을 못 읽으면 「채널 추가」 단추를 꺼서 남겨(설명 = 「알림 채널을 불러오지 못했습니다.」 줄) 열린 시트를 지킨다. 여는 순간 설정을 못 읽었으면 까닭 화면(「취소」). 「취소」 · 시트 닫기는 그대로 자리를 지운다. 권한이 없어졌을 때만 내려간다(PC 는 Slack 상세로).
+- **옛 주소**: 서비스 없는 `?item=add` 는 예전 3단계 그대로(① 서비스 선택 → ② 채널 또는 URL → ③ 받을 알림, 서비스 선택에는 「취소」 없음). 웹훅 길이 막혀 있으면 서비스 선택의 웹훅 줄이 꺼지고 까닭이 보인다. 규칙은 순수 함수 `src/lib/integrations/add-entry.ts`(`addView` · `addFlowStart` · `addFlowScreen` · `addCancelHref`, 시험 `integration-add-entry.test.ts`).
+
+### 3-2. 주소
+
+| 무엇 | PC (`/admin/settings/integrations` 뒤) | 모바일 (`/mobile/settings/integrations` 뒤) |
+| --- | --- | --- |
+| Slack 상세 | `?item=slack` (`&focus=daily\|automation\|ops` = 그 줄 강조) | `/slack` (`?focus=`) |
+| Slack 리포트 채널 하나 | `?item=slack&report=<자리>` | `/slack/reports/[slot]` |
+| Slack 예비 웹훅 URL | `?item=slack&backup=1` | `/slack/backup` |
+| 웹훅 목록 | `?item=webhooks` | `/webhooks` |
+| 알림 채널 · 웹훅 상세 | `?item=channel&id=<id>` (`&change=1` = 채널 고르기를 편 채로) | `/channels/[id]` (`?change=1`) · `/events` · `/log` |
+| Slack 안 채널 추가 | `?item=add&service=slack`(보기 권한만이면 Slack 상세) | Slack 상세의 시트 |
+| 웹훅 추가 | `?item=add&service=webhook` | 웹훅 목록의 시트 |
+| 서비스 선택부터(옛) | `?item=add` | — |
+| Beds24 상세 | `?item=beds24` | `/beds24` |
+| Slack 설치 결과 | `?slack=<결과 코드>` (Slack 상세가 열리고 결과 한 줄) | — (PC 로 돌아옴, §1) |
+
+- 예전 PC 주소(`?item=slack|beds24|channel&id=|add`, `&change=1`, `?focus=`, `?slack=`)는 그대로 동작한다.
+- 열 수 없는 하위 화면(모르는 리포트 자리 · 알림 채널이 쓰는 자리 · 바꿀 권한 없이 예비 웹훅)은 PC 는 Slack 첫 화면을 그리고, 모바일은 `/slack` 으로 보낸다(같은 화면이 두 번 쌓이지 않게). Slack 상태를 못 읽었으면(리포트 자리가 비어 보여도) 모바일도 옮기지 않고 그 자리에서 「불러오지 못함」(`slackSubViewFallsBack()`, `report-slots.ts`).
+- 모바일 새 경로마다 `loading.tsx`(공용 재수출)가 있고 밀어서 뒤로(`MOBILE_SCREENS`)에 등록돼 있다. 태블릿 칸은 §6 「모바일 폭」.
 
 ## 4. Slack 상세
 
-- 연결 안 됨 → 「Slack 연결하기」(GET `/api/integrations/slack/install`). 서버에 OAuth 설정이 없으면 웹훅 안내 한 줄.
-- 앱이 지워짐(`needs_reconnect` · `error`) → 빨간 안내 + 「Slack 다시 연결」, 고른 채널은 그대로 남는다고 알린다.
-- 연결됨 → 워크스페이스 이름 · 연결한 날(도쿄 날짜).
-- **알림마다 채널**(업무일지 · 자동화 자리들 · 운영 알림): 채널 이름 + 상태, 「채널 고르기/바꾸기」 · 「시험 보내기」.
-  - 채널 고르기: 검색 · 더 보기(커서) · 「보내지 않음」(null) · 새 채널 만들기(이름 · 비공개) → 만든 채널로 바로 지정. PC 는 줄 아래 펼침, 모바일은 공용 `BottomSheet`(X 없음).
+> 2026-12-25 연동 목록 개편 ② 로 바뀜 — 예전엔 한 화면에 알림마다 채널 줄 · 웹훅 칸이 다 있었다. 지금은 첫 화면이 묶음 셋이고, 리포트 채널 하나 · 예비 웹훅은 따로 연다(주소 §3-2).
+
+- **머리**: Slack 로고 + 상태. 상태 아래 한 줄에 「워크스페이스 이름 · 날짜 연결」(앞에 「·」 없음, 「워크스페이스」 낱말을 덧붙이지 않음) — 연결됨과 다시 연결 필요 모두(`slackHeadSubline()`, `report-slots.ts`). 날짜 부분(「2026.11.28 연결」 · 「Connected 2026.11.28」)은 줄바꿈 없는 공백으로 묶어 넘치면 통째로 다음 줄로 가고, 워크스페이스 이름은 묶지 않는다(2026-12-28).
+- **Slack 상태를 못 읽음**(2026-12-27): 머리 「○ 불러오지 못함」 + 안내 칸 「Slack 연결 상태를 불러오지 못했습니다.」 + 「다시 시도」(`router.refresh()`, 도는 동안 꺼짐). 「연결 안 됨」 · 「Slack 연결하기」로 보이지 않는다 — PC · 모바일 같음(`slackPanelMode()`).
+- 연결 안 됨 → 「Slack 연결하기」(GET `/api/integrations/slack/install`, `target="_top"`). 서버에 OAuth 설정이 없으면 웹훅 안내 한 줄.
+- 앱이 지워짐(`needs_reconnect` · `error`) → 빨간 안내(굵은 제목 「Slack 연결이 끊겼습니다」 + 한 문단 본문) + 「다시 연결하기」(2026-12-28, 본문은 `slackBrokenNotice()`): 「Slack에서 Foldy 앱이 삭제되어 모든 알림을 중지했습니다. 다시 연결하면 아래 채널로 발송을 재개합니다.」 끊겨도 예비 웹훅으로 계속 가는 자리가 있으면(운영 알림 URL, 또는 업무일지 기능이 켜졌을 때의 업무일지 URL — `slackHasActiveBackup()`) 「… 이 Slack으로 보내는 알림을 중지했습니다. 다시 연결하면 아래 채널로 발송을 재개합니다.」 뒤에 예비 웹훅 문장(「단, 예비 웹훅 URL을 저장한 항목은 그 URL로 계속 발송합니다.」)을 붙인다. 「Slack 연결 해제」 확인 창의 예비 웹훅 한 줄도 같은 기준이다.
+- **첫 화면 묶음 셋**(연결됨 · 다시 연결 필요일 때 앞의 둘이 보인다):
+  1. **알림 채널 N** — 회사가 알림 채널로 올린 Slack 채널마다 한 줄(이름 / 「받는 알림 N개 · 마지막 발송 …」 + 연결됨 · 다시 연결 필요가 아닌 상태 낱말) → 채널 상세(§10 · 05 「알림 채널」). 「채널 선택 필요」 줄은 바꿀 권한이 있고 Slack 연결이 살아 있을 때만 채널 고르기를 편 채로 연다(PC `&change=1`, 모바일 `?change=1` — `channelRowOpensPicker()`, `display-rules.ts`). 머리 오른쪽 「채널 추가」(연결이 살아 있고 바꿀 권한 · 채널 설정이 있을 때만) → Slack 2단계(채널 선택 → 받을 알림 선택, 첫 단계 단추 「취소」 → Slack 상세). 못 읽으면 「알림 채널을 불러오지 못했습니다.」.
+     - **줄 순서**(2026-12-27): 할 일 줄(채널 선택 필요 · 보내지 못함)이 먼저, 그 안과 나머지는 원래 순서(`attentionFirst()`, `display-rules.ts`). 「마지막 발송」 시각은 줄바꿈 없는 공백으로 묶어 시각 중간에서 끊기지 않는다(`unbreakable()`, `list-status.ts`).
+     - **열린 「채널 추가」 시트 보호(모바일)**: 새로 고침 중 Slack 상태를 못 읽거나 연결이 끊겨도 시트가 내려가지 않는다 — 묶음 · 단추 자리를 그대로 두고 숨기기만 한다(`hidden`, 시트는 포털이라 열린 채 남음). 「채널 추가」 단추는 연결이 살아 있을 때만 보인다(`slackAddTriggerShown()`).
+  2. **리포트 채널** — 나머지 자리(업무일지 `daily_report` · 자동화 자리 `automation.*` · 운영 알림 `ops_alert`)마다 한 줄(이름 / `#채널` · 「채널 없음 · 웹훅으로 보내요」 · 「채널 없음」) → 리포트 채널 상세. 규칙(순수 함수 `src/lib/integrations/report-slots.ts`, 시험 `integration-report-slots.test.ts`):
+     - **알림 채널이 쓰는 자리는 알림 채널 쪽에만** 그린다 — 같은 자리가 두 묶음에 나오지 않는다.
+     - 「채널 추가」가 만든 자리(`automation.ch_<id>`)는 알림 채널 전용이라 언제나 뺀다(지운 채널의 남은 자리가 「N번 채널」로 뜨지 않게, 서버 `listOrgAutomationChannels` 와 같은 기준).
+     - 업무일지는 회사가 그 기능(`work_report`)을 켰을 때만 — 숨기기만 하고 저장된 값은 그대로.
+     - 운영 알림은 알림 채널 줄이 아니면 언제나 리포트에 있다(알림 채널이 없는 회사도 바꿀 수 있게).
+     - 자동화 자리 번호(「N번 채널」)는 리포트 자리 안에서만 센다.
+     - **줄 상태 낱말**(2026-12-28, `slackReportRowTone()`): 연결됨 · 다시 연결 필요는 머리가 말하므로 줄에 적지 않는다. 단 끊김이어도 켜진 채널도 그 자리 예비 웹훅도 없는 자리(꺼 둔 채널만 있는 자리 포함)는 「보내지 않음」을 그대로 보인다(다시 연결해도 보내지 않으니까). 업무일지 줄은 기능이 켜졌을 때만 그려지므로 예비 웹훅 기준은 `slackHasActiveBackup()` 과 같다. 목록 상태 계산(`status-rules.ts` · `list-status.ts`)은 그대로.
+  3. **연결 설정** — 「예비 웹훅 URL」 한 줄(「Slack 연결이 끊겼을 때 사용합니다.」) → 예비 웹훅 화면.
+- 맨 아래 「Slack 연결 해제」(빨강) → 가운데 확인 창 → `disconnectSlack()`(토큰 폐기는 best effort). 끊겨도 예비 웹훅으로 계속 가는 자리가 있으면(`slackHasActiveBackup()`) 확인 창에 그리로 계속 간다는 한 줄.
+- **리포트 채널 상세**: 머리(자리 이름 · 상태 · `#채널`) → 문제 안내 → 「테스트 발송」(채널이 있을 때) · 「채널 변경」(채널이 없으면 「채널 선택」). 자동화 자리는 아래 「발송 시각과 내용은 운영 자동화에서 설정합니다.」. 바꾸기 단추는 바꿀 권한이 있고 연결이 살아 있을 때만.
+  - 채널 고르기: 검색 · 더 보기(커서) · 「보내지 않음」(null) · 새 채널 만들기(이름 · 비공개) → 만든 채널로 바로 지정. PC 는 단추 아래 펼침, 모바일은 공용 `BottomSheet`(X 없음, 제목 「채널 선택」).
   - 비공개 채널에 앱이 없음(`not_in_channel`) → `/invite @Foldy` 복사 + 「초대했어요 · 다시 확인」 + 「다른 채널」.
   - 보관됨 · 없어짐 → 「다른 채널 고르기」. 오류 → 「다시 확인」.
-- **웹훅**(업무일지 · 운영 알림): 끝 4자리만 보임, 새 주소 저장 · 지우기(빈 값 저장).
-- **끊기** → 가운데 확인 창 → `disconnectSlack()`(토큰 폐기는 best effort).
+- **예비 웹훅 URL 화면**(바꿀 권한이 있을 때만 열림): **업무일지 · 운영 알림 두 자리에만** 있다(`BACKUP_TARGETS`). 업무일지 칸은 회사가 업무일지 기능(`work_report`)을 켰거나 이미 주소가 저장돼 있을 때만 보이고, 연결 설정 줄의 끝 4자리 요약도 같은 기준(`backupTargets()`, `report-slots.ts`). 끝 4자리만 보임, 새 주소 저장 · 지우기(빈 값 저장). 보기 권한만이면 연결 설정 줄이 정적인 줄이 되고 두 자리의 끝 4자리 여부만 적힌다.
+- **뒤로 링크**: 리포트 채널 · 예비 웹훅 · 알림 채널 상세 · Slack 안 채널 추가 위에 「‹ Slack」, 웹훅 상세 · 웹훅 추가 위에 「‹ 웹훅」 — 실제 부모 이름. PC 는 늘 보이고(`.itg-back`), 모바일은 태블릿 오른쪽 칸 안에서만 보인다(`.itg-paneback`, 폰 · 폴드는 밀어서 뒤로).
+- 보기 권한만이면 「보기 권한만 있어 변경할 수 없습니다.」 한 줄 + 정적인 줄(§2) — 채널 추가 · 변경 · 해제 단추가 없다.
+- 단추 이름(ko): 「테스트 발송」 · 「채널 변경」 · 「채널 선택」 · 「Slack 연결 해제」 · 「채널 추가」.
 - 확인 창 · 어두운 막 · 토스트는 `createPortal(…, document.body)` 로 그린다(상세 칸 등장 움직임의 transform 이 `position: fixed` 를 칸 안에 가두는 것을 피함 — 막이 화면 전체, 폰 탭 바 · 상단 바 위까지 덮음). 등장 움직임은 채움(`both`) 없이 끝낸다.
 - 자동화 알림 자리 이름: 아는 채널 KEY(`cleaning` · `cancel` · `same_day` · `failure` · `daily_report`)는 `slackAutomationNames` 낱말, 모르는 KEY 는 「N번 채널」(`slackAutomationChannelN`) — 날 KEY 를 화면에 내지 않는다.
 - 결과는 토스트 한 줄(`useToastMotion`), 햅틱 `success` 는 서버가 성공을 돌려준 뒤에만. 액션 호출이 네트워크 등으로 던지면 「잠시 안 돼요」(`resultUnavailable`) 토스트 + 오류 햅틱 — 넣던 코드 · 주소는 지우지 않는다(성공했을 때만 비움). 실패 코드는 `forbidden` 만 「권한 없음」, 나머지는 `resultUnavailable`. 폰은 토스트가 하단 탭 바 위(공용 도크 높이 `--tabbar-h + 40px`). 바꾼 뒤 `router.refresh()`(태블릿 칸 안에서도 부모가 새로 읽음).
@@ -84,14 +153,17 @@
 
 ## 6. 코드 위치
 
-- 화면: `src/components/integrations/{integrations-list,slack-panel,beds24-panel,shared}.tsx` · `integrations.css`(PC 는 `.adm` 안, 모바일은 `.itg-m`).
-- 로고(1안, 2026-12-08 구현): `shared.tsx` 의 `ServiceLogo`(줄 28px · 머리 44px, 폴드 52px — 흰 칸 + 옅은 안쪽 테두리) · `ServiceHead`(머리: 로고 + 이름 + 「● 상태 · 자세히」 줄) · `ServiceVia`(「알림 보내기」 묶음 제목 옆 13px 로고 + 이름). 파일은 `public/brand/integrations/{slack,beds24}.svg` — 서비스마다 하나(회사마다 아님). 로고가 없는 서비스(PriceLabs)는 글자 칸 「P」. 줄 구분선 시작 54px(폴드 58px). Slack 세 줄 설명은 「Slack · 」 앞말 없이. 머리 자세히: Slack = 워크스페이스 · 연결한 날, Beds24 = 예약 연결의 연결한 날(Beds24 계정 이름은 저장하지 않아 시안의 「메인 계정 · 숙소 3곳」 대신).
+- 화면: `src/components/integrations/{integrations-list,slack-panel,webhook-list-panel,beds24-panel,channel-panel,add-channel-flow,add-webhook-flow,shared}.tsx` · `integrations.css`(PC 는 `.adm` 안, 모바일은 `.itg-m`). 화면 값(네 화면 공용): `screen-display.ts`(`serviceListDisplay` · `slackHubDisplay` · `webhookHubDisplay`) · 웹훅 낱말 `webhook-display.ts`.
+- 순수 규칙(연동 목록 개편, 2026-12-25): 목록 상태 `src/lib/integrations/list-status.ts` · Slack 리포트 자리 `report-slots.ts` · 추가 흐름 첫 화면 · 칠할 줄 · 취소 갈 곳 `add-entry.ts`(시험 `integration-list-status` · `integration-report-slots` · `integration-add-entry` · `integration-webhook-hub` · `integration-webhook-list` `.test.ts`).
+- 로고(1안, 2026-12-08 구현): `shared.tsx` 의 `ServiceLogo`(줄 28px · 머리 44px, 폴드 52px — 흰 칸 + 옅은 안쪽 테두리) · `ServiceHead`(머리: 로고 + 이름 + 「● 상태 · 자세히」 줄) · ~~`ServiceVia`(「알림 보내기」 묶음 제목 옆 13px 로고 + 이름)~~(2026-12-25 연동 목록 개편으로 없어짐 — 줄마다 로고가 있어 묶음 제목 옆 로고가 필요 없음, 웹훅 로고는 `webhook-logo.tsx`). 파일은 `public/brand/integrations/{slack,beds24}.svg` — 서비스마다 하나(회사마다 아님). 로고가 없는 서비스(PriceLabs)는 글자 칸 「P」(지금은 목록에 줄이 없음, §3). 줄 구분선 시작 54px(폴드 58px). 머리 자세히: Slack = 워크스페이스 · 연결한 날, Beds24 = 예약 연결의 연결한 날(Beds24 계정 이름은 저장하지 않아 시안의 「메인 계정 · 숙소 3곳」 대신).
 - 모바일 화면 제목: 목록은 화면 안 큰 제목 `h1.itg-title[data-large-title]`(「외부 서비스 연동」), 상세는 머리의 서비스 이름 `h2[data-large-title]` — 셸이 스크롤하면 위 줄 작은 제목으로 띄운다. 폰 목록 줄은 상태 낱말을 설명 줄 아래에 둔다(영어 · 일본어 줄바꿈 방지).
 - 모바일 폭: 폰 한 단 · **폴드(≥600)** 는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px · 줄 키 72px · 상세 머리 52px 로고) · **태블릿** 목록은 `SplitList` 목록 | 상세 칸 — 폴드 규칙은 화면 폭 기준이라 목록 칸에도 걸리므로 `.split-list[data-split="on"] .split-list__list` 덮어쓰기로 목록 칸은 폰 여백 · 줄 키(64px)로 되돌린다(상세 칸은 iframe 안 폭으로 다시 판단). 단추 · 상태 낱말 · 단계 · 카드 제목은 en/ja 에서 줄바꿈(`white-space: normal` · `overflow-wrap: anywhere`).
-- 페이지: `src/app/admin/settings/integrations/page.tsx` · `src/app/mobile/settings/integrations/{page,slack/page,beds24/page,gate}.ts(x)` + `loading.tsx` 셋.
+  - **태블릿 칸(2026-12-25)**: `split-pane.ts` `integrations` 패턴이 `/slack` · `/slack/reports/[slot]` · `/slack/backup` · `/webhooks` · `/beds24` · `/support-access` · `/channels/[id]`(+ `/events` · `/log`)를 받아, 웹훅 목록 · Slack 리포트 채널 · 예비 웹훅도 오른쪽 칸 안에서 열리고 바뀐다(밖으로 빠지면 칸이 닫힘). 칸 안 뒤로 링크는 실제 부모 이름(「‹ Slack」 · 「‹ 웹훅」, `replace`).
+  - **고른 줄(이 화면만)**: 칸에 열린 목록 줄(`a.itg-row[data-split-active]`)은 공용 보라 테두리 대신 옅은 배경 `#f3effd`(PC `.on` 과 같은 색), 키보드 초점일 때만 보라 테두리. 규칙은 `integrations.css` 안에만 있고 `globals.css` 의 공용 `SplitList` 표시는 그대로다.
+- 페이지: `src/app/admin/settings/integrations/page.tsx` · `src/app/mobile/settings/integrations/{page,gate}.ts(x)` · `slack/{page,slack-screen}.tsx`(Slack 세 화면이 같은 `MobileSlackScreen` 으로 `view` 만 다름) · `slack/reports/[slot]/page.tsx` · `slack/backup/page.tsx` · `webhooks/page.tsx` · `beds24/page.tsx` · `channels/[id]/…` · `support-access/page.tsx`, 경로마다 `loading.tsx`.
 - 읽기: `src/lib/integrations/screen-data.ts`(server-only, 상태 + 자동화 자리 이름).
 - 액션: Slack `src/actions/slack-integration.ts`(0-A-2 그대로 + 끊기) · Beds24 화면용 `src/actions/beds24-integration.ts`(상태 · 연결 · 다시 연결 · 대체 스위치 · 끊기 · 웹훅 비밀 만들기(0-C-2a) — 응답에 절대 주소 `webhookUrl`, 시험 `beds24-integration-actions.test.ts`). 실시간 받기 칸 `src/components/integrations/beds24-webhook.tsx` · 주소 `src/lib/beds24/webhook-url.ts` · 마지막 신호 적기 `src/lib/beds24/webhook-last-received.ts`(시험 `beds24-webhook-integration-route.test.ts` · 문구 `integrations-webhook-copy.test.ts`). 연결 상태 보기 `src/lib/beds24/integration-status.ts`, 공용 의존성 `integration-deps.ts`.
-- 문구: `dictionary.integrations`(ko · ja · en) · 설정 탭 `admin.settings.white.tabIntegrations`.
+- 문구: `dictionary.integrations`(ko · ja · en — 목록 `list.*` · Slack 상세 `slackHub.*` · 웹훅 목록 `webhookHub.*`, 웹훅 흐름은 `src/lib/webhook-i18n.ts`) · 설정 탭 `admin.settings.white.tabIntegrations`. 연동 목록 개편 문구는 ko 합니다체 · 사이드바 용어(`navigation-terms.ts`, 「운영 자동화」)를 따른다.
 
 ## 7. 2차로 미룬 것
 
@@ -179,8 +251,8 @@
   - 머리줄 「#채널 에 발송되는 모양 · 언어」(언어 = 그 알림의 발송 언어 → 채널 언어 → 회사 기본 언어), 아래 「예시 값입니다. 금액은 회사 통화로 표시합니다」.
   - 본문은 Slack 메시지 모양(보낸 이 「Foldy」 + 앱 표시, 테두리 없는 본문)으로 그린다 — 안쪽 값 · JSON 을 내지 않는다. 스위치를 켜고 끄면 예약 알림 미리보기가 바로 카드 ↔ 짧은 글로 바뀐다.
   - 내용은 실제 발송 · 시험 발송과 같은 순수 함수 `buildChannelMessagePreview()`(`src/lib/notification-channels/message-preview.ts`)가 보기 값으로 만든다 — 실제 건물 · 손님 · 예약을 읽지 않는다.
-- **채널 선택 필요**: 채널을 아직 고르지 않은 자리는 목록 · 상세 머리 모두 주황 「채널 선택 필요」(§3). 상세에는 빨간 「보내지 못함」 안내 대신 「발송할 채널을 아직 선택하지 않았습니다 …」 + 「채널 선택」 단추, 머리의 상태 낱말을 눌러도 채널 고르기가 열린다(바꿀 권한이 있을 때만).
-- **자동화 알림**: 이름 없는 자동화 자리는 목록 · 상세 · Slack 상세의 채널 줄 모두 「자동화 알림」(`channelDisplayName()` · `slotDisplayName()`).
+- **채널 선택 필요**: 채널을 아직 고르지 않은 자리는 Slack 상세의 알림 채널 줄 · 채널 상세 머리 모두 주황 「채널 선택 필요」(§3 — 2026-12-25 개편 뒤 첫 목록에는 「확인 필요 N개」로 모임). 상세에는 빨간 「보내지 못함」 안내 대신 「발송할 채널을 아직 선택하지 않았습니다 …」 + 「채널 선택」 단추, 머리의 상태 낱말을 눌러도 채널 고르기가 열린다(바꿀 권한이 있을 때만).
+- **자동화 알림**: 이름 없는 자동화 자리는 Slack 상세의 알림 채널 줄 · 채널 상세 모두 「자동화 알림」(`channelDisplayName()` · `slotDisplayName()`).
 - **운영 › 자동화의 받는 채널 이름**: 설정 · 미리보기 · 이력 · 상세 머리줄(PC · 모바일) 모두 저장 키(`CLEANING` · `DAILY_REPORT`)를 내지 않는다 — Slack 채널 이름을 알면 「#채널」(서버가 채널 목록에 `channelName` 을 실어 줄 때), 모르면 자리 이름(「청소 · 셋팅 명단 채널」 · 「일일 운영 리포트 채널」 · 「취소 알림 채널」 · 「당일예약 알림 채널」 · 「실패 알림 채널」), 그것도 모르면 「자동화 채널」. 규칙 `automationReceiverName()`(`display-rules.ts`), 문구 `automation.settings.receiverNames` · `receiverOther`.
 - 코드: `src/components/integrations/channel-panel.tsx`(스위치 · 확인 · 줄) · `channel-preview.tsx`(미리보기) · `display-rules.ts`(화면 낱말 규칙) · `screen-display.ts`(네 화면 공용 화면 값) · `integrations.css`(`.itg-sw` · `.itg-switch` · `.itg-pv` · `.itg-slack` · `.itg-tone.is-needs_channel`). 문구 `integrations.channels.preview*` · `includeBooking*` · `needsChannel*`(ko · ja · en).
 

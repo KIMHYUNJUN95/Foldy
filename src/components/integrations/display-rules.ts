@@ -9,6 +9,11 @@ import type { IntegrationRowTone } from "@/lib/integrations/status-rules";
 /** 화면 낱말 — 서비스 상태 + 「채널 선택 필요」(주황). */
 export type ChannelDisplayTone = IntegrationRowTone | "needs_channel";
 
+/** 「채널 선택 필요」 줄은 채널 고르기를 편 채로 연다(`change=1`) — 고를 수 있을 때만(바꿀 권한 · Slack 연결이 살아 있음). */
+export function channelRowOpensPicker(input: { tone: ChannelDisplayTone; canManage: boolean; slackLive: boolean }): boolean {
+  return input.tone === "needs_channel" && input.canManage && input.slackLive;
+}
+
 /**
  * 채널을 아직 고르지 않은 자리는 고장이 아니라 「할 일」이다 — 빨간 「보내지 못함」 · 회색 「보내지 않음」 대신 「채널 선택 필요」.
  * 연결 자체가 끊겼거나(다시 연결 필요 · 연결 안 됨) 상태를 못 읽은 줄은 그 낱말이 먼저다(채널을 골라도 풀리지 않는다).
@@ -79,4 +84,10 @@ export function automationReceiverNameByKey(
   copy: AutomationReceiverCopy,
 ): string {
   return automationReceiverName(channels.find((channel) => channel.key === key) ?? { key }, copy);
+}
+
+/** Slack 상세 「알림 채널」 순서 — 할 일(채널 선택 필요 · 보내지 못함)이 먼저, 나머지는 원래 순서 그대로(안정 정렬). */
+export function attentionFirst<Row extends { tone: ChannelDisplayTone }>(rows: readonly Row[]): Row[] {
+  const needs = (tone: ChannelDisplayTone) => tone === "needs_channel" || tone === "failing";
+  return [...rows.filter((row) => needs(row.tone)), ...rows.filter((row) => !needs(row.tone))];
 }

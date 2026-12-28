@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, ChevronRight, Plus } from "lucide-react";
 
 import { applyChannelBundle, discardChannelSlot, registerNotificationChannel } from "@/actions/notification-channels";
@@ -10,6 +10,7 @@ import { recheckSlackTarget, setSlackTargetChannel } from "@/actions/slack-integ
 import { BottomSheet, useBottomSheetClose } from "@/components/shell/bottom-sheet";
 import { useSplitPush } from "@/components/shell/split-list";
 import { haptic } from "@/lib/haptics";
+import { addFlowScreen, addFlowStart, keptSlackSetup, keptWebhookConfig } from "@/lib/integrations/add-entry";
 import { channelErrorText, slackSlotForChannel, usableBundles } from "@/lib/integrations/channel-view";
 import type { ChannelTargetRow } from "@/lib/integrations/channel-screen";
 import type { ChannelBundle } from "@/lib/notification-channels/model";
@@ -18,7 +19,7 @@ import { notifyPaneMutated } from "@/lib/split-pane";
 import { AddWebhookFlow, type AddWebhookConfig } from "./add-webhook-flow";
 import { ServiceLogo, useResultToast, type IntegrationsCopy } from "./shared";
 import { ChannelPicker, InviteLine, errorText as slackErrorText } from "./slack-panel";
-import { listedWebhooks, webhookAddState } from "./webhook-display";
+import { listedWebhooks, webhookAddState, webhookPathOpens } from "./webhook-display";
 import { WebhookLogo } from "./webhook-logo";
 
 /**
@@ -37,41 +38,123 @@ export type AddChannelFlowProps = {
   takenSlackIds: string[];
   bundles: Array<{ key: ChannelBundle; eventKeys: string[] }>;
   eventTitles: Record<string, string>;
+  /** 채널 설정을 읽었는지 — false 면(새로 고침 한 번 실패) 위의 자리 · 묶음 · 알림 이름 대신 마지막으로 읽은 값으로 이어 간다. 생략 = 읽음. */
+  settingsLoaded?: boolean;
   /** Slack 연결 화면 주소(워크스페이스가 아직 없을 때 안내). */
   slackHref: string;
   /** 추가 뒤 열 채널 상세 주소의 앞부분 — 뒤에 채널 id 를 붙인다. */
   detailBase: string;
   /** 웹훅 길에 필요한 것 — 없으면(채널 설정을 못 읽음) 서비스 선택 없이 Slack 길만 연다. 웹훅만 못 읽었으면 `failed` 로 온다(줄은 보이고 막힌다). */
   webhook?: AddWebhookConfig;
+  /** Slack 길에 있을 때만 위에 놓을 뒤로 링크(PC 「‹ Slack」) — 웹훅 길 · 서비스 선택에서는 그리지 않는다. */
+  slackBack?: ReactNode;
+  /** Slack 화면 안에서 연 「채널 추가」 — 서비스 선택 없이 2단계(채널 → 받을 알림), 첫 단계 단추는 「취소」. */
+  slackDirect?: boolean;
+  /** 웹훅 목록 안에서 연 「웹훅 추가」 — 서비스 선택 없이 2단계(URL → 받을 알림), 첫 단계 단추는 「취소」. */
+  webhookDirect?: boolean;
+  /** 웹훅 2단계 위에 놓을 뒤로 링크(PC 「‹ 웹훅」). */
+  webhookBack?: ReactNode;
+  /** 「취소」 뒤 갈 주소(PC 패널). 시트 안이면 시트만 닫는다. */
+  cancelHref?: string;
 };
 
 /** 첫 단계 — 서비스 선택. 웹훅이 회사 한도에 닿으면 웹훅 줄을 막고 까닭을 적는다. */
-export function AddChannelFlow(props: AddChannelFlowProps) {
-  const { copy, webhook, detailBase } = props;
+export function AddChannelFlow(incoming: AddChannelFlowProps) {
+  // 열린 뒤 새로 고침에서 채널 설정을 못 읽어 비어도 마지막 설정으로 이어 간다(작성 중인 서명 키 · 초안 · 고른 Slack 채널을 잃지 않게).
+  const [lastWebhook, setLastWebhook] = useState(incoming.webhook);
+  const webhook = keptWebhookConfig(lastWebhook, incoming.webhook);
+  if (webhook !== lastWebhook) setLastWebhook(webhook);
+  const loaded = incoming.settingsLoaded !== false;
+  const [lastSetup, setLastSetup] = useState(() => (loaded ? pickSetup(incoming) : undefined));
+  if (loaded && !sameSetup(lastSetup, incoming)) setLastSetup(pickSetup(incoming));
+  const props: AddChannelFlowProps = { ...incoming, ...keptSlackSetup(lastSetup, pickSetup(incoming), loaded) };
+  const { copy, detailBase } = props;
   const router = useRouter();
   const open = useSplitPush();
   const closeSheet = useBottomSheetClose();
-  const [service, setService] = useState<"slack" | "webhook" | null>(webhook ? null : "slack");
+  // 첫 화면 판정은 `addFlowStart` — 웹훅 길이 막혀 있으면(한도 · 못 읽음) 서비스 선택부터(막은 까닭이 거기 보인다).
+  const [start] = useState(() =>
+    addFlowStart({ hasWebhook: Boolean(webhook), webhookOpens: webhookPathOpens(webhook), slackDirect: props.slackDirect, slackLoaded: loaded, webhookDirect: props.webhookDirect }),
+  );
+  const [service, setService] = useState<"slack" | "webhook" | null>(start === "slack" ? start : null);
 
-  if (!webhook) return <SlackAddFlow {...props} />;
-  if (service === "slack") return <SlackAddFlow {...props} onBack={() => setService(null)} />;
-  if (service === "webhook") {
+  const cancel = () => {
+    closeSheet();
+    if (props.cancelHref) router.push(props.cancelHref);
+  };
+  const webhookFlow = (config: AddWebhookConfig, direct: boolean) => (
+    <AddWebhookFlow
+      config={config}
+      copy={copy}
+      direct={direct}
+      eventTitles={props.eventTitles}
+      onBack={direct ? cancel : () => setService(null)}
+      onDone={(id) => {
+        haptic("success");
+        notifyPaneMutated();
+        closeSheet();
+        router.refresh();
+        open(`${detailBase}${id}`);
+      }}
+    />
+  );
+  const screen = addFlowScreen({ start, service, hasWebhook: Boolean(webhook) });
+  if (screen === "slack-direct")
     return (
-      <AddWebhookFlow
-        config={webhook}
-        copy={copy}
-        eventTitles={props.eventTitles}
-        onBack={() => setService(null)}
-        onDone={(id) => {
-          haptic("success");
-          notifyPaneMutated();
-          closeSheet();
-          router.refresh();
-          open(`${detailBase}${id}`);
-        }}
-      />
+      <>
+        {props.slackBack}
+        <SlackAddFlow {...props} onBack={cancel} />
+      </>
+    );
+  if (screen === "slack-blocked")
+    // 여는 순간 채널 설정을 못 읽었다(직접 주소 · 단추를 누른 사이) — 까닭과 「취소」. 열린 뒤에는 다시 판정하지 않는다.
+    return (
+      <div className="itg-detail itg-add">
+        {props.slackBack}
+        <p className="itg-note" role="status">
+          {copy.channels.loadFailed}
+        </p>
+        <div className="itg-actions">
+          <button className="itg-btn" onClick={cancel} type="button">
+            {copy.cancel}
+          </button>
+        </div>
+      </div>
+    );
+  if (screen === "webhook-direct" && webhook)
+    return (
+      <>
+        {props.webhookBack}
+        {webhookFlow(webhook, true)}
+      </>
+    );
+  if (screen === "webhook-blocked") {
+    // 처음 열 때 막혀 있었다(한도 · 못 읽음 — PC 직접 주소 · 단추를 누른 사이) — 까닭과 「취소」. 열린 뒤에는 다시 판정하지 않는다.
+    const state = webhook ? webhookAddState(listedWebhooks(webhook.hooks).length, webhook.limit, webhook.failed) : null;
+    return (
+      <div className="itg-detail itg-add">
+        {props.webhookBack}
+        <p className="itg-note" role="status">
+          {!webhook ? copy.channels.loadFailed : state?.reason === "load_failed" ? webhook.wh.errors.load_failed : webhook.wh.limitReason.replace("{n}", String(webhook.limit))}
+        </p>
+        <div className="itg-actions">
+          <button className="itg-btn" onClick={cancel} type="button">
+            {copy.cancel}
+          </button>
+        </div>
+      </div>
     );
   }
+  if (!webhook || screen === "slack") {
+    if (!webhook) return <SlackAddFlow {...props} />;
+    return (
+      <>
+        {props.slackBack}
+        <SlackAddFlow {...props} onBack={() => setService(null)} />
+      </>
+    );
+  }
+  if (screen === "webhook") return webhookFlow(webhook, false);
 
   const wh = webhook.wh;
   const blocked = webhookAddState(listedWebhooks(webhook.hooks).length, webhook.limit, webhook.failed);
@@ -113,6 +196,17 @@ export function AddChannelFlow(props: AddChannelFlowProps) {
   );
 }
 
+type SlackSetup = Pick<AddChannelFlowProps, "targets" | "takenSlackIds" | "bundles" | "eventTitles">;
+
+function pickSetup(props: AddChannelFlowProps): SlackSetup {
+  return { targets: props.targets, takenSlackIds: props.takenSlackIds, bundles: props.bundles, eventTitles: props.eventTitles };
+}
+
+// 같은 서버 응답이면 같은 참조 — 새로 고침으로 새 값이 왔을 때만 바꿔 든다(그릴 때마다 상태를 바꾸지 않게).
+function sameSetup(kept: SlackSetup | undefined, props: AddChannelFlowProps): boolean {
+  return Boolean(kept && kept.targets === props.targets && kept.takenSlackIds === props.takenSlackIds && kept.bundles === props.bundles && kept.eventTitles === props.eventTitles);
+}
+
 function SlackAddFlow({
   copy,
   slackLive,
@@ -122,6 +216,7 @@ function SlackAddFlow({
   eventTitles,
   slackHref,
   detailBase,
+  slackDirect,
   onBack,
 }: AddChannelFlowProps & { onBack?: () => void }) {
   const ch = copy.channels;
@@ -281,18 +376,20 @@ function SlackAddFlow({
       </div>
 
       <ol className="itg-steps" aria-label={ch.add}>
-        <li className="done">
-          <i>
-            <Check aria-hidden="true" size={12} />
-          </i>
-          {ch.addStepService}
-        </li>
-        <li className={step === "channel" ? "on" : "done"}>
-          <i>{step === "channel" ? 2 : <Check aria-hidden="true" size={12} />}</i>
+        {slackDirect ? null : (
+          <li className="done">
+            <i>
+              <Check aria-hidden="true" size={12} />
+            </i>
+            {ch.addStepService}
+          </li>
+        )}
+        <li aria-current={step === "channel" ? "step" : undefined} className={step === "channel" ? "on" : "done"}>
+          <i>{step === "channel" ? (slackDirect ? 1 : 2) : <Check aria-hidden="true" size={12} />}</i>
           {ch.addStepChannel}
         </li>
-        <li className={step === "bundle" ? "on" : undefined}>
-          <i>3</i>
+        <li aria-current={step === "bundle" ? "step" : undefined} className={step === "bundle" ? "on" : undefined}>
+          <i>{slackDirect ? 2 : 3}</i>
           {ch.addStepBundle}
         </li>
       </ol>
@@ -306,7 +403,7 @@ function SlackAddFlow({
             </Link>
             {onBack ? (
               <button className="itg-btn is-sm" onClick={onBack} type="button">
-                {ch.back}
+                {slackDirect ? copy.cancel : ch.back}
               </button>
             ) : null}
           </div>
@@ -357,7 +454,7 @@ function SlackAddFlow({
             </button>
             {onBack ? (
               <button className="itg-btn" disabled={pending} onClick={onBack} type="button">
-                {ch.back}
+                {slackDirect ? copy.cancel : ch.back}
               </button>
             ) : null}
           </div>
@@ -415,17 +512,38 @@ function SlackAddFlow({
   );
 }
 
-/** 모바일 목록의 「채널 추가」 — 표준 BottomSheet 에 같은 흐름을 띄운다. */
-export function AddChannelButton(props: AddChannelFlowProps) {
+/**
+ * 모바일 「채널 추가」 — 표준 BottomSheet 에 같은 흐름을 띄운다.
+ * `children` 을 주면 그 내용을 누르는 단추로 쓴다(목록의 웹훅 줄처럼 줄 모양 그대로).
+ */
+export function AddChannelButton({
+  children,
+  triggerClassName,
+  triggerDisabled,
+  triggerDescribedBy,
+  ...props
+}: AddChannelFlowProps & {
+  children?: ReactNode;
+  triggerClassName?: string;
+  /** 막혔으면(한도 · 못 읽음) 단추만 막는다 — 이미 열린 시트는 그대로 둔다(작성 중인 초안 · 서명 키를 잃지 않게). */
+  triggerDisabled?: boolean;
+  triggerDescribedBy?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="itg-btn is-pri" onClick={() => setOpen(true)} type="button">
-        <Plus aria-hidden="true" />
-        {props.copy.channels.add}
-      </button>
+      {children ? (
+        <button aria-describedby={triggerDisabled ? triggerDescribedBy : undefined} className={triggerClassName} disabled={triggerDisabled} onClick={() => setOpen(true)} type="button">
+          {children}
+        </button>
+      ) : (
+        <button className="itg-btn is-pri" onClick={() => setOpen(true)} type="button">
+          <Plus aria-hidden="true" />
+          {props.copy.channels.add}
+        </button>
+      )}
       {open ? (
-        <BottomSheet ariaLabel={props.copy.channels.add} className="itg" onClose={() => setOpen(false)}>
+        <BottomSheet ariaLabel={props.webhookDirect ? props.copy.webhookHub.add : props.copy.channels.add} className="itg" onClose={() => setOpen(false)}>
           <div className="itg-sheet">
             <AddChannelFlow {...props} />
           </div>

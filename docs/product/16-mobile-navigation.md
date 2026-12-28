@@ -1714,6 +1714,13 @@ Future navigation additions must also update the side-menu badge table and `getM
 - 목록은 `SplitList detail="integrations"`(`split-pane.ts` 패턴 `/mobile/settings/integrations/<slack|beds24>`) — 폰은 목록 → 상세 이동, 태블릿은 오른쪽 칸. 폴드는 세 화면 모두 `wide` + `integrations.css` 폴드 규칙(가운데 640px 읽기 칸 · 여백 28px — 셸 760px 대체 칸이 아니라 스스로 배치). 폰 토스트는 탭 바 위 공용 도크 높이(`--tabbar-h + 40px`).
 - 상세는 PC 패널과 같은 컴포넌트(`variant="mobile"`). Slack 채널 고르기는 공용 `BottomSheet`(X 없음), 끊기는 가운데 확인 창. 뒤로 단추 없음(밀어서 뒤로).
 - 권한 없는 사람은 `/mobile` 로, 바꾸기 권한(`integrations.manage`)이 없으면 단추 없이 읽기만. `loading.tsx` 는 `@/app/mobile/loading` 재수출. 자세한 내용 `docs/product/56-integrations-settings.md`.
+- **연동 목록 개편(2026-12-25, 구현 끝 · 커밋 전)** — 위 줄의 `split-pane.ts` 패턴 · 화면 목록을 넓힘:
+  - 목록은 서비스마다 한 줄(Slack · 웹훅 · Beds24), 채널 설정은 서비스 안. 새 경로: `/mobile/settings/integrations/slack/reports/[slot]`(Slack 리포트 채널 하나 — 채널 고르기는 공용 `BottomSheet`) · `/slack/backup`(예비 웹훅 URL, 바꿀 권한 없으면 `/slack` 으로) · `/webhooks`(웹훅 목록 → `/channels/[id]`, 「웹훅 추가」 = 공용 `BottomSheet` 2단계, 첫 단계 「취소」는 시트 닫기). 모르는 리포트 자리도 `/slack` 으로. Slack 세 화면은 같은 `MobileSlackScreen`(`slack/slack-screen.tsx`)이 `view` 만 달리 그린다.
+  - 세 경로 모두 `loading.tsx`(공용 재수출) · `MOBILE_SCREENS`(`src/lib/swipe-back/mobile-screens.ts`) 등록 — 폰 · 폴드는 이동 + 밀어서 뒤로, 폴드는 `wide` + `integrations.css` 폴드 규칙.
+  - **태블릿 칸**: `split-pane.ts` `integrations` 패턴 = `/mobile/settings/integrations/(slack(/backup|/reports/<자리>)?|beds24|webhooks|support-access|channels/<id>(/events|/log)?)` — 웹훅 목록 · Slack 리포트 채널 · 예비 웹훅도 오른쪽 칸 안에서 열리고 바뀐다.
+  - **칸 안 뒤로 링크**: 실제 부모 이름 — 리포트 채널 · 예비 웹훅 · Slack 알림 채널 상세 위 「‹ Slack」, 웹훅 상세 위 「‹ 웹훅」(`.itg-paneback`, `replace`). 태블릿 칸에서만 보이고 폰 · 폴드에는 없다(밀어서 뒤로).
+  - **칸 안 하위 화면 링크도 `replace`**: Slack 상세의 알림 채널 · 리포트 채널 · 예비 웹훅 줄과 웹훅 목록 줄(`PaneSubLink`, `shared.tsx`)은 태블릿 칸(`html[data-pane]`) 안에서만 history 를 바꿔 넣는다 — 들어갈 때 push · 「‹」 가 replace 면 같은 화면이 두 번 쌓이던 것. 누를 때 판정(`paneLinkReplaces()`, `split-pane.ts`)이라 서버 · 클라이언트 그림이 같고, 폰 · 폴드는 push 그대로(밀어서 뒤로).
+  - **고른 줄**: 칸에 열린 목록 줄은 공용 보라 테두리 대신 옅은 배경(`#f3effd`) — 이 화면만(`integrations.css`), `globals.css` 공용 `SplitList` 표시는 그대로.
 
 ### 설정 › 연결 › Foldy 지원 접근 · 홈 띠 · 지원 보기 띠 (2026-12-14, PMS 0-G G5 · 커밋 전)
 - 어드민 단계에게만: 설정 › 연결 목록 아래 「Foldy 지원 접근」 줄(승인 대기 숫자 배지) → `/mobile/settings/integrations/support-access`(`split-pane.ts` 패턴 · `MOBILE_SCREENS` 등록 — 태블릿은 목록 오른쪽 칸, 폰 · 폴드는 이동 · 밀어서 뒤로). 문 = `requireSupportAccessSession`(어드민 아니면 `/mobile`), 화면 조각은 PC 와 같은 `SupportAccessScreen variant="mobile"`.

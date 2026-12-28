@@ -95,9 +95,20 @@ export function webhookAddState(count: number, limit: number, failed = false): {
   return count >= limit ? { disabled: true, reason: "limit" } : { disabled: false, reason: null };
 }
 
-/** 목록의 빈 상태 — 웹훅을 못 읽었으면 「없다」고 말하지 않는다(「불러오지 못함」 한 줄이 대신 선다). */
-export function channelListEmpty(input: { channelRows: number; webhookRows: number; webhooksFailed: boolean }): boolean {
-  return input.channelRows === 0 && input.webhookRows === 0 && !input.webhooksFailed;
+/** 「웹훅 길부터」 열 수 있는지 — 추가 흐름 · 목록 칠하기 · 「연결하기」가 같은 판정을 쓴다(막혔으면 서비스 선택부터). */
+export function webhookPathOpens(config: { hooks: ReadonlyArray<{ status: WebhookStatus }>; limit: number; failed: boolean } | undefined): boolean {
+  if (!config) return false;
+  return !webhookAddState(listedWebhooks(config.hooks).length, config.limit, config.failed).disabled;
+}
+
+/**
+ * 웹훅 목록의 「웹훅 추가」 — 바꿀 권한이 없으면 숨김, 못 읽었거나(웹훅 · 채널 설정) 한도에 닿았으면 막은 까닭, 아니면 연다.
+ * 막힘 판정은 `webhookAddState` 그대로.
+ */
+export function webhookListAdd(input: { canManage: boolean; count: number; limit: number; failed: boolean; settingsLoaded: boolean }): "hidden" | "open" | "load_failed" | "limit" {
+  if (!input.canManage) return "hidden";
+  const state = webhookAddState(input.count, input.limit, input.failed || !input.settingsLoaded);
+  return state.disabled ? (state.reason ?? "limit") : "open";
 }
 
 /** 상세 주소에 웹훅이 없을 때 — 못 읽은 것(`load_failed`)과 정말 없는 것(`not_found`)을 가른다. */
@@ -421,4 +432,9 @@ export function webhookPreviewJson(eventKey: string, org: { timezone: string; cu
       : null,
   });
   return JSON.stringify(body, null, 2);
+}
+
+/** 웹훅 목록의 막힘 까닭 줄(`id="itg-webhook-blocked"`)이 그려지는지 — 막혔고, 못 읽었거나 까닭 글이 있을 때. `webhook-list-panel.tsx` 와 같은 조건. */
+export function webhookBlockedNoteShown(data: { add: "hidden" | "open" | "blocked"; failed: boolean; blockedText: string | null }): boolean {
+  return data.add === "blocked" && (data.failed || Boolean(data.blockedText));
 }

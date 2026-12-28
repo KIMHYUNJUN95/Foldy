@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSplitPaneMessage, matchesDetail, SPLIT_DETAIL_PATTERNS as P } from "@/lib/split-pane";
+import { isPaneDocument, isSplitPaneMessage, matchesDetail, paneLinkReplaces, SPLIT_DETAIL_PATTERNS as P } from "@/lib/split-pane";
 
 describe("split pane detail patterns", () => {
   it("opens details (and their edit screens) in the pane", () => {
@@ -50,6 +50,13 @@ describe("split pane detail patterns", () => {
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels/0b0e9c1e-1111-4222-8333-444455556666/log")).toBe(true);
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels/0b0e9c1e-1111-4222-8333-444455556666/logs")).toBe(false);
     expect(matchesDetail(P.integrations, "/mobile/settings/integrations/channels")).toBe(false);
+    // Slack 하위(리포트 채널 · 예비 웹훅)와 웹훅 목록도 칸 안에서 — 빠지면 칸이 닫히고 화면 전체가 넘어간다.
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/slack/backup")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/slack/reports/work_report")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/slack/reports")).toBe(false);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/slack/reports/a/b")).toBe(false);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/webhooks")).toBe(true);
+    expect(matchesDetail(P.integrations, "/mobile/settings/integrations/webhooks/x")).toBe(false);
   });
 
   it("notifications open any feature detail in the pane, nothing else (2026-10-05)", () => {
@@ -65,5 +72,26 @@ describe("split pane detail patterns", () => {
     expect(isSplitPaneMessage({ kind: "mutated", type: "stayops-pane" })).toBe(true);
     expect(isSplitPaneMessage({ type: "other" })).toBe(false);
     expect(isSplitPaneMessage(null)).toBe(false);
+  });
+});
+
+describe("칸 안 하위 화면 링크는 바꿔 넣기(paneLinkReplaces)", () => {
+  const click = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false };
+  const root = (pane: boolean) => ({ hasAttribute: (name: string) => pane && name === "data-pane" });
+  it("태블릿 칸(html[data-pane]) 안이면 replace — ‹ 뒤로 한 번에 같은 화면이 두 번 쌓이지 않게", () => {
+    expect(isPaneDocument(root(true))).toBe(true);
+    expect(paneLinkReplaces({ ...click, inPane: isPaneDocument(root(true)) })).toBe(true);
+  });
+  it("폰 · 폴드(칸 밖)는 push 그대로 — 밀어서 뒤로가 돌아올 곳이 있게", () => {
+    expect(isPaneDocument(root(false))).toBe(false);
+    expect(isPaneDocument(null)).toBe(false);
+    expect(paneLinkReplaces({ ...click, inPane: false })).toBe(false);
+  });
+  it("새 탭 · 다른 단추 · 이미 막힌 클릭은 건드리지 않는다", () => {
+    expect(paneLinkReplaces({ ...click, inPane: true, metaKey: true })).toBe(false);
+    expect(paneLinkReplaces({ ...click, inPane: true, ctrlKey: true })).toBe(false);
+    expect(paneLinkReplaces({ ...click, inPane: true, shiftKey: true })).toBe(false);
+    expect(paneLinkReplaces({ ...click, inPane: true, button: 1 })).toBe(false);
+    expect(paneLinkReplaces({ ...click, inPane: true, defaultPrevented: true })).toBe(false);
   });
 });

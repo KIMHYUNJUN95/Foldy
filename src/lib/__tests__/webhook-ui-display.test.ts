@@ -4,7 +4,6 @@ import {
   activateFailureText,
   finishWebhookDraft,
   logReloadFailed,
-  channelListEmpty,
   createLogTracker,
   deliveryCanResend,
   deliveryParts,
@@ -206,13 +205,6 @@ describe("실패 사유", () => {
 });
 
 describe("못 읽었을 때(웹훅)", () => {
-  it("목록 — 웹훅을 못 읽었으면 빈 상태를 그리지 않는다", () => {
-    expect(channelListEmpty({ channelRows: 0, webhookRows: 0, webhooksFailed: false })).toBe(true);
-    expect(channelListEmpty({ channelRows: 0, webhookRows: 0, webhooksFailed: true })).toBe(false);
-    expect(channelListEmpty({ channelRows: 1, webhookRows: 0, webhooksFailed: false })).toBe(false);
-    expect(channelListEmpty({ channelRows: 0, webhookRows: 2, webhooksFailed: false })).toBe(false);
-  });
-
   it("채널 추가 — 웹훅 줄을 숨기지 않고 막은 까닭을 적는다", () => {
     expect(webhookAddState(0, 5, true)).toEqual({ disabled: true, reason: "load_failed" });
     expect(webhookAddState(5, 5, true)).toEqual({ disabled: true, reason: "load_failed" });

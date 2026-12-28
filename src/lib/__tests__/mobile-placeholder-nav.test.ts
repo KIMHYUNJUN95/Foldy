@@ -17,6 +17,10 @@ const pages = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(fi
 const destinations: Record<string, string> = {
   "suggestions/referenced/page.tsx": "suggestions/page.tsx",
   "requests/orders/new/page.tsx": "orders/new/page.tsx",
+  // Slack 상세 · 예비 웹훅 · 리포트 칸은 같은 화면 부품이 셸을 그린다.
+  "settings/integrations/slack/page.tsx": "settings/integrations/slack/slack-screen.tsx",
+  "settings/integrations/slack/backup/page.tsx": "settings/integrations/slack/slack-screen.tsx",
+  "settings/integrations/slack/reports/[slot]/page.tsx": "settings/integrations/slack/slack-screen.tsx",
 };
 for (const page of pages) {
   const target = destinations[page] ?? page;

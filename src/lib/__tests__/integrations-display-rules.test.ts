@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  channelRowOpensPicker,
   automationReceiverName,
   automationReceiverNameByKey,
   channelDisplayName,
@@ -117,5 +118,37 @@ describe("previewHeadText", () => {
       expect(text).toContain("日本語");
       expect(text).not.toMatch(/[{}]/);
     }
+  });
+});
+
+describe("channelRowOpensPicker — 「채널 선택 필요」 줄은 채널 고르기를 편 채로(&change=1)", () => {
+  it("채널 선택 필요 · 바꿀 권한 · 연결이 살아 있을 때만", () => {
+    expect(channelRowOpensPicker({ tone: "needs_channel", canManage: true, slackLive: true })).toBe(true);
+  });
+  it("셋 중 하나라도 아니면 그냥 상세", () => {
+    expect(channelRowOpensPicker({ tone: "needs_channel", canManage: false, slackLive: true })).toBe(false);
+    expect(channelRowOpensPicker({ tone: "needs_channel", canManage: true, slackLive: false })).toBe(false);
+    expect(channelRowOpensPicker({ tone: "failing", canManage: true, slackLive: true })).toBe(false);
+    expect(channelRowOpensPicker({ tone: "connected", canManage: true, slackLive: true })).toBe(false);
+  });
+});
+
+describe("attentionFirst — Slack 상세 알림 채널 순서", () => {
+  it("할 일(채널 선택 필요 · 보내지 못함)이 먼저, 나머지는 원래 순서 그대로", async () => {
+    const { attentionFirst } = await import("@/components/integrations/display-rules");
+    const rows = [
+      { id: "a", tone: "connected" as const },
+      { id: "b", tone: "failing" as const },
+      { id: "c", tone: "not_sending" as const },
+      { id: "d", tone: "needs_channel" as const },
+      { id: "e", tone: "connected" as const },
+    ];
+    expect(attentionFirst(rows).map((r) => r.id)).toEqual(["b", "d", "a", "c", "e"]);
+  });
+  it("빈 목록 · 할 일 없음은 그대로", async () => {
+    const { attentionFirst } = await import("@/components/integrations/display-rules");
+    expect(attentionFirst([])).toEqual([]);
+    const rows = [{ id: "a", tone: "connected" as const }, { id: "b", tone: "reconnect" as const }];
+    expect(attentionFirst(rows).map((r) => r.id)).toEqual(["a", "b"]);
   });
 });

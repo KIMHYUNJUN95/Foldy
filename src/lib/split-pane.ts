@@ -79,6 +79,21 @@ export function createPaneMutationBatcher(
   };
 }
 
+/** 이 문서가 태블릿 오른쪽 칸(iframe) 안인가 — 부트 스크립트가 그리기 전에 단 `html[data-pane]` 를 본다. */
+export function isPaneDocument(root: { hasAttribute(name: string): boolean } | null | undefined): boolean {
+  return Boolean(root?.hasAttribute("data-pane"));
+}
+
+/**
+ * 칸 안의 하위 화면 링크를 history 바꿔 넣기(replace)로 열지 — 칸 안의 「‹ 뒤로」 링크가 replace 라서, 들어갈 때 push 하면
+ * 같은 화면이 두 번 쌓인다. 폰 · 폴드(칸 밖)는 push 그대로(밀어서 뒤로가 돌아올 곳). 새 탭 · 다른 단추 · 이미 막힌 클릭은 건드리지 않는다.
+ * 그릴 때가 아니라 누를 때 판정한다(서버 · 클라이언트 그림이 같게).
+ */
+export function paneLinkReplaces(input: { inPane: boolean; button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean }): boolean {
+  if (!input.inPane || input.defaultPrevented || input.button !== 0) return false;
+  return !(input.metaKey || input.ctrlKey || input.shiftKey || input.altKey);
+}
+
 /** 상세 주소인가(`pathname` 만 본다). */
 export function matchesDetail(pattern: RegExp, path: string): boolean {
   return pattern.test(path.split(/[?#]/)[0] ?? "");
@@ -114,8 +129,8 @@ const FEATURE_DETAIL_PATTERNS = {
   users: /^\/mobile\/users\/(?!(?:invites|documents)(?:\/|$))[^/]+(\/permissions)?$/,
   /** 사용자 관리 › 서류(재류카드 R4, 2026-10-26) — 한 사람 서류 · 대신 올리기. */
   staffDocs: /^\/mobile\/users\/documents\/[^/]+$/,
-  /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 연결 하나 · 알림 채널 하나(0-I ①, 「받을 알림」 · 웹훅 「발송 기록」(0-I D `/log`)은 칸 안에서 바뀐다). 문서 56 · 56b. */
-  integrations: /^\/mobile\/settings\/integrations\/(slack|beds24|support-access|channels\/[^/]+(\/(events|log))?)$/,
+  /** 연결(PMS 0-C-3, 2026-12-03) — Slack · Beds24 · 웹훅 목록 · 알림 채널 하나. Slack 리포트 채널 · 예비 웹훅, 「받을 알림」 · 「발송 기록」은 칸 안에서 바뀐다(밖으로 빠지면 칸이 닫힌다). 문서 56 · 56b. */
+  integrations: /^\/mobile\/settings\/integrations\/(slack(\/(backup|reports\/[^/]+))?|beds24|webhooks|support-access|channels\/[^/]+(\/(events|log))?)$/,
 } as const satisfies Record<string, RegExp>;
 
 export const SPLIT_DETAIL_PATTERNS = {

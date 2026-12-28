@@ -32,6 +32,7 @@ import {
   conditionsOfRows,
   enabledEventCount,
   groupSummary,
+  serverSubsSync,
   unusedConditionFields,
   type ConditionField,
   type ConditionRow,
@@ -132,6 +133,15 @@ export function ChannelPanel(props: ChannelPanelProps) {
   const toast = props.onToast ? { show: props.onToast, node: null } : ownToast;
   const [subs, setSubs] = useState<Sub[]>(channel.subscriptions);
   const [busy, setBusy] = useState(0);
+  // 서버가 새 구독 값을 보내면(router.refresh 다시 읽기) 화면 값도 맞춘다(2026-12-25). 같은 주소를 다시 열면 SW 가
+  // 저장해 둔 옛 화면(구독 0개)을 먼저 내주고, 30초가 지난 저장본이면 sw-nav-fresh → router.refresh 로 새 값이 온다.
+  // 처음 값만 쥐고 있으면 목록은 1개로 바뀌는데 상세는 「받을 알림 0개」로 남았다. 저장이 줄에 남아 있으면 그 값은 버린다.
+  const [seenSubs, setSeenSubs] = useState<Sub[]>(channel.subscriptions);
+  const sync = serverSubsSync(seenSubs, channel.subscriptions, busy);
+  if (sync !== "same") {
+    setSeenSubs(channel.subscriptions);
+    if (sync === "apply") setSubs(channel.subscriptions);
+  }
   const [editing, setEditing] = useState<string | null>(null);
   const tone = channelDisplayTone(meta.tone, Boolean(meta.slackChannelId));
   // 주소의 `change=1` 만 믿지 않는다 — 새로 고침 · 뒤로 가기로 다시 와도 채널을 이미 골랐으면 열지 않는다.

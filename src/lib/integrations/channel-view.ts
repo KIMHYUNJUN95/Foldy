@@ -168,3 +168,24 @@ export function commonLocale(subscriptions: readonly SubscriptionLike[]): { mixe
 export function slackSlotForChannel(slackChannelId: string): string | null {
   return /^[A-Z0-9]{1,32}$/.test(slackChannelId) ? `automation.ch_${slackChannelId.toLowerCase()}` : null;
 }
+
+/** 구독 묶음을 비교용 한 줄로 — 순서와 상관없이 같은 내용이면 같은 값. */
+function subsKey(subscriptions: readonly SubscriptionLike[]): string {
+  return JSON.stringify(
+    subscriptions
+      .map((sub) => sub as SubscriptionLike & { conditions?: unknown; scopeLost?: boolean })
+      .map((sub) => [sub.eventKey, [...sub.buildingIds].sort(), sub.locale ?? null, sub.scopeLost ?? false, sub.conditions ?? null])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
+/**
+ * 채널 상세가 서버에서 새 구독 값을 받았을 때 화면 값을 어떻게 할지(2026-12-25 「받을 알림」이 옛 값으로 남던 문제).
+ * - same: 내용이 같다 — 그대로.
+ * - skip: 저장이 줄에 남아 있다 — 이 값은 버린다(마지막 저장이 끝나면 다시 읽은 값이 또 온다). 화면에서 고친 값을 덮지 않게.
+ * - apply: 저장 중이 아니고 내용이 바뀌었다 — 화면 값을 서버 값으로 바꾼다.
+ */
+export function serverSubsSync(seen: readonly SubscriptionLike[], incoming: readonly SubscriptionLike[], busy: number): "same" | "skip" | "apply" {
+  if (subsKey(seen) === subsKey(incoming)) return "same";
+  return busy > 0 ? "skip" : "apply";
+}

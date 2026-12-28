@@ -12,6 +12,7 @@ import {
   conditionsOfRows,
   enabledEventCount,
   groupSummary,
+  serverSubsSync,
   slackSlotForChannel,
   slotName,
   unusedConditionFields,
@@ -156,5 +157,34 @@ describe("알림 채널 화면 규칙", () => {
     expect(slackSlotForChannel("C0ABC123")).toBe("automation.ch_c0abc123");
     expect(slackSlotForChannel("bad id")).toBeNull();
     expect(/^automation\.[a-z0-9_]{1,40}$/.test(slackSlotForChannel("A".repeat(32)) ?? "")).toBe(true);
+  });
+});
+
+describe("채널 상세 — 서버가 보낸 새 구독 값 맞추기(옛 값으로 남던 문제)", () => {
+  const sub = (eventKey: string, buildingIds: string[] = []) => ({ eventKey, buildingIds, scopeLost: false, locale: null, conditions: {} });
+
+  it("저장 중이 아니고 서버 값이 바뀌었으면 화면 값을 서버 값으로 바꾼다", () => {
+    // 처음 그린 값은 0개(SW 가 내준 옛 저장본) → router.refresh 로 다시 읽은 값은 「청소 끝」 1개.
+    const seen: ReturnType<typeof sub>[] = [];
+    expect(serverSubsSync(seen, [sub("cleaning.completed")], 0)).toBe("apply");
+  });
+
+  it("내용이 같으면(배열만 새로 만든 것) 아무것도 하지 않는다 — 고치던 화면 값을 덮지 않는다", () => {
+    expect(serverSubsSync([sub("a", ["b1"])], [sub("a", ["b1"])], 0)).toBe("same");
+    expect(serverSubsSync([], [], 0)).toBe("same");
+  });
+
+  it("저장 중(줄에 남은 저장이 있음)이면 새 값을 버린다 — 마지막 저장 뒤 다시 읽은 값이 곧 온다", () => {
+    expect(serverSubsSync([], [sub("a")], 1)).toBe("skip");
+    expect(serverSubsSync([sub("a")], [], 2)).toBe("skip");
+  });
+
+  it("구독 순서만 다르면 같은 값으로 본다", () => {
+    expect(serverSubsSync([sub("a"), sub("b")], [sub("b"), sub("a")], 0)).toBe("same");
+  });
+
+  it("건물 범위 · 조건이 바뀌어도 새 값으로 본다", () => {
+    expect(serverSubsSync([sub("a", ["b1"])], [sub("a", ["b2"])], 0)).toBe("apply");
+    expect(serverSubsSync([sub("a")], [{ ...sub("a"), conditions: { minNights: 2 } }], 0)).toBe("apply");
   });
 });

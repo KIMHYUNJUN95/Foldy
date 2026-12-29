@@ -51,6 +51,8 @@ function isCacheableNavigation(url) {
   if (url.origin !== self.location.origin) return false;
   const p = url.pathname;
   if (p.startsWith("/auth") || p.startsWith("/onboarding") || p.startsWith("/api")) return false;
+  // SW 가 자기 기록(`/__sw/activity`)을 같은 캐시에 둔다 — 주소로 열어도 화면으로 내주지 않는다.
+  if (p.startsWith("/__sw")) return false;
   return true;
 }
 
@@ -87,18 +89,152 @@ async function liveBuild() {
   }
 }
 
-/** 담은 시각을 헤더에 실어 저장한다(Response 에는 저장 시각이 남지 않는다). */
-async function putNavCached(cache, req, res) {
-  const body = await res.clone().blob();
-  const headers = new Headers(res.headers);
-  headers.set("x-so-cached-at", String(Date.now()));
-  await cache.put(req, new Response(body, { status: res.status, statusText: res.statusText, headers }));
+/**
+ * 쓰기 뒤 옛 화면 막기(2026-12-28). 저장 직후 앱을 다시 열면 30초(NAV_FRESH_MS) 동안 저장 전 저장본이 그대로 보였다 —
+ * 저장본이 "방금 담은 것"이라 새로고침 신호도 보내지 않았기 때문이다. 그래서 서버 액션 요청(같은 출처 POST +
+ * `Next-Action` 헤더)을 볼 때마다 그 시각을 적어 두고(요청은 가로채지 않는다), 문서 이동에서 판정한다.
+ * revalidatePath 나 응답 헤더로는 알아낼 수 없다 — 쓰기 액션 상당수가 revalidate 를 부르지 않는다.
+ *
+ * **사용자 조작 뒤의 액션만 센다.** 셸은 화면이 열릴 때마다 배지 · 직원 호출 · 알림 같은 읽기 액션을 저절로 돌린다. 이것까지
+ * 세면 30초 안 다시 열기가 늘 새 문서를 기다려 느려진다. 그래서 화면(service-worker-register)이 누르기 · 입력 시각만
+ * 보내고(`sw-user-input`, 내용 · 키 값 없음, 1초에 한 번), 액션이 그 뒤 INPUT_WINDOW_MS 안에 출발했을 때만 쓰기로 본다.
+ * 액션과 입력 신호는 SW 에 닿는 순서가 바뀔 수 있어서, 둘 다 시각만 모아 두고 맞춰 보는 건 문서를 열 때(userActionAt) 한다.
+ */
+
+/** 서버 액션 하나가 끝나기까지 넉넉히 잡는 시간. SW 는 요청을 가로채지 않아 끝난 시각을 모르므로, 액션 시작 뒤 이 안에
+ *  출발한 문서 요청은 쓰기 전 데이터를 담았을 수 있다고 본다. */
+const ACTION_SETTLE_MS = 10_000;
+
+/** 쓰기 뒤 새 문서를 기다리는 최대 시간. 넘기면(느린 망) 저장본을 내주고, 새 문서가 오면 새로고침 신호를 보낸다. */
+const NAV_WAIT_MS = 4_000;
+
+/** 누르기 · 입력 뒤 이 안에 출발한 액션만 쓰기로 본다. 저장 버튼 → 사진 줄이기(장당 ~1.5초) → 올리기 → 저장 액션까지
+ *  보통 몇 초라서 넉넉히 잡고, 화면이 신호를 1초에 한 번만 보내는 몫도 포함한다. 사진 · 파일 올리기는 시작할 때마다 입력으로
+ *  치므로(isStorageUploadRequest) 여러 장을 차례로 올려도 마지막 올리기 뒤 이 안이면 된다. */
+const INPUT_WINDOW_MS = 10_000;
+
+/** 받는 입력 시각의 허용 범위 — 기기 시계와 너무 어긋난 값은 버린다. */
+const INPUT_CLOCK_SKEW_MS = 60_000;
+
+/** 액션 · 입력 시각을 담는 자리(NAV_CACHE 안). SW 가 쉬다 다시 켜지면 메모리 값이 사라져서 저장한다.
+ *  시각 숫자뿐이라 회사 · 사람 정보는 없고, 로그아웃 · 회사 전환 때 화면 저장본과 함께 지워진다. */
+const ACTIVITY_PATH = "/__sw/activity";
+const ACTIVITY_MAX = 32;
+let activity = { actions: [], inputs: [] };
+let activityLoad = null;
+
+function isServerActionRequest(req) {
+  if (req.method !== "POST" || !req.headers.has("next-action")) return false;
+  try {
+    return new URL(req.url).origin === self.location.origin;
+  } catch {
+    return false;
+  }
 }
 
-/** 헤더가 없는 예전 사본은 `0` 이라 항상 stale 로 취급된다 — 안전한 쪽으로 기운다. */
-function isRecentlyCached(res) {
-  const at = Number(res.headers.get("x-so-cached-at") || 0);
-  return at > 0 && Date.now() - at < NAV_FRESH_MS;
+/** 저장소 업로드(Supabase Storage `/storage/v1/object/…` 에 POST · PUT). 사람이 고른 사진 · 파일을 올리는 요청이라
+ *  누르기와 같이 친다 — 올리기가 끝난 뒤 출발하는 저장 액션이 입력에서 멀어지는 것을 막는다. 요청은 가로채지 않는다. */
+function isStorageUploadRequest(req) {
+  if (req.method !== "POST" && req.method !== "PUT") return false;
+  try {
+    const path = new URL(req.url).pathname;
+    const at = path.indexOf("/storage/v1/object/");
+    if (at < 0) return false;
+    // 서명 주소 만들기 · 목록 · 옮기기 · 복사는 올리기가 아니다(서명된 올리기 `upload/sign/` 는 올리기).
+    const rest = path.slice(at + "/storage/v1/object/".length);
+    return !/^(sign|list|move|copy|info)(\/|$)/.test(rest);
+  } catch {
+    return false;
+  }
+}
+
+function isUserInputMessage(data, now) {
+  if (!data || typeof data !== "object" || data.type !== "sw-user-input") return false;
+  const at = data.at;
+  return typeof at === "number" && Number.isFinite(at) && Math.abs(now - at) <= INPUT_CLOCK_SKEW_MS;
+}
+
+/** 30초 안 액션 중, 앞선 INPUT_WINDOW_MS 안에 누르기 · 입력이 있었던 가장 늦은 액션의 시각(없으면 0). 목록 순서는 상관없다. */
+function userActionAt(actions, inputs, now) {
+  let latest = 0;
+  for (const action of actions) {
+    // 미래 시각(시계가 뒤로 간 기기)은 세지 않는다 — 안 그러면 그 시각까지 모든 열기가 기다린다.
+    if (action <= latest || action > now || now - action >= NAV_FRESH_MS) continue;
+    if (inputs.some((input) => input <= action && action - input <= INPUT_WINDOW_MS)) latest = action;
+  }
+  return latest;
+}
+
+/**
+ * 저장본을 어떻게 쓸지 고른다. cachedAt = 저장본을 받은 문서 요청이 **출발한** 시각(받은 시각이 아니다 — 받는 사이에 끝난
+ * 쓰기는 반영되지 않았을 수 있다), lastAction = 사용자 조작 뒤 마지막 서버 액션이 출발한 시각(userActionAt).
+ *   - "wait-network": 30초 안에 액션이 있었고, 저장본 요청이 그 액션이 끝났다고 볼 시각(시작 + ACTION_SETTLE_MS)보다
+ *     먼저 출발했다 → 저장본을 그리지 않고 새 문서를 기다린다.
+ *   - "fresh": 30초 안쪽 저장본 → 그리고 새로고침 신호를 보내지 않는다(두 번 깜빡임 막기, 2026-08-04).
+ *   - "stale": 그 밖 → 그리고 새로고침 신호. 시각 헤더가 없는 예전 사본(0)은 stale 쪽으로 기운다.
+ */
+function navCopyMode(cachedAt, lastAction, now) {
+  if (lastAction > 0 && now - lastAction < NAV_FRESH_MS && cachedAt < lastAction + ACTION_SETTLE_MS) {
+    return "wait-network";
+  }
+  if (cachedAt > 0 && now - cachedAt < NAV_FRESH_MS) return "fresh";
+  return "stale";
+}
+
+function trimActivity(list, now) {
+  // 입력은 30초 안 액션과 맞춰 볼 수 있게 INPUT_WINDOW_MS 만큼 더 둔다.
+  // 미래 시각(시계가 뒤로 간 기기)은 버린다 — 남겨 두면 지워지지 않는다.
+  return list.filter((at) => at <= now && now - at < NAV_FRESH_MS + INPUT_WINDOW_MS).slice(-ACTIVITY_MAX);
+}
+
+function loadActivity(navCache) {
+  if (!activityLoad) {
+    activityLoad = (async () => {
+      try {
+        const cache = navCache || (await caches.open(NAV_CACHE));
+        const res = await cache.match(new Request(self.location.origin + ACTIVITY_PATH));
+        const saved = res ? await res.json() : null;
+        if (saved && Array.isArray(saved.actions) && Array.isArray(saved.inputs)) {
+          const nums = (list) => list.filter((at) => typeof at === "number" && Number.isFinite(at));
+          activity = {
+            actions: [...nums(saved.actions), ...activity.actions],
+            inputs: [...nums(saved.inputs), ...activity.inputs],
+          };
+        }
+      } catch {
+        // 읽지 못하면 메모리 값만 — 없으면 예전 동작.
+      }
+    })();
+  }
+  return activityLoad;
+}
+
+async function rememberActivity(kind, at) {
+  await loadActivity();
+  const now = Date.now();
+  activity = {
+    actions: trimActivity(kind === "action" ? [...activity.actions, at] : activity.actions, now),
+    inputs: trimActivity(kind === "input" ? [...activity.inputs, at] : activity.inputs, now),
+  };
+  try {
+    const cache = await caches.open(NAV_CACHE);
+    await cache.put(new Request(self.location.origin + ACTIVITY_PATH), new Response(JSON.stringify(activity)));
+  } catch {
+    // 저장 실패는 메모리 값만으로 계속한다.
+  }
+}
+
+async function readUserActionAt(navCache, now) {
+  await loadActivity(navCache);
+  return userActionAt(activity.actions, activity.inputs, now);
+}
+
+/** 문서 요청이 출발한 시각을 헤더에 실어 저장한다(Response 에는 저장 시각이 남지 않는다). */
+async function putNavCached(cache, req, res, requestedAt) {
+  const body = await res.clone().blob();
+  const headers = new Headers(res.headers);
+  headers.set("x-so-cached-at", String(requestedAt));
+  await cache.put(req, new Response(body, { status: res.status, statusText: res.statusText, headers }));
 }
 
 async function notifyNavRevalidated(res, requestedUrl) {
@@ -115,8 +251,24 @@ async function notifyNavRevalidated(res, requestedUrl) {
   for (const win of wins) win.postMessage(message);
 }
 
+// 화면이 보내는 누르기 · 입력 시각(service-worker-register). 시각 숫자 하나만 받는다 — 쓰기 판정(userActionAt)이 쓴다.
+self.addEventListener("message", (event) => {
+  const now = Date.now();
+  if (!isUserInputMessage(event.data, now)) return;
+  event.waitUntil(rememberActivity("input", Math.min(event.data.at, now)));
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  // 저장소 업로드 · 서버 액션은 가로채지 않고(respondWith 없음) 출발 시각만 적는다 — 아래 문서 이동 판정(navCopyMode)이 쓴다.
+  if (isStorageUploadRequest(req)) {
+    event.waitUntil(rememberActivity("input", Date.now()));
+    return;
+  }
+  if (isServerActionRequest(req)) {
+    event.waitUntil(rememberActivity("action", Date.now()));
+    return;
+  }
   if (req.method !== "GET") return;
 
   // 전체 문서 이동: 캐시 가능한 앱 경로는 stale-while-revalidate, 그 외에는 network-first
@@ -137,10 +289,11 @@ self.addEventListener("fetch", (event) => {
         const navCache = await caches.open(NAV_CACHE);
         const cached = await navCache.match(req);
 
+        const requestedAt = Date.now();
         const revalidate = fetch(req)
           .then(async (res) => {
             if (res.ok && !res.redirected && res.type === "basic") {
-              await putNavCached(navCache, req, res);
+              await putNavCached(navCache, req, res, requestedAt);
             } else {
               // 리다이렉트(로그아웃 / 이동됨) 또는 오류 → 오래된 로그인 상태 사본을 버린다.
               await navCache.delete(req);
@@ -165,7 +318,25 @@ self.addEventListener("fetch", (event) => {
           // 잠깐 백그라운드에 뒀다 돌아오거나 같은 화면을 연달아 열면, 캐시 페인트 → 새로고침
           // 재렌더로 화면이 두 번 깜빡였다. 사본이 몇십 초 안쪽이면 서버 데이터가 달라졌을 가능성이
           // 낮으므로 조용히 넘어간다 — 캐시 갱신 자체는 그대로 돌기 때문에 다음 진입은 최신이다.
-          const fresh = isRecentlyCached(cached);
+          const cachedAt = Number(cached.headers.get("x-so-cached-at") || 0);
+          const now = Date.now();
+          const mode = navCopyMode(cachedAt, await readUserActionAt(navCache, now), now);
+
+          // 저장본을 받은 뒤(또는 받는 도중) 쓰기가 있었다 → 저장 전 화면을 그리지 않고 이미 출발한 새 문서를 기다린다.
+          // 새 문서가 실패하면(오프라인 등) 예전처럼 저장본. NAV_WAIT_MS 를 넘기면 저장본을 내주고 새 문서가 오면 새로고침 신호.
+          if (mode === "wait-network") {
+            const res = await Promise.race([
+              revalidate,
+              new Promise((resolve) => setTimeout(() => resolve(undefined), NAV_WAIT_MS)),
+            ]);
+            if (res) return res;
+            if (res === undefined) {
+              event.waitUntil(revalidate.then((late) => late && notifyNavRevalidated(late, req.url)));
+            }
+            return cached;
+          }
+
+          const fresh = mode === "fresh";
           event.waitUntil(
             revalidate.then((res) => {
               if (!fresh) return notifyNavRevalidated(res, req.url);

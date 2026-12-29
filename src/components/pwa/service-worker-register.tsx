@@ -23,6 +23,11 @@ import { STAFF_APP_HTML_ATTR, isStaffAppClient } from "@/lib/staff-app";
  */
 const STAFF_RELOAD_KEY = "foldy.staffApp.swReloaded";
 
+/** 입력 신호 간격 — public/sw.js 의 INPUT_WINDOW_MS 가 이 1초를 포함해 잡혀 있다. */
+const INPUT_SIGNAL_INTERVAL_MS = 1_000;
+// change · input · drop: 파일 고르기 · 끌어 놓기 · 글자 입력처럼 누르기와 떨어져 오는 조작도 센다.
+const INPUT_SIGNAL_EVENTS = ["pointerdown", "keydown", "click", "change", "input", "drop"] as const;
+
 async function removeServiceWorkerForApp(): Promise<boolean> {
   try {
     const registrations = await navigator.serviceWorker.getRegistrations();
@@ -72,6 +77,35 @@ export function ServiceWorkerRegister() {
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [router]);
+
+  // 누르기 · 입력 시각만 SW 에 알린다(2026-12-28). SW 는 이 시각 바로 뒤에 출발한 서버 액션만 "쓰기"로 보고, 쓰기 직후 다시
+  // 연 화면은 저장본 대신 새 문서를 기다린다(public/sw.js `userActionAt`). 화면이 저절로 돌리는 읽기 액션은 세지 않게 하려는 것.
+  // 누른 곳 · 키 값은 보내지 않고, 1초에 한 번만 보낸다. SW 가 이 페이지를 맡고 있지 않으면(앱 · 개발 모드 · 첫 설치) 아무것도 안 한다.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") return;
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    if (isNativeApp() || isStaffAppClient()) return;
+    let lastSent = 0;
+    const onInput = (event: Event) => {
+      // 스크립트가 만든 가짜 이벤트(dispatchEvent)는 사람 조작이 아니다.
+      if (!event.isTrusted) return;
+      const controller = navigator.serviceWorker.controller;
+      if (!controller) return;
+      const now = Date.now();
+      if (now - lastSent < INPUT_SIGNAL_INTERVAL_MS) return;
+      lastSent = now;
+      try {
+        controller.postMessage({ type: "sw-user-input", at: now });
+      } catch {
+        /* 신호를 못 보내도 예전처럼 동작한다 */
+      }
+    };
+    const options = { capture: true, passive: true } as const;
+    for (const type of INPUT_SIGNAL_EVENTS) window.addEventListener(type, onInput, options);
+    return () => {
+      for (const type of INPUT_SIGNAL_EVENTS) window.removeEventListener(type, onInput, options);
+    };
+  }, []);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;

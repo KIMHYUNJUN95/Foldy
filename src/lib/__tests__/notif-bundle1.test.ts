@@ -416,6 +416,7 @@ describe("저장 · 화면 글 · 주소", () => {
     "guest_message.new",
     "guest_message.stalled",
     "guest_ai.auto_send_stopped",
+    "guest_ai.kb_gap",
     "integration.disconnected",
     "integration.inventory_webhook_missing",
     "integration.translation_quota",

@@ -33,6 +33,8 @@ export type KbCell = {
   endingOn: string | null;
   /** 이 칸(주제 · 건물)의 승인 대기 후보 수 → 「대기 N」. */
   pending: number;
+  /** 최근 30일, 답을 못 찾은 고객 질문 수 → 「질문 N건」. */
+  questions: number;
 };
 
 export const KB_ENDING_SOON_DAYS = 7;
@@ -89,9 +91,13 @@ export function kbCell(
   topic: Pick<KbTopic, "key" | "neverAuto">,
   buildingId: string | null,
   pending: ReadonlyMap<string, number>,
+  /** 칸별 답 없는 질문 수(「답변 필요」 · `gapsByCell`). */
+  gaps?: ReadonlyMap<string, number>,
 ): KbCell {
   const waiting = pending.get(cellKey(topic.key, buildingId)) ?? 0;
-  const base = { roomItems: 0, translated: false, endingOn: null, pending: waiting };
+  const questions = topic.neverAuto ? 0 : (gaps?.get(cellKey(topic.key, buildingId)) ?? 0);
+  const asked = waiting > 0 || questions > 0;
+  const base = { roomItems: 0, translated: false, endingOn: null, pending: waiting, questions };
   if (topic.neverAuto) return { ...base, tone: "human", item: null };
   const live = grid.items.filter((i) => i.topicKey === topic.key && isLive(i));
   const org = live.find((i) => i.scope === "org") ?? null;
@@ -100,7 +106,7 @@ export function kbCell(
       return { ...base, tone: "approved", item: org, translated: org.translatedLangs.length > 0, endingOn: endingOn(org, grid.today) };
     }
     const anyBuilding = live.some((i) => i.scope !== "org");
-    return { ...base, tone: anyBuilding ? "perBuilding" : waiting > 0 ? "empty" : "none", item: null };
+    return { ...base, tone: anyBuilding ? "perBuilding" : asked ? "empty" : "none", item: null };
   }
   const own = live.find((i) => i.scope === "building" && i.buildingId === buildingId) ?? null;
   const rooms = live.filter((i) => i.scope === "room" && i.buildingId === buildingId).length;
@@ -115,7 +121,7 @@ export function kbCell(
     };
   }
   if (org) return { ...base, tone: "common", item: org, translated: org.translatedLangs.length > 0 };
-  return { ...base, tone: waiting > 0 ? "empty" : "none", item: null };
+  return { ...base, tone: asked ? "empty" : "none", item: null };
 }
 
 /**
@@ -148,7 +154,7 @@ export type KbRowFilter = "all" | "attention" | "ending" | "translated";
 /** 줄(주제) 거르기 — 상태 필터 + 이름 · 답 찾기. `cells` 는 그 줄의 칸들(회사 열 포함). */
 export function rowMatches(filter: KbRowFilter, cells: readonly KbCell[]): boolean {
   if (filter === "all") return true;
-  if (filter === "attention") return cells.some((c) => c.tone === "empty" || c.pending > 0);
+  if (filter === "attention") return cells.some((c) => c.tone === "empty" || c.pending > 0 || c.questions > 0);
   if (filter === "ending") return cells.some((c) => c.endingOn !== null);
   return cells.some((c) => c.translated);
 }

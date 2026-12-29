@@ -249,6 +249,7 @@ export const ACTIVITY_ACTIONS = [
   "guest_ai.auto_staff_only",
   "guest_ai.auto_building_save",
   "guest_ai.auto_conditions_save",
+  "guest_ai.kb_gap_alert_save",
   "guest_ai.auto_handoff_words_save",
   "guest_ai.auto_pause",
   "guest_ai.auto_resume",

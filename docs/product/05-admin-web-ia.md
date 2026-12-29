@@ -1,5 +1,8 @@
 # Admin Dashboard IA
 
+## 2026-12-29 지식베이스 「답변 필요」
+- `/admin/ai-replies?view=gaps`. 답 표 · 검토 필요 · **답변 필요** · 가져오기 · 참고 자료. 이름 옆 숫자 = 답이 필요한 주제 수. 오른쪽 패널에서 승인 · 질문 제외, 「제외 내역」 · 「알림 설정」은 필터 줄 오른쪽. 답 표의 빈 칸은 물어본 질문이 있으면 「비어 있음 · 질문 N건」. 자세한 규칙은 [51a §10-19](51a-ai-guest-messaging-stage1-design.md).
+
 ## 2026-12-24 「AI 응대 관리」 › 「자동 응답」 `/admin/ai-replies/auto` (묶음 G · 푸시 2026-12-24)
 
 - 탭 「지식베이스 | 자동 응답」. 시작 화면 → 주제 · 건물별 · 운영 조건 세 보기. 보기 = `guest_messages.view`, 바꾸기 · 다시 켜기 = `guest_messages.manage`, 모두 멈추기 = `guest_messages.reply`.

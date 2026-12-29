@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAiSetupState } from "@/actions/ai-setup";
 import { listKnowledgeBase, listKnowledgeCandidates } from "@/actions/knowledge-base";
+import { listKnowledgeGaps } from "@/actions/knowledge-gaps";
 import { AiRepliesTabs } from "@/components/admin/ai-auto-reply/ai-replies-tabs";
 import { AiOnLine } from "@/components/admin/ai-setup/ai-pause";
 import { AiSetupBand } from "@/components/admin/ai-setup/ai-setup-band";
@@ -14,6 +15,7 @@ import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
 import { getDictionary } from "@/lib/i18n";
+import { kbGapsDictionary } from "@/lib/kb-gaps-i18n";
 import { kbReviewDictionary } from "@/lib/kb-review-i18n";
 import { getOrgLocale } from "@/lib/org-locale";
 import "@/components/guest-messages/guest-messages.css";
@@ -54,10 +56,11 @@ export default async function AdminAiRepliesPage({
   // 옛 「설비」 보기 주소 — 표는 설정 › 숙소 정보 › 편의시설로 옮겼다.
   if (query.view === "equipment") redirect("/admin/settings/properties/amenities");
   const source = query.view === "reference" && typeof query.source === "string" && UUID_RE.test(query.source) ? query.source : null;
-  const view = query.view === "queue" || query.view === "import" ? query.view : null;
-  const [grid, candidates, orgLocale, setup] = await Promise.all([
+  const view = query.view === "queue" || query.view === "gaps" || query.view === "import" ? query.view : null;
+  const [grid, candidates, gaps, orgLocale, setup] = await Promise.all([
     listKnowledgeBase(),
     listKnowledgeCandidates(),
+    listKnowledgeGaps().catch(() => null),
     getOrgLocale(session.organization.id).catch(() => null),
     getAiSetupState().catch(() => null),
   ]);
@@ -80,9 +83,11 @@ export default async function AdminAiRepliesPage({
             <KbConsole
               copy={copy}
               review={kbReviewDictionary[locale]}
+              gapsCopy={kbGapsDictionary[locale]}
               topicNames={dict.guestMessages.aiState.topics}
               locale={locale}
               initialGrid={grid.ok ? grid.grid : null}
+              initialGaps={gaps?.ok ? gaps.gaps : null}
               initialCandidates={candidates.ok ? candidates.candidates : []}
               initialExcludedCount={candidates.ok ? candidates.excludedCount : 0}
               supportMode={supportMode}

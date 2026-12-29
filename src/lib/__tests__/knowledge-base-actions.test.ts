@@ -464,6 +464,19 @@ describe("항목 쓰기", () => {
     expect(result.item.texts.map((t) => t.lang)).toEqual(["ko"]);
   });
 
+  it("승인 때는 글이 실제로 바뀐 때만 새로 적는다 — 기간만 고치면 그대로, 객실 답도 그대로(묶음 되돌리기 열쇠)", async () => {
+    const first = "2026-12-01T00:00:00Z";
+    const saved = () => service.tables.knowledge_items[0];
+    const same = [{ lang: "ko", body: "체크인은 15시부터예요." }];
+    expect((await updateKnowledgeItem({ id: ITEM, expectedVersion: 1, texts: same, validUntil: "2027-12-31" })).ok).toBe(true);
+    expect(saved().approved_at).toBe(first);
+    expect((await updateKnowledgeItem({ id: ITEM, expectedVersion: 2, texts: [{ lang: "ko", body: "체크인은 16시부터예요." }] })).ok).toBe(true);
+    expect(saved().approved_at).not.toBe(first);
+    Object.assign(saved(), { scope: "room", room_id: ROOM, building_id: BLD, approved_at: first });
+    expect((await updateKnowledgeItem({ id: ITEM, expectedVersion: 3, texts: [{ lang: "ko", body: "이 방은 17시부터예요." }] })).ok).toBe(true);
+    expect(saved().approved_at).toBe(first);
+  });
+
   it("날짜로 끝내기 — 시작일보다 앞이면 invalid", async () => {
     service.tables.knowledge_items[0].valid_from = "2026-12-10";
     expect(await endKnowledgeItem({ id: ITEM, endDate: "2026-12-01", expectedVersion: 1 })).toEqual({ ok: false, error: "invalid" });

@@ -3670,3 +3670,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 
 - 새 표 · 새 정책 없음. 다시 정의한 함수의 권한은 그대로: `ai_auto_set_topic_mode` · `ai_auto_set_staff_only` · `ai_auto_reply_enqueue` · `ai_auto_reply_drop_stale` 은 service_role 만, `ai_consent_revoke` 는 authenticated · service_role.
 - 거두기는 세 종류 모두 본문에서 고른 회사 + `guest_messages.manage` 를 확인한다(`42501`). 매니저 · 스태프 · 다른 회사 어드민 · 익명 거절을 역할별로 확인했다(`scripts/dev/ai-auto-send-consent-role-sim.sql`).
+
+## 2026-12-29 지식베이스 「답변 필요」 (`202702150101`, 51a §10-19, **운영 적용 전**)
+
+- 새 표 · 정책 · 권한 변경 없음. 더한 칸은 `ai_auto_replies` · `ai_org_settings` 의 기존 정책을 따르고 쓰기는 service_role 만.
+- 서버 액션 `src/actions/knowledge-gaps.ts`: 보기 · 번역 = `guest_messages.view`, 승인 · 제외 · 되돌리기 = `guest_messages.reply`, 알림 설정 = `guest_messages.manage`. 모두 세션 회사 것만. 지원 모드는 읽기만.
+- 답이 없는 글은 RLS 로 브라우저에서 읽히지 않는다(`mode` 가 auto · confirm 인 줄만). 화면에는 서버가 출입 번호 · 와이파이를 가린 글만 준다.
+- 알림 `guest_ai.kb_gap` 은 `guest_messages.reply` 가 있는 사람에게만 가고 고객 글을 싣지 않는다.

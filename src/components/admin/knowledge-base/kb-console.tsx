@@ -12,16 +12,21 @@ import {
   undoApproveKnowledgeCandidates,
   undoDismissKnowledgeCandidates,
 } from "@/actions/knowledge-base";
+import { approveKnowledgeGap, dismissKnowledgeGap, listKnowledgeGaps, restoreKnowledgeGap, undoApproveKnowledgeGap } from "@/actions/knowledge-gaps";
 import { dismissImportedDifference } from "@/actions/knowledge-import";
 import { AdmDropdown } from "@/components/admin/shared/adm-dropdown";
 import { ADMIN_TOAST_ERROR_MS, AdminToast, useAdminToast } from "@/components/admin/shared/admin-toast";
-import type { KbCandidate, KbErrorKey, KbFailure, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
+import type { KbCandidate, KbErrorKey, KbFailure, KbGaps, KbGrid, KbItemInput, KbOrganizeBlock, KbOrganizeResult } from "@/lib/ai/kb-types";
+import { KB_GAP_DEFAULT_DAYS, gapRows, gapSince, type KbGapRow } from "@/lib/ai/kb-gaps-model";
 import { reviewBuckets, reviewCount } from "@/lib/ai/kb-review-model";
+import type { KbGapsDictionary } from "@/lib/kb-gaps-i18n";
 import type { KbReviewDictionary } from "@/lib/kb-review-i18n";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
 import { haptic } from "@/lib/haptics";
 import { kbEquipmentDictionary } from "@/lib/kb-equipment-i18n";
 import type { Dictionary, Locale } from "@/lib/i18n";
+import { KbGapExcludedPanel, KbGapPanel, KbGapsView, type KbGapApproval } from "./kb-gaps";
+import { gapsByCell, shownGapGroups } from "./kb-gaps-view";
 import { KbImportView, KbJobPanel, useKbImportWatch, type KbImportNotice } from "./kb-import";
 import { kbImportDay, knownKey } from "./kb-import-view";
 import { KbPanel, type KbPanelTarget, type KbSharedLabels } from "./kb-panel";
@@ -55,12 +60,12 @@ export type KbCopy = Dictionary["knowledgeBase"];
 type LoadState = "ready" | "loading" | "error";
 
 /** 오른쪽 패널 — 표 칸 · 후보 하나 · 검토 한 건 · 제외 내역. 한 번에 하나만. */
-type PanelTarget = KbPanelTarget | { kind: "review"; key: string; edit: boolean } | { kind: "excluded" };
+type PanelTarget = KbPanelTarget | { kind: "review"; key: string; edit: boolean } | { kind: "excluded" } | { kind: "gap"; key: string } | { kind: "gapExcluded" };
 
 /** 「정리하기」 — 남은 답장이 없을 때까지 이어 부르는 상한(한 번에 최대 45초). */
 const ORGANIZE_ROUNDS = 12;
 
-type KbView = "table" | "queue" | "import" | "reference";
+type KbView = "table" | "queue" | "gaps" | "import" | "reference";
 
 /** 줄 접힘 시간 — globals.css `.row-collapse` 와 같은 길이. */
 const KB_ROW_LEAVE_MS = 260;
@@ -70,9 +75,11 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 export function KbConsole({
   copy,
   review,
+  gapsCopy,
   topicNames,
   locale,
   initialGrid,
+  initialGaps,
   initialCandidates,
   initialExcludedCount,
   supportMode,
@@ -84,24 +91,33 @@ export function KbConsole({
 }: {
   copy: KbCopy;
   review: KbReviewDictionary;
+  gapsCopy: KbGapsDictionary;
   topicNames: Readonly<Record<string, string>>;
   locale: Locale;
   /** 회사 시간대 — 가져오기 시각 표시용. */
   timeZone: string | null;
   initialGrid: KbGrid | null;
+  /** null = 못 읽음(「답변 필요」 보기에서 다시 불러온다). */
+  initialGaps: KbGaps | null;
   initialCandidates: KbCandidate[];
   initialExcludedCount: number;
   supportMode: boolean;
   shared: KbSharedLabels;
   /** 메시지 근거 칩(참고 자료)에서 왔을 때 — 참고 자료 보기를 열고 그 자료 패널을 띄운다. */
   initialReferenceId?: string | null;
-  /** 세팅 마법사의 「승인 대기 보기」에서 왔을 때 여는 보기. */
-  initialView?: "queue" | "import" | null;
+  /** 세팅 마법사의 「승인 대기 보기」 · 「답변 필요」 알림에서 왔을 때 여는 보기. */
+  initialView?: "queue" | "gaps" | "import" | null;
   /** 요약 줄 오른쪽 끝 — 회사 AI 켜짐 · 멈추기. */
   headEnd?: ReactNode;
 }) {
   const [grid, setGrid] = useState<KbGrid | null>(initialGrid);
   const [candidates, setCandidates] = useState<KbCandidate[]>(initialCandidates);
+  const [gaps, setGaps] = useState<KbGaps | null>(initialGaps);
+  const [gapBuilding, setGapBuilding] = useState("");
+  const [gapDays, setGapDays] = useState<number>(KB_GAP_DEFAULT_DAYS);
+  const [gapLeaving, setGapLeaving] = useState<string | null>(null);
+  // 기간의 끝 — 다시 받을 때마다 새로 잡는다(그리는 동안 시계를 보지 않게).
+  const [gapNow, setGapNow] = useState(() => Date.now());
   const [excludedCount, setExcludedCount] = useState(initialExcludedCount);
   const [organizing, setOrganizing] = useState(false);
   const [showOriginals, setShowOriginals] = useState(false);
@@ -136,7 +152,7 @@ export function KbConsole({
   const [gate] = useState(kbLatestGate);
   const fetchBoth = useCallback(async () => {
     const n = gate.next();
-    const both = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates()]).catch(() => null);
+    const both = await Promise.all([listKnowledgeBase(), listKnowledgeCandidates(), listKnowledgeGaps().catch(() => null)]).catch(() => null);
     return gate.isLatest(n) ? { both } : null;
   }, [gate]);
 
@@ -145,25 +161,34 @@ export function KbConsole({
     setExcludedCount(res.excludedCount);
   }, []);
 
+  const applyGaps = useCallback((res: Awaited<ReturnType<typeof listKnowledgeGaps>> | null) => {
+    if (!res?.ok) return;
+    setGaps(res.gaps);
+    setGapNow(Date.now());
+    // 접힌 줄은 새 목록이 온 뒤에 놓는다 — 먼저 놓으면 처리한 줄이 잠깐 다시 보인다.
+    setGapLeaving(null);
+  }, []);
+
   const reload = useCallback(async () => {
     setLoad("loading");
     const got = await fetchBoth();
     if (!got) return;
-    const [g, c] = got.both ?? [null, null];
+    const [g, c, q] = got.both ?? [null, null, null];
     if (!g?.ok) {
       setLoad("error");
       return;
     }
     setGrid(g.grid);
+    applyGaps(q);
     if (c?.ok) applyCandidates(c);
     setLoad("ready");
-  }, [fetchBoth, applyCandidates]);
+  }, [fetchBoth, applyCandidates, applyGaps]);
 
   /** 조용히 다시 받기 — 던지지 않는다(실패하면 지금 표를 그대로 둔다). 먼저 시작한 「불러오기」를 대신했으면 뼈대도 이 결과로 끝낸다. */
   const refreshQuietly = useCallback(async () => {
     const got = await fetchBoth();
     if (!got) return;
-    const [g, c] = got.both ?? [null, null];
+    const [g, c, q] = got.both ?? [null, null, null];
     if (!g?.ok) {
       setLoad((prev) => (prev === "loading" ? "error" : prev));
       return;
@@ -171,7 +196,8 @@ export function KbConsole({
     setGrid(g.grid);
     setLoad((prev) => (prev === "loading" ? "ready" : prev));
     if (c?.ok) applyCandidates(c);
-  }, [fetchBoth, applyCandidates]);
+    applyGaps(q);
+  }, [fetchBoth, applyCandidates, applyGaps]);
 
   // 서버 응답이 왔을 때 「지금 보고 있는 패널」로 판단하게(비동기 콜백은 옛 렌더 값을 쥐고 있다).
   const panelNow = useRef<PanelTarget | null>(null);
@@ -194,6 +220,13 @@ export function KbConsole({
   const visibleBuckets = useMemo(() => reviewBuckets(visibleCandidates, currentItemOf), [visibleCandidates, currentItemOf]);
   const pendingCount = reviewCount(visibleBuckets);
   const pending = useMemo(() => pendingByCell(visibleCandidates), [visibleCandidates]);
+  // 「답변 필요」 — 표 · 보기 이름의 숫자는 늘 최근 30일 · 모든 건물, 목록만 고른 기간 · 건물로.
+  const gapGroups = useMemo(() => shownGapGroups(gaps?.groups ?? [], new Set(grid?.buildings.map((b) => b.id) ?? [])), [gaps, grid]);
+  const gapDefaults = useMemo(() => {
+    const since = gapSince(new Date(gapNow), KB_GAP_DEFAULT_DAYS);
+    return { cells: gapsByCell(gapGroups, since), count: gapRows(gapGroups, { since, buildingId: null }).length };
+  }, [gapGroups, gapNow]);
+  const gapList = useMemo(() => gapRows(gapGroups, { since: gapSince(new Date(gapNow), gapDays), buildingId: gapBuilding || null }), [gapGroups, gapNow, gapDays, gapBuilding]);
   /** 지금 열린 검토 패널이 방금 처리한 건인가 — 다른 줄을 처리했다고 쓰던 패널을 닫지 않는다. */
   const reviewPanelShows = (ids: string[]) => {
     const open = panelNow.current;
@@ -321,6 +354,64 @@ export function KbConsole({
     showToast(copy.differsKept);
   };
 
+  /** 「답변 필요」 한 건을 처리한 뒤 — 다 처리한 주제는 줄을 접고, 다른 건물이 남았으면 목록만 다시 받는다. */
+  const afterGap = (row: KbGapRow, clears: boolean) => {
+    haptic("success");
+    if (panelNow.current?.kind === "gap" && panelNow.current.key === row.key) setPanel(null);
+    router.refresh();
+    if (!clears) return void refreshQuietly();
+    setGapLeaving(row.key);
+    keepFocus();
+    window.setTimeout(() => void refreshQuietly(), KB_ROW_LEAVE_MS);
+  };
+  const gapFailed = (key: KbErrorKey) => {
+    if (kbNeedsRefresh(key)) void refreshQuietly();
+    showError(errorText(key));
+  };
+
+  const approveGap = async ({ row, place, input, clears }: KbGapApproval) => {
+    if (deciding) return;
+    setDeciding(true);
+    const res = await approveKnowledgeGap(input).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    setDeciding(false);
+    // 실패하면 패널과 쓴 글은 그대로 둔다.
+    if (!res.ok) return gapFailed(res.error);
+    afterGap(row, clears);
+    const { undo } = res;
+    const message = (undo ? gapsCopy.approved : gapsCopy.updated).replace("{place}", place === "org" ? gapsCopy.org : buildingName(place));
+    if (!undo) return showToast(res.maskedSecrets ? copy.toastMasked : message);
+    showActionToast(
+      res.maskedSecrets ? copy.toastMasked : message,
+      { label: gapsCopy.undo, onAction: () => void undoApproveKnowledgeGap(undo).then(afterUndo).catch(undoThrew) },
+      KB_UNDO_MS,
+    );
+  };
+
+  const excludeGap = async (row: KbGapRow, buildingIds: (string | null)[], until: string, clears: boolean) => {
+    if (deciding) return;
+    setDeciding(true);
+    const { topicKey } = row;
+    const res = await dismissKnowledgeGap({ topicKey, buildingIds, days: gapDays, until }).catch((): KbFailure => ({ ok: false, error: "failed" }));
+    setDeciding(false);
+    if (!res.ok) return gapFailed(res.error);
+    afterGap(row, clears);
+    showActionToast(
+      gapsCopy.excluded.replace("{n}", String(res.count)),
+      {
+        label: gapsCopy.undo,
+        onAction: () =>
+          void restoreKnowledgeGap({ topicKey, dismissedAt: res.dismissedAt })
+            .then((back) => {
+              if (back.ok) showToast(gapsCopy.restored);
+              else showError(copy.undoFailed);
+              void refreshQuietly();
+            })
+            .catch(undoThrew),
+      },
+      KB_UNDO_MS,
+    );
+  };
+
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -429,6 +520,8 @@ export function KbConsole({
     [grid, topicNames, copy.unknownTopic],
   );
 
+  const gapCommon = { copy, gaps: gapsCopy, locale, timeZone, canWrite, topicName, buildingName };
+
   const onSaved = (message: string) => {
     haptic("success");
     showToast(message);
@@ -446,6 +539,10 @@ export function KbConsole({
         <button type="button" className="kb-view" aria-pressed={view === "queue"} onClick={() => switchView("queue")}>
           {review.view}
           {pendingCount > 0 ? <span className="kb-view__n">{pendingCount}</span> : null}
+        </button>
+        <button type="button" className="kb-view" aria-pressed={view === "gaps"} onClick={() => switchView("gaps")}>
+          {gapsCopy.view}
+          {gapDefaults.count > 0 ? <span className="kb-view__n">{gapDefaults.count}</span> : null}
         </button>
         <button type="button" className="kb-view" aria-pressed={view === "import"} onClick={() => switchView("import")}>
           {copy.viewImport}
@@ -485,7 +582,7 @@ export function KbConsole({
         />
       ) : load === "loading" ? (
         <KbSkeleton copy={copy} topics={grid?.topics.length ?? null} buildings={grid?.buildings.length ?? null} />
-      ) : load === "error" || !grid ? (
+      ) : load === "error" || !grid || (view === "gaps" && !gaps) ? (
         <div className="kb-status" data-tone="error" role="alert">
           <p className="kb-status__title">{copy.errorTitle}</p>
           <p className="kb-status__body">{copy.errorBody}</p>
@@ -505,6 +602,8 @@ export function KbConsole({
             copy={copy}
             topicNames={topicNames}
             pending={pending}
+            gaps={gapDefaults.cells}
+            questionsText={gapsCopy.questions}
             buildingFilter={buildingFilter}
             statusFilter={statusFilter}
             query={query}
@@ -515,6 +614,28 @@ export function KbConsole({
             onOpen={(topicKey, buildingId) => setPanel({ kind: "cell", topicKey, buildingId })}
           />
         )
+      ) : view === "gaps" && gaps ? (
+        <div className="kb-queue" ref={queueRef} tabIndex={-1}>
+          <KbGapsView
+            rows={gapList}
+            questions={gaps.questions}
+            grid={grid}
+            building={gapBuilding}
+            period={gapDays}
+            alert={gaps.alert}
+            canManageAlert={gaps.canManageAlert}
+            leaving={gapLeaving}
+            activeKey={panel?.kind === "gap" ? panel.key : null}
+            onBuilding={setGapBuilding}
+            onPeriod={setGapDays}
+            onOpen={(key) => setPanel({ kind: "gap", key })}
+            onExcluded={() => setPanel({ kind: "gapExcluded" })}
+            onAlert={(alert) => setGaps((prev) => (prev ? { ...prev, alert } : prev))}
+            onAlertSaved={() => showToast(gapsCopy.alertSaved)}
+            onError={() => showError(copy.errors.failed)}
+            {...gapCommon}
+          />
+        </div>
       ) : (
         <div className="kb-queue" ref={queueRef} tabIndex={-1}>
           <KbReviewNotice
@@ -607,6 +728,33 @@ export function KbConsole({
             router.refresh();
           }}
           onError={() => showError(copy.errors.failed)}
+        />
+      ) : null}
+
+      {panel?.kind === "gap" && grid ? (
+        <KbGapPanel
+          key={`gap:${panel.key}`}
+          row={gapList.find((row) => row.key === panel.key) ?? null}
+          grid={grid}
+          period={gapDays}
+          deciding={deciding}
+          maskNote={review.maskNote}
+          onClose={() => setPanel(null)}
+          onApprove={(approval) => void approveGap(approval)}
+          onExclude={(row, buildingIds, until, clears) => void excludeGap(row, buildingIds, until, clears)}
+          {...gapCommon}
+        />
+      ) : null}
+      {panel?.kind === "gapExcluded" ? (
+        <KbGapExcludedPanel
+          onClose={() => setPanel(null)}
+          onRestored={() => {
+            haptic("success");
+            showToast(gapsCopy.restored);
+            void refreshQuietly();
+          }}
+          onError={() => showError(copy.errors.failed)}
+          {...gapCommon}
         />
       ) : null}
 
@@ -743,11 +891,12 @@ function KbFirstDay({
   );
 }
 
-function cellText(cell: KbCell, copy: KbCopy): { tone: string; meta: string[] } {
+function cellText(cell: KbCell, copy: KbCopy, questionsText: string): { tone: string; meta: string[] } {
   const meta: string[] = [];
   if (cell.roomItems > 0) meta.push(copy.rooms.replace("{n}", String(cell.roomItems)));
   if (cell.translated) meta.push(copy.translated);
   if (cell.endingOn) meta.push(copy.endingSoon.replace("{date}", shortDate(cell.endingOn)));
+  if (cell.questions > 0) meta.push(questionsText.replace("{n}", String(cell.questions)));
   if (cell.pending > 0) meta.push(copy.pending.replace("{n}", String(cell.pending)));
   return { tone: copy.tone[cell.tone], meta };
 }
@@ -757,6 +906,8 @@ function KbTable({
   copy,
   topicNames,
   pending,
+  gaps,
+  questionsText,
   buildingFilter,
   statusFilter,
   query,
@@ -770,6 +921,9 @@ function KbTable({
   copy: KbCopy;
   topicNames: Readonly<Record<string, string>>;
   pending: ReadonlyMap<string, number>;
+  /** 칸별 답 없는 질문 수 · 그 문구(「질문 {n}건」). */
+  gaps: ReadonlyMap<string, number>;
+  questionsText: string;
   buildingFilter: string;
   statusFilter: KbRowFilter;
   query: string;
@@ -782,8 +936,8 @@ function KbTable({
   const buildings = buildingFilter ? grid.buildings.filter((b) => b.id === buildingFilter) : grid.buildings;
   const rows = grid.topics
     .map((topic) => {
-      const org = kbCell(grid, topic, null, pending);
-      const cells = buildings.map((b) => ({ building: b, cell: kbCell(grid, topic, b.id, pending) }));
+      const org = kbCell(grid, topic, null, pending, gaps);
+      const cells = buildings.map((b) => ({ building: b, cell: kbCell(grid, topic, b.id, pending, gaps) }));
       const usage = grid.items.filter((i) => i.topicKey === topic.key).reduce((sum, i) => sum + i.usage30d, 0);
       return { topic, label: topicLabel(topic, topicNames), org, cells, usage };
     })
@@ -864,6 +1018,7 @@ function KbTable({
                     <KbCellButton
                       cell={row.org}
                       copy={copy}
+                      questionsText={questionsText}
                       pressed={isActive(row.topic.key, null)}
                       label={`${row.label} · ${copy.colOrg}`}
                       onClick={() => onOpen(row.topic.key, null)}
@@ -874,6 +1029,7 @@ function KbTable({
                       <KbCellButton
                         cell={cell}
                         copy={copy}
+                        questionsText={questionsText}
                         pressed={isActive(row.topic.key, building.id)}
                         label={`${row.label} · ${building.name}`}
                         onClick={() => onOpen(row.topic.key, building.id)}
@@ -893,17 +1049,19 @@ function KbTable({
 function KbCellButton({
   cell,
   copy,
+  questionsText,
   pressed,
   label,
   onClick,
 }: {
   cell: KbCell;
   copy: KbCopy;
+  questionsText: string;
   pressed: boolean;
   label: string;
   onClick: () => void;
 }) {
-  const { tone, meta } = cellText(cell, copy);
+  const { tone, meta } = cellText(cell, copy, questionsText);
   return (
     <button
       type="button"

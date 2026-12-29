@@ -151,11 +151,12 @@ describe("채운 정도 · 줄 거르기", () => {
   });
 
   it("필터 — 살펴볼 것(비어 있음 · 대기) · 곧 끝남 · 번역", () => {
-    const base = { tone: "approved" as const, item: null, roomItems: 0, translated: false, endingOn: null, pending: 0 };
+    const base = { tone: "approved" as const, item: null, roomItems: 0, translated: false, endingOn: null, pending: 0, questions: 0 };
     expect(rowMatches("all", [base])).toBe(true);
     expect(rowMatches("attention", [base])).toBe(false);
     expect(rowMatches("attention", [{ ...base, pending: 2 }])).toBe(true);
     expect(rowMatches("attention", [{ ...base, tone: "empty" }])).toBe(true);
+    expect(rowMatches("attention", [{ ...base, questions: 1 }])).toBe(true);
     expect(rowMatches("ending", [{ ...base, endingOn: "2026-12-20" }])).toBe(true);
     expect(rowMatches("translated", [{ ...base, translated: true }])).toBe(true);
     expect(textMatches("  WI ", ["Wi-Fi"])).toBe(true);

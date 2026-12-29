@@ -100,7 +100,7 @@ export async function notifyAutoSendStopped(service: Service, organizationId: st
   }
 }
 
-async function customTopicName(service: Service, organizationId: string, topicKey: string): Promise<Record<string, string> | null> {
+export async function customTopicName(service: Service, organizationId: string, topicKey: string): Promise<Record<string, string> | null> {
   if (isDefaultTopicKey(topicKey)) return null;
   const { data, error } = await service.from("knowledge_topics_custom").select("name").eq("organization_id", organizationId).eq("key", topicKey).maybeSingle();
   if (error) throw new Error(`auto_send_stopped_topic_read_failed:${error.code ?? "unknown"}`);

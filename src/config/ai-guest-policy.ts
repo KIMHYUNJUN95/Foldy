@@ -41,7 +41,8 @@ export const KB_ACTION_CAPABILITY: Readonly<
     | "referenceRefresh"
     | "referenceMode"
     | "referenceMaskReport"
-    | "referenceMaskFix",
+    | "referenceMaskFix"
+    | "gapAlert",
     Capability
   >
 > = {
@@ -55,6 +56,7 @@ export const KB_ACTION_CAPABILITY: Readonly<
   referenceMode: "guest_messages.manage",
   referenceMaskReport: "guest_messages.reply",
   referenceMaskFix: "guest_messages.manage",
+  gapAlert: "guest_messages.manage",
 };
 
 export type KbAction = keyof typeof KB_ACTION_CAPABILITY;

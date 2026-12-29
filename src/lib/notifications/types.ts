@@ -298,6 +298,17 @@ export type N3NotificationPayload =
       /** 그날 멈춘 주제 수(1 이상). */
       count: number;
     }
+  | {
+      eventKey: "guest_ai.kb_gap";
+      /** 가장 많이 쌓인 주제. 이름 규칙은 위와 같다. */
+      topicKey: string;
+      topicName: Record<string, string> | null;
+      /** 그 주제에서 `days` 일 안에 답을 못 찾은 질문 수. */
+      count: number;
+      days: number;
+      /** 이번에 함께 알리는 주제 수(1 이상). */
+      topics: number;
+    }
   | { eventKey: "guest_message.new"; conversationId: string }
   | { eventKey: "guest_message.stalled"; conversationId: string; minutes: number }
   | { eventKey: "guest_message.ai_handoff"; handoffId: string; reasonCode: string; conversationId: string | null }
@@ -420,6 +431,7 @@ export const N3_EVENT_KEYS: readonly N3EventKey[] = [
   "integration.translation_quota",
   "integration.review_sync_failed",
   "guest_ai.auto_send_stopped",
+  "guest_ai.kb_gap",
   "guest_message.new",
   "guest_message.stalled",
   "guest_message.ai_handoff",
@@ -491,6 +503,13 @@ export function isN3NotificationPayload(payload: unknown): payload is N3Notifica
       return str(p.monthKey) && (p.limit === "organization" || p.limit === "platform");
     case "integration.review_sync_failed":
       return str(p.dayKey) && num(p.ageDays);
+    case "guest_ai.kb_gap":
+      return (
+        str(p.topicKey) &&
+        p.topicKey !== "" &&
+        [p.count, p.days, p.topics].every((n) => num(n) && (n as number) >= 1) &&
+        (p.topicName === null || (typeof p.topicName === "object" && !Array.isArray(p.topicName)))
+      );
     case "guest_ai.auto_send_stopped":
       return (
         str(p.dayKey) &&

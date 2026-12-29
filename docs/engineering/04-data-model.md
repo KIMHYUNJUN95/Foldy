@@ -3671,3 +3671,11 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_consents.kind = 'auto_send_terms'` 를 쓰기 시작한다(CHECK 에는 이미 있었다). 살아 있는 줄이 없으면 `ai_auto_set_topic_mode('auto')` · `ai_auto_reply_enqueue('auto')` 는 `consent_required`, `ai_auto_reply_drop_stale` 은 큐 줄을 `ai_consent_required` 로 닫는다.
 - `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
 - 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.
+
+## 2026-12-29 지식베이스 「답변 필요」 (`202702150101_kb_gap_marks`, 51a §10-19, **운영 적용 전**)
+
+- 새 표 없음. `ai_auto_replies` + `gap_dismissed_at` · `gap_dismissed_by`(→ `profiles`, 사람이 지워지면 null): 직원이 질문을 제외한 때 · 사람, 되돌리면 null. `gap_notified_at`: 이 질문까지 알림을 보낸 때.
+- `ai_org_settings` + `kb_gap_alert`(기본 true) · `kb_gap_alert_days`(7) · `kb_gap_alert_count`(3): 회사 알림 기준. CHECK `ai_org_settings_kb_gap_alert_check` — 기간 1~30일 · 건수 1~50.
+- 부분 색인 `ai_auto_replies_gap_idx`(회사 · 질문 시각) · `ai_auto_replies_gap_dismissed_by_idx`.
+- `ai_auto_replies.topic_key` 는 답이 없는 글에도 적힌다(답 · 판정과 무관한 기록). 승인된 건물 · 회사 공통 답의 글이 바뀌면 `knowledge_items.approved_at` 을 새로 적는다.
+- `knowledge_candidates.source = 'gap'`(기존 값)을 쓰기 시작한다. **적용 순서: 마이그레이션 → 앱.**

@@ -17,6 +17,7 @@ import { cleanSecrets } from "@/lib/ai/kb-import-server";
 import { equipmentAutoPromptBlock } from "@/lib/ai/equipment-server";
 import type { KbHit } from "@/lib/ai/kb-search";
 import { loadKbSecrets } from "@/lib/ai/kb-server";
+import { KB_DEFAULT_TOPIC_KEYS } from "@/config/kb-default-topics";
 import { clipMasked, joinMasked, maskedPrompt, maskForModel, type MaskedText } from "@/lib/ai/mask";
 import { canSendOverseas, loadDraftProfile } from "@/lib/ai/org-settings-server";
 import { NO_USAGE, type ModelUsage } from "@/lib/ai/providers/text-model";
@@ -52,6 +53,8 @@ export type AnswerCoreInput = {
   reservationLine: string;
   /** 답할 글 앞의 대화(51d §5-10) — 답할 글이 무슨 이야기인지 알 때만 쓴다. 판정(넘김 낱말 등)에는 쓰지 않는다. */
   earlier?: { lines: readonly EarlierLine[]; askedAt: string; names: ReadonlyArray<string | null>; reservationNumbers: readonly string[] };
+  /** 근거 없이 넘기는 글도 무엇을 물었는지 기록한다(「답변 필요」 51a §10-19) — 답 · 판정은 그대로, 분류를 한 번 더 부른다. */
+  recordGapTopic?: boolean;
   /** 로그 꼬리표. */
   tag: string;
 };
@@ -69,6 +72,8 @@ export type AnswerCoreResult =
       references: Judged["references"];
       gathered: GatheredEvidence;
       topicKey: string | null;
+      /** 답이 없는 주제(`recordGapTopic`) — 기록에만 쓴다. `topicKey` 를 알면 null. */
+      gapTopicKey: string | null;
       /** 자리 표시가 든 답(비밀값 없음). 넘김 · 모델이 답을 안 쓴 경우 null. */
       body: string | null;
       runId: string;
@@ -97,6 +102,14 @@ async function candidateTopicKeys(service: Service, organizationId: string, cont
   // `*` 는 주제가 아니라 「모든 주제」 정책 — 후보로 주면 모델이 고를 수 있다. 효과는 판정(resolvePolicyMode)이 고른 주제에 그대로 건다.
   for (const row of context.policyRows) if (row.topic_key !== "*" && (!row.building_id || row.building_id === context.buildingId)) keys.add(row.topic_key);
   return [...keys].sort();
+}
+
+/** 답이 없는 주제 — 기본 주제 + 회사 주제에서 위 후보(이미 물어본 것)를 뺀 나머지. */
+async function unansweredTopicKeys(service: Service, organizationId: string, asked: readonly string[]): Promise<string[]> {
+  const { data, error } = await service.from("knowledge_topics_custom").select("key").eq("organization_id", organizationId).order("key").limit(PAGE);
+  if (error) throw new Error(`gap topics read failed: ${error.code ?? "unknown"}`);
+  const known = new Set(asked);
+  return [...new Set([...KB_DEFAULT_TOPIC_KEYS, ...(data ?? []).map((row) => row.key)])].filter((key) => !known.has(key));
 }
 
 const addUsage = (a: ModelUsage, b: ModelUsage): ModelUsage => ({
@@ -230,9 +243,12 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
 
     // 3) 근거 — 주제를 모르면 자료부터 찾고, 고를 주제가 있을 때만 모델로 고른다.
     let topicKey = input.topicKey;
+    let askedKeys: string[] = [];
+    let gapTopicKey: string | null = null;
     let gathered = await gatherDecisionEvidence(service, context, { ...base, topicKey, lang });
     if (!topicKey) {
       const keys = await candidateTopicKeys(service, organizationId, context);
+      askedKeys = keys;
       if (keys.length > 0) {
         const topics = await loadClassifyTopics(service, organizationId, keys);
         if (isGuestAiFake()) {
@@ -261,14 +277,34 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
         references: result.references,
         gathered,
         topicKey,
+        gapTopicKey,
         body: result.decision.action === "handoff" ? null : body,
         runId: reservedRunId,
       };
     };
 
+    // 답 없이 끝나는 글 — 결과는 정해졌고 무엇을 물었는지만 남긴다. 실패해도 결과는 그대로.
+    const noteGapTopic = async () => {
+      if (!input.recordGapTopic || topicKey) return;
+      try {
+        const topics = await loadClassifyTopics(service, organizationId, await unansweredTopicKeys(service, organizationId, askedKeys));
+        if (isGuestAiFake()) gapTopicKey = fakeTopic(text, topics.map((topic) => topic.key)) ?? keywordTopic(text, topics);
+        else if (topics.length > 0 && (await canSendOverseas(service, organizationId))) {
+          const picked = await (deps.classify ?? classifyWithClaude)(buildClassifyPrompt([guestMasked], topics, earlier));
+          usage = addUsage(usage, picked);
+          if (picked.ok) gapTopicKey = readClassified(picked.parsed, 1, topics)[0];
+        }
+      } catch (error) {
+        console.error(`[${input.tag}] gap topic`, error instanceof Error ? error.name : "unknown");
+      }
+    };
+
     // 4) 먼저 판정 — 넘김이면 답을 쓰지 않는다.
     const first = await judge(null);
-    if (first.decision.action === "handoff") return await finish(first, null);
+    if (first.decision.action === "handoff") {
+      if (first.decision.reasons.includes("no_evidence")) await noteGapTopic();
+      return await finish(first, null);
+    }
 
     // 5) 답 쓰기 — 판정이 고른 근거만, 비밀값을 가리고.
     // 층으로 읽은 답 — 범위를 앞에 적는다(같은 주제에서 더 좁은 범위가 이긴다).
@@ -295,7 +331,12 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
       return { kind: "refused", error: "failed" };
     }
     const { output } = draft;
-    if (output.kind !== "draft" || !output.text.trim()) return await finish(await judge({ confident: false, checks: [], body: "" }), null);
+    if (output.kind !== "draft" || !output.text.trim()) {
+      const unanswered = await judge({ confident: false, checks: [], body: "" });
+      // 참고 자료만 걸렸는데 자료에 답이 없던 글도 「답변 필요」에 남는다.
+      await noteGapTopic();
+      return await finish(unanswered, null);
+    }
     const [cleanBody] = await cleanAll([output.text]);
     // 6) 모델 답까지 넣어 실제와 같은 마지막 판정.
     const last = await judge({

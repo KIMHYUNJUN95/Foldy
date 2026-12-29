@@ -1,4 +1,4 @@
-import type { Locale } from "@/lib/i18n";
+import type { Dictionary, Locale } from "@/lib/i18n";
 import { notificationCopy } from "./terms";
 import { getDictionary } from "@/lib/i18n";
 import type { BuildingNames } from "@/lib/buildings/catalog-model";
@@ -62,6 +62,7 @@ const CATEGORY_BY_EVENT: Record<N3EventKey, NotificationCategory> = {
   "integration.translation_quota": "work",
   "integration.review_sync_failed": "work",
   "guest_ai.auto_send_stopped": "work",
+  "guest_ai.kb_gap": "work",
   "guest_message.new": "work",
   "guest_message.stalled": "work",
   "guest_message.ai_handoff": "work",
@@ -107,6 +108,7 @@ const UNNAMED_OBJECT_EVENTS: ReadonlySet<N3EventKey> = new Set<N3EventKey>([
   "integration.translation_quota",
   "integration.review_sync_failed",
   "guest_ai.auto_send_stopped",
+  "guest_ai.kb_gap",
   "guest_message.new",
   "guest_message.stalled",
   "guest_message.ai_handoff",
@@ -120,6 +122,13 @@ const UNNAMED_OBJECT_EVENTS: ReadonlySet<N3EventKey> = new Set<N3EventKey>([
 
 export function n3CategoryOf(payload: unknown): NotificationCategory | null {
   return isN3NotificationPayload(payload) ? CATEGORY_BY_EVENT[payload.eventKey] : null;
+}
+
+/** 고객 메시지 주제 이름 — 기본 주제는 보는 사람 언어로, 회사가 만든 주제는 저장된 이름으로. */
+function topicNameOf(payload: { topicKey: string; topicName: Record<string, string> | null }, dictionary: Dictionary, locale: Locale): string {
+  const defaults = dictionary.guestMessages.aiState.topics as Record<string, string>;
+  const stored = payload.topicName ?? {};
+  return defaults[payload.topicKey] ?? stored[locale] ?? stored.en ?? Object.values(stored)[0] ?? payload.topicKey;
 }
 
 /** N3 사건이 아니거나 payload 가 깨졌으면 null — 부르는 쪽이 예전 분기로 넘어간다. */
@@ -295,13 +304,21 @@ export function eventNotificationText(
         event: payload.eventKey,
       });
     case "guest_ai.auto_send_stopped": {
-      const defaults = dictionary.guestMessages.aiState.topics as Record<string, string>;
-      const stored = payload.topicName ?? {};
-      const topic = defaults[payload.topicKey] ?? stored[locale] ?? stored.en ?? Object.values(stored)[0] ?? payload.topicKey;
+      const topic = topicNameOf(payload, dictionary, locale);
       const why = payload.reason === "low_match" ? c.autoSendStoppedLowMatch : c.autoSendStoppedHighReask;
       return base({
         title: c.autoSendStoppedTitle,
         object: payload.count > 1 ? fill(c.autoSendStoppedMany, { topic, n: payload.count - 1 }) : fill(why, { topic }),
+        icon: "flag",
+        source: c.sGuestMessage,
+        event: payload.eventKey,
+      });
+    }
+    case "guest_ai.kb_gap": {
+      const topic = topicNameOf(payload, dictionary, locale);
+      return base({
+        title: c.kbGapTitle,
+        object: fill(payload.topics > 1 ? c.kbGapMany : c.kbGapBody, { topic, n: payload.count, days: payload.days, m: payload.topics - 1 }),
         icon: "flag",
         source: c.sGuestMessage,
         event: payload.eventKey,

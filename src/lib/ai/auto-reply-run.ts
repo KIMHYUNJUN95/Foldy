@@ -49,6 +49,7 @@ import { MAX_REPLY_CHARS, normalizeGuestLanguage } from "@/lib/guest-messages/in
 import { syncAiReplyResults } from "@/lib/guest-messages/outbox-runner";
 import { getDictionary } from "@/lib/i18n";
 import { notifyAutoSendStopped } from "@/lib/notifications/sources/auto-send-stopped";
+import { notifyKbGaps } from "@/lib/notifications/sources/kb-gap";
 import { isGuestMessageSendEnabledForOrg } from "@/lib/org-settings";
 
 type Service = SupabaseClient<Database>;
@@ -257,6 +258,7 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
       budget: { kind: "auto_send", reserveMicroUsd: AUTO_REPLY_RUN.reserveMicroUsd, promptVersion: AUTO_REPLY_RUN.promptVersion },
       reservationLine: reservationLine(context),
       earlier,
+      recordGapTopic: true,
       tag: "ai-auto-reply",
     },
   );
@@ -273,7 +275,8 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
   const topicKey = result.kind === "answered" ? result.topicKey : null;
   const runId = result.kind === "answered" ? result.runId : null;
   const body = result.kind === "answered" ? result.body : null;
-  const saved: ReplyUpdate = { ...base, topic_key: topicKey, body, body_lang: body ? lang : null, ai_run_id: runId, evidence_hash: result.kind === "answered" ? evidenceFingerprint(decision, result.gathered) : null, reason_codes: held };
+  const gapTopicKey = result.kind === "answered" ? result.gapTopicKey : null;
+  const saved: ReplyUpdate = { ...base, topic_key: topicKey ?? gapTopicKey, body, body_lang: body ? lang : null, ai_run_id: runId, evidence_hash: result.kind === "answered" ? evidenceFingerprint(decision, result.gathered) : null, reason_codes: held };
 
   if (runId && result.kind === "answered") {
     // 근거 · 판정을 비용 줄에 잇는다(글은 남기지 않는다). 실패해도 흐름은 그대로.
@@ -732,6 +735,7 @@ export async function runAutoReplies(service: Service, organizationId: string, d
     });
     // 내린 주제 알리기 — 저장된 멈춘 때를 보므로, 여기서 실패해도 다음 바퀴가 다시 한다.
     await guard("stopped notice", async () => notifyAutoSendStopped(service, organizationId, now));
+    await guard("kb gap notice", async () => notifyKbGaps(service, organizationId, now));
   }
   return out;
 }

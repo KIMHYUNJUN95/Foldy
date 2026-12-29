@@ -506,9 +506,10 @@ export async function updateKnowledgeItem(patch: KbItemPatch): Promise<KbSaveRes
       if (conflict) return { ok: false, error: "conflict", conflictItemId: conflict };
     }
 
+    const nextVersion = row.version + 1;
     const updated = await service
       .from("knowledge_items")
-      .update({ audience, valid_from: validFrom, valid_until: validUntil, version: row.version + 1 })
+      .update({ audience, valid_from: validFrom, valid_until: validUntil, version: nextVersion })
       .eq("organization_id", auth.organizationId)
       .eq("id", row.id)
       .eq("version", row.version)
@@ -519,7 +520,9 @@ export async function updateKnowledgeItem(patch: KbItemPatch): Promise<KbSaveRes
 
     if (cleaned) {
       // (item_id, lang) 고유 키는 조직을 안 담아서 upsert 대신 — 이 회사 항목의 글만 고치기 · 넣기 · 지우기.
-      const existing = new Set((await loadTextRows(service, auth.organizationId, [row.id])).map((text) => text.lang));
+      const before = new Map((await loadTextRows(service, auth.organizationId, [row.id])).map((text) => [text.lang, text.body]));
+      const existing = new Set(before.keys());
+      const changed = cleaned.texts.some((text) => before.get(text.lang) !== text.body);
       const keep = new Set(cleaned.texts.map((text) => text.lang));
       for (const text of cleaned.texts) {
         const fields = { body: text.body, machine_translated: false, embedding: null, embed_model: null, content_hash: null };
@@ -544,6 +547,18 @@ export async function updateKnowledgeItem(patch: KbItemPatch): Promise<KbSaveRes
           .eq("item_id", row.id)
           .in("lang", drop);
         if (removed.error) throw new Error(`texts prune: ${removed.error.code ?? "unknown"}`);
+      }
+      // 글이 실제로 바뀌면 그때가 새 승인 때다 — 「답변 필요」가 그 전 질문을 끝난 것으로 본다(§10-19). 글이 다 저장된 뒤에만.
+      // 객실 답은 그대로 둔다: 여러 객실 승인 되돌리기가 같은 승인 때로 묶음을 찾는다. 승인한 사람도 그대로(되돌릴 사람이 바뀌지 않게).
+      if (changed && row.status === "approved" && row.scope !== "room") {
+        const stamped = await service
+          .from("knowledge_items")
+          .update({ approved_at: new Date().toISOString() })
+          .eq("organization_id", auth.organizationId)
+          .eq("id", row.id)
+          .eq("version", nextVersion);
+        // 글은 이미 저장됐다 — 질문이 목록에 남을 뿐이라 저장 실패로 알리지 않는다.
+        if (stamped.error) logFailure("update_stamp", stamped.error);
       }
     }
     const detail = await detailOrFail(service, auth.organizationId, row.id);

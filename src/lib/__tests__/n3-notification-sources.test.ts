@@ -241,6 +241,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "integration.review_sync_failed": { eventKey: "integration.review_sync_failed", dayKey: "2026-12-15", ageDays: 3 },
   "guest_message.new": { eventKey: "guest_message.new", conversationId: "c" },
   "guest_ai.auto_send_stopped": { eventKey: "guest_ai.auto_send_stopped", dayKey: "2026-12-15", topicKey: "parking", topicName: null, reason: "low_match", count: 1 },
+  "guest_ai.kb_gap": { eventKey: "guest_ai.kb_gap", topicKey: "parking", topicName: null, count: 4, days: 7, topics: 1 },
   "guest_message.stalled": { eventKey: "guest_message.stalled", conversationId: "c", minutes: 10 },
   "checkin.device_offline": { eventKey: "checkin.device_offline", deviceId: "d", deviceName: "Lobby", buildingName: "Harbor A", lastSeenAt: "2026-12-15T01:00:00Z" },
   "reservation.same_day_new": { eventKey: "reservation.same_day_new", reservationId: "r", buildingName: "Harbor A", roomLabel: "201", checkInDate: "2026-12-15" },
@@ -349,6 +350,25 @@ describe("N3 대시보드 주소", () => {
     expect(
       resolveAdminNotificationHref("/mobile/x", { payload: { ...SAMPLES["leave.requested"], requestId: "a/b?c" } }),
     ).toBe("/admin/attendance/leave");
+  });
+});
+
+describe("guest_ai.kb_gap — 답변이 필요한 질문", () => {
+  const text = (locale: Locale, more: Record<string, unknown> = {}) => eventNotificationText({ ...SAMPLES["guest_ai.kb_gap"], ...more }, locale, {})!;
+  it("주제 · 기간 · 건수, 여러 주제면 나머지 수까지", () => {
+    expect(text("ko").title).toBe("답변이 필요한 질문이 쌓였어요");
+    expect(text("ko").object).toBe("주차 · 최근 7일 4건");
+    expect(text("ko", { topics: 3 }).object).toBe("주차 외 2개 주제");
+    expect(text("ja").object).toContain("駐車場");
+    expect(text("en").object).toContain("Parking");
+  });
+  it("PC 는 「답변 필요」 보기, 받는 사람은 답을 승인할 수 있는 사람", () => {
+    expect(resolveAdminNotificationHref("/mobile/messages", { type: "guest_message_activity", payload: SAMPLES["guest_ai.kb_gap"] })).toBe("/admin/ai-replies?view=gaps");
+    expect(entry("guest_ai.kb_gap").legacyType).toBe("guest_message_activity");
+    expect(ids(planRecipients({ entry: entry("guest_ai.kb_gap") }, ctx()))).toEqual(ids(planRecipients({ entry: entry("guest_message.new") }, ctx())));
+  });
+  it("모양이 틀린 것은 그리지 않는다", () => {
+    for (const bad of [{ count: 0 }, { days: "7" }, { topics: 0 }, { topicKey: "" }, { topicName: "x" }]) expect(isN3NotificationPayload({ ...SAMPLES["guest_ai.kb_gap"], ...bad })).toBe(false);
   });
 });
 

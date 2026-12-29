@@ -190,7 +190,7 @@ const TRANSLATE_LANES = 6;
  * 이미 그 언어로 쓴 글인가 — 번역 한도를 아낀다. 한국어 · 일본어는 글자의 비율로(이름 · 건물 이름만 한글 · 가나인 영어 글은 옮긴다),
  * 영어는 라틴 글자를 쓰는 다른 언어와 가를 수 없어 적힌 언어로 본다.
  */
-function alreadyIn(text: string, lang: StaffViewLang, known: string | null): boolean {
+export function alreadyIn(text: string, lang: StaffViewLang, known: string | null): boolean {
   const words = text.replace(/\[[^\]]*\]/g, "");
   if (!/\p{L}/u.test(words)) return true;
   const share = (re: RegExp) => (words.match(re)?.length ?? 0) / Math.max(1, words.match(/\p{L}/gu)?.length ?? 0);

@@ -6,6 +6,8 @@
  * - 글에는 비밀 값이 없다 — 와이파이 · 출입 번호는 `{wifi}` · `{entry_code_room}` 자리 표시로만 들어 있고 서버가 보낼 때 채운다.
  */
 
+import type { KbGapAlert, KbGapGroup } from "@/lib/ai/kb-gaps-model";
+
 export type KbScope = "org" | "building" | "room";
 export type KbAudience = "booked" | "inquiry" | "staff_only";
 export type KbStatus = "draft" | "approved" | "archived";
@@ -363,3 +365,35 @@ export type KbImportRunNowResult = { ok: true; jobId: string; job: KbImportJob }
 export type KbImportJobsResult = { ok: true; jobs: KbImportJob[] } | KbImportFailure;
 export type KbImportJobDetailResult = { ok: true; job: KbImportJob; items: KbImportJobItem[] } | KbImportFailure;
 export type KbImportDismissResult = { ok: true; candidateId: string } | KbImportFailure;
+
+// ── 「답변 필요」(§10-19) ────────────────────────────────────────────────────────
+
+export type KbGaps = {
+  groups: KbGapGroup[];
+  /** 묶음마다 가장 최근 질문의 글(`latestMessageId` → 원문). 글이 없으면 빠진다. */
+  questions: Record<string, string>;
+  alert: KbGapAlert;
+  /** 알림 설정을 바꿀 수 있나(관리 권한). */
+  canManageAlert: boolean;
+};
+export type KbGapExchange = { id: string; at: string; channel: string | null; question: string | null; reply: string | null; replyLang: string | null };
+export type KbGapTranslation = { question?: string; reply?: string };
+export type KbGapExcluded = { key: string; topicKey: string; buildingIds: (string | null)[]; dismissedAt: string; count: number; question: string | null };
+
+export type KbGapApproveInput = {
+  topicKey: string;
+  /** null = 회사 공통. */
+  buildingId: string | null;
+  text: KbTextInput;
+  /** 같은 칸에서 바꿀 답(보완). */
+  replaces: { itemId: string; version: number } | null;
+};
+export type KbGapsResult = { ok: true; gaps: KbGaps } | KbFailure;
+export type KbGapExchangesResult = { ok: true; exchanges: KbGapExchange[] } | KbFailure;
+export type KbGapTranslationsResult = { ok: true; translations: Record<string, KbGapTranslation> } | KbFailure;
+/** `undo` 가 null 이면 되돌리기 없음(오늘 승인한 답을 그 자리에서 고침). */
+export type KbGapApproveResult = { ok: true; maskedSecrets: boolean; undo: { itemId: string; candidateId: string } | null } | KbFailure;
+export type KbGapDismissResult = { ok: true; dismissedAt: string; count: number } | KbFailure;
+export type KbGapExcludedResult = { ok: true; excluded: KbGapExcluded[] } | KbFailure;
+export type KbGapDoneResult = { ok: true } | KbFailure;
+export type KbGapAlertResult = { ok: true; alert: KbGapAlert } | KbFailure;

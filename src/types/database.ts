@@ -794,6 +794,9 @@ export type Database = {
       }
       ai_auto_replies: {
         Row: {
+          gap_dismissed_at: string | null
+          gap_dismissed_by: string | null
+          gap_notified_at: string | null
           acted_at: string | null
           acted_by: string | null
           ai_run_id: string | null
@@ -823,6 +826,9 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          gap_dismissed_at?: string | null
+          gap_dismissed_by?: string | null
+          gap_notified_at?: string | null
           acted_at?: string | null
           acted_by?: string | null
           ai_run_id?: string | null
@@ -852,6 +858,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          gap_dismissed_at?: string | null
+          gap_dismissed_by?: string | null
+          gap_notified_at?: string | null
           acted_at?: string | null
           acted_by?: string | null
           ai_run_id?: string | null
@@ -1307,6 +1316,9 @@ export type Database = {
       }
       ai_org_settings: {
         Row: {
+          kb_gap_alert: boolean
+          kb_gap_alert_count: number
+          kb_gap_alert_days: number
           profile_saved_at: string | null
           setup_completed_at: string | null
           setup_step: number
@@ -1355,6 +1367,9 @@ export type Database = {
           yura_memory_enabled: boolean
         }
         Insert: {
+          kb_gap_alert?: boolean
+          kb_gap_alert_count?: number
+          kb_gap_alert_days?: number
           profile_saved_at?: string | null
           setup_completed_at?: string | null
           setup_step?: number
@@ -1403,6 +1418,9 @@ export type Database = {
           yura_memory_enabled?: boolean
         }
         Update: {
+          kb_gap_alert?: boolean
+          kb_gap_alert_count?: number
+          kb_gap_alert_days?: number
           profile_saved_at?: string | null
           setup_completed_at?: string | null
           setup_step?: number

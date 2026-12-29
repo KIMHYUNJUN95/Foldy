@@ -121,6 +121,16 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/knowledge-base.ts#undoDismissKnowledgeCandidates": { bundle: "knowledge", risk: "low", stage: "Y6" },
   "src/actions/knowledge-base.ts#updateKnowledgeItem": { bundle: "knowledge", risk: "medium", stage: "Y6" },
 
+  // src/actions/knowledge-gaps.ts
+  "src/actions/knowledge-gaps.ts#approveKnowledgeGap": { bundle: "knowledge", risk: "medium", stage: "Y6" },
+  "src/actions/knowledge-gaps.ts#dismissKnowledgeGap": { bundle: "knowledge", risk: "low", stage: "Y6" },
+  "src/actions/knowledge-gaps.ts#listExcludedKnowledgeGaps": { bundle: "knowledge", risk: "read", stage: "Y5-9" },
+  "src/actions/knowledge-gaps.ts#listKnowledgeGapQuestions": { bundle: "knowledge", risk: "read", stage: "Y5-9" },
+  "src/actions/knowledge-gaps.ts#listKnowledgeGaps": { bundle: "knowledge", risk: "read", stage: "Y5-9" },
+  "src/actions/knowledge-gaps.ts#restoreKnowledgeGap": { bundle: "knowledge", risk: "low", stage: "Y6" },
+  "src/actions/knowledge-gaps.ts#saveKnowledgeGapAlert": { bundle: "ai_settings", risk: "low", stage: "Y6" },
+  "src/actions/knowledge-gaps.ts#undoApproveKnowledgeGap": { bundle: "knowledge", risk: "low", stage: "Y6" },
+
   // src/actions/knowledge-equipment.ts
   "src/actions/knowledge-equipment.ts#addEquipmentLink": { bundle: "knowledge", risk: "medium", stage: "Y6" },
   "src/actions/knowledge-equipment.ts#createEquipmentKind": { bundle: "knowledge", risk: "low", stage: "Y6" },

@@ -117,6 +117,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/knowledge-base.ts#getHandoffKbSuggestion": { note: "넘긴 일을 닫을 때 지식 후보 양식을 채우는 값 — 화면에서만(51c Y5-4b)", reason: "screen_only" },
   "src/actions/knowledge-base.ts#translatePastReplies": { note: "검토 패널의 근거 답장 번역 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
 
+  // src/actions/knowledge-gaps.ts
+  "src/actions/knowledge-gaps.ts#translateKnowledgeGapQuestions": { note: "답변 필요 화면의 번역 보기 — 유라는 스스로 옮겨 말한다", reason: "screen_only" },
+
   // src/actions/knowledge-equipment.ts
   "src/actions/knowledge-equipment.ts#deleteEquipmentKind": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 설비와 값이 바로 지워짐", reason: "screen_only" },
 

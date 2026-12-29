@@ -224,7 +224,7 @@ function ReviewRow({
 // ── 오른쪽 패널 ────────────────────────────────────────────────────────────────
 
 // role="dialog" — 떠 있는 유라가 열린 패널을 보고 스스로 숨는다(아래 승인 버튼을 가리지 않게).
-function PanelFrame({ kicker, title, copy, onClose, children }: { kicker: string; title: string; copy: KbCopy; onClose: () => void; children: React.ReactNode }) {
+export function PanelFrame({ kicker, title, copy, onClose, children }: { kicker: string; title: string; copy: KbCopy; onClose: () => void; children: React.ReactNode }) {
   const ref = useAdminPanelA11y<HTMLElement>(onClose);
   return (
     <aside className="panel kb-panel" ref={ref} role="dialog" tabIndex={-1} aria-label={`${kicker}, ${title}`}>

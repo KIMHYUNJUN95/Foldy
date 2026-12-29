@@ -116,11 +116,16 @@ export async function loadKbSecrets(service: Service, organizationId: string): P
 }
 
 export async function loadItemRows(service: Service, organizationId: string, ids?: readonly string[]): Promise<ItemRow[]> {
-  let query = service.from("knowledge_items").select(ITEM_COLUMNS).eq("organization_id", organizationId);
-  if (ids) query = query.in("id", [...ids]);
-  const { data, error } = await query.order("topic_key").order("created_at");
-  if (error) fail("items read", error);
-  return (data ?? []) as ItemRow[];
+  const rows: ItemRow[] = [];
+  // 한 번에 1,000줄까지만 온다 — 객실마다 답이 있는 회사도 끝까지 읽는다.
+  for (let from = 0; ; from += 1_000) {
+    let query = service.from("knowledge_items").select(ITEM_COLUMNS).eq("organization_id", organizationId);
+    if (ids) query = query.in("id", [...ids]);
+    const { data, error } = await query.order("topic_key").order("created_at").order("id").range(from, from + 999);
+    if (error) fail("items read", error);
+    rows.push(...((data ?? []) as ItemRow[]));
+    if ((data ?? []).length < 1_000) return rows;
+  }
 }
 
 export async function loadTextRows(service: Service, organizationId: string, itemIds?: readonly string[]): Promise<TextRow[]> {

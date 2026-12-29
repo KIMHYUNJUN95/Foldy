@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase } from "@/lib/__tests__/fake-supabase";
 
+const { searchReferences } = vi.hoisted(() => ({ searchReferences: vi.fn(async (): Promise<unknown[]> => []) }));
+vi.mock("@/lib/ai/reference-server", async (original) => ({ ...(await original<object>()), searchReferences }));
 vi.mock("server-only", () => ({}));
 const { openOrMergeHandoff, logSystemActivities, enqueueNotification } = vi.hoisted(() => ({ openOrMergeHandoff: vi.fn(), logSystemActivities: vi.fn(), enqueueNotification: vi.fn() }));
 vi.mock("@/lib/notifications/enqueue", () => ({ enqueueNotification }));
@@ -217,6 +219,60 @@ beforeEach(() => {
   compare = vi.fn(async () => ({ ok: true, same: true, model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("답이 없는 주제 기록(「답변 필요」 51a §10-19)", () => {
+  const picked = (topic: string) => ({ ok: true, parsed: { topics: [{ n: 1, topic }] }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 300 });
+  const outcome = () => {
+    const { status, mode, body, reason_codes } = replies()[0];
+    return { status, mode, body, reason_codes };
+  };
+
+  it("답이 있는 주제에서 못 고르면 나머지 주제로 한 번 더 골라 주제만 남긴다 — 넘김 결과는 그대로", async () => {
+    classify.mockResolvedValue(picked("none"));
+    ask("Is there a washing machine?");
+    await run();
+    const before = outcome();
+    expect(replies()[0].topic_key).toBeNull();
+
+    service.tables.ai_auto_replies = [];
+    classify.mockReset();
+    classify.mockResolvedValueOnce(picked("none")).mockResolvedValueOnce(picked("laundry"));
+    await run();
+    expect(replies()[0].topic_key).toBe("laundry");
+    expect(outcome()).toEqual(before);
+    expect(before.reason_codes).toContain("no_evidence");
+    expect(classify).toHaveBeenCalledTimes(2);
+    const second = JSON.stringify(classify.mock.calls[1][0]);
+    expect(second).toContain("laundry:");
+    expect(second).not.toContain(`${TOPIC}:`);
+    expect(draft).not.toHaveBeenCalled();
+  });
+
+  it("참고 자료는 걸렸지만 자료에 답이 없던 글도 주제를 남긴다", async () => {
+    searchReferences.mockResolvedValueOnce([{ chunkId: "c1", sourceId: "s1", scope: "org", title: "House guide", body: "The lobby opens at seven.", kind: "file", page: 1, contentHash: "h1", similarity: 0.99 }]);
+    classify.mockResolvedValueOnce(picked("none")).mockResolvedValueOnce(picked("laundry"));
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "direct", text: "", checks: [], needsHuman: true, reason: "not in notes" }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    ask("Is there a washing machine?");
+    await run();
+    expect(draft).toHaveBeenCalled();
+    expect(replies()[0]).toMatchObject({ topic_key: "laundry", body: null });
+    expect(replies()[0].reason_codes).toContain("no_answer");
+  });
+
+  it("두 번째 분류가 실패해도 넘김은 그대로, 주제만 비어 있다", async () => {
+    classify.mockResolvedValueOnce(picked("none")).mockRejectedValueOnce(new Error("down"));
+    ask("Is there a washing machine?");
+    await run();
+    expect(replies()[0]).toMatchObject({ topic_key: null, body: null });
+    expect(replies()[0].status).not.toBe("picked");
+  });
+
+  it("답을 찾은 글은 분류를 한 번만 부른다", async () => {
+    ask();
+    await run();
+    expect(classify).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("금지 규칙 · 짐 안내", () => {
   it("금지 규칙에 걸린 글은 주제 · 근거를 찾지 않았으니 그 이유를 남기지 않는다", async () => {

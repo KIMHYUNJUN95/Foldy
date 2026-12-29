@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import {
+  STAFF_APP_CALL_ATTR,
   STAFF_APP_OVERLAY_SELECTOR,
   STAFF_APP_PANE_MODAL_ATTR,
   hasOpenStaffOverlay,
@@ -84,7 +85,7 @@ function StaffModalWatcher() {
     if (!role) return;
     const report = (open: boolean, force?: boolean) => {
       if (role === "pane") reportStaffPaneModal(open);
-      else sendStaffModal(open, { force });
+      else sendStaffModal(open, { call: open && document.querySelector(`[${STAFF_APP_CALL_ATTR}]`) !== null, force });
     };
     let raf: number | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -125,6 +126,7 @@ function StaffModalWatcher() {
         "class",
         "data-state",
         "data-open",
+        STAFF_APP_CALL_ATTR,
         STAFF_APP_PANE_MODAL_ATTR,
       ],
       attributes: true,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { homeScreen, isHomeScreen, reopensMenuPane } from '../home.ts';
+import { homeCanSwitch, homeScreen, isHomeScreen, matchHome, reopensMenuPane, swapHome } from '../home.ts';
 
 const row = (id: string, href = `/mobile/${id}`) => ({ id, href });
 const HOME = row('home', '/mobile');
@@ -38,4 +38,48 @@ test('홈으로 갈 때 — 메뉴 자리에 다른 화면이 있으면 새로 �
   assert.equal(reopensMenuPane(inMenu, '/mobile'), false);
   // 홈이 하단 탭에 있으면 메뉴 자리는 건드리지 않는다.
   assert.equal(reopensMenuPane(homeScreen([HOME], 'menu'), '/mobile/board'), false);
+});
+
+test('네이티브 홈 — 하단 탭에 없어도 제 자리를 갖고, 홈 첫 화면만 연다', () => {
+  assert.deepEqual(homeScreen([row('a')], 'menu', true), { id: 'home', menuHref: '' });
+  assert.deepEqual(matchHome('/mobile'), { target: null });
+  assert.equal(matchHome('/mobile/board'), null);
+});
+
+test('쓰는 중에 스위치가 바뀌면 — 하던 일이 있으면 미룬다', () => {
+  const free = { toNative: true, path: '/mobile', sheet: false, keyboard: false };
+  assert.equal(homeCanSwitch(free), true);
+  assert.equal(homeCanSwitch({ ...free, path: undefined }), true);
+  assert.equal(homeCanSwitch({ ...free, path: '/mobile/account' }), false);
+  assert.equal(homeCanSwitch({ ...free, sheet: true }), false);
+  assert.equal(homeCanSwitch({ ...free, keyboard: true }), false);
+  assert.equal(homeCanSwitch({ ...free, toNative: false, path: undefined, sheet: true }), false);
+  assert.equal(homeCanSwitch({ ...free, toNative: false, path: undefined }), true);
+});
+
+test('홈 자리 바꾸기 — 홈이 하단 탭에 있으면 자리는 그대로, 그 자리의 옛 표시만 지운다', () => {
+  const base = { tabs: [HOME, row('a')], menuPane: 'menu', menuPath: undefined, active: 'a', opened: ['home', 'a'] };
+  for (const toNative of [true, false]) {
+    assert.deepEqual(swapHome({ ...base, toNative }), { active: 'a', opened: ['home', 'a'], cleared: ['home'], menuHref: null });
+  }
+});
+
+test('홈 자리 바꾸기 — 홈이 메뉴 자리에 뜨던 사람', () => {
+  const base = { tabs: [row('a')], menuPane: 'menu' };
+  // 보던 웹 홈 → 네이티브 홈. 메뉴 자리는 비운다.
+  assert.deepEqual(swapHome({ ...base, toNative: true, active: 'menu', opened: ['menu', 'a'], menuPath: '/mobile' }), {
+    active: 'home', opened: ['home', 'a'], cleared: ['menu'], menuHref: '',
+  });
+  // 메뉴 자리에 다른 화면을 보고 있으면 건드리지 않는다.
+  assert.deepEqual(swapHome({ ...base, toNative: true, active: 'menu', opened: ['menu'], menuPath: '/mobile/board' }), {
+    active: 'menu', opened: ['menu'], cleared: [], menuHref: null,
+  });
+  // 보던 네이티브 홈 → 웹 홈. 메뉴 자리를 홈으로 새로 연다.
+  assert.deepEqual(swapHome({ ...base, toNative: false, active: 'home', opened: ['home', 'menu'], menuPath: '/mobile/board' }), {
+    active: 'menu', opened: ['menu'], cleared: ['home', 'menu'], menuHref: '/mobile',
+  });
+  // 다른 화면을 보고 있으면 메뉴 자리를 뺏지 않는다.
+  assert.deepEqual(swapHome({ ...base, toNative: false, active: 'menu', opened: ['home', 'menu'], menuPath: '/mobile/board' }), {
+    active: 'menu', opened: ['menu'], cleared: ['home'], menuHref: null,
+  });
 });

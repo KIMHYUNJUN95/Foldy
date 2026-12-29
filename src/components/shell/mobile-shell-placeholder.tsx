@@ -19,7 +19,7 @@ type ActiveItem = NonNullable<Parameters<typeof MobileShell>[0]["activeItem"]>;
 function hidesBottomNav(pathname: string) {
   const path = pathname.replace(/\/$/, "");
   if (/^\/mobile\/messages\/[^/]+$/.test(path)) return path !== "/mobile/messages/candidates";
-  if (path === "/mobile/unavailable") return true;
+  if (path === "/mobile/unavailable" || path === "/mobile/app-companion") return true;
   if (/^\/mobile\/attendance\/(capture|correction(\/status)?|leave\/(new|done|cancel-done|exception))$/.test(path)) return true;
   if (/^\/mobile\/board\/[^/]+(\/edit)?$/.test(path)) return path !== "/mobile/board/reports";
   return /^\/mobile\/(complaints|linen-return|lost-found|maintenance|orders|requests\/orders|suggestions)\/new$/.test(path)

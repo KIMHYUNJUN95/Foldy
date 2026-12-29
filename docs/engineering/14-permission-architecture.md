@@ -30,7 +30,7 @@
 > `/api` 는 403, 세션도 이 주소에서는 지원 세션을 안 만든다):
 > `/admin/settings/integrations` · `/mobile/settings/integrations/**`(Slack · Beds24 토큰 · 웹훅), `/admin/settings/invite-codes` ·
 > `/admin/users/invites` · `/mobile/users/invites`(초대 코드), `/admin/settings/attendance/**`(출퇴근 현장 QR 토큰 · 인쇄), `/api/integrations/**`
-> (Slack · Beds24 연결 route — GET install · callback 포함).
+> (Slack · Beds24 연결 route — GET install · callback 포함), `/mobile/app-companion`(비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 열 까닭이 없고, 열면 화면 기록이 안 남는다). 글자 코드(`%2D` 등)로 바꿔 쓴 주소도 한 번 풀어 견주고, 풀 수 없으면 막는다.
 > 쿠키 만들기는 `buildSupportModeCookie`(httpOnly · lax · Max-Age = 승인 남은 초) — 켜는 자리(route · 콘솔)는 G5.
 > 지원 보기인지는 `session.supportMode` 로 본다. ② 쓰기 막기는 **한 곳** — `middleware.ts`
 > `supportModeWriteBlock`: 쿠키가 시간상 살아 있으면 읽기 메서드(GET · HEAD · OPTIONS)가 아닌 모든 요청(= 모든 서버 액션 · 쓰기 route)과

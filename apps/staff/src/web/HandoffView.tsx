@@ -2,12 +2,12 @@
 // 200 이 확인되면(쿠키가 심기면) 단계가 넘어가고 이 화면은 사라진다. 헤더 값은 이 컴포넌트 밖으로 나가지 않는다.
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { WebView } from 'react-native-webview';
 
 import { APP_WEB_SESSION_HEADER } from '../core/contract';
 import { HANDOFF_PATH } from '../core/urls';
 import { userAgentTag } from '../core/version';
 import { useSession } from '../session/SessionProvider';
+import { AppWebView } from './AppWebView';
 
 export function HandoffView() {
   const { config, version, prepareHandoff, webEvent, handoffAttempt } = useSession();
@@ -32,8 +32,9 @@ export function HandoffView() {
 
   return (
     <View style={styles.hidden} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <WebView
+      <AppWebView
         key={header.attempt}
+        origin={origin}
         source={{ uri: url, headers: { [APP_WEB_SESSION_HEADER]: header.value } }}
         applicationNameForUserAgent={userAgentTag(version)}
         sharedCookiesEnabled

@@ -45,6 +45,7 @@ export { APP_BOTTOM_TABS_MAX } from '../../../../src/lib/app-api/contract/bottom
 export type { AppSaveBottomTabsRequest, AppSaveBottomTabsSuccess } from '../../../../src/lib/app-api/contract/bottom-tabs';
 export {
   STAFF_APP_CAPTCHA_PATH,
+  STAFF_APP_COMPANION_PATH,
   STAFF_APP_UA_TAG,
   isStaffAppUserAgent,
   parseStaffWebMessage,

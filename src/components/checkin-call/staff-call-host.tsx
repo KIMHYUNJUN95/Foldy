@@ -19,6 +19,8 @@ import {
 } from "@/lib/checkin/staff-call-flow";
 import type { RingingStaffCall, StaffCallStay } from "@/lib/checkin/staff-call";
 import { notificationLiveSources } from "@/lib/live-sources";
+import { staffPaneDocument } from "@/lib/staff-app";
+import { runWhileVisible } from "@/lib/while-visible";
 import { armRingtoneUnlock, startRingtone, unlockCallAudio } from "./ringtone";
 import { CallNotice, PcCall, PcRing, PhoneCall, PhoneRing, STAY_SHEET_Z, StaySummary, useCallLabels, type StaffCallCopy } from "./staff-call-views";
 import { useCallRoom, type CallRoomCredentials } from "./use-call-room";
@@ -66,13 +68,19 @@ function StaffCallController({
   const [credentials, setCredentials] = useState<CallRoomCredentials | null>(null);
   const { screen } = flow;
 
+  /** 지금 울리는 호출들. 모르면(실패) null. */
   const refresh = useCallback(async () => {
+    // 새 직원 앱이 숨긴 웹 화면은 읽지 않는다 — 보이는 웹 화면이 맡고, 다시 보일 때 읽는다.
+    if (staffPaneDocument().visibilityState === "hidden") return null;
     try {
       const result = await getRingingStaffCalls();
       // 실패는 「호출 없음」이 아니다 — 잠깐의 오류로 울리던 화면을 닫지 않는다. 표가 없어도(`not_ready`) 조용히 아무 일 없다.
-      if (result.ok) dispatch({ type: "ring_list", calls: result.calls, nowMs: Date.now() });
+      if (!result.ok) return null;
+      dispatch({ type: "ring_list", calls: result.calls, nowMs: Date.now() });
+      return result.calls;
     } catch {
       // 다음 신호 · 복귀 · 폴링에서 다시 읽는다.
+      return null;
     }
   }, []);
 
@@ -117,17 +125,26 @@ function StaffCallController({
   const ringingId = screen.kind === "ringing" ? screen.call.id : null;
   useEffect(() => {
     if (!ringingId) return;
-    const stop = startRingtone();
-    haptic("warning");
-    const timer = window.setInterval(() => {
-      dispatch({ type: "tick", nowMs: Date.now() });
-      haptic("warning");
-      void refresh();
-    }, RING_POLL_MS);
-    return () => {
-      stop();
-      window.clearInterval(timer);
-    };
+    // 새 직원 앱이 숨긴 웹 화면에서만 벨 · 진동 · 다시 읽기를 멈춘다. 브라우저 · 지금 앱은 숨어도 계속 울린다.
+    return runWhileVisible(staffPaneDocument(), {
+      before: async () => {
+        const calls = await refresh();
+        return calls === null || calls.some((call) => call.id === ringingId);
+      },
+      start: () => {
+        const stop = startRingtone();
+        haptic("warning");
+        const timer = window.setInterval(() => {
+          dispatch({ type: "tick", nowMs: Date.now() });
+          haptic("warning");
+          void refresh();
+        }, RING_POLL_MS);
+        return () => {
+          stop();
+          window.clearInterval(timer);
+        };
+      },
+    });
   }, [ringingId, refresh]);
 
   const inNotice = screen.kind === "notice";

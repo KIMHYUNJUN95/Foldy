@@ -22,6 +22,7 @@ export function meOf(userId: string, orgId: string): AppMeSuccess {
     bottomTabs: [{ id: 'home', href: '/mobile' }],
     menu: { main: [], ops: [], pinned: [], tabCandidates: [] },
     minimumClientVersion: { ios: '0.0.0', android: '0.0.0' },
+    nativeScreens: [],
   };
 }
 

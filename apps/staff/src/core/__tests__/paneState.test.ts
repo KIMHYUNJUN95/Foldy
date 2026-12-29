@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { openPageScript, scrollTopScript } from '../openPage.ts';
-import { awayAfterShow, blockedFirst, keyboardAfter, nativePathStep, nextTarget, shownWhile, tabPress } from '../paneState.ts';
+import { awayAfterShow, blockedFirst, bodyView, keyboardAfter, nativePathStep, nextTarget, shownWhile, tabPress } from '../paneState.ts';
 
 test('다른 화면에 다녀와도 탭 바를 치운 화면의 값은 남는다 — 닫힌 화면의 값만 지운다', () => {
   const away = { calendar: true, tasks: false, gone: true };
@@ -82,4 +82,35 @@ test('첫 문서 전에 막힌 이동은 실패로 끝낸다 — 앱 안 주소 
     assert.equal(blockedFirst(kind, true), false, kind);
   }
   for (const kind of ['app', 'internal', 'login'] as const) assert.equal(blockedFirst(kind, false), false, kind);
+});
+
+test('본문 — 스위치가 꺼져 있으면 웹 로그인이 끝나야 모든 화면이 붙는다(전과 같다)', () => {
+  for (const webStage of ['checking', 'moving', 'entered', 'unreachable', 'rejected'] as const) {
+    for (const nativeActive of [true, false]) {
+      for (const shown of [true, false]) {
+        const ready = webStage === 'moving' || webStage === 'entered';
+        assert.deepEqual(
+          bodyView({ detached: false, webStage, nativeActive, shown }),
+          {
+            webReady: ready,
+            natives: ready,
+            failed: webStage === 'unreachable',
+            handoff: webStage !== 'unreachable' && !ready,
+            waiting: webStage !== 'unreachable' && (!ready || (!nativeActive && !shown)),
+          },
+          `${webStage} ${nativeActive} ${shown}`,
+        );
+      }
+    }
+  }
+});
+
+test('본문 — 네이티브 홈이면 네이티브 화면은 늘 살아 있고, 연결 오류는 웹 화면을 볼 때만', () => {
+  for (const webStage of ['checking', 'moving', 'entered', 'unreachable', 'rejected'] as const) {
+    const home = bodyView({ detached: true, webStage, nativeActive: true, shown: false });
+    assert.deepEqual([home.natives, home.failed, home.handoff, home.waiting], [true, false, false, false], webStage);
+    const web = bodyView({ detached: true, webStage, nativeActive: false, shown: false });
+    assert.deepEqual([web.natives, web.failed, web.handoff, web.waiting], [true, webStage === 'unreachable', false, webStage !== 'unreachable'], webStage);
+  }
+  assert.equal(bodyView({ detached: true, webStage: 'entered', nativeActive: false, shown: true }).waiting, false);
 });

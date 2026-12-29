@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WebView } from 'react-native-webview';
 
 import { STAFF_APP_CAPTCHA_PATH, parseStaffWebMessage } from '../core/contract';
 import { userAgentTag } from '../core/version';
@@ -13,6 +12,7 @@ import { useScrollTopLayer } from '../shell/scrollTopLayers';
 import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { ui } from '../ui/tokens';
+import { AppWebView } from '../web/AppWebView';
 
 type Props = {
   open: boolean;
@@ -58,8 +58,9 @@ export function CaptchaModal({ open, origin, version, locale, t, onToken, onCanc
               />
             </View>
           ) : open ? (
-            <WebView
+            <AppWebView
               key={attempt}
+              origin={origin}
               source={{ uri }}
               applicationNameForUserAgent={userAgentTag(version)}
               style={styles.web}

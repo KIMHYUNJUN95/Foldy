@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { panePresence, paneVisibilityScript } from '../paneVisibility.ts';
+import { WEB_BLUR, panePresence, paneVisibilityScript } from '../paneVisibility.ts';
 
 const SRC = join(import.meta.dirname, '..', '..');
 
@@ -123,4 +123,20 @@ test('숨길 때 쓰던 칸에서 나와 자판을 내린다 — 2분할 오른�
   outer.run(false);
   assert.deepEqual(left.sort(), ['inner', 'outer']);
   assert.equal(inner.document.visibilityState, 'hidden');
+});
+
+test('뒤로 물러나는 동반 화면 — 숨음은 알리지 않고 쓰던 칸에서만 나온다(iframe 안도)', () => {
+  const inner = page();
+  const outer = page([inner.window]);
+  const left: string[] = [];
+  outer.document.activeElement = { blur: () => left.push('outer') };
+  inner.document.activeElement = { blur: () => left.push('inner') };
+  new Function('window', WEB_BLUR)(outer.window);
+  assert.deepEqual(left.sort(), ['inner', 'outer']);
+  assert.deepEqual([outer.heard, outer.document.visibilityState], [[], 'visible']);
+});
+
+test('웹 화면이 물러나면 네이티브 초점도 놓는다 — 자판 내리기(Keyboard.dismiss)는 웹 화면을 모른다', () => {
+  assert.match(readFileSync(join(SRC, 'web/WebPane.tsx'), 'utf8'), /useReleaseWebFocus\(visible\)/);
+  assert.match(readFileSync(join(SRC, 'shell/Companion.tsx'), 'utf8'), /useReleaseWebFocus\(raised, /);
 });

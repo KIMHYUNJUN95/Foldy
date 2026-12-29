@@ -13,6 +13,7 @@ import { paneAfterCrash } from '../core/pane';
 import { blockedFirst } from '../core/paneState';
 import { panePresence, paneVisibilityScript } from '../core/paneVisibility';
 import { promptResetScript } from '../core/promptReset';
+import { SIGN_OUT } from '../core/signOut';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
 import { userAgentTag } from '../core/version';
 import type { Copy } from '../i18n/copy';
@@ -22,7 +23,8 @@ import { AppText } from '../ui/AppText';
 import { Button } from '../ui/Button';
 import { notice } from '../ui/confirm';
 import { ui } from '../ui/tokens';
-import { AppWebView, type AppWebViewRef } from './AppWebView';
+import { AppWebView, OWN_PAGE_MEDIA, type AppWebViewRef } from './AppWebView';
+import { useReleaseWebFocus } from '../native/webFocus';
 import { useKeyboardOverlap } from './useKeyboardOverlap';
 
 export type WebPaneHandle = {
@@ -59,16 +61,14 @@ type Props = {
   onShown?: (shown: boolean) => void;
 };
 
-const SIGN_OUT = `(function(){try{var f=document.createElement('form');f.method='POST';f.action='/auth/sign-out';document.body.appendChild(f);f.submit();}catch(e){}})();true;`;
-
-const ESCAPE = `(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));}catch(e){}})();true;`;
+export const ESCAPE = `(function(){try{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));}catch(e){}})();true;`;
 
 const GUARD = pageGuardScript();
 const PAINTED = pagePaintedScript();
 const SETTLED_PROBE = settledProbeScript();
 
 /** 이 값은 앱 프로세스가 새로 시작될 때 한 번 정해진다. */
-const PROMPT_RESET = promptResetScript(String(Date.now()));
+export const PROMPT_RESET = promptResetScript(String(Date.now()));
 
 export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument, onShown },
@@ -99,6 +99,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
 
   // 숨은 화면은 떼지 않고 그 자리에 둔다. 웹에도 숨었다고 알려 주기 조회 · 실시간 다시 읽기를 쉬게 한다.
   const presence = panePresence(visible);
+  // 웹 문서의 `blur()` 는 `paneVisibilityScript` 가 한다.
+  useReleaseWebFocus(visible);
   const visibility = paneVisibilityScript(visible);
   useEffect(() => {
     web.current?.injectJavaScript(visibility);
@@ -203,19 +205,18 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
         <AppWebView
           key={attempt}
           ref={web}
+          origin={origin}
           source={{ uri }}
           applicationNameForUserAgent={userAgentTag(version)}
           style={styles.web}
           allowsBackForwardNavigationGestures
           hideKeyboardAccessoryView
-          allowsInlineMediaPlayback
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"
           // iOS 전용 — Android 는 이 이름을 숫자로만 받아 글자를 주면 앱이 죽는다.
           decelerationRate={Platform.OS === 'ios' ? 'normal' : undefined}
           domStorageEnabled
-          mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
-          mediaPlaybackRequiresUserAction
+          {...OWN_PAGE_MEDIA}
           geolocationEnabled
           injectedJavaScriptBeforeContentLoaded={GUARD + PAINTED + PROMPT_RESET + marker + visibility}
           injectedJavaScript={GUARD + PAINTED + marker + visibility}
@@ -265,6 +266,9 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
             canGoBack.current = state.canGoBack;
             if (!state.loading) return seen(state.url);
             if (Platform.OS !== 'android') return;
+            // 폼을 보낸 뒤 서버가 바깥으로 넘긴 주소는 위 물음을 거치지 않는다 — Android 테두리가 되돌리고, 여기서 앱 안 브라우저로 연다.
+            const nav = classifyNavigation(state.url, origin);
+            if (nav.kind === 'external') return openOutside(nav.url, 'web');
             waitingUrl.current = state.url;
             web.current?.injectJavaScript(SETTLED_PROBE);
           }}

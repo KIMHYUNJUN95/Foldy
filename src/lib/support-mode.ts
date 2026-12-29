@@ -109,7 +109,7 @@ export function isSupportModeWriteRequest(method: string, pathname: string): boo
 }
 
 /**
- * 지원 보기에서 **열지 않는 화면**(Q2) — 비밀값(연동 토큰 · 웹훅 비밀값 · Slack 설정 · 초대 코드 · 출퇴근 QR 토큰)이 보이는 곳.
+ * 지원 보기에서 **열지 않는 화면**(Q2) — 비밀값(연동 토큰 · 웹훅 비밀값 · Slack 설정 · 초대 코드 · 출퇴근 QR 토큰)이 보이는 곳과 직원 앱 전용 숨은 화면.
  * 미들웨어가 쿠키만 보고(닫힌 쪽) 화면은 표면 첫 화면으로 돌려보내고 `/api` 는 403, 세션(`session.ts`)도 이 주소에서는 지원 세션을
  * 만들지 않는다(R1 — 둘이 같은 판정 하나). 늘리면 문서 14 「지원 보기」 표도 같이.
  */
@@ -120,10 +120,18 @@ export const SUPPORT_MODE_SECRET_PATH_PREFIXES = [
   "/admin/users/invites", // 초대 코드 · 링크
   "/mobile/users/invites",
   "/admin/settings/attendance", // 출퇴근 현장 QR 토큰(+ /print)
+  "/mobile/app-companion", // 비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 지원 보기에서 열 까닭이 없고, 열면 건물 목록 · 건수가 화면 기록 없이 나간다
   "/api/integrations", // Slack · Beds24 연결 route(GET install · callback 포함 — integrations.manage)
 ] as const;
 
-export function isSupportModeSecretPath(pathname: string): boolean {
+/** 글자 코드(`%2D` 등)로 바꿔 쓴 주소도 한 번 풀어 견준다. 풀 수 없는 주소는 막는다(닫힌 쪽). */
+export function isSupportModeSecretPath(rawPathname: string): boolean {
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(rawPathname);
+  } catch {
+    return true;
+  }
   return SUPPORT_MODE_SECRET_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 

@@ -50,3 +50,9 @@ test('/me — 건물 이름 표는 있으면 받고(글자만), 없거나 모양
   })?.buildingNames;
   assert.deepEqual(table, { names: { a: 'A' }, aliases: [{ name: 'A', contains: ['aa'], pattern: '^a' }, { name: null, pattern: 'x' }] });
 });
+
+test('/me — 네이티브 화면은 앱이 아는 것만. 없거나 틀리면 빈 목록(웹)', () => {
+  const screens = (nativeScreens?: unknown) => parseMe({ ...meOf('a', 'o'), nativeScreens })?.nativeScreens;
+  assert.deepEqual(screens(['later', 'home', 1]), ['home']);
+  for (const none of [undefined, null, 'home', { home: true }, []]) assert.deepEqual(screens(none), []);
+});

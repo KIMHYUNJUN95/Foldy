@@ -1,13 +1,12 @@
 // 대화 목록 — 제목 · 찾기 · 상태/건물/채널 고르기 · 줄. 웹 `/mobile/messages` 목록과 같은 모양 · 같은 말.
 import { FlashList, type FlashListRef, type ListRenderItem } from '@shopify/flash-list';
-import { Bell, ChevronDown, Search, X } from 'lucide-react-native';
+import { ChevronDown, Search, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useState, type RefObject } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
 import { GUEST_CHANNEL_FILTERS, GUEST_MESSAGES_LIMITS, type AppGuestConversationRow } from '../../core/contract';
 import { fill, navLabel, type Copy, type GuestCopy, type Locale } from '../../i18n/copy';
-import { Badge } from '../../shell/Badge';
-import { Hamburger } from '../../shell/Hamburger';
+import { ScreenBar } from '../../shell/ScreenBar';
 import { AppText, AppTextInput } from '../../ui/AppText';
 import { NativeMenu, type NativeMenuItem } from '../../ui/NativeMenu';
 import { Press } from '../../ui/Press';
@@ -298,25 +297,7 @@ export function InboxPane({
   return (
     <View style={[styles.root, split && styles.rootSplit]} accessibilityLabel={copy.listLabel}>
       {showMenu ? (
-        <View style={styles.bar}>
-          <Press onPress={onMenu} accessibilityRole="button" accessibilityLabel={t.menu} contentStyle={styles.barButton} pressedStyle={styles.pressed}>
-            <Hamburger color={ui.ink} />
-          </Press>
-          {/* 알림 · 내 정보 — 웹 화면 머리와 같은 자리 · 모양. 누르면 앱의 웹 화면으로 연다. 레일 · 사이드바가 있으면 거기에 있다. */}
-          <View style={styles.barActions}>
-            <Press onPress={onNotifications} accessibilityRole="button" accessibilityLabel={notifications > 0 ? `${t.notifications}, ${notifications > 99 ? '99+' : notifications}` : t.notifications} contentStyle={styles.barAction}>
-              <Bell color="#3a3746" size={21} />
-              <Badge count={notifications} inset={9} />
-            </Press>
-            <Press onPress={onAccount} accessibilityRole="button" accessibilityLabel={t.account} contentStyle={styles.barAction}>
-              <View style={styles.avatar}>
-                <AppText maxFontSizeMultiplier={1.2} style={styles.avatarText}>
-                  {initial}
-                </AppText>
-              </View>
-            </Press>
-          </View>
-        </View>
+        <ScreenBar t={t} notifications={notifications} initial={initial} onMenu={onMenu} onNotifications={onNotifications} onAccount={onAccount} />
       ) : null}
       <FlashList
         ref={listRef}
@@ -513,13 +494,6 @@ function ListSkeleton({ label, side }: { label: string; side: number }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },
   rootSplit: { backgroundColor: gm.pane },
-  // 웹 셸 머리 · 자리 표시(web/PagePlaceholder)와 같은 자리 — 높이 64 안에서 위 8 부터 48 짜리 줄, 메뉴 단추는 왼쪽 16, 내 정보 동그라미는 오른쪽 22 에서 끝난다.
-  bar: { height: 64, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 16, paddingRight: 17 },
-  // 보이는 크기는 웹과 같은 38, 누르는 자리는 44(옆 단추와 겹치지 않게 간격을 줄였다).
-  barActions: { flexDirection: 'row', alignItems: 'center' },
-  barAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  avatar: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ede7fc' },
-  avatarText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#5a30cf' },
   // 화면 탭 줄 — 웹 `section-tabs.css` 와 같다(평평한 줄, 고른 탭만 옅은 보라 배경). 누르는 자리는 44.
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, marginBottom: 2 },
   tabWrap: { minHeight: 44, justifyContent: 'center' },
@@ -527,7 +501,6 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: ui.activeFill },
   tabText: { fontSize: 15, lineHeight: 20, fontWeight: '500', color: ui.muted },
   tabTextOn: { fontWeight: '600', color: ui.active },
-  barButton: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   head: { width: '100%', alignSelf: 'center', paddingBottom: 8, gap: 12 },
   title: { fontSize: 34, lineHeight: 41, fontWeight: '600', letterSpacing: -0.68, color: ui.ink },
   search: { justifyContent: 'center' },

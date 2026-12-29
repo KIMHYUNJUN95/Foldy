@@ -30,7 +30,8 @@ for (const page of pages) {
   it(path + " 첫 로딩에서 하단 메뉴가 실제 화면과 같다", () => {
     state.path = path;
     state.hint = undefined;
-    if (page !== "unavailable/page.tsx") expect(shell).toBeDefined();
+    // 셸 없는 화면 둘 — 회사 없음 안내 · 직원 앱의 동반 웹 화면(그리는 것 없음).
+    if (page !== "unavailable/page.tsx" && page !== "app-companion/page.tsx") expect(shell).toBeDefined();
     expect(MobileShellPlaceholder().props.hideBottomNav).toBe(!shell || /\bhideBottomNav\b/.test(shell));
   });
 }

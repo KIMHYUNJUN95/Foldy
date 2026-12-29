@@ -43,3 +43,8 @@ export function paneVisibilityScript(visible: boolean): string {
     `}catch(e){}try{for(var i=0;i<w.length;i++)set(w[i]);}catch(e){}};set(window);})(${visible});true;`
   );
 }
+
+/** 쓰던 칸에서만 나온다 — 앞에서 물러났지만 깨어 있는 동반 화면(숨은 것이 아니라 `paneVisibilityScript(false)` 를 쓰지 않는다). */
+export const WEB_BLUR =
+  `(function(){var out=function(w){try{var d=w.document,a=d.activeElement;if(a&&a!==d.body&&a.blur)a.blur();}catch(e){}` +
+  `try{for(var i=0;i<w.length;i++)out(w[i]);}catch(e){}};out(window);})();true;`;

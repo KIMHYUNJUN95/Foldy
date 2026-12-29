@@ -122,3 +122,15 @@ test('Android 강조 색 — 앱 테마에만, 두 번 돌려도 한 줄. 색은
   assert.throws(() => withBrandAccent({ resources: {} }), /styles.xml/);
   assert.equal(dev.primaryColor.toLowerCase(), readFileSync(new URL('../../ui/tokens.ts', import.meta.url), 'utf8').match(/ primary: '(#[0-9a-fA-F]{6})'/)?.[1].toLowerCase());
 });
+
+test('마이크 — 직원 호출 통화에만 쓴다. 문구는 세 언어, iOS 본문과 사진 고르기 플러그인의 글이 같다', () => {
+  const say = dev.ios.infoPlist.NSMicrophoneUsageDescription;
+  const picker = dev.plugins.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-image-picker')[1];
+  assert.equal(picker.microphonePermission, say);
+  for (const lang of ['ko', 'ja', 'en']) {
+    const copy = JSON.parse(readFileSync(new URL(`../../../locales/${lang}.json`, import.meta.url), 'utf8')).ios;
+    assert.ok(copy.NSMicrophoneUsageDescription, lang);
+    if (lang === 'en') assert.equal(copy.NSMicrophoneUsageDescription, say);
+  }
+  for (const name of ['RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS']) assert.ok(dev.android.permissions.includes(`android.permission.${name}`), name);
+});

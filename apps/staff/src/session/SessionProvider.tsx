@@ -25,14 +25,16 @@ import {
 import { createVault } from '../core/vault';
 import { safeVersion } from '../core/version';
 import { LOCALES, copyFor, resolveLocale, type Copy, type Locale } from '../i18n/copy';
+import { createHomeLive, tablesClient } from '../home/live';
+import { createHomeGate, createHomeStore, type HomeGate, type HomeStore } from '../home/store';
 import { createMessagesGate, type MessagesGate } from '../messages/gate';
 import { createPhotos, type Photos } from '../messages/photos';
-import { createLiveManager } from '../messages/realtime';
+import { createLiveManager, type LiveClient } from '../messages/realtime';
 import { createMessagesStore, type MessagesStore } from '../messages/store';
 import { createGooglePort } from '../native/googleSignIn';
 import { forgetPhotos } from '../native/photoCache';
 import { clearReplyPhotoTemp, discardFile, preparePhoto, uploadPhoto } from '../native/replyPhotos';
-import { createRealtimeClient } from '../native/realtimeClient';
+import { createRealtimeHub } from '../native/realtimeClient';
 import { createRefreshExchange } from '../native/refreshExchange';
 import { localeStore, sessionStorage } from '../native/tokenStore';
 import { webData } from '../native/webData';
@@ -65,6 +67,10 @@ type SessionValue = SessionState & {
   photos: Photos | null;
   /** 메시지 화면이 보인다 / 안 보인다 — 보이는 동안 스토어가 비워지면 다시 채운다(`messages/gate.ts`). */
   wantMessages: (on: boolean) => void;
+  /** 네이티브 홈의 자료 — 메모리에만 있다(손님 이름). 설정을 읽기 전에는 없다. */
+  home: HomeStore | null;
+  /** 네이티브 홈이 켜져 있다 / 아니다 — 꺼지면 구독과 자료를 버린다. */
+  wantHome: (on: boolean) => void;
   /** 알림 · 링크로 온 대화를 연다(문지기를 거친다). */
   openMessage: (threadId: string) => boolean;
 };
@@ -107,7 +113,7 @@ function createController(
   config: AppConfig,
   onChange: (state: SessionState) => void,
   onLanguage: (language: unknown) => void,
-): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos } {
+): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos; home: HomeStore; homeGate: HomeGate } {
   const vault = createVault(sessionStorage);
   // 앱 API 는 Bearer 만 쓴다 — 웹 화면의 쿠키를 싣지도, 받은 쿠키를 남기지도 않는다.
   const api = createApi({
@@ -127,7 +133,10 @@ function createController(
       save: async (tokens, generation) => {
         const saved = await vault.replaceTokens(slot, tokens, generation);
         // 접근 토큰이 새로 나왔다 — 붙어 있는 실시간에도 넣는다.
-        if (slot === 'app') messages.tokenChanged();
+        if (slot === 'app') {
+          messages.tokenChanged();
+          home.tokenChanged();
+        }
         return saved;
       },
       exchange: createRefreshExchange(config),
@@ -135,15 +144,11 @@ function createController(
     });
   const appRefresher = refresherFor('app');
   const webRefresher = refresherFor('web');
-  // 실시간 소켓은 손님 메시지 화면이 처음 구독할 때 만든다.
-  let socket: ReturnType<typeof createRealtimeClient> | null = null;
-  const messages: MessagesStore = createMessagesStore({
-    call: api,
-    now: () => Date.now(),
-    setTimer: (fn, ms) => setTimeout(fn, ms),
-    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    live: createLiveManager({
-      client: () => (socket ??= createRealtimeClient(config)),
+  // 실시간 소켓은 처음 구독할 때 하나 만들어 메시지 · 홈이 같이 쓴다. 쓰는 곳마다 제 몫(lane)을 받는다.
+  const hub = createRealtimeHub(config);
+  const liveOn = (client: LiveClient) =>
+    createLiveManager({
+      client: () => client,
       accessToken: async () => vault.record()?.app.accessToken ?? null,
       expiresAt: () => vault.record()?.app.expiresAt ?? null,
       // 세션의 갱신 한 줄을 그대로 탄다 — 401 뒤 갱신과 겹쳐도 한 번만 바꾼다.
@@ -151,7 +156,13 @@ function createController(
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    }),
+    });
+  const messages: MessagesStore = createMessagesStore({
+    call: api,
+    now: () => Date.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    live: liveOn(hub.lane()),
     // 확인이 끝난 뒤에도 세션이 준비 상태면(연결 문제 등) 문지기가 다시 들어가게 한다.
     onSessionDoubt: () => void controller.refreshQuietly().finally(() => gate.sync()),
     // 스토어가 비워질 때(회사 바꾸기 · 로그아웃 · 401 · 403) 붙이던 사진도 올림을 끊고 임시 파일을 지운다.
@@ -179,12 +190,26 @@ function createController(
     held: (conversationId) => messages.writer.holds(conversationId),
   });
   const gate = createMessagesGate({ store: messages, session: () => controller.state() });
+  const home: HomeStore = createHomeStore({
+    call: api,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    live: createHomeLive({ broadcast: liveOn(hub.lane()), tables: liveOn(tablesClient(hub.lane())) }),
+    onSessionDoubt: () => void controller.refreshQuietly().finally(() => homeGate.sync()),
+  });
+  const homeGate = createHomeGate({ store: home, session: () => controller.state() });
   const controller: SessionController = createSessionController({
     origin: config.origin,
     vault,
     api,
-    // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지를 비운다.
-    onLeave: () => messages.leave(),
+    // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지 · 홈 자료를 비운다. 한쪽이 실패해도 다른 쪽은 비운다.
+    onLeave: () => {
+      try {
+        messages.leave();
+      } finally {
+        home.leave();
+      }
+    },
     google: GOOGLE
       ? createGoogleSignIn({
           port: createGooglePort(GOOGLE),
@@ -200,9 +225,10 @@ function createController(
       onChange(state);
       // 회사 바꾸기가 거절 · 응답을 잃어 같은 회사로 돌아왔을 때 등 — 비워진 스토어를 다시 채운다.
       gate.sync();
+      homeGate.sync();
     },
   });
-  return { controller, messages, gate, photos };
+  return { controller, messages, gate, photos, home, homeGate };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -213,6 +239,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<MessagesStore | null>(null);
   const [photos, setPhotos] = useState<Photos | null>(null);
   const gate = useRef<MessagesGate | null>(null);
+  const [home, setHome] = useState<HomeStore | null>(null);
+  const homeGate = useRef<HomeGate | null>(null);
 
   // 앱을 켤 때: 설정 → 저장된 로그인 → `/me`.
   useEffect(() => {
@@ -235,6 +263,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     controller.current = created.controller;
     gate.current = created.gate;
+    homeGate.current = created.homeGate;
+    setHome(created.home);
     setMessages(created.messages);
     setPhotos(created.photos);
     setConfig(read.config);
@@ -250,13 +280,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (next !== 'active') {
         // 뒤에 있는 동안은 실시간의 토큰 갱신 · 다시 붙기를 돌리지 않는다.
         messages?.paused();
+        home?.paused();
         return;
       }
       void controller.current?.resumed();
       messages?.resumed();
+      home?.resumed();
     });
     return () => subscription.remove();
-  }, [messages]);
+  }, [home, messages]);
 
   // 넘기기가 끝나지 않으면 빈 화면에 멈추지 않고 「다시 시도」로. 확인 · 넘기는 중을 통틀어 한 번만 잰다.
   const { phase, webStage, handoffAttempt, epoch } = state;
@@ -289,6 +321,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       prepareHandoff: async (): Promise<HandoffTicket> => controller.current?.prepareHandoff() ?? { kind: 'unreachable' },
       webEvent: (event: HandoffEvent) => controller.current?.webEvent(event),
       retryHandoff: () => controller.current?.retryHandoff(),
+      wantHome: (on: boolean) => homeGate.current?.want(on),
       wantMessages: (on: boolean) => gate.current?.want(on),
       openMessage: (threadId: string) => gate.current?.open(threadId) ?? false,
     }),
@@ -296,8 +329,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos }),
-    [actions, config, locale, messages, photos, setLocale, state],
+    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos, home }),
+    [actions, config, home, locale, messages, photos, setLocale, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

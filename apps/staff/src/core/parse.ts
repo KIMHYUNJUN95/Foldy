@@ -1,5 +1,5 @@
 // 서버 응답 모양 확인 — 틀리면 null(부른 쪽이 「다시 시도」로 다룬다). 모르는 새 필드는 무시하고, 없어도 되는 값은 빈 값으로 채운다.
-import type { AppBuildingAlias, AppBuildingNames, AppLoginTokenStatus, AppMeSuccess, AppSessionTokens } from './contract';
+import { APP_NATIVE_SCREENS, type AppBuildingAlias, type AppBuildingNames, type AppLoginTokenStatus, type AppMeSuccess, type AppSessionTokens } from './contract';
 import { cleanItems } from './menu';
 import { quickActionsOf } from './tabEdit';
 import { jwtSubject, readTokens } from './vault';
@@ -73,6 +73,8 @@ export function parseMe(data: unknown): AppMeSuccess | null {
       tabCandidates: cleanItems(menu?.tabCandidates),
     },
     ...(buildingNames ? { buildingNames } : {}),
+    // 서버가 켠 것 중 앱이 아는 것만. 없으면(옛 서버 · 스위치 꺼짐) 빈 목록 = 웹.
+    nativeScreens: APP_NATIVE_SCREENS.filter((screen) => texts(root.nativeScreens).includes(screen)),
     minimumClientVersion: { ios: text(minimum?.ios), android: text(minimum?.android) },
   };
 }

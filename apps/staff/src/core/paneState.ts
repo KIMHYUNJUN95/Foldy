@@ -1,4 +1,5 @@
 // 화면(웹 화면 · 네이티브 화면)마다 들고 있는 값의 규칙. 순수 함수.
+import type { HandoffStage } from './handoff.ts';
 import type { Navigation } from './urls.ts';
 
 export type PaneFlags = Readonly<Record<string, boolean>>;
@@ -63,4 +64,27 @@ export function nativePathStep(state: {
 /** 자판에 맞춘 값 — 앱 메뉴 · 시트가 열린 동안(`ignored`) 올라온 자판은 뒤의 웹 화면과 상관없다. 내려가는 것은 늘 받는다. */
 export function keyboardAfter<T>(now: T, event: { up: boolean; value: T }, ignored: boolean): T {
   return event.up && ignored ? now : event.value;
+}
+
+/**
+ * 웹 로그인 단계에 따라 본문에 무엇을 그리는가.
+ * `detached` = 네이티브 홈이 켜졌다 — 네이티브 화면은 웹 로그인을 기다리지 않고, 넘기기는 뒤의 동반 화면이 맡으며, 웹이 안 되면 웹 화면을
+ * 보는 동안에만 오류를 그린다. 꺼져 있으면 웹 로그인이 끝나야 모든 화면이 붙는다.
+ */
+export function bodyView(state: { detached: boolean; webStage: HandoffStage; nativeActive: boolean; shown: boolean }) {
+  const webReady = state.webStage === 'moving' || state.webStage === 'entered';
+  const natives = state.detached || webReady;
+  const onNative = state.detached && state.nativeActive;
+  const failed = state.webStage === 'unreachable' && !onNative;
+  return {
+    webReady,
+    /** 네이티브 화면이 붙어 있다. */
+    natives,
+    /** 연결 실패 안내와 「다시 시도」. */
+    failed,
+    /** 본문이 직접 로그인을 넘긴다. */
+    handoff: !state.detached && !webReady && !failed,
+    /** 자리 표시. */
+    waiting: !failed && !onNative && (!webReady || (!state.nativeActive && !state.shown)),
+  };
 }

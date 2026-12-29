@@ -53,7 +53,7 @@ function within(path: string, base: string): boolean {
 
 export const HANDOFF_PATH = '/auth/app-session';
 const LOGIN_PATH = '/auth/login';
-const SIGN_OUT_PATH = '/auth/sign-out';
+export const SIGN_OUT_PATH = '/auth/sign-out';
 /** PC 화면 — 직원 앱과 섞지 않는다(대시보드 · 모바일 분리). */
 const DESKTOP_PATHS = ['/admin', '/ops'];
 

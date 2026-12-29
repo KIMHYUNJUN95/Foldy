@@ -7,6 +7,11 @@ export type NativeRoute = { id: string; match: (path: string) => { target: strin
 
 export type Destination = { kind: 'native'; screen: string; target: string | null } | { kind: 'web'; href: string };
 
+/** 서버가 켜고 끄는 화면(`server`)은 `/me` 의 `nativeScreens` 에 있을 때만 남긴다. 표시가 없는 화면은 빌드 스위치가 정한 그대로다. */
+export function servedRoutes<T extends NativeRoute & { server?: string }>(routes: readonly T[], served: readonly string[] | undefined): T[] {
+  return routes.filter((route) => route.server === undefined || (served ?? []).includes(route.server));
+}
+
 /** 이 사람에게 켜진 네이티브 화면 — 서버가 준 메뉴 · 탭의 주소가 그 화면의 것일 때만(같은 id 라도 다른 주소를 줄 때가 있다). */
 export function openNatives<T extends NativeRoute>(routes: readonly T[], rows: readonly { id: string; href: string }[]): T[] {
   return routes.filter((route) => rows.some((row) => row.id === route.id && resolveHref(row.href, [route]).kind === 'native'));

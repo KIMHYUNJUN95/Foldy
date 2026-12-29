@@ -28,6 +28,7 @@
 - **탭 다시 누르기 · 맨 위로(2026-12-25):** 앱에서 보고 있는 탭을 다시 누르면 웹 탭 바와 같은 규칙을 앱이 웹 문서에 넣는다 — 주소가 탭 기본 주소와 다르면 그 주소로, 같으면 `[data-shell-column]` 의 부모를 맨 위로 올리고 `foldy:tab-retap`(detail = 탭 id)을 알린다. iOS 상태 줄 누르기도 같은 칸을 올린다(알림은 없음, 대화 화면 · 시트가 열린 화면은 그대로). 셸의 스크롤 칸 구조나 이 신호를 바꾸면 `apps/staff/src/core/openPage.ts` 도 바꾼다.
 - **첫 자리 표시(2026-12-25):** 탭을 처음 열 때 앱이 스켈레톤을 덮고, `[data-shell-column]` 에 본문이 들어오고 그 안에 로더(`.fldr`)가 없으면 걷는다(본문이 온 뒤로는 로더가 남아도 1.5초까지만). 머리 줄 높이 · 본문 여백(폰 84 · 20, 넓은 폭 24 · 28 · 가운데 760)이나 로더 클래스를 바꾸면 `apps/staff/src/web/PagePlaceholder.tsx` · `core/pagePainted.ts` 도 바꾼다.
 - **웹 로고 화면 없음(2026-12-25):** 로고는 앱이 직접 그린다. `html[data-staff-app]` 이면 모바일 스플래시(`app-splash.tsx` · `.css`)와 셸 밖 화면의 아이콘 스플래시(`[data-splash]`, `globals.css`)를 띄우지 않는다. 브라우저 · PWA · 기존 앱은 그대로다.
+- **네이티브 홈(2026-12-28):** 직원 앱은 `/me` 의 `nativeScreens` 에 `home` 이 있으면 홈을 네이티브로 그리고 `/mobile/app-companion` 이 배지 · 안내 · 통화를 맡는다(23a §7-19).
 - **네이티브 화면의 이동(2026-12-25):** 앱이 직접 그리는 화면은 OS 스택으로 밀려 들어오고 돌아간다(메시지: 목록 → 대화 → 손님 정보, 태블릿 두 칸에서는 손님 정보가 시트). 밀어서 뒤로는 iOS 만 — iOS 26 부터 화면 어디서나, 그 전은 왼쪽 가장자리. Android 뒤로 순서는 시트 → 메뉴 → 손님 정보 → 대화 → 웹 → 홈. 하단 탭은 목록 화면의 일부처럼 목록과 함께 밀려 나가고 함께 돌아온다(대화 · 손님 정보에는 없다). 웹 화면 안의 이동은 그대로다. 규칙은 `apps/staff/README.md` 「화면 쌓기」.
 - **서비스 워커 · 웹 푸시 없음(2026-12-23):** 새 앱에서는 서비스 워커를 등록하지 않고, 이미 있으면 해제 + 캐시를 지운다 — 지금 Capacitor 앱과 같은 길(`service-worker-register.tsx`). 서비스 워커가 내준 옛 HTML 에는 `<html data-staff-app>` 이 없어 웹 탭 바가 앱 탭 바와 겹쳤기 때문이다. 그래서 이 판정만은 표시가 아니라 기기 UA(`isStaffAppClient`)로 하고, 지금 문서가 그런 옛 HTML 이면 지운 뒤 한 번만 다시 읽는다. 웹 푸시(`web-push-client.ts`)도 새 앱에서는 시도하지 않는다(알림은 앱이 맡는다).
 - **네이티브 화면의 시트 · 확인 창(2026-12-27):** 웹의 공용 `BottomSheet` 모양 대신 OS 기본 시트와 확인 창을 쓴다 — 손잡이 · 모서리 · 글꼴 · 움직임은 OS 값, X 단추 없음(iPhone 가로만 예외 — OS 가 전체 화면으로 띄워 끌어내릴 수 없어 왼쪽 위에 닫기 단추), 탭 바와 레일까지 덮는다. iPad 넓은 창은 OS 가운데 카드, Android 태블릿은 폭 640 아래 시트. 앱 안 웹 화면의 시트는 그대로다. 규칙은 `apps/staff/README.md` 「시트는 OS 것」.
@@ -692,6 +693,7 @@ Home includes (top → bottom):
    이어진다 — 줄은 객실 번호 · 손님 · 채널. 건물 순서는 판매 캘린더와 같은 운영 순서
    (`CALENDAR_BUILDING_ORDER`), 건물 안은 객실 번호순. 묶는 규칙은 어드민 대시보드 홈과 공용
    (`groupByBuilding`, `src/lib/home-reservation-groups.ts`). 머리줄은 글자만 — 구분선 · 왼쪽 막대 없음.
+   **방 목록을 못 읽으면 (2026-12-28, 커밋 전):** 목록 대신 오류 + 「다시 시도」. 저장된 옛 방 이름으로 그리면 손님이 다른 방에 붙는다. 방을 등록하지 않은 회사는 전처럼 저장된 이름으로 보인다. 출근 카드의 읽기 실패는 24번.
 6. **진행 중 작업** — active cleaning task card (room/label + live elapsed timer), or a plain
    "진행 중인 작업 없음" empty card. (The empty-state "청소 시작하기" CTA was removed 2026-06-17 —
    the cleaning shortcut already lives in 빠른 실행, so the CTA was redundant.)

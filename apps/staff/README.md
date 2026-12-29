@@ -1,7 +1,7 @@
 # Foldy 직원 앱 (React Native · Expo)
 
 R2-2 「앱 틀」까지 들어 있다: 로그인(비밀번호 · Google) → 앱 메뉴 · 탭 → 화면은 웹 화면을 앱 안에 띄움. 설계 기준은 `docs/planning/23a-rn-r2-design.md`.
-화면을 하나씩 네이티브로 바꿀 때 고칠 곳은 `src/shell/nativeScreens.ts` 한 곳이다 — 화면마다 한 줄(id · 여는 주소 · 컴포넌트)을 더한다. 지금은 시험용 스위치로 켜는 손님 메시지뿐이고, 정식 번들에서는 비어 있어 모든 메뉴가 웹 화면으로 열린다.
+화면을 하나씩 네이티브로 바꿀 때 고칠 곳은 `src/shell/nativeScreens.ts` 한 곳이다 — 화면마다 한 줄(id · 여는 주소 · 컴포넌트)을 더한다. 지금은 둘이다: 서버가 켜는 홈(아래 「네이티브 홈」)과 빌드 때 시험용 스위치로 켜는 손님 메시지. 둘 다 안 켜면 모든 메뉴가 웹 화면으로 열린다.
 
 ## 설정 (빌드 때 넣는 값)
 
@@ -73,7 +73,11 @@ keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -st
 
 `app.json` 에서 쓰지 않는 권한 문구를 꺼 둔다. 기능을 새로 쓰게 되면 여기서 먼저 켠다.
 
-- 마이크: `expo-image-picker` `microphonePermission: false` — iOS `NSMicrophoneUsageDescription` 없음, Android `RECORD_AUDIO` 는 다른 패키지가 넣어도 빠지게 막힌다. 앱은 사진만 찍고 고른다(`mediaTypes: ['images']`), 앱 안 웹 화면의 카메라도 소리 없이 영상만 연다.
+- 마이크: **직원 호출 통화에만** 쓴다(셀프 체크인 태블릿에서 손님이 건 전화 — 웹 화면의 통화). 녹음하지 않는다. iOS `NSMicrophoneUsageDescription`(본문은 영어, 번역은 `locales/*.json`), Android `RECORD_AUDIO` 와 통화 소리 길을 바꾸는 `MODIFY_AUDIO_SETTINGS`(물어보지 않는 권한). `expo-image-picker` 의 `microphonePermission` 은 iOS 본문과 **같은 글**이어야 한다 — `false` 로 두면 Android `RECORD_AUDIO` 를 막는다. 앱이 찍고 고르는 것은 사진뿐이다(`mediaTypes: ['images']`).
+  - 웹 화면에 마이크를 주는 규칙은 `src/web/AppWebView.ts` `OWN_PAGE_MEDIA` 한 곳. iOS 는 묻는 곳과 맨 위 문서의 **호스트**가 같을 때만 주고 아니면 거절한다(라이브러리가 scheme · 포트는 안 본다). 맨 위 문서는 JS 의 답을 끝까지 기다려 우리 서버뿐이므로, 남는 틈은 우리 화면이 같은 호스트의 다른 포트를 틀로 여는 경우뿐이고 그런 화면은 없다.
+  - Android 는 로컬 모듈 `modules/foldy-web-guard` 가 지킨다. 라이브러리(14.0.1)는 JS 가 250ms 안에 답하지 않으면 주소를 그냥 열고, 마이크 · 카메라 · 위치를 누가 묻는지 보지 않는다. 테두리(`src/native/webGuard.ts`)가 웹 화면을 감싸 ① 우리 서버가 아닌 주소는 맨 위에 열지 않고 ② 폼을 보낸 뒤 바깥으로 넘어가면 앞의 우리 화면으로 돌아가며(바깥 주소는 앱 안 브라우저로) ③ 묻는 곳과 맨 위 문서가 모두 우리 출처일 때만 권한을 넘긴다. 우리 출처는 빌드 설정 `EXPO_PUBLIC_FOLDY_SERVER_URL` 하나다(회사마다 다르지 않다).
+  - 웹 화면은 모두 `AppWebView` 로 연다 — 라이브러리를 바로 쓰면 테두리가 빠진다. **라이브러리 판을 올릴 때**: 테두리는 `RNCWebViewClient` · `RNCWebChromeClient` 를 이어받는다. 두 클래스의 `shouldOverrideUrlLoading` · `onPageStarted` · `onPermissionRequest` 와 끼우는 때(`addEventEmitters`)를 다시 보고 `core/__tests__/web-frame.test.ts` 의 판을 고친다.
+  - 같은 곳에서 소리에 누름이 필요하다는 규칙도 끈다 — 켜 두면 한 번도 안 누른 화면에서 호출 벨이 울리지 않는다.
 - Face ID: `expo-secure-store` `faceIDPermission: false` — 보안 저장소를 생체 인증 없이 쓴다(`requireAuthentication` 안 씀).
 
 ## 글꼴
@@ -105,15 +109,17 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | 위치 | 내용 |
 | --- | --- |
 | `src/app/` | Expo Router 화면: `index`(갈 곳 정하기) · `login` · `main`(앱 틀) · `dev/chat`(대화 시험판 — 개발 빌드에만 들어가고 정식 번들에는 코드가 없다) |
-| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `nativeRoutes` 주소 → 네이티브 · 웹 · `scrollTop` 상태 줄을 누르면 무엇이 올라가나 · `openPage` 웹 화면 보내기 · 맨 위로 · `pagePainted` 웹 첫 문서가 그려졌나 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `home` 첫 화면은 늘 홈 · `splash` 로고 화면의 시간 · 자리 · 언제 트는가 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴를 놓았을 때 여닫기 판정 · `askGate` 확인 창의 답 한 번 · 한 번에 하나 · 대상 비교 · `sheetLife` OS 시트의 여닫기 순서와 크기 · `menuPick` OS 메뉴에서 고른 것을 누구에게 언제 하나 · `menuHold` 메뉴가 사라지는 동안 앱의 누름 막기 · `keyboard` 자판 신호와 높이 · `tabEdit` 하단 탭 편집 · `layout` |
+| `src/core/` | 순수 로직(테스트 있음). 판정은 여기 한 곳씩: `session` 로그인 흐름 전체 · `vault` 로그인 한 덩어리 저장과 세대 · `refresh` 토큰 갱신(한 번에 하나, 옛 세대 결과는 버림) · `api` 호출과 제한 시간 · `parse` 서버 응답 모양 · `login` 로그인 결과 · `handoff` 웹 화면 로그인 넘기기 · `urls` 주소 종류 · `nativeRoutes` 주소 → 네이티브 · 웹 · `scrollTop` 상태 줄을 누르면 무엇이 올라가나 · `openPage` 웹 화면 보내기 · 맨 위로 · `pagePainted` 웹 첫 문서가 그려졌나 · `pageGuard` 새 창 · 파일 가로채기 · `promptReset` 앱을 켤 때 한 번 이름 · 카드 안내의 「나중에」 지우기 · `home` 첫 화면은 늘 홈 · 홈 자리를 웹 ↔ 네이티브로 바꾸기 · `companion` 동반 웹 화면이 앞에 나오는 때와 다시 띄우는 때 · `splash` 로고 화면의 시간 · 자리 · 언제 트는가 · `back` Android 뒤로 키 · `pane` 웹 화면이 죽었을 때 · `config` · `version` · `menu` · `menuSearch` 메뉴 찾기와 새 소식 점 · `reveal` 메뉴를 놓았을 때 여닫기 판정 · `askGate` 확인 창의 답 한 번 · 한 번에 하나 · 대상 비교 · `sheetLife` OS 시트의 여닫기 순서와 크기 · `menuPick` OS 메뉴에서 고른 것을 누구에게 언제 하나 · `menuHold` 메뉴가 사라지는 동안 앱의 누름 막기 · `keyboard` 자판 신호와 높이 · `tabEdit` 하단 탭 편집 · `layout` |
 | `src/session/SessionProvider.tsx` | `core/session` 을 네이티브 저장소 · API · 화면에 이어 붙이기만 한다. 흐름은 여기에 쓰지 않는다 |
 | `src/native/` | `tokenStore` 보안 저장소(`foldy.session` 한 줄에 사용자 · 회사 · 앱 토큰 · 웹 상태) · `refreshExchange` Supabase 갱신 · `webData` 웹 쿠키와 저장소 지우기 · `scrollTop` iOS 상태 줄 누르기 |
 | `modules/foldy-web-data/` | 위 `webData` 의 네이티브 모듈(Swift · Kotlin). 고치면 앱을 다시 빌드해야 한다 |
-| `modules/foldy-scroll-top/` | 위 `scrollTop` 의 iOS 네이티브 모듈(Swift). Android 에는 없다. 고치면 앱을 다시 빌드해야 한다 |
+| `modules/foldy-web-guard/` | Android 웹 화면의 맨 위 문서 · 권한을 우리 서버로 묶는 테두리(Kotlin, 위 「권한」). iOS 에는 없다. 고치면 앱을 다시 빌드해야 한다 |
+| `modules/foldy-scroll-top/` | 위 `scrollTop` 과 물러난 웹 화면의 초점 놓기(`src/native/webFocus.ts`)의 iOS 네이티브 모듈(Swift). Android 에는 없다. 고치면 앱을 다시 빌드해야 한다 |
 | `src/login/` | 로그인 화면 · 캡차 웹 화면. 웹 로그인의 모바일 모양과 같은 두 단계 — ① Google → 「또는」 → 이메일 ② 이메일 + 비밀번호(두 칸이 함께 있어 자동 채우기 · 저장이 된다). ①은 형식만 보고 서버를 부르지 않는다. 약관 · 도움말은 앱 안 브라우저, 가입 · 비밀번호 찾기는 기기 브라우저로 연다(아래 「바깥 주소」). 판단(형식 · 인사말 · 링크 · Android 뒤로)은 `core/loginForm` |
 | `src/splash/` | 로고 화면: `SplashGate`(언제 띄우고 걷나) · `SplashLogo`(그림) · `signals`(첫 화면이 열렸다 · 로그인 단추 자리 · 다시 틀어도 되나) |
 | `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
+| `src/home/` | 네이티브 홈: `HomeScreen`(지금은 자리만 — 머리 · 날짜 · 뼈대 · 오류) · `store` `GET /home` 읽기와 다시 읽기 · `parse` 구역별 읽기 · `live` 실시간. 아래 「네이티브 홈」 |
 | `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
 | `src/pilot/` | R1 대화 화면 시험판(가짜 데이터) — 아래 「대화 화면 시험판」 |
 
@@ -262,8 +268,18 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 ```
 
 `app.json`(권한 문구 · 플러그인), 네이티브 패키지, `modules/` 를 바꾼 뒤에는 `npx expo prebuild` 와 앱 다시 빌드가 필요하다.
+`modules/foldy-web-guard` 가 들어가기 전에 만든 Android 개발용 앱은 경고만 하고 테두리 없이 열린다 — 다시 빌드한다. 정식 앱은 모듈이 없으면 멈춘다.
 **`modules/foldy-web-data` 가 들어가기 전에 만든 개발용 앱은 켜자마자 `Cannot find native module 'FoldyWebData'` 로 멈춘다 — 개발용 앱을 다시 빌드한다**(`npm run ios` · `npm run android`).
 개발 빌드에서 대화 시험판은 `foldy-staff-pilot://dev/chat` 으로 연다(출시 빌드에서는 첫 화면으로 돌아간다).
+
+## 네이티브 홈 (서버 스위치)
+
+- **켜는 법**: 서버 환경변수 `STAFF_NATIVE_SCREENS=home`. `/me` 의 `nativeScreens` 에 `home` 이 온 사람만 네이티브 홈을 본다. 값이 없거나 앱이 모르는 값이면 웹 홈이다. `admin_web.access` 가 있는 사람에게는 서버가 주지 않으므로 **스태프 단계 계정으로 본다**.
+- 쓰는 중에 값이 바뀌면(앱이 `/me` 를 다시 읽을 때) 하던 일이 없을 때 바꾼다 — 홈 탭의 하위 화면 · 열린 시트 · 통화 · 자판이 있으면 끝날 때까지 미룬다(`core/home` `homeCanSwitch`).
+- **겹치는 순서**(아래 → 위): 화면과 하단 탭 · 레일 → 메뉴 → 빠른 실행 · 회사 바꾸기 → **동반 웹 화면**(`shell/Companion`) → 로그아웃 막. 동반 웹 화면은 `/mobile/app-companion` 을 투명하게 열어 배지 · 이름/카드 안내 · 직원 통화 · 웹 로그인 끝맺음을 맡는다. 평소에는 터치도 화면 읽기도 받지 않고, 시트 · 통화가 열리면 앞에 나온다.
+- 네이티브 화면은 웹 로그인을 기다리지 않는다. 웹이 안 되면 웹 탭을 볼 때만 「다시 시도」가 보이고, 뒤에서는 2 · 5 · 15 · 30 · 60초, 그 뒤로는 60초마다 스스로 다시 한다(앱이 앞에 있을 때만. 앱이나 네이티브 화면으로 돌아오면 처음부터). 연결 때문에 쉬던 것은 홈 읽기가 되면 기다리지 않고 다시 한다(실패한 지 5초는 띄운다).
+- 웹 탭을 보는 동안 동반 화면은 쉰다(그 탭이 같은 안내 · 통화를 맡는다). 네이티브 메시지 화면을 보는 동안에는 깨어 있다.
+- 홈 자료(손님 이름 포함)는 메모리에만 있다. 실시간 소켓은 메시지와 하나를 같이 쓰고, 토큰은 둘 다 끝났을 때만 지운다(`native/realtimeClient`).
 
 ## 정식 앱 만들기 (스토어용)
 

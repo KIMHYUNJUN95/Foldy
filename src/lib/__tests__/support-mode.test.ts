@@ -485,9 +485,16 @@ describe("지원 세션 표시 · 부수 쓰기 건너뛰기", () => {
       "/admin/users/invites",
       "/mobile/users/invites",
       "/admin/settings/attendance/print",
+      "/mobile/app-companion",
     ]) {
       expect(isSupportModeSecretPath(path)).toBe(true);
     }
+    // 글자 코드로 바꿔 써도 같은 주소다. 풀 수 없으면 막는다.
+    for (const path of ["/mobile/app%2Dcompanion", "/mobile/app%2dcompanion", "/admin/settings/integr%61tions", "/admin/settings%2Fintegrations", "/mobile/%", "/admin/%E0%A4%A"]) {
+      expect(isSupportModeSecretPath(path), path).toBe(true);
+    }
+    expect(isSupportModeSecretPath(`/admin/properties/${encodeURIComponent("아라키초A")}`)).toBe(false);
+    expect(isSupportModeSecretPath("/mobile/%61ttendance")).toBe(false);
     expect(isSupportModeSecretPath("/admin/settings")).toBe(false);
     expect(isSupportModeSecretPath("/admin/settings/integrationsX")).toBe(false);
     expect(isSupportModeSecretPath("/admin/attendance")).toBe(false);

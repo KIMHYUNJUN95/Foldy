@@ -8,13 +8,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { AppMeSuccess, StaffWebMessage } from '../core/contract';
 import { backAction } from '../core/back';
 import type { HandoffEvent } from '../core/handoff';
-import { HOME_HREF, homeScreen, isHomeScreen, reopensMenuPane } from '../core/home';
+import { NO_COMPANION_SHEET, SHEET_SETTLE_MS, companionMounts, isRaised, sheetAwake, sheetModal, sheetSettled } from '../core/companion';
+import { HOME_HREF, HOME_SCREEN_ID, homeCanSwitch, homeScreen, isHomeScreen, reopensMenuPane, swapHome } from '../core/home';
 import { allRows, bottomTabs, buildMenu, sectionTabsOf, tabCandidates, type MenuGroupId, type MenuRow } from '../core/menu';
 import { handleArea, inArea } from '../core/reveal';
 import { panePresence } from '../core/paneVisibility';
 import { isCalmScreen } from '../core/splash';
-import { openNatives, resolveHref } from '../core/nativeRoutes';
-import { awayAfterShow, nativePathStep, nextTarget, shownWhile, tabPress, type NativeTarget, type PaneFlags } from '../core/paneState';
+import { openNatives, resolveHref, servedRoutes } from '../core/nativeRoutes';
+import { awayAfterShow, bodyView, nativePathStep, nextTarget, shownWhile, tabPress, type NativeTarget, type PaneFlags } from '../core/paneState';
 import { screenScroll } from '../core/scrollTop';
 import { quickActionsOf, tabsToSave } from '../core/tabEdit';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
@@ -31,10 +32,12 @@ import { StateScreen } from '../ui/StateScreen';
 import { metrics, ui } from '../ui/tokens';
 import { HandoffView } from '../web/HandoffView';
 import { PagePlaceholder } from '../web/PagePlaceholder';
+import { SignOutView } from '../web/SignOutView';
 import { WebPane, type WebPaneHandle } from '../web/WebPane';
 import { useKeyboardShown } from '../web/useKeyboardShown';
 import { Dim } from './Dim';
 import { BusyCover } from './BusyCover';
+import { Companion, type CompanionHandle } from './Companion';
 import { ACCOUNT_HREF, MenuPanel, NOTIFICATIONS_HREF } from './MenuPanel';
 import { OrgSwitchSheet } from './OrgSwitchSheet';
 import { QuickSheet, type QuickSheetState } from './QuickSheet';
@@ -57,7 +60,7 @@ const NO_TABS: readonly { id: string; href: string }[] = [];
 const isAccount = (path: string | undefined) => path === '/account' || !!path?.startsWith('/account/');
 
 export function Shell({ me }: { me: AppMeSuccess }) {
-  const { config, version, locale, t, epoch, webStage, switching, logout, webEvent, retryHandoff, saveBottomTabs, refreshMe } = useSession();
+  const { config, version, locale, t, epoch, webStage, switching, logout, webEvent, retryHandoff, saveBottomTabs, refreshMe, wantHome, home: homeStore } = useSession();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const mode = navModeOf(width, height);
@@ -69,11 +72,18 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const quickActions = useMemo(() => quickActionsOf(me.quickActions), [me.quickActions]);
   const known = useMemo(() => [...tabs, ...allRows(menu)], [tabs, menu]);
   // 이 사람에게 켜진 네이티브 화면. 주소를 여는 길은 모두 `resolveHref` 하나로 정한다.
-  const natives = useMemo(() => openNatives(NATIVE_SCREENS, known), [known]);
+  // 홈은 서버 스위치(`/me` 의 `nativeScreens`)로 켠다. 쓰는 중에 값이 바뀌면 하던 일이 끝난 뒤에 바꾼다(아래 `homeCanSwitch`) — `nativeHome` 은 지금 그리고 있는 쪽이다.
+  const wantsNativeHome = servedRoutes(NATIVE_SCREENS, me.nativeScreens).some((screen) => screen.id === HOME_SCREEN_ID);
+  const [nativeHome, setNativeHome] = useState(wantsNativeHome);
+  const natives = useMemo(() => {
+    const routes = NATIVE_SCREENS.filter((screen) => (screen.id === HOME_SCREEN_ID ? nativeHome : servedRoutes([screen], me.nativeScreens).length > 0));
+    // 홈은 하단 탭 · 메뉴에 없는 사람도 있다.
+    return openNatives(routes, [...known, { id: HOME_SCREEN_ID, href: HOME_HREF }]);
+  }, [known, me.nativeScreens, nativeHome]);
   const nativeOf = useCallback((id: string) => natives.find((screen) => screen.id === id) ?? null, [natives]);
   const nativeTabs = useMemo(() => new Map(natives.map(({ id }) => [id, sectionTabsOf(me.menu, id)])), [me.menu, natives]);
   // 켤 때 · 로그인 직후 · 회사를 바꾼 뒤 모두 홈에서 시작한다(하단 탭의 첫 칸이 아니다).
-  const home = useMemo(() => homeScreen(tabs, MENU_PANE), [tabs]);
+  const home = useMemo(() => homeScreen(tabs, MENU_PANE, nativeHome), [nativeHome, tabs]);
 
   const [active, setActive] = useState(home.id);
   const [opened, setOpened] = useState<string[]>([home.id]);
@@ -83,8 +93,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [paths, setPaths] = useState<Record<string, string>>({});
   const [hiddenBar, setHiddenBar] = useState<Record<string, boolean>>({});
   const [badges, setBadges] = useState<Badges>(NO_BADGES);
-  // 웹 시트가 열린 화면 — 그 화면을 보는 동안 앱 틀을 같이 어둡게 한다.
-  const [modal, setModal] = useState<Record<string, boolean>>({});
+  // 웹 시트가 열린 화면 — 그 화면을 보는 동안 앱 틀을 같이 어둡게 한다. 'call' = 열린 것이 직원 통화다.
+  const [modal, setModal] = useState<Record<string, boolean | 'call'>>({});
   // 웹이 탭 바를 잠깐 치워 달라고 한 화면(아래로 스크롤 · 웹 선택 막대). 화면마다 따로 두고, 새 문서가 열리거나 화면이 닫히면 푼다.
   const [away, setAway] = useState<PaneFlags>({});
   // 첫 문서가 그려진 웹 화면 — 그 전까지 자리 표시를 덮는다.
@@ -93,6 +103,12 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const webReady = webStage === 'moving' || webStage === 'entered';
   const stillShown = shownWhile(webReady, shown);
   if (stillShown !== shown) setShown(stillShown);
+  // 동반 웹 화면의 시트 · 통화(core/companion.ts). 네이티브 화면을 보는 동안만 깨어 있다.
+  const [companionSheet, setCompanionSheet] = useState(NO_COMPANION_SHEET);
+  /** 네이티브 홈이 그려진 `epoch` — 동반 화면은 그 뒤에 띄운다. */
+  const [drawnEpoch, setDrawnEpoch] = useState<number | null>(null);
+  /** 동반 화면을 띄운 `epoch` — 한 번 떴으면 그대로 둔다. */
+  const [companionEpoch, setCompanionEpoch] = useState<number | null>(null);
   const [drawer, setDrawer] = useState(false);
   // 웹과 같이 태블릿은 접힌 레일로 시작한다. `group` = 레일에서 고른 묶음(그 묶음을 펼친 채 사이드바를 연다).
   const [collapsed, setCollapsed] = useState(true);
@@ -101,12 +117,15 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [toast, setToast] = useState(false);
   const [orgSheet, setOrgSheet] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  /** 로그아웃하는데 웹 화면이 하나도 없다 — 웹 세션을 닫을 화면을 잠깐 띄운다. */
+  const [closingWeb, setClosingWeb] = useState(false);
   const confirm = useConfirm(String(epoch));
   useEffect(() => dropNotices, [epoch]);
   const alertOpen = useAlertOpen();
   useScrollTopLayer(alertOpen || leaving);
 
   const panes = useRef(new Map<string, WebPaneHandle>());
+  const companion = useRef<CompanionHandle>(null);
   const lastEscapeAt = useRef(0);
   const signOutWaiter = useRef<(() => void) | null>(null);
   // 네이티브 화면: 바로 열 것(대화 등) · 화면이 맡긴 Android 뒤로 · 탭 다시 누르기.
@@ -118,9 +137,12 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [seenEpoch, setSeenEpoch] = useState(epoch);
   if (seenEpoch !== epoch) {
     setSeenEpoch(epoch);
-    setActive(home.id);
-    setOpened([home.id]);
-    setMenuHref(home.menuHref);
+    const start = homeScreen(tabs, MENU_PANE, wantsNativeHome);
+    setNativeHome(wantsNativeHome);
+    setCompanionSheet(NO_COMPANION_SHEET);
+    setActive(start.id);
+    setOpened([start.id]);
+    setMenuHref(start.menuHref);
     setPaths({});
     setHiddenBar({});
     setBadges(NO_BADGES);
@@ -229,7 +251,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       // 합치지 않고 통째로 바꾼다 — 없는 키는 0 이다.
       setBadges({ notifications: message.notifications, items: message.items });
     } else if (message.type === 'modal') {
-      setModal((current) => (!!current[id] === message.open ? current : { ...current, [id]: message.open }));
+      const next = message.open && message.call ? 'call' : message.open;
+      setModal((current) => ((current[id] ?? false) === next ? current : { ...current, [id]: next }));
     }
   }, [active]);
 
@@ -256,6 +279,17 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           hasBefore: before !== null,
         });
         if (take) openNative(to.screen, to.target);
+        // 되돌아갈 곳이 없는 웹 탭이 홈으로 갔다 — 웹 홈이 남지 않게 닫는다. 다시 누르면 그 탭의 첫 화면부터 연다.
+        if (to.screen === HOME_SCREEN_ID && !revert && returning.current.get(id) !== key) {
+          setOpened((list) => list.filter((item) => item !== id));
+          const without = <T,>(current: Record<string, T>) => (id in current ? Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)) : current);
+          setPaths(without);
+          setHiddenBar(without);
+          setModal(without);
+          setAway(without);
+          setShown(without);
+          if (id === MENU_PANE) setMenuHref('');
+        }
         if (pane && revert) {
           returning.current.set(id, key);
           if (revert === 'back') pane.goBack();
@@ -292,8 +326,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       await logout(
         () =>
           new Promise<void>((resolve) => {
-            const pane = panes.current.get(active) ?? [...panes.current.values()][0];
-            if (!pane) return resolve();
+            const pane = panes.current.get(active) ?? companion.current ?? [...panes.current.values()][0];
             const timer = setTimeout(done, SIGN_OUT_WAIT_MS);
             function done() {
               clearTimeout(timer);
@@ -301,12 +334,14 @@ export function Shell({ me }: { me: AppMeSuccess }) {
               resolve();
             }
             signOutWaiter.current = done;
-            pane.signOut();
+            if (pane) pane.signOut();
+            else setClosingWeb(true);
           }),
       );
     } finally {
       // 끝나면 화면은 이미 로그인으로 바뀌었다(이 틀은 사라진다). 기기에서 지우다 실패해 틀이 남았으면 막을 걷는다.
       setLeaving(false);
+      setClosingWeb(false);
     }
   }, [active, leaving, logout]);
 
@@ -347,17 +382,60 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const hideToast = useCallback(() => setToast(false), []);
   const sheetOpen = !!sheet?.open;
 
+  const nativeActive = nativeOf(active) !== null;
+  // 앞에 나와 있는 동안에는 화면이 바뀌어도 재우지 않는다 — 통화가 숨은 채 이어지지 않게.
+  const companionNow = sheetAwake(companionSheet, nativeHome && (nativeActive || isRaised(companionSheet)));
+  if (companionNow !== companionSheet) setCompanionSheet(companionNow);
+  const raised = nativeHome && isRaised(companionNow);
+  const settling = companionNow.awake && !companionNow.settled;
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setCompanionSheet(sheetSettled), SHEET_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
+  // 안내 · 통화가 앞에 나오면 열려 있던 앱 창을 닫는다(하단 탭을 고치던 중이면 저장된다). 회사 바꾸는 중의 시트는 그 일이 끝날 때까지 둔다.
+  const makeRoom = useRef(() => {});
+  useEffect(() => {
+    makeRoom.current = () => {
+      Keyboard.dismiss();
+      setDrawer(false);
+      closeSheet();
+      if (!switching) setOrgSheet(false);
+    };
+  });
+  useEffect(() => {
+    if (raised) makeRoom.current();
+  }, [raised]);
+  const onCompanionMessage = useCallback((message: StaffWebMessage) => {
+    if (message.type === 'badges') setBadges({ notifications: message.notifications, items: message.items });
+    else if (message.type === 'modal') setCompanionSheet((current) => sheetModal(current, message.open));
+  }, []);
+  // 홈 자료는 네이티브 홈이 켜져 있는 동안만.
+  useEffect(() => wantHome(nativeHome), [nativeHome, wantHome]);
+  useEffect(() => () => wantHome(false), [wantHome]);
+  /** 네이티브 홈이 자리를 잡았다 — 실제로 그려질 두 프레임 뒤에 로고를 걷고 동반 화면을 띄운다. */
+  const onHomeLayout = useCallback(() => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        markPageShown(epoch);
+        setDrawnEpoch(epoch);
+      }),
+    );
+  }, [epoch]);
+
   // Android 뒤로: 앱 창 닫기 → 웹 시트 닫기 → 웹 화면 뒤로 → 홈 → 앱 나가기(판정은 core/back.ts).
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       // 네이티브 화면이 먼저 받는다(대화 · 사진 · 시트 닫기) — 앱 창이 열려 있거나 잠긴 동안은 아니다.
-      if (!(leaving || switching || orgSheet || sheetOpen || drawer) && nativeBack.current.get(active)?.()) return true;
+      if (!(raised || leaving || switching || orgSheet || sheetOpen || drawer) && nativeBack.current.get(active)?.()) return true;
       const pane = panes.current.get(active);
       const action = backAction({
         locked: leaving || switching,
+        companion: raised,
         overlay: orgSheet || sheetOpen || drawer,
         modalOpen: !!modal[active] && !!pane,
+        call: modal[active] === 'call' && !!pane,
         lastEscapeAt: lastEscapeAt.current,
         now: Date.now(),
         canGoBack: pane?.canGoBack() ?? false,
@@ -368,7 +446,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         if (orgSheet) setOrgSheet(false);
         else if (sheetOpen) closeSheet();
         else setDrawer(false);
-      } else if (action === 'escape') pane?.closeSheet();
+      } else if (action === 'companion-escape') companion.current?.closeSheet();
+      else if (action === 'escape') pane?.closeSheet();
       else if (action === 'web-back') pane?.goBack();
       else if (action === 'home') {
         freshHome();
@@ -377,7 +456,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       return action !== 'exit';
     });
     return () => subscription.remove();
-  }, [active, closeSheet, drawer, freshHome, home, leaving, menuHref, modal, orgSheet, paths, sheetOpen, show, switching]);
+  }, [active, closeSheet, drawer, freshHome, home, leaving, menuHref, modal, orgSheet, paths, raised, sheetOpen, show, switching]);
 
   const name = me.user.name?.trim() || me.user.email;
   const initial = Array.from(name || '·')[0] ?? '·';
@@ -385,8 +464,36 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const sidebar = mode === 'sidebar' && !collapsed;
   const dimmed = !!modal[active] && !leaving;
   // 앱 메뉴 · 시트가 열린 동안 올라온 자판은 세지 않는다 — 뒤의 웹 화면을 다시 배치할 까닭이 없다.
-  const covered = drawer || sheetOpen || orgSheet || alertOpen || leaving;
+  const covered = drawer || sheetOpen || orgSheet || alertOpen || leaving || raised;
   const keyboard = useKeyboardShown(covered);
+  const companionUp =
+    seenEpoch === epoch &&
+    companionMounts({ nativeHome, homeOpen: opened.includes(HOME_SCREEN_ID), homeDrawn: drawnEpoch === epoch, webStage, up: companionEpoch === epoch });
+  if (companionUp && companionEpoch !== epoch) setCompanionEpoch(epoch);
+  if (seenEpoch === epoch && nativeHome !== wantsNativeHome) {
+    const webHome = homeScreen(tabs, MENU_PANE).id;
+    const menuPath = opened.includes(MENU_PANE) ? (paths[MENU_PANE] ?? menuHref) : undefined;
+    // 메뉴 자리에 다른 화면이 있으면 그것은 홈이 아니다 — 바꿔도 그대로 남는다.
+    const homePath = webHome === MENU_PANE && menuPath !== HOME_HREF ? undefined : paths[webHome];
+    const sheetUp = wantsNativeHome ? homePath !== undefined && !!modal[webHome] : companionSheet.open;
+    if (homeCanSwitch({ toNative: wantsNativeHome, path: homePath, sheet: sheetUp, keyboard })) {
+      const next = swapHome({ toNative: wantsNativeHome, active, opened, tabs, menuPane: MENU_PANE, menuPath });
+      const without = <T,>(current: Record<string, T>) => Object.fromEntries(Object.entries(current).filter(([id]) => !next.cleared.includes(id)));
+      setNativeHome(wantsNativeHome);
+      setCompanionSheet(NO_COMPANION_SHEET);
+      setActive(next.active);
+      setOpened(next.opened);
+      setPaths(without);
+      setHiddenBar(without);
+      setModal(without);
+      setAway(without);
+      setShown(without);
+      if (next.menuHref !== null) {
+        setMenuHref(next.menuHref);
+        setMenuRun((run) => run + 1);
+      }
+    }
+  }
   /** 이 화면은 하단 탭 화면인가 — 네이티브 화면은 상세가 탭을 덮고 있으면 아니다. */
   const tabScreen = mode === 'tabs' && !hiddenBar[active];
   // 웹 시트는 화면 바닥까지 내려오므로 그동안 탭 바를 치운다. Android 는 창이 자판만큼 줄어 탭 바가 자판 위로 올라오므로 자판에서도 치운다.
@@ -394,18 +501,19 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 아래 안전 영역: iOS 는 웹이 env() 로 한 번 처리한다. Android 웹 화면은 그 값을 못 받는 판이 있어 앱이 늘 띄운다(탭 바가 숨고 나와도 크기는 그대로).
   const bottomPad = Platform.OS === 'ios' ? 0 : insets.bottom;
   const tabBarOver = tabBarHeight(insets.bottom) - bottomPad;
-  const nativeActive = nativeOf(active) !== null;
-  const placeholder = webStage !== 'unreachable' && (!webReady || (!nativeActive && !shown[active]));
+  // 네이티브 홈이 켜져 있으면 네이티브 화면은 웹 로그인을 기다리지 않는다(판정은 core/paneState.ts).
+  const view = bodyView({ detached: nativeHome, webStage, nativeActive, shown: !!shown[active] });
+  const onNative = nativeHome && nativeActive;
   // iOS 상태 줄 누르기 — 메뉴 · 시트가 없을 때 이 화면의 무엇이 받는가. 웹 대화는 네이티브 스위치와 상관없이 읽던 자리를 지킨다.
-  const scroller = screenScroll({ ready: webReady, native: nativeActive, webSheet: !!modal[active], keepsPlace: !!matchMessages(paths[active] ?? '')?.target });
+  const scroller = screenScroll({ ready: (nativeActive ? view.natives : webReady) && !raised, native: nativeActive, webSheet: !!modal[active], keepsPlace: !!matchMessages(paths[active] ?? '')?.target });
   const screenScrolls = useScreenScrollsToTop(scroller);
   // 돌아왔을 때 로고를 다시 틀어도 되는 화면인가(판정은 core/splash.ts).
   const calm = isCalmScreen({
-    entered: webStage === 'entered',
+    entered: onNative || webStage === 'entered',
     covered,
     webSheet: !!modal[active],
     keyboard,
-    native: nativeActive,
+    native: nativeActive && active !== HOME_SCREEN_ID,
     tabBarHidden: !!hiddenBar[active],
     tabBarAway: !!away[active],
     locked: leaving || switching,
@@ -418,7 +526,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   /** 끌어서 메뉴를 여는 햄버거 자리 — 메뉴 단추가 보이는 화면에서만. */
   const onHandle = (x: number, y: number) => {
     if (mode === 'rail') return !dimmed && inArea(handleArea('rail', insets.top, insets.left), x, y);
-    return tabBarShown && webStage === 'entered' && inArea(handleArea(nativeActive ? 'native' : 'web', insets.top, insets.left), x, y);
+    return tabBarShown && (onNative || webStage === 'entered') && inArea(handleArea(nativeActive ? 'native' : 'web', insets.top, insets.left), x, y);
   };
 
   const menuPanel = (side: boolean) => (
@@ -474,18 +582,17 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     />
   );
   /** 지금 화면이 탭을 스스로 그리는가 — 네이티브 화면이 실제로 붙어 있을 때만(웹 로그인을 기다리는 동안은 앱 틀이 그린다). */
-  const screenHasTabBar = nativeActive && webReady;
+  const screenHasTabBar = nativeActive && view.natives;
 
   const body = () => {
-    if (webStage === 'unreachable') {
-      return (
-        <StateScreen title={t.networkTitle} body={t.networkBody}>
-          <Button label={t.retry} onPress={retryHandoff} />
-        </StateScreen>
-      );
-    }
-    if (!webReady) return <HandoffView />;
-    return opened.map((id) => {
+    const failed = view.failed ? (
+      <StateScreen key="unreachable" title={t.networkTitle} body={t.networkBody}>
+        <Button label={t.retry} onPress={retryHandoff} />
+      </StateScreen>
+    ) : null;
+    if (view.handoff) return <HandoffView />;
+    if (!view.natives) return failed;
+    const screens = opened.map((id) => {
       const tab = tabs.find((item) => item.id === id) ?? removedTab(id);
       const Native = nativeOf(id)?.component;
       if (Native) {
@@ -493,8 +600,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         // 자리는 늘 화면 끝까지 — 탭은 화면의 목록이 안고 함께 움직인다. 상세가 덮고 있는 동안은 자판이 떠도 탭을 치우지 않는다(돌아올 때 뒤늦게 올라오지 않게).
         const typing = keyboard && Platform.OS === 'android' && id === active && !hiddenBar[id];
         return (
-          <View key={`${epoch}:${id}`} {...presence} style={[StyleSheet.absoluteFill, presence.style]}>
-            <SheetScope.Provider value={id === active}>
+          <View key={`${epoch}:${id}`} onLayout={id === HOME_SCREEN_ID ? onHomeLayout : undefined} {...presence} style={[StyleSheet.absoluteFill, presence.style]}>
+            <SheetScope.Provider value={id === active && !raised}>
               <Native
                 visible={id === active}
                 mode={mode}
@@ -523,7 +630,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         );
       }
       const href = tab ? tab.href : menuHref;
-      if (!href) return null;
+      if (!href || !webReady) return null;
       return (
         <WebPane
           key={id === MENU_PANE ? `${epoch}:${id}:${menuRun}` : `${epoch}:${id}`}
@@ -547,13 +654,14 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         />
       );
     });
+    return failed ? [...screens, failed] : screens;
   };
 
   const busy = leaving || (switching && !orgSheet);
   return (
     <View style={styles.root}>
       {/* 막이 덮는 동안 뒤는 읽히지 않는다(iOS 는 막의 `accessibilityViewIsModal`). */}
-      <MenuShield importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'} style={styles.behind}>
+      <MenuShield importantForAccessibility={busy || raised ? 'no-hide-descendants' : 'auto'} style={styles.behind}>
         <Reveal
           open={drawer}
           enabled={mode !== 'sidebar'}
@@ -609,7 +717,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
                 {body()}
                 <PagePlaceholder
                   key={`placeholder:${epoch}:${active}`}
-                  waiting={placeholder}
+                  waiting={view.waiting}
                   label={t.loading}
                   initial={initial}
                   rail={mode !== 'tabs'}
@@ -653,6 +761,27 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           onClose={() => setOrgSheet(false)}
         />
       </MenuShield>
+      {/* 네이티브 홈의 동반 웹 화면 — 하단 탭 · 레일까지 덮는 맨 앞 자리에 투명하게 놓인다. */}
+      {companionUp ? (
+        <Companion
+          key={`companion:${epoch}`}
+          ref={companion}
+          origin={origin}
+          version={version}
+          insets={insets}
+          awake={companionNow.awake}
+          raised={raised}
+          webStage={webStage}
+          held={leaving || switching}
+          retryHandoff={retryHandoff}
+          home={homeStore}
+          onEvent={onEvent}
+          onMessage={onCompanionMessage}
+          onOpenHref={openHref}
+          onAstray={refreshMe}
+        />
+      ) : null}
+      {closingWeb ? <SignOutView origin={origin} version={version} onDone={() => signOutWaiter.current?.()} /> : null}
       {/* 회사 바꾸기는 시트가 보여 준다 — Android 에서 그 시트를 내렸을 때만 덮는다. */}
       {busy ? <BusyCover label={leaving ? t.logout : t.switching} /> : null}
     </View>

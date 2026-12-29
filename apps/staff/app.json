@@ -20,6 +20,7 @@
         "CFBundleAllowMixedLocalizations": true,
         "NSCameraUsageDescription": "Foldy uses the camera to scan the attendance QR code, to take photos you attach to work records such as maintenance and lost & found reports, and to photograph your residence card (front and back) or the front of your My Number card for your staff records.",
         "NSLocationWhenInUseUsageDescription": "Foldy checks your location only at the moment you clock in or out, to confirm you are at the work site. Location is never tracked in the background.",
+        "NSMicrophoneUsageDescription": "Foldy uses the microphone so staff can talk with a guest who calls from a self check-in tablet. Calls are not recorded.",
         "NSPhotoLibraryUsageDescription": "Foldy lets you choose photos from your library to attach to work records, or a photo of your residence card or My Number card (front) for your staff records.",
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Foldy checks your location only at the moment you clock in or out, to confirm you are at the work site. Location is never tracked in the background."
@@ -125,7 +126,9 @@
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-adaptive.png",
@@ -145,7 +148,7 @@
       [
         "expo-image-picker",
         {
-          "microphonePermission": false
+          "microphonePermission": "Foldy uses the microphone so staff can talk with a guest who calls from a self check-in tablet. Calls are not recorded."
         }
       ],
       "expo-localization",

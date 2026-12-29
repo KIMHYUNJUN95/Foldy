@@ -15,6 +15,13 @@ public class FoldyScrollTopModule: Module {
       }
     }.runOnQueue(.main)
 
+    // 웹뷰가 쥔 first responder 를 놓는다 — 물러난 웹 화면이 쥐고 있으면 OS 메뉴가 뜰 때 자판이 되살아난다(src/native/webFocus.ts).
+    AsyncFunction("releaseWebFocus") {
+      for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+        scene.windows.forEach { Self.release($0, inWebView: false) }
+      }
+    }.runOnQueue(.main)
+
     View(FoldyScrollTopView.self) {
       Events("onScrollToTop")
 
@@ -22,6 +29,15 @@ public class FoldyScrollTopModule: Module {
         view.scroll.scrollsToTop = enabled
       }
     }
+  }
+
+  private static func release(_ view: UIView, inWebView: Bool) {
+    let inside = inWebView || view is WKWebView
+    if inside, view.isFirstResponder {
+      view.resignFirstResponder()
+      return
+    }
+    view.subviews.forEach { release($0, inWebView: inside) }
   }
 
   private static func quiet(_ view: UIView, inWebView: Bool) {

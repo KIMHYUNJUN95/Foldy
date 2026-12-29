@@ -8,6 +8,7 @@
  * 다른 앱이라 `src/lib/native-app.ts` 의 판정과 섞지 않는다.
  */
 import { isStaffAppUserAgent, type StaffWebMessage } from "@/lib/app-api/contract/web-bridge";
+import type { VisibilityDocument } from "@/lib/while-visible";
 
 export { isStaffAppUserAgent };
 
@@ -144,6 +145,67 @@ export function sendStaffBadges(identity: string, badges: Partial<Record<string,
   return true;
 }
 
+/** 앱이 가진 값을 믿을 수 없을 때(그사이 다른 웹 화면이 배지를 보냈을 수 있다) — 다음 `sendStaffBadges` 는 같은 값이어도 보낸다. */
+export function forgetStaffBadges(): void {
+  lastBadgesKey = null;
+}
+
+/**
+ * 동반 화면의 배지 보내기. 쉬는 동안 웹 탭이 앱의 배지를 바꿔 놓았을 수 있다 — 깨어나면(`woke`) 갖고 있던 옛 값은 보내지 않고,
+ * 새로 읽은 값(`source` 가 다른 객체)이 오면 전과 같은 값이어도 한 번 보낸다. 읽기가 실패하면 새 값이 오지 않으므로 앱의 값이 그대로 남는다.
+ */
+export function createStaffBadgeCourier(win?: BridgeWindow) {
+  let last: object | null = null;
+  let waiting = false;
+  return {
+    woke() {
+      waiting = true;
+    },
+    offer(source: object, identity: string, badges: Partial<Record<string, unknown>>): boolean {
+      if (waiting) {
+        if (source === last) return false;
+        waiting = false;
+        forgetStaffBadges();
+      }
+      last = source;
+      return sendStaffBadges(identity, badges, win);
+    },
+  };
+}
+
+/**
+ * 앱이 숨긴 화면(`staffPaneDocument`)이 다시 보이면 서버에서 한 번 다시 읽는다. `scheduler` 는 공용 복귀 새로고침
+ * (`createResumeLiveScheduler`)이라 실시간 구독 · 앱 복귀 읽기와 한 번으로 합쳐진다. 돌려준 함수로 그만둔다.
+ */
+export function refreshStaffBadgesOnWake(
+  doc: VisibilityDocument,
+  scheduler: { onSignal: (visible: boolean) => void; onHidden: () => void; onVisible: () => void; dispose: () => void },
+  courier: { woke: () => void },
+): () => void {
+  let asleep = false;
+  const onChange = () => {
+    const hidden = doc.visibilityState === "hidden";
+    if (hidden === asleep) return;
+    asleep = hidden;
+    if (hidden) {
+      scheduler.onHidden();
+      scheduler.onSignal(false); // 돌아오면 읽을 것이 있다고 적어 둔다
+      return;
+    }
+    courier.woke();
+    scheduler.onVisible();
+  };
+  onChange();
+  doc.addEventListener("visibilitychange", onChange);
+  return () => {
+    doc.removeEventListener("visibilitychange", onChange);
+    scheduler.dispose();
+  };
+}
+
+/** 받은 뒤의 직원 통화 화면에 다는 표시 — `modal` 신호의 `call` 이 된다. 앱은 그동안 Android 뒤로를 거듭 눌러도 화면을 떠나지 않는다. */
+export const STAFF_APP_CALL_ATTR = "data-staff-call-active";
+
 /** 2분할 오른쪽 칸(같은 출처 iframe) 안 문서가 「내 안에 시트 · 창이 열려 있다」를 맨 위 창에 넘기는 표시 — 칸의 `<iframe>` 요소에 단다. */
 export const STAFF_APP_PANE_MODAL_ATTR = "data-staff-pane-modal";
 
@@ -227,6 +289,25 @@ export function isStaffAppClient(nav?: { userAgent?: string }): boolean {
 }
 
 /**
+ * 「새 직원 앱이 이 웹 화면을 숨겼는가」만 보는 문서 — 직원 통화 벨이 쓴다. 숨긴 화면은 보이는 다른 웹 화면이 같은 호출을 울리므로 쉰다.
+ * 브라우저 · PWA · 지금 Capacitor 앱은 늘 보이는 것으로 본다(다른 탭 · 뒤로 간 앱에서도 화면 벨이 호출을 아는 유일한 길이다). 직원 앱에서도
+ * 앱 전체가 뒤로 간 것은 숨긴 것이 아니다. `__foldyPane` 은 앱이 넣는다(apps/staff paneVisibility).
+ */
+export function staffPaneDocument(
+  win: { document: Pick<VisibilityDocument, "addEventListener" | "removeEventListener"> } = window,
+  nav?: { userAgent?: string },
+): VisibilityDocument {
+  const staffApp = isStaffAppClient(nav);
+  return {
+    get visibilityState(): DocumentVisibilityState {
+      return staffApp && (win as { __foldyPane?: { away?: boolean } }).__foldyPane?.away ? "hidden" : "visible";
+    },
+    addEventListener: (type, listener) => win.document.addEventListener(type, listener),
+    removeEventListener: (type, listener) => win.document.removeEventListener(type, listener),
+  };
+}
+
+/**
  * 「나중에」 같은 안내 닫음을 어디에 적을지. 브라우저 · PWA · 지금 앱은 전과 같이 켜 둔 동안만(sessionStorage, 원래 키).
  * 새 직원 앱은 탭마다 웹 화면이 따로라 sessionStorage 가 나뉜다 → 함께 쓰는 localStorage 에, 사람 + 회사를 붙인 키로 적는다
  * (사람 · 회사가 바뀌면 다시 뜬다. 앱은 로그아웃 · 회사 바꾸기 때 웹 저장소를 지운다).
@@ -240,18 +321,20 @@ export function staffPromptDismissSlot(
   return { key: `${baseKey}:${identity.userId}:${identity.organizationId ?? ""}`, storage: "local" };
 }
 
-let lastModalOpen: boolean | null = null;
+let lastModal: string | null = null;
 
-/** 「웹 시트 · 창이 열려 있다 / 다 닫혔다」를 앱에 보낸다 — 바뀔 때만. `force` 는 문서를 새로 읽었을 때처럼 앱이 가진 값을 믿을 수 없을 때. */
-export function sendStaffModal(open: boolean, options?: { force?: boolean; win?: BridgeWindow }): boolean {
-  if (!options?.force && open === lastModalOpen) return false;
-  if (!postStaffWebMessage({ v: 1, type: "modal", open }, options?.win)) return false;
-  lastModalOpen = open;
+/** 「웹 시트 · 창이 열려 있다 / 다 닫혔다」를 앱에 보낸다 — 바뀔 때만. `call` = 열린 것이 받은 통화다(닫혔으면 뜻이 없다). `force` 는 문서를 새로 읽었을 때처럼 앱이 가진 값을 믿을 수 없을 때. */
+export function sendStaffModal(open: boolean, options?: { call?: boolean; force?: boolean; win?: BridgeWindow }): boolean {
+  const message: StaffWebMessage = open && options?.call ? { v: 1, type: "modal", open, call: true } : { v: 1, type: "modal", open };
+  const key = JSON.stringify(message);
+  if (!options?.force && key === lastModal) return false;
+  if (!postStaffWebMessage(message, options?.win)) return false;
+  lastModal = key;
   return true;
 }
 
 /** 시험 전용 — 모듈이 기억하는 「마지막으로 보낸 값」을 비운다. */
 export function resetStaffSignalMemoryForTest() {
   lastBadgesKey = null;
-  lastModalOpen = null;
+  lastModal = null;
 }

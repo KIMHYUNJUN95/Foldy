@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { matchMessages } from '../../messages/switch.ts';
-import { openNatives, resolveHref, type NativeRoute } from '../nativeRoutes.ts';
+import { openNatives, resolveHref, servedRoutes, type NativeRoute } from '../nativeRoutes.ts';
 
 const ID = '0b9d2c1e-1111-4222-8333-444455556666';
 const messages: NativeRoute = { id: 'messages', match: matchMessages };
@@ -31,4 +31,12 @@ test('꺼진 화면은 웹 — 스위치를 끈 번들(빈 등록표)과 이 사
 
 test('메시지를 못 보는 사람의 「메시지」 칸은 피드백 주소다 — 네이티브 메시지로 열지 않는다', () => {
   assert.deepEqual(openNatives([messages], [{ id: 'messages', href: '/mobile/complaints' }]), []);
+});
+
+test('서버가 켜는 화면 — `/me` 에 있을 때만. 표시 없는 화면은 빌드 스위치 그대로', () => {
+  const home = { ...tasks, id: 'home', server: 'home' };
+  assert.deepEqual(servedRoutes([home, messages], undefined), [messages]);
+  assert.deepEqual(servedRoutes([home, messages], []), [messages]);
+  assert.deepEqual(servedRoutes([home, messages], ['calendar']), [messages]);
+  assert.deepEqual(servedRoutes([home, messages], ['home']), [home, messages]);
 });

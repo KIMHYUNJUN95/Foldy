@@ -11,6 +11,7 @@ import {
   isStaffAppUserAgent,
   postStaffWebMessage,
   resetStaffSignalMemoryForTest,
+  forgetStaffBadges,
   sendStaffBadges,
   sendStaffModal,
   staffBadgesMessage,
@@ -292,6 +293,15 @@ describe("배지 보내기 — 처음 한 번 · 바뀔 때만 · 사람이 바�
     for (const [raw] of postMessage.mock.calls) expect(raw).not.toMatch(/user-|org-/);
   });
 
+  it("동반 화면이 깨어나면 마지막 값을 잊는다 — 같은 값이어도 꼭 한 번 보낸다", () => {
+    const { win, postMessage } = fakeWindow();
+    sendStaffBadges("u1:o1", { messages: 3 }, win);
+    forgetStaffBadges();
+    expect(sendStaffBadges("u1:o1", { messages: 3 }, win)).toBe(true);
+    expect(sendStaffBadges("u1:o1", { messages: 3 }, win)).toBe(false);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+  });
+
   it("받을 앱이 없어 못 보냈으면 기억하지 않는다 — 다음에 처음처럼 보낸다", () => {
     expect(sendStaffBadges("u1:o1", { notifications: 1 }, {})).toBe(false);
     const { win, postMessage } = fakeWindow();
@@ -320,6 +330,27 @@ describe("modal 신호", () => {
     sendStaffModal(false, { win });
     expect(sendStaffModal(false, { force: true, win })).toBe(true);
     expect(postMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("통화 중이면 함께 알린다 — 시트는 그대로여도 통화가 시작 · 끝나면 다시 보낸다", () => {
+    const { win, postMessage } = fakeWindow();
+    sendStaffModal(true, { win });
+    expect(sendStaffModal(true, { call: true, win })).toBe(true);
+    expect(sendStaffModal(true, { call: true, win })).toBe(false);
+    expect(sendStaffModal(true, { win })).toBe(true);
+    // 닫혔으면 통화도 아니다.
+    expect(sendStaffModal(false, { call: true, win })).toBe(true);
+    expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+      { v: 1, type: "modal", open: true },
+      { v: 1, type: "modal", open: true, call: true },
+      { v: 1, type: "modal", open: true },
+      { v: 1, type: "modal", open: false },
+    ]);
+  });
+
+  it("파서 — 통화 칸이 없으면(옛 웹) 전과 같고, 틀린 값이면 버린다", () => {
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"call":true}')).toEqual({ v: 1, type: "modal", open: true, call: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"call":1}')).toBeNull();
   });
 
   it("파서 — open 이 참 · 거짓이 아니면 버린다", () => {

@@ -5,7 +5,7 @@
 //    API 호출이 없어도 실시간이 조용히 죽지 않는다.
 //  - 끊기면(`down`) 토큰을 확인 · 갱신한 뒤 간격을 늘려 가며 새로 붙는다. 붙으면 따라잡는다.
 //  - 앱이 뒤에 있는 동안(`paused`)은 갱신도 다시 붙기도 돌지 않는다. 돌아오면(`resumed`) 바로 확인한다.
-//  - `stop()` 뒤에는 늦게 끝난 준비 · 늦게 온 신호 · 타이머가 아무것도 하지 않고, 소켓이 든 토큰도 지운다.
+//  - `stop()` 뒤에는 늦게 끝난 준비 · 늦게 온 신호 · 타이머가 아무것도 하지 않고, 소켓에도 토큰이 더 필요 없다고 알린다.
 import type { AppGuestLive } from '../core/contract';
 
 export type LiveStatus = 'subscribed' | 'down';
@@ -13,14 +13,14 @@ export type LiveStatus = 'subscribed' | 'down';
 export type LiveClient = {
   setAuth(token: string): Promise<void>;
   open(topic: string, event: string, onMessage: (payload: unknown) => void, onStatus: (status: LiveStatus) => void): { close(): void };
-  /** 메모리에 든 토큰을 지운다. */
+  /** 이 구독은 토큰이 더 필요 없다. 소켓을 같이 쓰는 다른 구독이 있으면 토큰은 남는다(`native/realtimeClient.ts`). */
   forget(): void;
 };
 
 export type LiveHandlers = { onSignal: (payload: unknown) => void; onCatchUp: () => void };
 
 export type LiveManager = {
-  start(live: AppGuestLive, handlers: LiveHandlers): void;
+  start(live: Pick<AppGuestLive, 'topic' | 'event'>, handlers: LiveHandlers): void;
   stop(): void;
   tokenChanged(): void;
   paused(): void;

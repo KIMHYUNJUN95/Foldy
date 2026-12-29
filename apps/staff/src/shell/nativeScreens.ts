@@ -1,11 +1,14 @@
 // 네이티브로 옮긴 화면의 등록표. 여기에 없거나 스위치가 꺼진 화면은 앱 안 웹 화면으로 연다.
 // 화면을 더할 때는 아래에 한 줄(id · 여는 주소 · 컴포넌트)을 더한다 — 메뉴 · 탭 · 링크는 모두 core/nativeRoutes.ts 로 이 표를 본다.
 //
+// 홈(`home`)은 **서버 스위치**로 켠다: `/me` 의 `nativeScreens` 에 있을 때만(`server`). 빌드에는 늘 들어 있다.
 // 손님 메시지(`messages`)는 **시험용 스위치**로만 켠다: 빌드할 때 `EXPO_PUBLIC_NATIVE_MESSAGES=1`.
 // 스위치를 안 켠 번들(운영 기본)에서는 아래 가지가 통째로 빠져 웹 화면으로 열린다.
 // 번들 확인(`npm run check:bundle`)과 `messages/__tests__/switch.test.ts` 가 이 기본값을 고정한다.
 import type { ComponentType } from 'react';
 
+import type { AppMeSuccess } from '../core/contract';
+import { HOME_SCREEN_ID, matchHome } from '../core/home';
 import type { NavMode } from '../core/layout';
 import type { NativeRoute } from '../core/nativeRoutes';
 import { MESSAGES_SCREEN_ID, matchMessages } from '../messages/switch';
@@ -42,9 +45,24 @@ export type NativeScreenProps = {
   onAccount: () => void;
 };
 
-export type NativeScreen = NativeRoute & { component: ComponentType<NativeScreenProps> };
+export type NativeScreen = NativeRoute & {
+  component: ComponentType<NativeScreenProps>;
+  /** 서버가 켜고 끄는 화면이면 `/me` 의 `nativeScreens` 에 실리는 이름. */
+  server?: NonNullable<AppMeSuccess['nativeScreens']>[number];
+};
 
-export const NATIVE_SCREENS: NativeScreen[] = [];
+export const NATIVE_SCREENS: NativeScreen[] = [
+  {
+    id: HOME_SCREEN_ID,
+    server: 'home',
+    match: matchHome,
+    // 켜진 사람이 그릴 때만 읽는다 — 이 표만 보는 시험이 react-native 를 부르지 않는다.
+    get component(): ComponentType<NativeScreenProps> {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require('../home/HomeScreen').HomeScreen;
+    },
+  },
+];
 
 if (process.env.EXPO_PUBLIC_NATIVE_MESSAGES === '1') {
   // eslint-disable-next-line @typescript-eslint/no-require-imports

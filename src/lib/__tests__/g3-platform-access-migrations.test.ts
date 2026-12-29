@@ -289,10 +289,12 @@ describe("0-G G3 비상 접근 · 운영용 함수 마이그레이션", () => {
     expect(listed).toBeTruthy();
     const kinds = new Set([...listed!.matchAll(/'([^']+)'/g)].map((m) => m[1]));
     const folders = new Set<string>(["home"]);
+    // 지원 보기로는 열리지 않는다 — 그리기 전에 `/mobile` 로 보낸다(`SUPPORT_MODE_SECRET_PATH_PREFIXES`, support-mode.test.ts). 기록할 화면이 없다.
+    const notScreens = new Set(["app-companion"]);
     for (const root of ["src/app/admin", "src/app/mobile"]) {
       for (const d of readdirSync(root, { withFileTypes: true })) {
         if (!d.isDirectory() || /^[([_@]/.test(d.name)) continue;
-        folders.add(d.name.toLowerCase());
+        if (!notScreens.has(d.name)) folders.add(d.name.toLowerCase());
       }
     }
     const missing = [...folders].filter((k) => !kinds.has(k)).sort();

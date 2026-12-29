@@ -99,6 +99,9 @@ const BACK = { locked: false, overlay: false, modalOpen: false, lastEscapeAt: 0,
 test('Android 뒤로 — 앱 창 → 웹 시트 → 웹 뒤로 → 홈 → 나가기', () => {
   assert.equal(backAction({ ...BACK, locked: true, overlay: true }), 'ignore');
   assert.equal(backAction({ ...BACK, overlay: true, modalOpen: true }), 'close-overlay');
+  // 동반 화면의 시트 · 통화가 앞에 있으면 거듭 눌러도 그것만 받는다. 로그아웃 중이면 아무것도 하지 않는다.
+  assert.equal(backAction({ ...BACK, companion: true, overlay: true, modalOpen: true, lastEscapeAt: BACK.now }), 'companion-escape');
+  assert.equal(backAction({ ...BACK, companion: true, locked: true }), 'ignore');
   assert.equal(backAction({ ...BACK, modalOpen: true }), 'escape');
   assert.equal(backAction({ ...BACK, modalOpen: true, canGoBack: false }), 'escape');
   assert.equal(backAction(BACK), 'web-back');
@@ -109,6 +112,13 @@ test('Android 뒤로 — 앱 창 → 웹 시트 → 웹 뒤로 → 홈 → 나�
 test('Esc 를 안 받는 시트에 갇히지 않는다 — 곧바로 다시 누르면 다음 단계', () => {
   assert.equal(backAction({ ...BACK, modalOpen: true, lastEscapeAt: BACK.now - ESCAPE_GRACE_MS + 1 }), 'web-back');
   assert.equal(backAction({ ...BACK, modalOpen: true, lastEscapeAt: BACK.now - ESCAPE_GRACE_MS - 1 }), 'escape');
+});
+
+test('웹 탭에서 통화 중이면 거듭 눌러도 화면을 떠나지 않는다 — 통화 · 마이크가 숨은 채 이어지지 않게', () => {
+  for (const lastEscapeAt of [0, BACK.now - 1]) {
+    for (const canGoBack of [true, false]) assert.equal(backAction({ ...BACK, modalOpen: true, call: true, lastEscapeAt, canGoBack, onHome: false }), 'escape');
+  }
+  assert.equal(backAction({ ...BACK, modalOpen: true, call: true, locked: true }), 'ignore');
 });
 
 test('웹 화면 프로세스가 죽으면 — 숨은 화면은 볼 때, 보이는 화면은 바로 새로 읽고, 거듭 죽을 때만 오류', () => {

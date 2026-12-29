@@ -10,6 +10,7 @@ import { formatCallElapsed, type StaffCallNotice } from "@/lib/checkin/staff-cal
 import type { RingingStaffCall, StaffCallStay } from "@/lib/checkin/staff-call";
 import { stayRoomsText } from "@/lib/checkin/staff-view";
 import type { Dictionary } from "@/lib/i18n";
+import { STAFF_APP_CALL_ATTR } from "@/lib/staff-app";
 import "./staff-call.css";
 
 export type StaffCallCopy = Dictionary["checkinCall"];
@@ -61,7 +62,7 @@ function useFocusReturn() {
 }
 
 /** 전체 화면 전화 — 바탕 스크롤을 막고 포커스를 옮긴다. `role="dialog"` 라 스와이프 뒤로가기도 받지 않는다. */
-function FullScreenDialog({ label, children }: { label: string; children: ReactNode }) {
+function FullScreenDialog({ label, inCall, children }: { label: string; inCall?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useFocusReturn();
   useEffect(() => {
@@ -75,6 +76,7 @@ function FullScreenDialog({ label, children }: { label: string; children: ReactN
       ref={ref}
       role="dialog"
       aria-modal="true"
+      {...(inCall ? { [STAFF_APP_CALL_ATTR]: "" } : null)}
       aria-label={label}
       tabIndex={-1}
       className={`fixed inset-0 ${CALL_Z} overflow-hidden overscroll-none bg-[#0d0e10] text-[#f2f1ee] outline-none [word-break:keep-all]`}
@@ -240,7 +242,7 @@ export function PhoneCall(props: CallViewProps) {
   const labels = useCallLabels(call, copy);
   const elapsed = useElapsed(startedAtMs);
   return (
-    <FullScreenDialog label={labels.title}>
+    <FullScreenDialog label={labels.title} inCall>
       <div className="relative h-full bg-[#17191c]">
         <GuestVideo setVideoElement={props.setVideoElement} connected={connected} hasVideo={props.hasVideo} emptyText={copy.noVideo} className="absolute inset-0 size-full object-cover tablet:object-contain" />
         <div className="absolute inset-x-0 top-0 bg-[linear-gradient(rgba(13,14,16,.78),rgba(13,14,16,0))] pl-[calc(24px+env(safe-area-inset-left))] pr-[calc(24px+env(safe-area-inset-right))] pb-14 pt-[calc(24px+env(safe-area-inset-top))] tablet:pt-[calc(28px+env(safe-area-inset-top))]">

@@ -16,6 +16,12 @@ export function isStaffAppUserAgent(userAgent: string | null | undefined): boole
 /** 보안 문자만 있는 웹 화면. 로그인 API 가 `captcha_required` 를 줬을 때 앱이 띄운다. `?lang=ko|ja|en`. */
 export const STAFF_APP_CAPTCHA_PATH = "/auth/app-captcha";
 
+/**
+ * 네이티브 홈 뒤에 숨겨 두는 가벼운 웹 화면(그리는 것 없음). 배지 · 이름/카드 안내 · 직원 통화 · 웹 로그인 끝맺음을 맡는다.
+ * 시트 · 통화가 열리면 `modal` 신호로 앱이 앞에 올린다.
+ */
+export const STAFF_APP_COMPANION_PATH = "/mobile/app-companion";
+
 export type StaffWebMessage =
   /** 웹 머리줄의 햄버거를 눌렀다 — 앱이 네이티브 메뉴를 연다. */
   | { v: 1; type: "open-menu" }
@@ -25,8 +31,11 @@ export type StaffWebMessage =
    * 이 값이 바뀔 때도 신호 전체를 다시 보낸다(스크롤마다는 아니다). 없으면(옛 웹 · 셸 없는 화면) false 로 본다. `tabBar: false` 면 뜻이 없다.
    */
   | { v: 1; type: "chrome"; tabBar: boolean; scrolled?: boolean }
-  /** 웹 시트 · 전체 화면 창이 열려 있는가. 열린 동안 앱은 탭 바 · 레일을 같이 어둡게 하고 누르지 못하게 한다(쓰던 입력 지키기). */
-  | { v: 1; type: "modal"; open: boolean }
+  /**
+   * 웹 시트 · 전체 화면 창이 열려 있는가. 열린 동안 앱은 탭 바 · 레일을 같이 어둡게 하고 누르지 못하게 한다(쓰던 입력 지키기).
+   * `call` — 열린 것이 받은 직원 통화다. 앱은 뒤로 단추로 이 화면을 떠나지 않는다. 없으면(옛 웹) false 로 보고, 모르는 앱은 무시한다.
+   */
+  | { v: 1; type: "modal"; open: boolean; call?: boolean }
   /**
    * 알림 · 메뉴 배지 숫자(건수만). 바뀔 때마다 전체를 다시 보낸다 — 앱은 합치지 말고 통째로 바꾼다(없는 키 = 0).
    * `items` 키는 `/me` 메뉴 id 와 같다.
@@ -77,7 +86,9 @@ export function parseStaffWebMessage(raw: unknown): StaffWebMessage | null {
       if (message.scrolled === undefined) return { v: 1, type: "chrome", tabBar: message.tabBar };
       return typeof message.scrolled === "boolean" ? { v: 1, type: "chrome", tabBar: message.tabBar, scrolled: message.scrolled } : null;
     case "modal":
-      return typeof message.open === "boolean" ? { v: 1, type: "modal", open: message.open } : null;
+      if (typeof message.open !== "boolean") return null;
+      if (message.call === undefined) return { v: 1, type: "modal", open: message.open };
+      return typeof message.call === "boolean" ? { v: 1, type: "modal", open: message.open, call: message.call } : null;
     case "badges": {
       const items = parseBadgeItems(message.items);
       if (!items || !isCount(message.notifications)) return null;

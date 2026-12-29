@@ -1,11 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { PcCall, StaySummary } from "@/components/checkin-call/staff-call-views";
+import { PcCall, PhoneCall, PhoneRing, StaySummary } from "@/components/checkin-call/staff-call-views";
 import { BuildingNamesProvider } from "@/components/shared/building-names";
 import { roomsText } from "@/lib/checkin/staff-view";
 import type { StaffCallStay } from "@/lib/checkin/staff-call";
 import { getDictionary } from "@/lib/i18n";
+import { STAFF_APP_CALL_ATTR } from "@/lib/staff-app";
 import { TEST_CLIENT_BUILDING_CATALOG, testBuildingNames } from "./fixtures/building-catalog";
 
 // 서버 렌더러는 포털을 그리지 못한다 — 패널 내용만 보면 되므로 그 자리에 그대로 그린다.
@@ -160,5 +161,39 @@ describe("방 미확인 문구", () => {
     expect(renderSummary(locale, value)).toContain(line);
     expect(renderPanel(locale, value)).toContain(`${line} · ${dict.checkinCall.partyN.replace("{n}", "2")}`);
     expect(renderSummary(locale, value)).not.toContain("(unknown)");
+  });
+});
+
+describe("통화 중 표시 — 직원 앱이 뒤로 단추를 삼킬 근거", () => {
+  const dict = getDictionary("ko");
+  const call = { id: "c1", propertyKey: "arakicho_a", deviceName: "T", step: "find", language: "en", ringDeadlineAt: "2026-11-06T00:00:45.000Z" } as const;
+  const draw = (node: React.ReactNode) =>
+    renderToStaticMarkup(
+      <BuildingNamesProvider catalog={TEST_CLIENT_BUILDING_CATALOG} locale="ko">
+        {node}
+      </BuildingNamesProvider>,
+    );
+
+  it("받은 뒤 화면에만 있다 — 울리는 화면은 닫을 수 있으므로 없다", () => {
+    const active = draw(
+      <PhoneCall
+        call={call}
+        copy={dict.checkinCall}
+        connected={false}
+        startedAtMs={null}
+        canHangUp
+        hasVideo={false}
+        setVideoElement={() => {}}
+        muted={false}
+        micDenied={false}
+        playbackBlocked={false}
+        onToggleMute={() => {}}
+        onRetryPlayback={() => {}}
+        onHangUp={() => {}}
+        onViewStay={null}
+      />,
+    );
+    expect(active).toContain(STAFF_APP_CALL_ATTR);
+    expect(draw(<PhoneRing call={call} copy={dict.checkinCall} onDismiss={() => {}} onAccept={() => {}} />)).not.toContain(STAFF_APP_CALL_ATTR);
   });
 });

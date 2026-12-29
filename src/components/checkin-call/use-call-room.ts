@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteTrack, RemoteVideoTrack, Room } from "livekit-client";
+import { holdMicrophone } from "@/lib/checkin/call-microphone";
 import { guestAbsentTooLong } from "@/lib/checkin/staff-call-flow";
 
 // LiveKit 방 하나의 수명 — 통화 화면 컴포넌트가 사라지면 같이 끝난다. livekit-client 는 받을 때만 불러온다.
@@ -40,6 +41,7 @@ export function useCallRoom(credentials: CallRoomCredentials | null, handlers: C
     let dead = false;
     let room: Room | null = null;
     let guestTimer: number | undefined;
+    let releaseMicrophone: (() => void) | undefined;
     const audioElements = new Set<HTMLMediaElement>();
 
     void (async () => {
@@ -49,6 +51,7 @@ export function useCallRoom(credentials: CallRoomCredentials | null, handlers: C
         const next = new LiveKitRoom({ adaptiveStream: true });
         room = next;
         roomRef.current = next;
+        releaseMicrophone = holdMicrophone(next.localParticipant);
 
         const syncPlayback = () => setPlaybackBlocked(!next.canPlaybackAudio || !next.canPlaybackVideo);
         next.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
@@ -124,6 +127,7 @@ export function useCallRoom(credentials: CallRoomCredentials | null, handlers: C
     return () => {
       dead = true;
       if (guestTimer) window.clearInterval(guestTimer);
+      releaseMicrophone?.();
       void room?.disconnect();
       roomRef.current = null;
       for (const element of audioElements) element.remove();

@@ -43,7 +43,7 @@ export type OrgScopeAllowlistEntry = {
 };
 
 /** 허용 목록 체인 수 합의 천장 — 내리기만 한다(올리면 리뷰에서 막는다). */
-export const ORG_SCOPE_ALLOWLIST_CEILING = 171;
+export const ORG_SCOPE_ALLOWLIST_CEILING = 170;
 
 export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/actions/task-report.ts", table: "task_updates", fn: "generateDailyReport", count: 2, verdict: "부모로 확인", area: "나머지", reason: "RLS 사용자 클라이언트 + 본인 created_by 행만, 일지에 나가는 제목은 tasks 를 세션 조직으로 거른 읽기에서만 나온다" },
@@ -75,7 +75,6 @@ export const ORG_SCOPE_ALLOWLIST: readonly OrgScopeAllowlistEntry[] = [
   { file: "src/app/admin/tasks/actions.ts", table: "task_updates", fn: "updateConsoleTaskCore", count: 1, verdict: "부모로 확인", area: "나머지", reason: "resolveTask → getTaskDetail(tasks 를 세션 조직으로 거른 읽기)로 찾은 작업에만 기록을 남긴다" },
   { file: "src/app/api/beds24/tick/route.ts", table: "beds24_deferred_refreshes", fn: "handle", count: 1, verdict: "연결 단위", area: "나머지", reason: "Beds24 틱 — 계정 단위 대기열" },
   { file: "src/app/api/tasks/report-tick/route.ts", table: "task_report_schedules", fn: "finish", count: 1, verdict: "플랫폼", area: "나머지", reason: "업무일지 보내기 크론 — 행 id 로 마무리" },
-  { file: "src/app/mobile/attendance/actions.ts", table: "attendance_sessions", fn: "submitAttendanceScan", count: 1, verdict: "부모로 확인", area: "근태/급여", reason: "근무 id 는 위에서 organization_id 조건으로 읽은 열린 근무(openSession)에서 옴" },
   { file: "src/app/mobile/board/[id]/actions.ts", table: "board_post_reads", fn: "markBoardPostRead", count: 1, verdict: "부모로 확인", area: "나머지", reason: "loadPostMeta(postId, 세션 조직)로 글이 이 회사 것임을 확인한 뒤에만 읽음 행을 쓴다" },
   { file: "src/app/mobile/board/[id]/actions.ts", table: "board_reactions", fn: "toggleBoardReaction", count: 3, verdict: "부모로 확인", area: "나머지", reason: "loadPostMeta(postId, 세션 조직)로 글이 이 회사 것임을 확인한 뒤에만 반응을 읽고 쓴다" },
   { file: "src/app/mobile/tasks/[id]/actions.ts", table: "project_sections", fn: "restoreTaskToProject", count: 1, verdict: "부모로 확인", area: "나머지", reason: "getTaskDetail(세션 조직 tasks 읽기)로 찾은 작업의 project_id 만 쓰고, 프로젝트도 organization_id 조건으로 다시 확인" },

@@ -189,13 +189,13 @@ describe("표 권한 정리 (b) 2단계 표에 쓰는 코드는 service role 뿐
       "src/app/admin/attendance/actions.ts",
       "src/app/admin/settings/properties/actions.ts",
       "src/app/admin/settings/sales-calendar/actions.ts",
-      "src/app/mobile/attendance/actions.ts",
       "src/app/mobile/attendance/transport/actions.ts",
       "src/app/ops/console-actions.ts",
       "src/lib/annual-leave-admin-server.ts",
       "src/lib/annual-leave-approvals-server.ts",
       "src/lib/annual-leave-requests-server.ts",
       "src/lib/annual-leave-server.ts",
+      "src/lib/attendance/reminder-core.ts",
       "src/lib/beds24/inventory-sync.ts",
       "src/lib/beds24/room-sync.ts",
       "src/lib/complaints.ts",
@@ -227,6 +227,27 @@ describe("표 권한 정리 (b) 2단계 표에 쓰는 코드는 service role 뿐
     }
     expect(text("src/app/admin/settings/sales-calendar/actions.ts")).toMatch(/supabase: getSupabaseServiceClient\(\)/);
     expect(text("src/app/admin/settings/properties/actions.ts")).toMatch(/function scopedDb\([^)]*\)[^{]*\{\s*return orgScoped\(getSupabaseServiceClient\(\), ctx\.organizationId\);/);
+  });
+
+  it("근태 본체(src/lib/attendance) — 모든 표 접근이 service 클라이언트다(세션 · 앱 사용자 클라이언트 없음)", () => {
+    const files = listSourceFiles(join(ROOT, "src/lib/attendance"));
+    const names = files.map((full) => full.slice(ROOT.length + 1));
+    for (const core of ["break-core", "punch-core", "reminder-core"]) expect(names).toContain(`src/lib/attendance/${core}.ts`);
+    for (const full of files) {
+      const source = readFileSync(full, "utf8");
+      expect(userClient.test(source), full).toBe(false);
+      // `.from("표")` 의 받는 쪽은 모두 `service`.
+      const receivers = [...source.matchAll(/([\w.()]+)\s*\.from\(\s*["'`]/g)].map((m) => m[1]);
+      expect(receivers.length, full).toBe(source.split(/\.from\(\s*["'`]/).length - 1);
+      expect(receivers.filter((receiver) => receiver !== "service"), full).toEqual([]);
+      // 그 `service` 는 여기서 만든 서비스 클라이언트이거나, 타입이 서비스 클라이언트인 인자다.
+      for (const [, made] of source.matchAll(/\bservice\s*=\s*([^;]+);/g)) expect(made.trim(), full).toBe("getSupabaseServiceClient()");
+      for (const [, type] of source.matchAll(/\bservice:\s*([^,)\n]+(?:\(\))?)/g)) {
+        expect(["ReturnType<typeof getSupabaseServiceClient>", "Service"], full).toContain(type.trim());
+      }
+      if (/\bservice: Service\b/.test(source)) expect(source, full).toContain("type Service = ReturnType<typeof getSupabaseServiceClient>;");
+      expect(source, full).toMatch(/import (?:type )?\{ getSupabaseServiceClient \} from "@\/lib\/supabase\/service";/);
+    }
   });
 
   it("사용자 클라이언트도 만드는 파일 — 쓰는 줄의 받는 쪽은 service 뿐", () => {

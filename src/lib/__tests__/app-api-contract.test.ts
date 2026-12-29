@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  ATTENDANCE_TOKEN_MAX_LENGTH,
+  parseAttendanceBreakRequest,
+  parseAttendancePunchRequest,
+  parseAttendanceReminderRequest,
+} from "@/lib/app-api/contract/attendance";
+import {
   parseLogoutRequest,
   parsePasswordLoginRequest,
   parseSwitchOrganizationRequest,
@@ -321,5 +327,37 @@ describe("손님 메시지 실시간 신호", () => {
       autoRunId: ROW,
       providerBookingId: "B-1",
     });
+  });
+});
+
+describe("근태 — 요청 파서", () => {
+  const ID = "ABCDEF00-0000-4000-8000-000000000001";
+  const location = { latitude: -90, longitude: 180, accuracy: null };
+  const punch = { mode: "in", token: "qr", location, gpsError: null, basis: null };
+
+  it("찍기: 아는 칸만 남긴다, basis 는 소문자로, 끝값 좌표 · 모르는 오차는 받는다", () => {
+    expect(parseAttendancePunchRequest({ ...punch, basis: ID, organizationId: "x", at: "2026-01-01" })).toEqual({ ok: true, value: { ...punch, basis: ID.toLowerCase() } });
+    expect(parseAttendancePunchRequest({ ...punch, token: null, location: null, gpsError: "denied" }).ok).toBe(true);
+    expect(parseAttendancePunchRequest({ ...punch, token: "x".repeat(ATTENDANCE_TOKEN_MAX_LENGTH) }).ok).toBe(true);
+  });
+
+  it("찍기: basis 가 빠진 것은 null 이 아니다, 퇴근은 null 도 안 된다", () => {
+    const { basis: _basis, ...without } = punch;
+    void _basis;
+    expect(parseAttendancePunchRequest(without)).toEqual({ ok: false });
+    expect(parseAttendancePunchRequest({ ...punch, mode: "out" })).toEqual({ ok: false });
+  });
+
+  it("찍기: NaN · 무한대 · 범위 밖 좌표", () => {
+    for (const over of [{ latitude: NaN }, { longitude: Infinity }, { latitude: 91 }, { accuracy: -1 }, { accuracy: undefined }]) {
+      expect(parseAttendancePunchRequest({ ...punch, location: { ...location, ...over } })).toEqual({ ok: false });
+    }
+  });
+
+  it("휴게 · 안내 답", () => {
+    expect(parseAttendanceBreakRequest({ action: "end", sessionId: ID, breakCount: 2, at: "x" })).toEqual({ ok: true, value: { action: "end", sessionId: ID.toLowerCase(), breakCount: 2 } });
+    expect(parseAttendanceReminderRequest({ response: "left_work", sessionId: ID })).toEqual({ ok: true, value: { response: "left_work" } });
+    for (const breakCount of [undefined, null, -1, 1.5, NaN, "1"]) expect(parseAttendanceBreakRequest({ action: "end", sessionId: ID, breakCount })).toEqual({ ok: false });
+    for (const body of [null, [], "x", {}]) expect([parseAttendanceBreakRequest(body).ok, parseAttendanceReminderRequest(body).ok]).toEqual([false, false]);
   });
 });

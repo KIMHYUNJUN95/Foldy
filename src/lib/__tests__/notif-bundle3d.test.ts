@@ -230,8 +230,9 @@ describe("원본 — notifyAttendancePunch", () => {
 });
 
 describe("부르는 곳 — 打刻 성공 뒤에만", () => {
-  const src = read("src/app/mobile/attendance/actions.ts");
-  const scan = src.slice(src.indexOf("export async function submitAttendanceScan"), src.indexOf("// ── 휴게"));
+  // 웹 액션과 앱 API 가 같이 부르는 본체.
+  const src = read("src/lib/attendance/punch-core.ts");
+  const scan = src.slice(src.indexOf("export async function punchAttendance("));
 
   it("출근 · 퇴근 성공 분기에서 로그 다음에 한 번씩, 그 밖(실패 · 휴게 · 정정)에서는 안 부른다", () => {
     expect(src.split("scheduleAttendancePunch(").length - 1).toBe(2);
@@ -251,6 +252,14 @@ describe("부르는 곳 — 打刻 성공 뒤에만", () => {
       expect(scan.lastIndexOf("success: true", at)).toBeGreaterThan(scan.lastIndexOf("success: false", at));
       expect(scan.slice(at, scan.indexOf("return", at) + 30)).toContain("ok: true");
     }
+  });
+
+  it("본체를 부르는 쪽(웹 액션 · 앱 API) · 휴게 · 퇴근 안내 답은 부르지 않는다 — 두 번 울리지 않게", () => {
+    for (const path of ["src/app/mobile/attendance/actions.ts", "src/lib/app-api/attendance.ts", "src/lib/attendance/break-core.ts", "src/lib/attendance/reminder-core.ts"]) {
+      expect(read(path), path).not.toContain("scheduleAttendancePunch");
+    }
+    expect(read("src/app/mobile/attendance/actions.ts")).toContain("await punchAttendance(");
+    expect(read("src/lib/app-api/attendance.ts")).toContain("await punchAttendance(");
   });
 
   it("관리자 근태 수정 · 정정 승인은 부르지 않는다", () => {

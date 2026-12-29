@@ -29,6 +29,14 @@ export function canSeeWeeklyLimit(session: AppSession): boolean {
   return session.capabilities.includes("staff_documents.view") || session.capabilities.includes("attendance.manage");
 }
 
+/** 「주 28시간」 대상 카드 — 아래 조회와 `isWeeklyLimitCard`(앱 근태 홈)가 같이 쓴다. */
+const TARGET_CARD = { extraActivity: "weekly_28h", statuses: ["pending", "confirmed"] } as const;
+
+/** 이 사람의 지금 재류카드가 대상인가. 카드는 부르는 쪽이 `is_current` · `residence_card` 로 읽어 준다. */
+export function isWeeklyLimitCard(card: { extra_activity: string | null; status: string }): boolean {
+  return card.extra_activity === TARGET_CARD.extraActivity && (TARGET_CARD.statuses as readonly string[]).includes(card.status);
+}
+
 const SESSION_SELECT = "id, user_id, operating_date, status, clock_in_at, clock_out_at, invalidated_at" as const;
 const IN_CHUNK = 200;
 
@@ -54,8 +62,8 @@ export async function loadWeeklyLimitResults(
     .eq("organization_id", organizationId)
     .eq("is_current", true)
     .eq("kind", "residence_card")
-    .eq("extra_activity", "weekly_28h")
-    .in("status", ["pending", "confirmed"]);
+    .eq("extra_activity", TARGET_CARD.extraActivity)
+    .in("status", [...TARGET_CARD.statuses]);
   if (userIds) {
     if (userIds.length === 0) return results;
     docQuery = docQuery.in("user_id", [...userIds].slice(0, 1000));

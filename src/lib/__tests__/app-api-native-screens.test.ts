@@ -25,4 +25,11 @@ describe("nativeScreens", () => {
       expect(screens(session)).toEqual(["home"]);
     }
   });
+
+  it("근태는 이름을 넣어야만 켜진다 — 순서와 상관없이 약속한 순서로", () => {
+    vi.stubEnv("STAFF_NATIVE_SCREENS", "attendance,home");
+    expect(screens(sessionOf("staff"))).toEqual(["home", "attendance"]);
+    vi.stubEnv("STAFF_NATIVE_SCREENS", "attendance");
+    expect(screens(sessionOf("staff"))).toEqual(["attendance"]);
+  });
 });

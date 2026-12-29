@@ -1091,6 +1091,12 @@ DB 트리거는 더 넓은 조건 그대로다(적용된 마이그레이션은 �
 - 예외: 「이른 출근 막기」의 기준 시각 · 설정을 못 읽으면 지금처럼 출근을 허용한다. 마감 여부를 못 읽으면 출근을 허용한다 — 마감된 달은 DB 트리거가 막는다(그 거절도 `month_finalized` 로 안내).
 - 시험: `src/lib/__tests__/attendance-read-failure.test.ts`.
 
+### 규칙이 있는 곳 — 웹과 앱이 같은 본체 (2026-12-30)
+
+- 출퇴근 `src/lib/attendance/punch-core.ts` · 휴게 `break-core.ts` · 퇴근 안내 답 `reminder-core.ts`. 웹 액션(`actions.ts`)은 세션 · 기억된 기기 · 화면
+  갱신만 하고, 앱은 `/api/app/v1/attendance/…` 로 같은 본체를 부른다. 판정을 바꿀 때는 본체 한 곳만 고친다. 정정 요청은 아직 `actions.ts` 에 있다.
+- 앱에만 있는 답 둘: `already_recorded`(오늘 직접 찍어 이미 기록됨 — 실제 시각) · `state_changed`(그 사이 근무가 바뀜). 자세한 것은 `planning/23a` §7-22.
+
 ## 급여 · 마감 버그 수정 (2026-10-19)
 
 - **무효 처리한 「검토 필요」 세션이 마감을 막던 것** — 마감 판정(`countBlockingSessions`, 자기 · 관리자 두 길 공용)이

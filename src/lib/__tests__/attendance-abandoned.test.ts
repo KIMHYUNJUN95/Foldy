@@ -38,9 +38,16 @@ describe("abandoned attendance session contract", () => {
     expect(src).toContain('(s.status === "open" || s.status === "abandoned") && resultingIn && resultingOut');
   });
 
+  it("웹 찍기는 이 규칙이 있는 본체를 부른다 — 스스로 근무를 쓰지 않는다", async () => {
+    const src = await import("fs").then((fs) => fs.readFileSync("src/app/mobile/attendance/actions.ts", "utf8"));
+    expect(src).toContain('import { punchAttendance } from "@/lib/attendance/punch-core";');
+    expect(src).toMatch(/const result = await punchAttendance\([\s\S]*?return result;/);
+    expect(src).not.toMatch(/from\("attendance_sessions"\)\s*\.(insert|update|upsert|delete)\(/);
+  });
+
   it("지난 운영일 세션은 출근을 막지 않는다", async () => {
     const src = await import("fs").then((fs) =>
-      fs.readFileSync("src/app/mobile/attendance/actions.ts", "utf8"),
+      fs.readFileSync("src/lib/attendance/punch-core.ts", "utf8"),
     );
     expect(src).toContain('status: "abandoned"');
     expect(src).toContain("isStaleOpenSession(openSession.operating_date, await attendanceOperatingDate(organizationId))");
@@ -51,7 +58,7 @@ describe("abandoned attendance session contract", () => {
   // 2026-10-21 — 근무는 자정을 넘기지 않는다. 지난 운영일 근무를 지금 시각으로 닫으면 866시간짜리 근무가 됐다.
   it("지난 운영일 근무는 퇴근으로 닫지 않는다", async () => {
     const src = await import("fs").then((fs) =>
-      fs.readFileSync("src/app/mobile/attendance/actions.ts", "utf8"),
+      fs.readFileSync("src/lib/attendance/punch-core.ts", "utf8"),
     );
     expect(src).toContain('if (input.mode === "out" && staleSession)');
     expect(src).toContain('reason: "stale_session"');

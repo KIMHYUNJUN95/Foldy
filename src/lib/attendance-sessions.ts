@@ -117,7 +117,7 @@ export async function getCurrentOpenSession(
   /** 근무지 이름을 이 언어로(2026-10-22) — 빠지면 한국어. 사무실 · 건물 근무지가 일본어 · 영어 화면에 한국어로 남았다. */
   locale = "ko",
   options: {
-    /** 근무 · 휴게 줄을 못 읽었을 때 부른다 — 돌려주는 값은 그대로(null · 휴게 없음)라, 「출근 전」과 「못 읽음」을 가르려는 앱 API 가 쓴다. */
+    /** 근무 · 휴게 줄을 못 읽었을 때 부른다 — 돌려주는 값은 그대로(null · 휴게 없음)라, 「출근 전」과 「못 읽음」을 가르려는 앱 API 와 `readCurrentOpenSession` 이 쓴다. */
     onReadError?: () => void;
     /** 이미 읽고 있는 건물 이름 표(같은 회사 · 같은 언어) — 있으면 카탈로그를 다시 읽지 않는다. */
     buildingNames?: Promise<BuildingNames>;
@@ -189,6 +189,39 @@ export async function getCurrentOpenSession(
     closedBreakSeconds: Math.floor(closedBreakSeconds),
     breakCount: breaks.length,
   };
+}
+
+/** 이보다 빨리 실패했으면 클라이언트가 스스로 다시 시도하지 않은 것(첫 대기가 1초). */
+const FAST_FAILURE_MS = 1000;
+
+/**
+ * 웹 홈 출근 카드 · 근태 화면용(2026-12-28) — 「열린 근무 없음」(`ok` + null)과 「못 읽음」(`ok: false`)을 가른다.
+ * 못 읽은 것을 null 로 그리면 근무 중인 사람이 「출근 전」으로, 휴게 줄을 못 읽으면 휴게 중이 「근무 중」으로 보인다.
+ * 바로 실패했을 때만 한 번 더 읽는다. 네트워크 · 503 · 520 은 postgrest-js 가 이미 1 · 2 · 4초 쉬며 다시 시도하므로,
+ * 오래 걸린 실패를 또 읽으면 홈 전체가 두 배 오래 막힌다.
+ */
+export async function readCurrentOpenSession(
+  organizationId: string,
+  userId: string,
+  locale: string,
+): Promise<{ ok: true; session: OpenAttendanceSession | null } | { ok: false }> {
+  const startedAt = Date.now();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let failed = false;
+    try {
+      const session = await getCurrentOpenSession(organizationId, userId, locale, {
+        onReadError: () => {
+          failed = true;
+        },
+      });
+      if (!failed) return { ok: true, session };
+    } catch {
+      // 던진 것도 못 읽은 것이다.
+    }
+    if (Date.now() - startedAt >= FAST_FAILURE_MS) break;
+  }
+  console.error("[attendance] open session read failed", { organizationId });
+  return { ok: false };
 }
 
 /**

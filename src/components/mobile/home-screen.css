@@ -678,6 +678,8 @@
   .hm__blk--hero > .hm__clockhero { flex: none; }
   .hm__blk--stats > section,
   .hm__blk--stats .hm__stats { flex: none; }
+  /* 못 읽었을 때 — 칸이 글자 폭으로 줄어 「다시 시도」만 가운데로 밀렸다. 문구와 왼쪽을 맞춘다(2026-12-28). */
+  .hm__stat--full { align-items: flex-start; text-align: left; }
   .hm__blk--qa > .hm__qa { flex: none; }
   .hm__blk--task > section,
   .hm__blk--task > section > * { flex: none; }

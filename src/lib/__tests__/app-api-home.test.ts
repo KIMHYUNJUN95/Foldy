@@ -518,11 +518,13 @@ describe("구역 하나가 실패해도 나머지는 온다", () => {
     expect(text + JSON.stringify(errorSpy.mock.calls)).not.toContain("secret detail");
   });
 
-  it("근무 중인 사람의 근무 줄을 못 읽으면 「출근 전」(empty)이 아니라 error — 웹 읽기 함수의 값은 그대로 null", async () => {
+  it("근무 중인 사람의 근무 줄을 못 읽으면 「출근 전」(empty)이 아니라 error — 웹 홈도 「출근 전」으로 그리지 않는다", async () => {
     expect((await home("staffA")).body.clock.status).toBe("ok");
     state.failing.add("service:attendance_sessions");
     expect((await home("staffA")).body.clock).toEqual({ status: "error" });
-    expect((await web("staffA")).clock).toContain(getDictionary("ko").mobile.homeClockBefore);
+    const { clock } = await web("staffA");
+    expect(clock).toContain(getDictionary("ko").mobile.homeSectionLoadError);
+    expect(clock).not.toContain(getDictionary("ko").mobile.homeClockBefore);
   });
 });
 
@@ -540,7 +542,7 @@ describe("건물 · 방 읽기 실패", () => {
     expect(errorSpy.mock.calls.some((args: unknown[]) => String(args[0]).startsWith("[app-api]") && JSON.stringify(args[1]).includes("buildings"))).toBe(true);
   });
 
-  it("방 목록을 못 읽으면 손님을 다른 방에 붙이지 않고 checkInOut 을 error 로 — 웹은 전처럼 저장된 방 이름으로 그린다", async () => {
+  it("방 목록을 못 읽으면 손님을 다른 방에 붙이지 않고 checkInOut 을 error 로 — 웹 홈도 목록을 그리지 않는다", async () => {
     // 예약에 저장된 방 이름은 202 인데 Beds24 유닛(roomId)은 201 — 방 목록이 있어야 바른 방을 안다.
     const row = state.tables.reservations.find((r) => r.id === uuid(1010))!;
     row.raw_payload = { roomId: "1001" };
@@ -549,13 +551,19 @@ describe("건물 · 방 읽기 실패", () => {
     expect(body.checkInOut.status === "ok" && placeOf(body.checkInOut.data.checkIns.groups)).toBe("201");
     state.failing.add("user:rooms");
     expect((await home("staffA")).body.checkInOut).toEqual({ status: "error" });
-    expect(placeOf((await web("staffA")).checkInOut?.checkIns as never)).toBe("202");
+    expect((await web("staffA")).checkInOut).toBeUndefined();
   });
 
   it("방을 하나도 등록하지 않은 회사는 error 가 아니다 — 저장된 방 이름으로", async () => {
     state.tables.rooms = [];
     const { body } = await home("staffA");
     expect(body.checkInOut).toMatchObject({ status: "ok", data: { checkIns: { count: 2 } } });
+  });
+
+  it("방 목록을 못 읽으면 웹 홈은 지도를 그리지 않는다 — 손님이 옛 방 이름에 붙지 않는다", async () => {
+    expect((await web("adminA")).map?.buildings.length).toBeGreaterThan(0);
+    state.failing.add("user:rooms");
+    expect((await web("adminA")).map).toBeNull();
   });
 
   it("배정을 못 읽어도 웹 지도는 전처럼 그린다", async () => {

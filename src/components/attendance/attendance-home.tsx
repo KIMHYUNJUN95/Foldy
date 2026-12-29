@@ -15,6 +15,7 @@ import { AIc, AttIcon, AttRingDefs } from "./att-icons";
 import type { ClockInGate } from "./clock-in-gate";
 import { ClockInGatePanel } from "./clock-in-gate-panel";
 import { startBreak, endBreak, respondOpenSessionReminder } from "@/app/mobile/attendance/actions";
+import { HomeRefreshButton } from "@/components/mobile/home-refresh-button";
 import { BottomSheet } from "@/components/shell/bottom-sheet";
 import { resolveLocale, getDictionary, type Dictionary } from "@/lib/i18n";
 import { usePersistentToggle } from "@/lib/use-persistent-toggle";
@@ -34,7 +35,8 @@ function resolveBreakErrorMsg(reason: string, copy: AttendanceCopy): string {
   }
 }
 
-export type HomeState = "idle" | "open" | "break";
+/** `unread` — 근무 · 휴게 줄을 못 읽음. 출근 전인지 근무 중인지 모른다. */
+export type HomeState = "idle" | "open" | "break" | "unread";
 
 // HIG 2차(2026-10-19): 링 240 · 두께 12 · 가운데 시간 34 — 숫자가 링에 닿지 않게.
 const RADIUS = 110;
@@ -647,6 +649,29 @@ export function AttendanceHome({
         {reminderOpenSessionId && reminderTime ? (
           <ReminderPrompt sessionId={reminderOpenSessionId} time={reminderTime} copy={copy} />
         ) : null}
+      </div>
+    );
+  }
+
+  // 못 읽음 — 다시 시도가 먼저. 오류가 길어져도 출퇴근할 길은 남기되, 어느 쪽인지 모르니 둘을 똑같이 둔다.
+  // 이중 출근은 서버와 DB(열린 근무 하나)가 막는다.
+  if (state === "unread") {
+    return (
+      <div className="att att--home">
+        <AttRingDefs />
+        {greet}
+        <div className="att-main">
+          <p className="mb-4 mt-6 text-pretty break-keep text-center text-[15px] text-muted-foreground [overflow-wrap:anywhere]" role="alert">
+            {dict.mobile.homeSectionLoadError}
+          </p>
+          <HomeRefreshButton className="clockbtn clockbtn--in" label={dict.mobile.homeRetry} pendingLabel={dict.board.loadingMore} />
+          <div className="att-actions mt-2.5">
+            <Link href="/mobile/attendance/capture?mode=in" className="breakbtn">{copy.clockIn}</Link>
+            <Link href="/mobile/attendance/capture?mode=out" className="breakbtn">{copy.clockOut}</Link>
+          </div>
+          {notices}
+        </div>
+        {sideColumn()}
       </div>
     );
   }

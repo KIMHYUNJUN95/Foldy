@@ -14,7 +14,7 @@ vi.mock("@/lib/nav-badges", () => ({ getMobileNavBadges: mocks.badge }));
 vi.mock("@/lib/home", () => ({
   getHomeActiveCleaningSession: mocks.read, getHomeCheckInOutReservations: mocks.read, getHomeTodayActivity: mocks.read,
 }));
-vi.mock("@/lib/attendance-sessions", () => ({ getCurrentOpenSession: mocks.read }));
+vi.mock("@/lib/attendance-sessions", () => ({ readCurrentOpenSession: mocks.read }));
 vi.mock("@/lib/announcements", () => ({ getHomeImportantAnnouncement: mocks.read }));
 vi.mock("@/lib/buildings/catalog", () => ({ getSessionBuildingCatalog: mocks.read }));
 vi.mock("@/components/shared/platform-notice-slot", () => ({ HomeNoticeBands: () => null, loadHomeBands: () => null }));

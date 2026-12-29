@@ -81,7 +81,7 @@ export type HomeResult<T> =
   | { status: "empty" }
   | { status: "error" };
 
-/** 아래 읽기 함수의 선택 값 — 웹은 넘기지 않는다. */
+/** 아래 읽기 함수의 선택 값 — `db` · `now` 는 앱 API 만 넘긴다. */
 type HomeReadOptions = {
   /** 사용자 권한(RLS) 클라이언트. 없으면 쿠키 클라이언트 — 쿠키가 없는 앱 API 는 꼭 넘긴다(안 넘기면 오류 대신 「기록 없음」이 된다). */
   db?: SupabaseClient<Database>;
@@ -135,7 +135,7 @@ export async function getHomeCheckInOutCounts(
  */
 export async function getHomeCheckInOutReservations(
   session: AppSession,
-  /** `strict` — 방 목록을 못 읽으면 `error`. 방 목록 없이는 저장된 방 이름으로 대신하는데, Beds24 유닛과 다르면 손님이 다른 방에 붙는다. */
+  /** `strict` — 방 목록을 못 읽으면 `error`. 방 목록 없이는 저장된 방 이름으로 대신하는데, Beds24 유닛과 다르면 손님이 다른 방에 붙는다. 앱 API 와 웹 모바일 홈이 켠다. */
   options: HomeReadOptions & { strict?: boolean } = {},
 ): Promise<HomeResult<HomeCheckInOutLists>> {
   try {
@@ -230,7 +230,13 @@ export async function getHomeCheckInOutReservations(
           .sort(byPlace),
       },
     };
-  } catch {
+  } catch (error) {
+    // 회사와 오류 종류만 — 오류 글에는 예약 내용이 섞일 수 있다.
+    const roomsFailed = error instanceof Error && error.message === "room_catalog_read_failed";
+    console.error("[home] check-in/out read failed", {
+      organizationId: session.organization.id,
+      kind: roomsFailed ? "room_catalog_read_failed" : error instanceof Error ? error.name : typeof error,
+    });
     return { status: "error" };
   }
 }

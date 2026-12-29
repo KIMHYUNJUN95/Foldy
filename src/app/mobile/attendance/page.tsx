@@ -7,7 +7,7 @@ import { getOnboardingState } from "@/lib/onboarding";
 import { getCurrentAppSession, hasOrganizationContext } from "@/lib/session";
 import {
   getAbandonedSessions,
-  getCurrentOpenSession,
+  readCurrentOpenSession,
   shouldShowOpenSessionReminder,
 } from "@/lib/attendance-sessions";
 import { getMonthlyPayView } from "@/lib/attendance-pay";
@@ -57,10 +57,10 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
 
   // 실제 상태: 휴게가 열린 세션 → 휴게 중, 열린 세션 → 근무 중, 그 외 → 출근 전.
   // 월간 급여 뷰를 병렬로 가져온다 (미리보기 모드에서는 생략, 오류는 조용히 처리).
-  const [openSession, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft, clockInGate, navBadges] = previewState
-    ? [null, null, [], null, null, null, await navBadgesPromise]
+  const [openSessionRead, monthlyPayView, abandonedSessions, weeklyLimit, idCardDaysLeft, clockInGate, navBadges] = previewState
+    ? [{ ok: true as const, session: null }, null, [], null, null, null, await navBadgesPromise]
     : await Promise.all([
-        getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
+        readCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
         getMonthlyPayView(
           session.organization.id,
           session.user.id,
@@ -77,9 +77,12 @@ export default async function MobileAttendancePage({ searchParams }: PageProps) 
         loadMobileClockInGate(getSupabaseServiceClient(), session.organization.id, session.user.id),
         navBadgesPromise,
       ]);
+
+  // 근무 · 휴게 줄을 못 읽었으면 「출근 전」이 아니라 못 읽었다고 그린다 — 이미 근무 중일 수 있다(2026-12-28).
+  const openSession = openSessionRead.ok ? openSessionRead.session : null;
   const homeState =
     previewState ??
-    (openSession ? (openSession.openBreakStartedAt ? "break" : "open") : "idle");
+    (!openSessionRead.ok ? "unread" : openSession ? (openSession.openBreakStartedAt ? "break" : "open") : "idle");
 
   // 퇴근 미등록 안내: 근무가 열려 있고, 회사 시간대로 회사 기준 시각(기본 18:30)을 지났고, 그 근무에 아직 답하지 않았으면
   // 한 번 표시한다(판정은 크론과 같은 한 곳 — readMissingClockOutClock). 디자인 미리보기 모드에서는 숨긴다.

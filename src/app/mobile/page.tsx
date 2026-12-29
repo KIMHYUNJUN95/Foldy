@@ -16,7 +16,7 @@ import { HomeBuildingMap } from "@/components/mobile/home-building-map";
 import { HomeElapsedTimer } from "@/components/mobile/home-elapsed-timer";
 import { HomeRefreshButton } from "@/components/mobile/home-refresh-button";
 import { MobileShell } from "@/components/shell/mobile-shell";
-import { getCurrentOpenSession } from "@/lib/attendance-sessions";
+import { readCurrentOpenSession } from "@/lib/attendance-sessions";
 import { getActivityWhat } from "@/lib/home-activity";
 import { formatTokyoDateTitle } from "@/lib/home-date-title";
 import { homeActivityPlace, localizeHomeRoomLabel, toHomeReservationGroups } from "@/lib/home-view";
@@ -56,11 +56,11 @@ function getActivityLogIcon(event: HomeActivityEvent) {
 // 배지와 동시에 시작한다. 본문이 먼저 실패해도 Suspense 안에서 원래 오류를 전달한다.
 function loadHomeBody(session: AppSession) {
   return Promise.all([
-    getHomeCheckInOutReservations(session),
+    getHomeCheckInOutReservations(session, { strict: true }),
     getHomeTodayActivity(session, 10),
     getHomeActiveCleaningSession(session),
     getHomeImportantAnnouncement(session),
-    getCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
+    readCurrentOpenSession(session.organization.id, session.user.id, session.user.preferredLanguage),
     getSessionBuildingCatalog(session),
   ]).then(
     rows => ({ rows }),
@@ -83,7 +83,8 @@ async function HomeBody({
 
   const result = await data;
   if ("error" in result) throw result.error;
-  const [checkInOut, todayActivity, activeSession, latestAnnouncement, openAttendanceSession, catalog] = result.rows;
+  const [checkInOut, todayActivity, activeSession, latestAnnouncement, attendanceRead, catalog] = result.rows;
+  const openAttendanceSession = attendanceRead.ok ? attendanceRead.session : null;
 
   const buildingNames = catalog.all.length === 0 ? EMPTY_BUILDING_NAMES : buildingNamesFor(catalog.all, session.user.preferredLanguage);
   const buildingLabels = buildingNames;
@@ -99,6 +100,8 @@ async function HomeBody({
         {/* 넓은 화면에서만 보이는 칸 제목(2026-10-06) — 다른 칸(체크인/아웃 · 오늘 기록)과 제목 · 카드 윗선을 맞춘다. 폰은 숨김. */}
         <div className="hm__sectt hm__wide-only">{a.pageTitle}</div>
         {/* 빠른 출퇴근 히어로 — 실제 열린 근태 세션 상태를 반영한다. */}
+        {/* 못 읽었으면(`ok: false`) 「출근 전」이 아니라 못 읽었다고 — 누르면 똑같이 근태 화면(2026-12-28). */}
+        {attendanceRead.ok ? (
         <Link
           aria-label={openAttendanceSession ? m.homeClockOpenTitle : m.homeClockIdleTitle}
           className="hm__clockhero"
@@ -145,6 +148,12 @@ async function HomeBody({
             {openAttendanceSession ? m.homeClockOpenCta : m.homeClockIn}
           </span>
         </Link>
+        ) : (
+          <Link className="hm__clockhero" href="/mobile/attendance">
+            <div className="hm__ch-big">{m.homeSectionLoadError}</div>
+            <span className="hm__ch-btn">{m.homeClockOpenCta}</span>
+          </Link>
+        )}
 
       </div>
       <div className="hm__blk hm__blk--notice">
@@ -185,7 +194,7 @@ async function HomeBody({
             <div className="hm__stats">
               <div className="hm__stat hm__stat--full">
                 <p className="hm__stat-k">{m.homeSectionLoadError}</p>
-                <HomeRefreshButton label={m.homeRetry} className="hm__state-cta" />
+                <HomeRefreshButton label={m.homeRetry} pendingLabel={dictionary.board.loadingMore} className="hm__state-cta" />
               </div>
             </div>
           )}
@@ -217,7 +226,7 @@ async function HomeBody({
               <div className="hm__taskempty-s" style={{ marginTop: 0 }}>
                 {m.homeSectionLoadError}
               </div>
-              <HomeRefreshButton label={m.homeRetry} className="hm__state-cta" />
+              <HomeRefreshButton label={m.homeRetry} pendingLabel={dictionary.board.loadingMore} className="hm__state-cta" />
             </div>
           ) : (
             <div className="hm__taskempty">
@@ -257,7 +266,7 @@ async function HomeBody({
             <div className="hm__log">
               <div className="hm__state-msg">
                 <p>{m.homeSectionLoadError}</p>
-                <HomeRefreshButton label={m.homeRetry} className="hm__state-cta" />
+                <HomeRefreshButton label={m.homeRetry} pendingLabel={dictionary.board.loadingMore} className="hm__state-cta" />
               </div>
             </div>
           ) : todayActivity.status === "empty" ? (

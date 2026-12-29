@@ -8,6 +8,7 @@ import type { AutomationJobView, AutomationPageData, AutomationRunView } from "@
 import type { AutomationJobKey, AutomationLocale } from "@/lib/automation/jobs";
 import { previewStamp } from "@/lib/automation/preview-stamp";
 import { nextScheduledSend } from "@/lib/automation/schedule";
+import { AUTOMATION_WEEK, weekdayLineOf } from "@/lib/automation/weekday-line";
 import type { Dictionary } from "@/lib/i18n";
 import { ymdShift } from "@/lib/tokyo-date";
 import { zonedClock } from "@/lib/zoned-date";
@@ -123,10 +124,28 @@ export function gateLine(data: AutomationPageData, w: AutomationWhiteCopy): { cl
       : { cls: "is-bad", text: fill(w.dataStale, { h: Math.round((data.gate.ageMinutes ?? 0) / 60) }) };
 }
 
-/** 목록 둘째 줄 — 매일 06:30 · 다음 내일 06:30 / 매일 07:00 · 정정본 18:00까지. */
+/**
+ * 「보내는 요일 + 시각」 한 줄 — 매일 06:30 / 월~금 06:30 / 월, 수, 금 06:30 / 보내는 요일 없음.
+ * 요일 묶음 모양은 `weekdayLineOf`(순수) 한 곳이 정하고, 글자는 사전(`settings.weekdayShort` · `weekdayRange` · `weekdaySeparator`)에서 붙인다.
+ * `confirm` 은 켜기 확인 문장 안에 들어가는 꼴(「매일 06:30 에」 / 「월~금 06:30 에」). 목록 · 상세 머리 · 확인 창(PC · 모바일)이 같은 함수를 쓴다.
+ */
+export function whenLineOf(weekdays: readonly number[], time: string, copy: AutomationCopy, mode: "line" | "confirm" = "line") {
+  const line = weekdayLineOf(weekdays);
+  if (line.kind === "none") return copy.whenNoDays;
+  if (line.kind === "daily") return fill(mode === "confirm" ? copy.confirmWhenDaily : copy.whenDaily, { time });
+  const labels = copy.settings.weekdayShort.split(",");
+  const label = (day: number) => labels[AUTOMATION_WEEK.indexOf(day)] ?? String(day);
+  const days =
+    line.kind === "range"
+      ? fill(copy.weekdayRange, { from: label(line.from), to: label(line.to) })
+      : line.days.map(label).join(copy.weekdaySeparator);
+  return fill(mode === "confirm" ? copy.confirmWhenDays : copy.whenDays, { days, time });
+}
+
+/** 목록 둘째 줄 — 매일 06:30 · 다음 내일 06:30 / 월~금 07:00 · 정정본 18:00까지. */
 export function scheduleLineOf(item: AutomationJobView, copy: AutomationCopy, today: string, now: Date | null) {
   const w = copy.white;
-  const base = fill(copy.whenDaily, { time: item.sendTime });
+  const base = whenLineOf(item.weekdays, item.sendTime, copy);
   if (!item.enabled) return base;
   if (item.jobKey === "cleaning_list" && item.settings.resend.enabled) {
     return `${base} · ${fill(w.correctionUntil, { time: item.settings.resend.until })}`;

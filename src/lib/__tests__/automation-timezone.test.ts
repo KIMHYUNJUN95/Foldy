@@ -194,6 +194,50 @@ describe("일광절약 전환일 — 창 · 마감은 순간으로 견준다(뉴
   }, 60_000); // 한 해를 약 1만 4천 번 비교한다 — 느린 CI 에서 기본 5초를 넘긴다(2026-12-22).
 });
 
+describe("보낸 뒤 확인 마감(recheckUntil) — 순간으로 견준다", () => {
+  const sent = ({ recheckUntil, ...over }: Partial<ScheduleInput> & { recheckUntil: string | null }) => ({ ...job({ timeZone: LA, ...over }), recheckEveryMinutes: 10, recheckUntil });
+  const recheckAt = (now: Date) => new Date(now.getTime() + 10 * 60_000).toISOString();
+
+  // 2026-11-01 02:00 PDT → 01:00 PST. 마감 01:30 은 앞의 것(PDT = UTC 08:30).
+  it("끝나는 날: 마감 01:30(앞의 것)이 지나면, 시계가 다시 01:10 이 돼도 확인을 다시 열지 않는다", () => {
+    const fall = sent({ lastDoneOn: "2026-11-01", recheckUntil: "01:30", retryUntil: "00:40", sendTime: "00:30" });
+    const tomorrow = "2026-11-02T08:30:00.000Z"; // 11/2 00:30 PST
+    expect(computeNextWake(fall, at("2026-11-01T08:10:00Z"))?.toISOString()).toBe(recheckAt(at("2026-11-01T08:10:00Z"))); // 첫 01:10 PDT — 마감 전
+    expect(computeNextWake(fall, at("2026-11-01T08:29:00Z"))?.toISOString()).toBe(recheckAt(at("2026-11-01T08:29:00Z")));
+    expect(computeNextWake(fall, at("2026-11-01T08:30:00Z"))?.toISOString()).toBe(tomorrow); // 마감 순간
+    expect(computeNextWake(fall, at("2026-11-01T09:10:00Z"))?.toISOString()).toBe(tomorrow); // 둘째 01:10 PST — 벽시계 분으로는 「마감 전」
+    expect(computeNextWake(fall, at("2026-11-01T09:29:00Z"))?.toISOString()).toBe(tomorrow);
+  });
+
+  // 2026-03-08 02:00 PST → 03:00 PDT(= UTC 10:00). 마감 02:30 은 없는 시각 → 그 뒤 처음 오는 순간(03:00).
+  it("시작일: 마감이 없는 시각(02:30)이면 03:00 이 되는 순간 닫힌다", () => {
+    const spring = sent({ lastDoneOn: "2026-03-08", recheckUntil: "02:30", retryUntil: "00:40", sendTime: "00:30" });
+    const tomorrow = "2026-03-09T07:30:00.000Z"; // 3/9 00:30 PDT
+    expect(computeNextWake(spring, at("2026-03-08T09:59:00Z"))?.toISOString()).toBe(recheckAt(at("2026-03-08T09:59:00Z"))); // 01:59 PST
+    expect(computeNextWake(spring, at("2026-03-08T10:00:00Z"))?.toISOString()).toBe(tomorrow); // 03:00 PDT
+    // 전환 뒤의 마감(04:00 PDT = UTC 11:00)도 그 순간까지.
+    const later = { ...spring, recheckUntil: "04:00" };
+    expect(computeNextWake(later, at("2026-03-08T10:59:00Z"))?.toISOString()).toBe(recheckAt(at("2026-03-08T10:59:00Z")));
+    expect(computeNextWake(later, at("2026-03-08T11:00:00Z"))?.toISOString()).toBe(tomorrow);
+  });
+
+  it("도쿄 · 서울 — 벽시계 분으로 보던 예전 판정과 한 해 내내 같다", () => {
+    for (const timeZone of [TOKYO, SEOUL]) {
+      for (const recheckUntil of ["00:00", "09:10", "18:00", "23:59"]) {
+        const base = { ...job({ timeZone }), recheckEveryMinutes: 10, recheckUntil };
+        for (let t = Date.parse("2026-01-01T00:00:17Z"); t < Date.parse("2027-01-01T00:00:00Z"); t += 97 * 60_000 + 11_000) {
+          const now = new Date(t);
+          const clock = zonedClock(now, timeZone);
+          const [h, m] = recheckUntil.split(":").map(Number);
+          const open = clock.minutes < h * 60 + m; // 고치기 전 식
+          const tomorrowSend = Date.parse(`${clock.date}T06:30:00+09:00`) + 86_400_000;
+          expect(computeNextWake({ ...base, lastDoneOn: clock.date }, now)?.getTime()).toBe(open ? t + 10 * 60_000 : tomorrowSend);
+        }
+      }
+    }
+  }, 60_000);
+});
+
 describe("저장된 「다음에 깰 시각」 맞추기(staleNextWake)", () => {
   const stored = (over: Partial<Parameters<typeof staleNextWake>[0]> = {}) => ({ ...job({ retryUntil: "10:00", sendTime: "08:00" }), nextWakeAt: null, recheckUntil: null, ...over });
 
@@ -386,5 +430,31 @@ describe("화면 글 — 서버가 준 회사 시간대로 적는다", () => {
     expect(scheduleLineOf(view(TOKYO), copy, "2026-10-06", now)).toContain(w.todayAt.replace("{time}", "06:30"));
     expect(scheduleLineOf(view(LA), copy, "2026-10-05", now)).toContain(w.tomorrowAt ? "06:30" : "");
     expect(scheduleLineOf(view(LA), copy, "2026-10-05", now)).not.toContain(w.todayAt.replace("{time}", "06:30"));
+  });
+});
+
+/** 「보내는 요일 + 시각」 한 줄 — 목록 · 상세 머리 · 켜기 확인 창이 같은 `whenLineOf` 를 쓴다(docs/product/36 「화면 — 관제실」). */
+describe("whenLineOf", () => {
+  it("매일 · 범위 · 하나씩 · 없음 — 세 언어", async () => {
+    const { whenLineOf } = await import("@/components/admin/ops/automation-shared");
+    const ko = dictionaries.ko.automation;
+    const ja = dictionaries.ja.automation;
+    const en = dictionaries.en.automation;
+    expect(whenLineOf([1, 2, 3, 4, 5, 6, 7], "06:30", ko)).toBe("매일 06:30");
+    expect(whenLineOf([1, 2, 3, 4, 5], "06:30", ko)).toBe("월~금 06:30");
+    expect(whenLineOf([1, 3, 5], "06:30", ko)).toBe("월, 수, 금 06:30");
+    expect(whenLineOf([], "06:30", ko)).toBe("보내는 요일 없음");
+    expect(whenLineOf([1, 3, 5], "06:30", ja)).toBe("月・水・金 06:30");
+    expect(whenLineOf([1, 2, 3, 4, 5], "06:30", en)).toBe("Mon–Fri 06:30");
+    // 주 끝을 넘는 묶음(토 · 일 · 월)은 범위로 적지 않는다.
+    expect(whenLineOf([6, 7, 1], "06:30", en)).toBe("Mon, Sat, Sun 06:30");
+  });
+
+  it("확인 창 꼴 — 매일은 예전 문구 그대로, 요일이 있으면 요일 문구", async () => {
+    const { whenLineOf } = await import("@/components/admin/ops/automation-shared");
+    const ko = dictionaries.ko.automation;
+    expect(whenLineOf([1, 2, 3, 4, 5, 6, 7], "07:00", ko, "confirm")).toBe("매일 07:00 에");
+    expect(whenLineOf([1, 2, 3, 4, 5], "07:00", ko, "confirm")).toBe("월~금 07:00 에");
+    expect(whenLineOf([1, 2, 3, 4, 5], "07:00", dictionaries.en.automation, "confirm")).toBe("on Mon–Fri at 07:00");
   });
 });

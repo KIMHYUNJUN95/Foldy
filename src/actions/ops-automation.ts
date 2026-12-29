@@ -21,6 +21,7 @@ import { isAutomationJobKey, isAutomationLocale, type AutomationJobKey } from "@
 import { buildPreview, sendJobNow } from "@/lib/automation/runner";
 import { automationBuildingLabel } from "@/lib/automation/messages";
 import { computeNextWake } from "@/lib/automation/schedule";
+import { canEnableWithWeekdays } from "@/lib/automation/weekday-line";
 import { mergeAutomationSave, parseSaveFields, type AutomationSaveFields } from "@/lib/automation/save-merge";
 import { canAccessOpsAdmin } from "@/lib/ops-admin";
 import { getAutomationLiveData, type AutomationLiveData } from "@/lib/automation/console-data";
@@ -45,8 +46,9 @@ import type { ActivityChange } from "@/lib/activity-log-model";
  * 실패 사유는 코드로만 돌려준다 — 문구는 화면이 사전에서 고른다(ko/ja/en).
  */
 
+/** `no_weekdays` — 보내는 요일이 하나도 없어 켤 수 없음(켜진 채로 그렇게 저장할 수도 없음). */
 /** `room_locked` — 청소 중 · 끝남 · 미룸 · 처리 끝 방이라 더할 수 없음. `room_in_use` — 배정 · 기록이 있는 방이라 뺄 수 없음(문서 45 A16). */
-type Fail = { ok: false; error: "forbidden" | "invalid" | "conflict" | "not_found" | "save_failed" | "no_destination" | "room_locked" | "room_in_use" };
+type Fail = { ok: false; error: "forbidden" | "invalid" | "conflict" | "not_found" | "save_failed" | "no_destination" | "no_weekdays" | "room_locked" | "room_in_use" };
 
 async function viewer() {
   // 화면을 옮기지 않고 「권한 없음」만 돌려준다 — 모바일 판매 캘린더 · 자동화도 같은 액션을 부른다.
@@ -323,6 +325,8 @@ export async function saveAutomationJob(
     // 켜져 있는 자동화를 받는 곳 0곳으로 저장하면 다음 발송이 조용히 건너뛴다 — 막고 이유를 알려 준다(끄지는 않는다).
     // 꺼진 것을 저장하거나 끄려고 저장하는 것은 그대로 된다.
     if (current.enabled && !canEnableAutomation(merged.destinations, [...known]).ok) return { fail: { error: "no_destination", ok: false } as Fail };
+    // 보내는 요일도 같다(2026-12-24) — 켜져 있는데 요일 0개면 어느 날에도 나가지 않는다. 꺼진 것은 요일 0개로도 저장된다.
+    if (current.enabled && !canEnableWithWeekdays(merged.weekdays).ok) return { fail: { error: "no_weekdays", ok: false } as Fail };
     const nextWake = computeNextWake(
       {
         enabled: current.enabled,
@@ -473,61 +477,82 @@ export async function setAutomationEnabled(jobKey: string, enabled: boolean): Pr
   if (!isAutomationJobKey(jobKey)) return { error: "invalid", ok: false };
   const supabase = getSupabaseServiceClient();
   const organizationId = session.organization.id;
-  // 끌 때는 받는 곳을 읽지 않는다. 켤 때만 — 실제로 나갈 곳(연결된 채널 + 언어 체크)이 없으면 켤 수 없다.
-  // 화면(확인 창)과 같은 판정(`canEnableAutomation`)을 서버가 다시 한다.
-  const [jobs, destinations] = await Promise.all([loadJobs(supabase, organizationId), enabled ? loadDestinations(supabase, organizationId) : null]);
-  if (destinations) {
-    const channels = await listAutomationChannels(organizationId);
-    const guard = canEnableAutomation(destinations[jobKey], channels.map((channel) => channel.key));
-    if (!guard.ok) return { error: guard.error, ok: false };
-  }
-  const current = jobs[jobKey];
-  const now = new Date();
-  const nextWake = computeNextWake(
-    {
-      ...current,
+  // 끌 때는 받는 곳 · 채널을 읽지 않는다.
+  // 켤 때는 **읽은 버전(updated_at)일 때만** 고친다(2026-12-29). 꺼진 줄의 저장은 요일 · 받는 곳을 보지 않으므로, 읽은 뒤 누가
+  // 요일이나 받는 곳을 비워 저장했으면 옛 값으로 켜서 「켜짐 + 요일/받는 곳 없음」이 됐다. 저장은 설정 줄(updated_at)을 먼저 고치므로
+  // 0줄이면 설정 줄 · 받는 곳 · 채널을 **모두 다시 읽어** 판정부터 다시 한다(그래도 겹치면 저장 실패).
+  const readState = () =>
+    Promise.all([
+      loadJobs(supabase, organizationId),
+      enabled ? loadDestinations(supabase, organizationId) : null,
+      enabled ? listAutomationChannels(organizationId) : null,
+    ]);
+  let [jobs, destinations, channels] = await readState();
+  let current = jobs[jobKey];
+  for (let attempt = 0; ; attempt += 1) {
+    current = jobs[jobKey];
+    if (enabled) {
+      // 실제로 나갈 곳(연결된 채널 + 언어 체크)이 없으면 켤 수 없다 — 화면(확인 창)과 같은 판정을 서버가 다시 한다.
+      const guard = canEnableAutomation(destinations?.[jobKey] ?? [], (channels ?? []).map((channel) => channel.key));
+      if (!guard.ok) return { error: guard.error, ok: false };
+      // 보내는 요일이 하나도 없으면 켤 수 없다(2026-12-24) — 켜도 어느 날에도 나가지 않는다. 끌 때는 보지 않는다.
+      const weekdayGuard = canEnableWithWeekdays(current.weekdays);
+      if (!weekdayGuard.ok) return { error: weekdayGuard.error, ok: false };
+    }
+    const now = new Date();
+    const nextWake = computeNextWake(
+      {
+        ...current,
+        enabled,
+        recheckEveryMinutes: current.settings.resend.debounceMinutes,
+        recheckUntil: current.settings.resend.enabled ? current.settings.resend.until : null,
+      },
+      now,
+    );
+    // **켜짐 관련 칸만** 고친다(2026-10-26). 전에는 위에서 읽은 줄 전체(보낼 시각 · 요일 · 설정)를 다시 써서, 그 사이 다른
+    // 사람이 저장한 설정을 옛 값으로 덮었다. 줄이 아직 없을 때만(처음 켜기) 기본값으로 새로 넣는다.
+    const toggled = {
       enabled,
-      recheckEveryMinutes: current.settings.resend.debounceMinutes,
-      recheckUntil: current.settings.resend.enabled ? current.settings.resend.until : null,
-    },
-    now,
-  );
-  // **켜짐 관련 칸만** 고친다(2026-10-26). 전에는 위에서 읽은 줄 전체(보낼 시각 · 요일 · 설정)를 다시 써서, 그 사이 다른
-  // 사람이 저장한 설정을 옛 값으로 덮었다. 줄이 아직 없을 때만(처음 켜기) 기본값으로 새로 넣는다.
-  const toggled = {
-    enabled,
-    // 꺼짐 → 켜짐일 때만 켠 시각을 새로 적는다.
-    ...(enabled && !current.enabled ? { enabled_at: now.toISOString() } : {}),
-    next_wake_at: nextWake?.toISOString() ?? null,
-    updated_at: now.toISOString(),
-    updated_by: session.user.id,
-  };
-  let result: { error: { code?: string } | null } = await supabase
-    .from("automation_jobs")
-    .update(toggled)
-    .eq("organization_id", organizationId)
-    .eq("job_key", jobKey)
-    .select("job_key");
-  const updatedRows = (result as { data?: unknown[] | null }).data ?? [];
-  if (!result.error && updatedRows.length === 0) {
-    const inserted = await supabase.from("automation_jobs").insert({
-      ...toggled,
-      job_key: jobKey,
-      organization_id: organizationId,
-      retry_until: current.retryUntil,
-      send_time: current.sendTime,
-      settings: current.settings as unknown as Json,
-      weekdays: current.weekdays,
-    });
-    // 그 사이 다른 요청이 줄을 만들었으면(23505) 켜짐 칸만 다시 고친다.
-    result =
-      inserted.error?.code === "23505"
-        ? await supabase.from("automation_jobs").update(toggled).eq("organization_id", organizationId).eq("job_key", jobKey)
-        : inserted;
-  }
-  if (result.error) {
-    console.error("[automation] toggle failed", { code: result.error.code });
-    return { error: "save_failed", ok: false };
+      // 꺼짐 → 켜짐일 때만 켠 시각을 새로 적는다.
+      ...(enabled && !current.enabled ? { enabled_at: now.toISOString() } : {}),
+      next_wake_at: nextWake?.toISOString() ?? null,
+      updated_at: now.toISOString(),
+      updated_by: session.user.id,
+    };
+    const guardVersion = enabled && current.stored && current.updatedAt ? current.updatedAt : null;
+    let toggleQuery = supabase.from("automation_jobs").update(toggled).eq("organization_id", organizationId).eq("job_key", jobKey);
+    if (guardVersion) toggleQuery = toggleQuery.eq("updated_at", guardVersion);
+    let result: { error: { code?: string } | null } = await toggleQuery.select("job_key");
+    const updatedRows = (result as { data?: unknown[] | null }).data ?? [];
+    let raced = !result.error && updatedRows.length === 0 && guardVersion !== null;
+    if (!result.error && updatedRows.length === 0 && !guardVersion) {
+      const inserted = await supabase.from("automation_jobs").insert({
+        ...toggled,
+        job_key: jobKey,
+        organization_id: organizationId,
+        retry_until: current.retryUntil,
+        send_time: current.sendTime,
+        settings: current.settings as unknown as Json,
+        weekdays: current.weekdays,
+      });
+      // 그 사이 다른 요청이 줄을 만들었으면(23505) — 끌 때는 켜짐 칸만 다시 고치고, 켤 때는 새 줄의 요일로 다시 판정한다.
+      if (inserted.error?.code === "23505" && enabled) raced = true;
+      else
+        result =
+          inserted.error?.code === "23505"
+            ? await supabase.from("automation_jobs").update(toggled).eq("organization_id", organizationId).eq("job_key", jobKey)
+            : inserted;
+    }
+    if (raced) {
+      if (attempt >= 1) return { error: "save_failed", ok: false };
+      [jobs, destinations, channels] = await readState();
+      continue;
+    }
+    if (result.error) {
+      console.error("[automation] toggle failed", { code: result.error.code });
+      return { error: "save_failed", ok: false };
+    }
+    break;
   }
   await writeLog(organizationId, jobKey, session.user.id, { enabled: { after: enabled, before: current.enabled } });
   if (enabled !== current.enabled) {

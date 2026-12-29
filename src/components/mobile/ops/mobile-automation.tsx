@@ -29,6 +29,7 @@ import {
   runReasonText,
   runTriggerText,
   scheduleLineOf,
+  whenLineOf,
   statusClass,
   todayRunPoints,
   upcomingSends,
@@ -46,6 +47,7 @@ import { useIsTablet } from "@/components/shell/split-list";
 import type { AutomationJobView, AutomationPageData } from "@/lib/automation/console-data";
 import { AUTOMATION_LOCALES, isAutomationJobKey, type AutomationJobKey, type AutomationLocale } from "@/lib/automation/jobs";
 import { canEnableAutomation } from "@/lib/automation/enable-guard";
+import { canEnableWithWeekdays } from "@/lib/automation/weekday-line";
 import { isScheduledSendDue } from "@/lib/automation/schedule";
 import { DatePickerSheet } from "@/components/shell/date-picker-sheet";
 import { actionResult } from "@/lib/action-result";
@@ -398,8 +400,12 @@ function DetailView({
     const warnings: string[] = [];
     const guard = canEnableAutomation(job.destinations, channelKeys);
     if (!guard.ok) warnings.push(copy.errors.no_destination);
+    // 보내는 요일이 없으면 켤 수 없다 — 서버와 같은 판정. 문구는 사전의 `errors.no_weekdays`(없으면 공용 실패 문구).
+    const weekdayGuard = canEnableWithWeekdays(job.weekdays);
+    if (!weekdayGuard.ok) warnings.push(errorText(weekdayGuard.error));
+    const canEnable = guard.ok && weekdayGuard.ok;
     // 발송 시간대 안에서 켜면 다음 틱(1분 안)에 바로 나간다 — 미리 알린다.
-    if (guard.ok && isScheduledSendDue({ ...job, enabled: true }, new Date())) {
+    if (canEnable && isScheduledSendDue({ ...job, enabled: true }, new Date())) {
       warnings.push(fill(copy.sendsNowWarning, { until: job.retryUntil }));
     }
     onConfirm({
@@ -407,9 +413,9 @@ function DetailView({
         m: messageCount,
         n: guard.count,
         name,
-        when: fill(copy.confirmWhenDaily, { time: job.sendTime }),
+        when: whenLineOf(job.weekdays, job.sendTime, copy, "confirm"),
       }),
-      blocked: !guard.ok,
+      blocked: !canEnable,
       ok: copy.confirmOk,
       run: async () => {
         const result = await actionResult(() => setAutomationEnabled(job.jobKey, true), "save_failed");
@@ -457,7 +463,7 @@ function DetailView({
         <div className="mat-dh__t">
           <h2>{name}</h2>
           <p>
-            {fill(copy.whenDaily, { time: job.sendTime })}
+            {whenLineOf(job.weekdays, job.sendTime, copy)}
             {" · "}
             {destLineOf(job, w, channelKeys, (key) => receiverNameOf(key, data.channels, copy))}
           </p>

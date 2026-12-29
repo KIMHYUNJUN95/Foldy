@@ -267,10 +267,11 @@
 .adm .atw-sec__h { font-size: 12px; font-weight: 600; color: var(--atw-faint); }
 .adm .atw-sec__row { padding: 4px 0; }
 .adm .atw-dest { display: flex; align-items: center; gap: 14px; min-height: 52px; border-top: 0.5px solid var(--separator); }
-.adm .atw-dest__n { width: 220px; flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.adm .atw-dest__n b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+/* 이름 칸이 남는 너비를 다 쓴다 — 언어 칸은 줄지도 늘지도 않고 오른쪽 끝에 붙어, 이름 길이와 상관없이 줄마다 같은 자리다. */
+.adm .atw-dest__n { flex: 1 1 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.adm .atw-dest__n b { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm .atw-dest__n span { font-size: 12px; color: var(--atw-faint); }
-.adm .atw-dest__langs { display: flex; align-items: center; gap: 4px; }
+.adm .atw-dest__langs { flex: none; display: flex; align-items: center; gap: 4px; }
 .adm .atw-ck {
   display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent;
   font: inherit; font-size: 13px; color: var(--atw-ink2); cursor: pointer; transition: background-color 160ms ease;

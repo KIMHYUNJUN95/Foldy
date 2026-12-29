@@ -49,6 +49,16 @@ function sendWindowOf(job: Pick<ScheduleInput, "sendTime" | "retryUntil" | "time
   };
 }
 
+/**
+ * 지금이 그 날짜의 「HH:MM」 **순간**보다 앞인가 — `sendWindowOf` · `isPastRetryDeadline` 과 같은 `zonedInstant` 순간 비교.
+ *
+ * 벽시계 분(`clock.minutes < hhmmToMinutes(...)`)으로 견주지 않는다: 일광절약이 끝나는 날은 같은 시각이 두 번 와서, 앞의 마감이 지난 뒤에도
+ * 시계가 되돌아간 한 시간 동안 「마감 전」으로 읽힌다. 없는 시각은 그 뒤 처음 오는 순간, 두 번 오는 시각은 앞의 것(`zonedInstant`).
+ */
+export function isBeforeWallTime(now: Date, date: string, hhmm: string, timeZone: string): boolean {
+  return now.getTime() < zonedInstant(date, hhmm, timeZone).getTime();
+}
+
 /** 오늘의 발송 창에서 지금이 어디인가 — 창의 시작 · 끝 순간 기준. */
 function sendWindowState(job: Pick<ScheduleInput, "sendTime" | "retryUntil" | "timeZone">, clock: { date: string }, now: Date): "before" | "in" | "after" {
   const { opens, closes } = sendWindowOf(job, clock.date);
@@ -115,7 +125,7 @@ export const RECHECK_EVERY_MS = 10 * 60 * 1000;
  * 틱이 이 자동화를 다시 볼 시각.
  *
  * - 정시 발송이 남았으면 그 시각(실패 직후면 5분 뒤 — 매 분 두드리지 않는다).
- * - 오늘 보냈고 「변동 재전송 / 정정본」 확인 창(`recheckUntil`) 안이면 「확인 간격」마다(기본 10분).
+ * - 오늘 보냈고 「변동 재전송 / 정정본」 확인 창(`recheckUntil`) 안이면 「확인 간격」마다(기본 10분). 마감은 **순간**으로 견준다(`isBeforeWallTime`).
  * - 둘 중 이른 것.
  */
 export function computeNextWake(
@@ -136,7 +146,7 @@ export function computeNextWake(
     }
   }
 
-  if (job.recheckUntil && job.lastDoneOn === clock.date && clock.minutes < hhmmToMinutes(job.recheckUntil)) {
+  if (job.recheckUntil && job.lastDoneOn === clock.date && isBeforeWallTime(now, clock.date, job.recheckUntil, job.timeZone)) {
     const every = job.recheckEveryMinutes && job.recheckEveryMinutes > 0 ? job.recheckEveryMinutes * 60_000 : RECHECK_EVERY_MS;
     candidates.push(new Date(now.getTime() + every));
   }

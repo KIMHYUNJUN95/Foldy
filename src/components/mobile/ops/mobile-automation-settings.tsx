@@ -20,6 +20,7 @@ import {
 import { canEnableAutomation, orphanDestinations } from "@/lib/automation/enable-guard";
 import { nextSaveNotice, saveBarOf, type SaveNoticeEvent } from "@/lib/automation/live-view";
 import { isScheduledSendDue } from "@/lib/automation/schedule";
+import { canEnableWithWeekdays } from "@/lib/automation/weekday-line";
 import { haptic } from "@/lib/haptics";
 import type { Dictionary } from "@/lib/i18n";
 import "./mobile-automation-form.css";
@@ -326,6 +327,13 @@ export function MobileAutomationSettings({
     if (job.enabled && !draftGuard.ok) {
       haptic("error");
       notice({ type: "blocked", message: copy.errors.no_destination });
+      return;
+    }
+    // 켜져 있는데 보내는 요일이 0개여도 저장하지 않는다(서버와 같은 판정) — 사전에 문구가 생기기 전에는 공용 실패 문구로 보인다.
+    const weekdayGuard = canEnableWithWeekdays(draft.weekdays);
+    if (job.enabled && !weekdayGuard.ok) {
+      haptic("error");
+      notice({ type: "blocked", message: errorTextOf(copy, weekdayGuard.error) });
       return;
     }
     // 켜져 있고 바꾼 시각 · 받는 곳으로 지금이 발송 시간대면, 저장 직후 틱이 바로 보낸다 — 한 번 묻는다(PC 와 같은 조건).

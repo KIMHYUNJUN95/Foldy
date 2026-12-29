@@ -590,7 +590,10 @@ html[data-img-fade] :where([data-shell-frame], [data-sheet]) img[data-loaded] {
   .split-list__loading { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--primary), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: split-loading 0.9s ease-in-out infinite; }
   .split-list__frame { flex: 1; width: 100%; border: 0; display: block; background: var(--background); }
   .split-list__empty { margin: auto; padding: 24px; font-size: 14px; font-weight: 600; color: var(--muted-foreground); text-align: center; }
-  .split-list a[data-split-active] { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 16px; }
+  /* 고른 줄 = 옅은 보라 배경만(테두리 · 왼쪽 막대 없음). 화면별 규칙이 outline 을 꺼도 키보드 초점 테두리는 남긴다. */
+  /* 화면별 :hover · :active 바탕(같은 우선순위로 뒤에 읽힘)이 고른 줄 표시를 덮지 않게 hover · active 도 함께 적는다. */
+  .split-list a[data-split-active], .split-list a[data-split-active]:is(:hover, :active) { background: var(--primary-tint); border-radius: 16px; }
+  .split-list a[data-split-active]:focus-visible { outline: 2px solid var(--ring) !important; outline-offset: 2px; }
 }
 @keyframes split-loading { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 

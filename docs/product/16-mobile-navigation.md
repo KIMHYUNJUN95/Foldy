@@ -1272,7 +1272,8 @@ Current rules:
     레일 · 사이드바 · 위 머리 · 탭 바 · 시작 화면(스플래시) 없이 본문만(최대 760px).
     앱 스플래시(`src/app/mobile/layout.tsx` 의 `AppSplash`, 새로고침 · 화면 껐다 켬마다)도 칸 안에선 나오지 않는다(`src/lib/entry-replay.ts`).
   - 목록 안 링크가 상세 주소면 넘어가지 않고 칸에 연다. 코드로 여는 곳은 `useSplitPush()`(할 일 카드 · 프로젝트 화면 · 발주 납품 달력).
-    고른 줄은 보라 테두리(`a[data-split-active]` — `outline: 2px solid var(--primary)`, `globals.css:530`). 칸 위 얇은 줄에 닫기 버튼 · 불러오는 동안 가는 진행 줄.
+    고른 줄은 옅은 보라 바탕만(`a[data-split-active]` — `background: var(--primary-tint)`, 테두리 · 왼쪽 막대 없음, 2026-12-29). 키보드 초점은
+    `a[data-split-active]:focus-visible` 의 2px `--ring` 테두리로 늘 보인다(화면별 `outline: none` 보다 우선). 칸 위 얇은 줄에 닫기 버튼 · 불러오는 동안 가는 진행 줄.
   - 칸 안에서 **서버 액션이 끝나면**(POST + `next-action` 머리 — 부트 스크립트가 감지) 부모에 알려 왼쪽 목록을 새로 읽는다.
     칸이 **상세 밖으로** 가면(삭제 후 목록 · 예약 보기 같은 다른 화면) 칸을 닫고 부모가 그 주소로 간다. 폭이 줄어 태블릿 가로가
     아니게 되면(회전) 열려 있던 상세로 넘어간다.

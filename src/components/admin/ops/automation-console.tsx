@@ -43,6 +43,7 @@ import {
   runAtText,
   runReasonText,
   scheduleLineOf,
+  whenLineOf,
   statusClass,
   todayRunPoints,
   upcomingSends,
@@ -61,6 +62,7 @@ import {
   type AutomationSettings,
 } from "@/lib/automation/jobs";
 import { canEnableAutomation, orphanDestinations } from "@/lib/automation/enable-guard";
+import { canEnableWithWeekdays } from "@/lib/automation/weekday-line";
 import { isScheduledSendDue } from "@/lib/automation/schedule";
 import type { Dictionary } from "@/lib/i18n";
 import { actionResult } from "@/lib/action-result";
@@ -258,6 +260,9 @@ export function AutomationConsole({
   const messageCount = messageCountOf(job, channelKeys);
 
   const enableGuard = canEnableAutomation(job.destinations, channelKeys);
+  // 보내는 요일이 없으면 켤 수 없다 — 서버(`setAutomationEnabled`)와 같은 판정. 문구는 사전의 `errors.no_weekdays`(없으면 공용 실패 문구).
+  const weekdayGuard = canEnableWithWeekdays(job.weekdays);
+  const canEnable = enableGuard.ok && weekdayGuard.ok;
   const closeConfirmOn = useCallback(() => setConfirmOn(false), []);
   const toggle = () => {
     if (view) return;
@@ -272,7 +277,7 @@ export function AutomationConsole({
     });
   };
   const confirmEnable = () => {
-    if (!enableGuard.ok) return;
+    if (!canEnable) return;
     startTransition(async () => {
       const result = await actionResult(() => setAutomationEnabled(job.jobKey, true), "save_failed");
       setConfirmOn(false);
@@ -377,7 +382,7 @@ export function AutomationConsole({
             <div className="atw-dh__t">
               <h2>{jobName(job.jobKey)}</h2>
               <p>
-                {fill(copy.whenDaily, { time: job.sendTime })}
+                {whenLineOf(job.weekdays, job.sendTime, copy)}
                 {" · "}
                 {destLine}
               </p>
@@ -459,11 +464,11 @@ export function AutomationConsole({
             m: messageCount,
             n: enableGuard.count,
             name: jobName(job.jobKey),
-            when: fill(copy.confirmWhenDaily, { time: job.sendTime }),
+            when: whenLineOf(job.weekdays, job.sendTime, copy, "confirm"),
           })}
           cancelLabel={copy.cancel}
           confirmLabel={copy.confirmOk}
-          disabled={!enableGuard.ok}
+          disabled={!canEnable}
           onClose={closeConfirmOn}
           onConfirm={confirmEnable}
           pending={pending}
@@ -471,7 +476,9 @@ export function AutomationConsole({
           warn={
             !enableGuard.ok
               ? copy.errors.no_destination
-              : isScheduledSendDue({ ...job, enabled: true }, new Date())
+              : !weekdayGuard.ok
+                ? errorText(weekdayGuard.error)
+                : isScheduledSendDue({ ...job, enabled: true }, new Date())
                 ? fill(copy.sendsNowWarning, { until: job.retryUntil })
                 : null
           }
@@ -1164,6 +1171,12 @@ function SettingsPane({
       setSaveError(copy.errors.no_destination);
       return;
     }
+    // 켜져 있는데 보내는 요일이 0개여도 저장하지 않는다(서버도 같은 판정으로 막는다).
+    const draftWeekdays = canEnableWithWeekdays(draft.weekdays);
+    if (job.enabled && !draftWeekdays.ok) {
+      setSaveError(errorText(draftWeekdays.error));
+      return;
+    }
     // 켜져 있고 바꾼 시각 · 받는 곳으로 지금이 발송 시간대면, 저장 직후 틱이 바로 보낸다 — 한 번 묻는다.
     const sendsNow =
       job.enabled &&
@@ -1375,7 +1388,7 @@ function SettingsPane({
             return (
               <div className="atw-dest" key={channel.key}>
                 <span className="atw-dest__n">
-                  <b>{receiverNameOf(channel.key, data.channels, copy)}</b>
+                  <b title={receiverNameOf(channel.key, data.channels, copy)}>{receiverNameOf(channel.key, data.channels, copy)}</b>
                   <span className={channel.valid ? "" : "is-bad"}>
                     {channel.valid ? copy.settings.connected : copy.settings.invalid} · …{channel.last4}
                   </span>
@@ -1406,7 +1419,7 @@ function SettingsPane({
         {orphans.map((orphan) => (
           <div className="atw-dest" key={orphan.channelKey}>
             <span className="atw-dest__n">
-              <b>{receiverNameOf(orphan.channelKey, data.channels, copy)}</b>
+              <b title={receiverNameOf(orphan.channelKey, data.channels, copy)}>{receiverNameOf(orphan.channelKey, data.channels, copy)}</b>
               <span className="is-bad">
                 {copy.settings.orphanChannel} · {copy.settings.orphanHint}
               </span>

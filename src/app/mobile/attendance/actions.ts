@@ -31,6 +31,7 @@ import { dayMinutesLabel, storedDayStart, type DayStartSource } from "@/lib/atte
 import { checkClockInGate, loadDayStart, loadEarlyClockInSettings, type ClockInGateResult } from "@/lib/attendance-first-start-server";
 import { attendanceOperatingClock, attendanceOperatingDate } from "@/lib/attendance-operating-date";
 import { getCurrentFinalizedSnapshot } from "@/lib/attendance-finalization";
+import { isMonthFinalizedWriteError } from "@/lib/attendance-session-rpc";
 import { isPayrollMonthLocked } from "@/lib/payroll-approval-server";
 import {
   ATTENDANCE_CORRECTION_PENDING_STATUSES,
@@ -210,6 +211,13 @@ export async function submitAttendanceScan(
     });
   }
 
+  // 열린 근무 · 열린 휴게를 못 읽음 — 근무는 저장하지 않고(시도 기록만) 일반 오류(「다시 시도」)로 돌려준다.
+  async function readFailed(what: string, error: { message: string }, site: AttendanceSiteWithProperty): Promise<AttendanceScanFailure> {
+    console.error(`[attendance] scan ${what} read failed:`, error.message);
+    await logAttempt({ success: false, failureReason: null, resolvedSiteId: site.id });
+    return { ok: false, reason: "error", siteName: localizedSiteName(site, locale) };
+  }
+
   // 1) QR 토큰이 있어야 하고 이 조직의 활성 토큰이어야 한다.
   if (!input.token) {
     await logAttempt({ success: false, failureReason: "qr_scan_failed", resolvedSiteId: null });
@@ -226,7 +234,8 @@ export async function submitAttendanceScan(
   const tokenRow = tokenRes.data as AttendanceQrTokenRow | null;
   if (tokenRes.error || !tokenRow) {
     await logAttempt({ success: false, failureReason: "qr_invalid", resolvedSiteId: null });
-    return { ok: false, reason: "qr" };
+    // 읽기 실패는 잘못된 QR 이 아니다 — 다시 시도하면 된다.
+    return { ok: false, reason: tokenRes.error ? "error" : "qr" };
   }
 
   // 2) 토큰이 가리키는 사업장을 찾는다. 같은 조직에 있고 활성이어야 한다.
@@ -239,7 +248,7 @@ export async function submitAttendanceScan(
   const site = siteRes.data as AttendanceSiteWithProperty | null;
   if (siteRes.error || !site || !site.is_active) {
     await logAttempt({ success: false, failureReason: "qr_invalid", resolvedSiteId: tokenRow.site_id });
-    return { ok: false, reason: "qr" };
+    return { ok: false, reason: siteRes.error ? "error" : "qr" };
   }
 
   // 3) 세션 상태 선행 검증 (2026-07-31).
@@ -255,6 +264,8 @@ export async function submitAttendanceScan(
     .eq("user_id", userId)
     .eq("status", "open")
     .maybeSingle();
+  // 못 읽었으면 근무 중인지 알 수 없다 — 「근무 없음」으로 보고 저장하거나 안내하지 않는다.
+  if (openSessionRes.error) return readFailed("open session", openSessionRes.error, site);
   let openSession = openSessionRes.data as AttendanceSessionRow | null;
 
   // 지난 운영일의 미퇴근은 **오늘 출근을 막지 않는다**(2026-08-04).
@@ -327,7 +338,7 @@ export async function submitAttendanceScan(
       return { ok: false, reason: "open_session", siteName: localizedSiteName(site, locale) };
     }
   } else {
-    if (openSessionRes.error || !openSession) {
+    if (!openSession) {
       // "열린 근무 없음"에 해당하는 failure_reason enum 값이 없어 reason 은 null 로 기록한다.
       await logAttempt({ success: false, failureReason: null, resolvedSiteId: site.id });
       return { ok: false, reason: "no_session", siteName: localizedSiteName(site, locale) };
@@ -340,6 +351,8 @@ export async function submitAttendanceScan(
       .eq("session_id", openSession.id)
       .is("ended_at", null)
       .maybeSingle();
+    // 못 읽었으면 휴게 중일 수 있다. 닫힌 근무에 열린 휴게가 남으면 급여가 퇴근까지를 휴게로 뺀다.
+    if (openBreakRes.error) return readFailed("open break", openBreakRes.error, site);
     if (openBreakRes.data) {
       await logAttempt({ success: false, failureReason: "open_break_blocks_clock_out", resolvedSiteId: site.id });
       return { ok: false, reason: "open_break", siteName: localizedSiteName(site, locale) };
@@ -360,6 +373,8 @@ export async function submitAttendanceScan(
       .eq("target_month", `${ym}-01`)
       .eq("status", "finalized")
       .limit(1);
+    // 못 읽었다고 출근을 막지 않는다 — 마감된 달이면 DB 트리거가 아래 저장을 거절한다.
+    if (finalized.error) console.error("[attendance] scan month snapshot read failed:", finalized.error.message);
     if ((finalized.data ?? []).length > 0) {
       await logAttempt({ success: false, failureReason: null, resolvedSiteId: site.id });
       return { ok: false, reason: "month_finalized", siteName: localizedSiteName(site, locale) };
@@ -430,7 +445,8 @@ export async function submitAttendanceScan(
         return { ok: false, reason: "open_session", siteName: localizedSiteName(site, locale) };
       }
       await logAttempt({ success: false, failureReason: null, resolvedSiteId: site.id });
-      return { ok: false, reason: "error", siteName: localizedSiteName(site, locale) };
+      const reason = isMonthFinalizedWriteError(insertRes.error) ? "month_finalized" : "error";
+      return { ok: false, reason, siteName: localizedSiteName(site, locale) };
     }
 
     await logAttempt({ success: true, failureReason: null, resolvedSiteId: site.id });
@@ -514,14 +530,14 @@ export type BreakActionResult =
   | { ok: false; reason: "no_session" | "already_on_break" | "no_open_break" | "error" };
 
 /**
- * 조직 안에서 호출자의 열린 세션(status = 'open') id 하나를 찾는다. 없으면 null.
+ * 조직 안에서 호출자의 열린 세션(status = 'open') id 하나를 찾는다. 없으면 `no_session`, 못 읽으면 `error`.
  * 지난 운영일의 열린 근무(퇴근 미기록)는 없는 것으로 본다 — 거기에 휴게를 붙이면 안 된다(`isStaleOpenSession`).
  */
 async function getOpenSessionId(
   service: ReturnType<typeof getSupabaseServiceClient>,
   userId: string,
   organizationId: string,
-): Promise<string | null> {
+): Promise<{ ok: true; id: string } | { ok: false; reason: "no_session" | "error" }> {
   const res = await service
     .from("attendance_sessions")
     .select("id")
@@ -530,8 +546,12 @@ async function getOpenSessionId(
     .eq("status", "open")
     .eq("operating_date", await attendanceOperatingDate(organizationId))
     .maybeSingle();
+  if (res.error) {
+    console.error("[attendance] break session read failed:", res.error.message);
+    return { ok: false, reason: "error" };
+  }
   const row = res.data as { id: string } | null;
-  return res.error ? null : (row?.id ?? null);
+  return row ? { ok: true, id: row.id } : { ok: false, reason: "no_session" };
 }
 
 /** 휴게 한 번에 한 줄 — 더 읽지 않고 응답 뒤에 넣는다. */
@@ -557,8 +577,9 @@ export async function startBreak(): Promise<BreakActionResult> {
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
   const service = getSupabaseServiceClient();
 
-  const sessionId = await getOpenSessionId(service, session.user.id, session.organization.id);
-  if (!sessionId) return { ok: false, reason: "no_session" };
+  const openSession = await getOpenSessionId(service, session.user.id, session.organization.id);
+  if (!openSession.ok) return openSession;
+  const sessionId = openSession.id;
 
   const openBreakRes = await service
     .from("attendance_breaks")
@@ -567,6 +588,10 @@ export async function startBreak(): Promise<BreakActionResult> {
     .eq("session_id", sessionId)
     .is("ended_at", null)
     .maybeSingle();
+  if (openBreakRes.error) {
+    console.error("[attendance] startBreak read failed:", openBreakRes.error.message);
+    return { ok: false, reason: "error" };
+  }
   if (openBreakRes.data) return { ok: false, reason: "already_on_break" };
 
   const ins = await (async () => {
@@ -598,8 +623,9 @@ export async function endBreak(): Promise<BreakActionResult> {
   if (!session || !hasOrganizationContext(session)) return { ok: false, reason: "error" };
   const service = getSupabaseServiceClient();
 
-  const sessionId = await getOpenSessionId(service, session.user.id, session.organization.id);
-  if (!sessionId) return { ok: false, reason: "no_session" };
+  const openSession = await getOpenSessionId(service, session.user.id, session.organization.id);
+  if (!openSession.ok) return openSession;
+  const sessionId = openSession.id;
 
   const openBreakRes = await service
     .from("attendance_breaks")
@@ -779,7 +805,8 @@ export async function getCorrectionStartReference(input: { sessionId?: string | 
         .eq("organization_id", organizationId)
         .eq("id", input.sessionId)
         .maybeSingle();
-      if (error || !data || data.user_id !== userId) return { ok: false, reason: "forbidden" };
+      if (error) return { ok: false, reason: "error" };
+      if (!data || data.user_id !== userId) return { ok: false, reason: "forbidden" };
       const stored = storedDayStart(data);
       if (stored) return { ok: true, start: { date: data.operating_date, startMinutes: stored.minutes, source: stored.source } };
       date = data.operating_date;
@@ -844,7 +871,8 @@ export async function createAttendanceCorrectionRequest(
       clock_in_at: string | null;
       clock_out_at: string | null;
     } | null;
-    if (res.error || !row || row.user_id !== userId) return { ok: false, reason: "forbidden" };
+    if (res.error) return { ok: false, reason: "error" };
+    if (!row || row.user_id !== userId) return { ok: false, reason: "forbidden" };
     baseDate = row.operating_date;
     sessionId = row.id;
     sessionClockInAt = row.clock_in_at;
@@ -877,7 +905,7 @@ export async function createAttendanceCorrectionRequest(
     return { ok: false, reason: "error" };
   }
 
-  // 선택한 희망 사업장이 이 조직 것인지 검증한다(못 찾으면 버린다).
+  // 선택한 희망 사업장이 이 조직 것인지 검증한다(못 찾으면 버리고, 못 읽으면 받지 않는다).
   let desiredSiteId: string | null = null;
   if (input.desiredSiteId) {
     const siteRes = await service
@@ -886,6 +914,7 @@ export async function createAttendanceCorrectionRequest(
       .eq("organization_id", organizationId)
       .eq("id", input.desiredSiteId)
       .maybeSingle();
+    if (siteRes.error) return { ok: false, reason: "error" };
     if (siteRes.data) desiredSiteId = input.desiredSiteId;
   }
 
@@ -933,6 +962,8 @@ export async function createAttendanceCorrectionRequest(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // 대기 요청을 못 읽었으면 새로 넣지 않는다 — 같은 날 대기 요청이 둘이 된다.
+  if (existingRes.error) return { ok: false, reason: "error" };
   const existing = existingRes.data as { id: string } | null;
 
   const submittedAt = new Date().toISOString();
@@ -1053,6 +1084,10 @@ export async function respondOpenSessionReminder(
     .eq("status", "open")
     .eq("operating_date", today)
     .maybeSingle();
+  if (openRes.error) {
+    console.error("[attendance] reminder session read failed:", openRes.error.message);
+    return { ok: false, reason: "error" };
+  }
   const open = openRes.data as { id: string } | null;
   if (!open) return { ok: false, reason: "no_session" };
 

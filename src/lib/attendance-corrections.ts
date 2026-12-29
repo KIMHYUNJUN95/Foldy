@@ -71,13 +71,16 @@ export type CorrectionSessionContext = {
   siteName: string | null;
 };
 
-/** 정정 폼의 원본 세션 컨텍스트. 본인 범위(본인 것이 아니면 null). */
+/**
+ * 정정 폼의 원본 세션 컨텍스트. 본인 범위 — 없는 근무 · 본인 것이 아닌 근무는 `context: null`.
+ * 못 읽었으면 `ok: false` — 「없음」으로 보면 폼이 근무 없이 오늘 날짜로 열려 다른 날의 요청이 저장된다.
+ */
 export async function getSessionCorrectionContext(
   organizationId: string,
   userId: string,
   sessionId: string,
   locale = "ko-KR",
-): Promise<CorrectionSessionContext | null> {
+): Promise<{ ok: true; context: CorrectionSessionContext | null } | { ok: false }> {
   const service = getSupabaseServiceClient();
   const res = await service
     .from("attendance_sessions")
@@ -93,7 +96,12 @@ export async function getSessionCorrectionContext(
     clock_out_at: string | null;
     clock_in_site_id: string | null;
   } | null;
-  if (res.error || !s || s.user_id !== userId) return null;
+  // 22P02 = 주소의 id 모양이 틀림 — 다시 읽어도 같으니 없는 근무로 본다.
+  if (res.error && res.error.code !== "22P02") {
+    console.error("[attendance] correction session read failed:", res.error.message);
+    return { ok: false };
+  }
+  if (!s || s.user_id !== userId) return { ok: true, context: null };
 
   let siteName: string | null = null;
   if (s.clock_in_site_id) {
@@ -109,12 +117,15 @@ export async function getSessionCorrectionContext(
   }
 
   return {
-    sessionId: s.id,
-    operatingDate: s.operating_date,
-    dateLabel: dateLabelOf(s.operating_date, locale),
-    clockInTime: tokyoTimeLabel(s.clock_in_at, locale),
-    clockOutTime: tokyoTimeLabel(s.clock_out_at, locale),
-    siteName,
+    ok: true,
+    context: {
+      sessionId: s.id,
+      operatingDate: s.operating_date,
+      dateLabel: dateLabelOf(s.operating_date, locale),
+      clockInTime: tokyoTimeLabel(s.clock_in_at, locale),
+      clockOutTime: tokyoTimeLabel(s.clock_out_at, locale),
+      siteName,
+    },
   };
 }
 

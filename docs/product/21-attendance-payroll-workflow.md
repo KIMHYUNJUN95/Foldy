@@ -316,6 +316,7 @@ Then offer:
 
 - clock-out is blocked while a break is still open
 - user must close the break before clocking out
+- if the open break (or the open session) cannot be read, nothing is saved: clock-out returns the generic error and the user retries (2026-12-30, 24 「읽기 실패는 저장하지 않는다」)
 - if the user closes the break late and overstates unpaid time, they can submit a correction request
 
 ### Salaried Staff

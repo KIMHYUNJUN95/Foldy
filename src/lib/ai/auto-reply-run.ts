@@ -22,6 +22,7 @@ import { openOrMergeHandoff } from "@/lib/ai-handoffs/server";
 import { loadGuestAccessValues } from "@/lib/ai/access-codes-server";
 import { logSystemActivities } from "@/lib/activity-log";
 import { runAnswerCore, type AnswerCoreDeps, type AnswerLang } from "@/lib/ai/answer-core";
+import { replyLanguage } from "@/lib/ai/reply-language";
 import { runAutoReplyCompare, type AnswerComparer, type AutoCompareResult } from "@/lib/ai/auto-reply-compare";
 import { readGuestAsk } from "@/lib/ai/auto-reply-exchange";
 import { mergeBuildingConditions, qualityDemotes, thresholdsOf, type TopicQuality } from "@/lib/ai/auto-reply-model";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/ai/decide-server";
 import { canSendOverseas, loadAiConsents, readOrgAiSwitch } from "@/lib/ai/org-settings-server";
 import { AI_DISCLOSURE_DEFAULTS, consentAllows, textMapOf } from "@/lib/ai/setup-model";
-import { MASK, fillAssistPlaceholders, hasUnfilledPlaceholder, stripWifiLabelBeforeToken } from "@/lib/guest-messages/ai-assist-model";
+import { MASK, assistTextOf, fillAssistPlaceholders, hasUnfilledPlaceholder, stripWifiLabelBeforeToken } from "@/lib/guest-messages/ai-assist-model";
 import { buildGuestInserts, emptyGuestInfo, isGuestLang } from "@/lib/guest-messages/guest-info-model";
 import { loadBuildingGuestInfo } from "@/lib/guest-messages/guest-info-server";
 import { loadReservationNumbers } from "@/lib/guest-messages/ai-assist-server";
@@ -237,7 +238,9 @@ async function makeOne(service: Service, organizationId: string, row: ReplyRow, 
     await moveRow(service, organizationId, row.id, "picked", { ...base, status: "skipped", reason_codes: ["no_guest_text"] });
     return "skipped";
   }
-  const lang = langOf(extra.guest_language);
+  // 앞 대화의 고객 글 › 지금 글 순서. 인용된 우리 메일의 언어를 고객 말로 보지 않게 메시지마다 인용을 뺀다.
+  const written = [...ask.earlier.filter((line) => line.from === "guest").map((line) => line.body), ...ask.messages.map((message) => assistTextOf(message.body))];
+  const lang = replyLanguage(written, extra.guest_language);
   const earlier = ask.earlier.length
     ? { lines: ask.earlier, askedAt: row.guest_sent_at, names: [extra.guest_name], reservationNumbers: await loadReservationNumbers(service, organizationId, extra) }
     : undefined;

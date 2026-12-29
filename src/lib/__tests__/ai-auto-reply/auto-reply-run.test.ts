@@ -321,6 +321,20 @@ describe("최근 대화를 함께 본다", () => {
 const ask = (text = "Is there a parking space?") => addMessage("guest", text, nowMs - 120_000);
 
 describe("자동 발송", () => {
+  it("대화 언어가 영어여도 고객이 한국어로 물으면 한국어로 답하고 그 언어로 남긴다", async () => {
+    ask("주차장이 있나요?");
+    await run();
+    expect(draft.mock.calls[0][1].text).toContain("Write the reply in Korean.");
+    expect(replies()[0].body_lang).toBe("ko");
+  });
+
+  it("메일에 인용된 우리 글의 언어로 답하지 않는다 — 메시지마다 인용을 뺀 뒤 본다", async () => {
+    addMessage("guest", "Re: Must-read / 필독\nIs there a parking space for us?\nFrom: Harbor Stay\n주차장은 건물 뒤에 있습니다. 체크인은 오후 3시부터이며 예약 번호를 준비해 주세요. 궁금한 점은 언제든지 물어봐 주세요.", nowMs - 180_000);
+    ask("Thank you");
+    await run();
+    expect(draft.mock.calls[0][1].text).toContain("Write the reply in English.");
+  });
+
   it("조건이 모두 열려 있으면 답을 만들어 큐에 넣고, 첫 답에만 안내 문구가 붙는다", async () => {
     ask();
     const result = await run();

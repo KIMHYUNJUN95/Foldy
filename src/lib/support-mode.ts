@@ -120,11 +120,19 @@ export const SUPPORT_MODE_SECRET_PATH_PREFIXES = [
   "/admin/users/invites", // 초대 코드 · 링크
   "/mobile/users/invites",
   "/admin/settings/attendance", // 출퇴근 현장 QR 토큰(+ /print)
-  "/mobile/app-companion", // 비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 지원 보기에서 열 까닭이 없고, 열면 건물 목록 · 건수가 화면 기록 없이 나간다
+  "/mobile/app-companion", // 비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 지원 보기에서 열 까닭이 없다
   "/api/integrations", // Slack · Beds24 연결 route(GET install · callback 포함 — integrations.manage)
 ] as const;
 
-/** 글자 코드(`%2D` 등)로 바꿔 쓴 주소도 한 번 풀어 견준다. 풀 수 없는 주소는 막는다(닫힌 쪽). */
+/** 푼 주소는 관리자 · 모바일 화면인데 기록할 주소와 다른가(`/%6Dobile/…` · `/mobile%2F…` · `{uuid}` · 300자 초과) — 열리면 다른 주소로 기록되거나 빠진다. */
+function isDisguisedScreenPath(rawPathname: string, decodedPathname: string): boolean {
+  return /^\/(admin|mobile)(\/|$)/.test(decodedPathname) && supportViewLogPath(rawPathname) !== decodedPathname;
+}
+
+/**
+ * 지원 보기에서 열지 않을 주소인가 — 비밀 경로, 그리고 기록과 어긋날 수 있는 변장 주소. 글자 코드(`%2D` 등)는 한 번 풀어 견주고,
+ * 풀 수 없는 주소는 막는다(닫힌 쪽).
+ */
 export function isSupportModeSecretPath(rawPathname: string): boolean {
   let pathname: string;
   try {
@@ -132,6 +140,7 @@ export function isSupportModeSecretPath(rawPathname: string): boolean {
   } catch {
     return true;
   }
+  if (isDisguisedScreenPath(rawPathname, pathname)) return true;
   return SUPPORT_MODE_SECRET_PATH_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
@@ -255,16 +264,36 @@ export function createSupportViewDeduper(windowMs = 10 * 60_000, max = 2000) {
 }
 
 /**
- * 기록에 넘길 화면 주소 — DB `log_platform_access_view` 와 같은 규칙: `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$` · 300자 이하
- * (`%` · 공백 · 한글 원문 · `?` · `#` 없음, 넘으면 자르지 않고 기록 안 함). 쿼리 · 조각은 떼고 본다. 맞지 않으면 null → RPC 를 부르지 않는다.
+ * 기록에 넘길 화면 주소 — DB `log_platform_access_view` 와 같은 규칙(`^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$` · 300자 이하).
+ * Next 가 `[id]` 를 풀어 화면을 열므로 칸마다 글자 코드를 **한 번** 푼다. 풀 수 없거나 규칙에 안 맞는 칸(한글 · 칸 안의 빗금 · 너무 긴 칸)부터는
+ * 버리고 맞는 앞부분으로 남긴다 — 기록을 건너뛰지 않는다. null 은 관리자 · 모바일 밖일 때뿐.
  */
 export const SUPPORT_VIEW_PATH_MAX = 300;
-const SUPPORT_VIEW_PATH = /^\/(admin|mobile)(\/[A-Za-z0-9._~/-]*)?$/;
+const SUPPORT_VIEW_SEGMENT = /^[A-Za-z0-9._~-]*$/;
 export function supportViewLogPath(pathname: string): string | null {
-  const path = pathname.split(/[?#]/, 1)[0] ?? "";
-  if (path.length > SUPPORT_VIEW_PATH_MAX || !SUPPORT_VIEW_PATH.test(path)) return null;
+  const [, surface, ...segments] = (pathname.split(/[?#]/, 1)[0] ?? "").split("/");
+  if (!pathname.startsWith("/") || (surface !== "admin" && surface !== "mobile")) return null;
+  let path = `/${surface}`;
+  for (const raw of segments) {
+    let segment: string;
+    try {
+      segment = decodeURIComponent(raw);
+    } catch {
+      break;
+    }
+    if (!SUPPORT_VIEW_SEGMENT.test(segment) || path.length + 1 + segment.length > SUPPORT_VIEW_PATH_MAX) break;
+    path += `/${segment}`;
+  }
   return path;
 }
+
+/** DB 함수의 `v_kinds` 와 같은 목록(시험이 견준다). 여기 없는 종류를 그대로 넘기면 DB 가 false 로 버린다. */
+export const SUPPORT_SCREEN_KINDS: ReadonlySet<string> = new Set([
+  "home", "activity-log", "ai", "ai-replies", "announcements", "attendance", "board", "board-reports", "bugs", "calendar", "checkin",
+  "cleaning", "cleaning-assign", "complaints", "directory", "handoffs", "linen-return", "lost-found", "maintenance", "messages",
+  "no-access", "notifications", "ops", "orders", "payroll", "recruit", "recurring-work", "requests", "settings",
+  "shift", "suggestions", "tasks", "unavailable", "users",
+]);
 
 /** 화면 주소 → 표면 · 대상 종류(첫 칸). `/admin` · `/mobile` 밖이면 null(기록 안 함). */
 export function supportScreenTarget(pathname: string): { surface: "admin" | "mobile"; kind: string } | null {
@@ -326,15 +355,16 @@ export async function logSupportScreenView(
   client: unknown,
   input: { organizationId: string; grantId: string; pathname: string },
 ): Promise<boolean> {
-  const target = supportScreenTarget(input.pathname);
   const path = supportViewLogPath(input.pathname);
-  if (!target || !path) return false;
+  const target = path && supportScreenTarget(path);
+  if (!target) return false;
   try {
     const { data, error } = await (client as RpcClient).rpc("log_platform_access_view", {
       target_organization_id: input.organizationId,
       access_grant_id: input.grantId,
       screen_path: path,
-      screen_kind: target.kind,
+      // 모르는 종류는 home 으로 — 어느 화면인지는 주소가 말한다.
+      screen_kind: SUPPORT_SCREEN_KINDS.has(target.kind) ? target.kind : "home",
       screen_surface: target.surface,
     });
     if (error) console.warn("[support-mode] screen log failed");
@@ -345,11 +375,13 @@ export async function logSupportScreenView(
   }
 }
 
-/** 미리 받기(prefetch) 요청인가 — 사람이 연 화면이 아니라 기록하지 않는다. */
+/**
+ * 기록하지 않아도 되는 미리 받기인가 — Next 가 화면 본문을 빼고 주는 조합(`rsc: 1` + `next-router-prefetch: 1`)만 true.
+ * - `purpose` · `sec-purpose` 는 보지 않는다: Next 는 이 헤더와 상관없이 화면 전체를 주고, 브라우저 미리 받기 · 미리 그리기는 나중에 요청 없이
+ *   그 화면을 보여 준다. `rsc` 없이 `next-router-prefetch` 만 있어도 문서 전체가 나간다.
+ * - Next 16 은 미들웨어에 넘기기 전에 `rsc` · `next-router-prefetch` 를 지운다(`FLIGHT_HEADERS`). 그래서 지금 미들웨어에서는 늘 false 이고,
+ *   링크 미리 받기도 기록된다(빠뜨리지 않는 쪽). 문서 14 「지원 보기」 ③.
+ */
 export function isPrefetchRequest(headers: Headers): boolean {
-  return (
-    headers.has("next-router-prefetch") ||
-    headers.get("purpose") === "prefetch" ||
-    (headers.get("sec-purpose") ?? "").includes("prefetch")
-  );
+  return headers.get("rsc") === "1" && headers.get("next-router-prefetch") === "1";
 }

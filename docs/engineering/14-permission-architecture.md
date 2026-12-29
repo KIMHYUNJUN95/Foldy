@@ -30,7 +30,7 @@
 > `/api` 는 403, 세션도 이 주소에서는 지원 세션을 안 만든다):
 > `/admin/settings/integrations` · `/mobile/settings/integrations/**`(Slack · Beds24 토큰 · 웹훅), `/admin/settings/invite-codes` ·
 > `/admin/users/invites` · `/mobile/users/invites`(초대 코드), `/admin/settings/attendance/**`(출퇴근 현장 QR 토큰 · 인쇄), `/api/integrations/**`
-> (Slack · Beds24 연결 route — GET install · callback 포함), `/mobile/app-companion`(비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 열 까닭이 없고, 열면 화면 기록이 안 남는다). 글자 코드(`%2D` 등)로 바꿔 쓴 주소도 한 번 풀어 견주고, 풀 수 없으면 막는다.
+> (Slack · Beds24 연결 route — GET install · callback 포함), `/mobile/app-companion`(비밀값은 아니다 — 직원 앱 전용 숨은 화면이라 열 까닭이 없다). 글자 코드(`%2D` 등)로 바꿔 쓴 주소도 한 번 풀어 견주고, 풀 수 없으면 막는다.
 > 쿠키 만들기는 `buildSupportModeCookie`(httpOnly · lax · Max-Age = 승인 남은 초) — 켜는 자리(route · 콘솔)는 G5.
 > 지원 보기인지는 `session.supportMode` 로 본다. ② 쓰기 막기는 **한 곳** — `middleware.ts`
 > `supportModeWriteBlock`: 쿠키가 시간상 살아 있으면 읽기 메서드(GET · HEAD · OPTIONS)가 아닌 모든 요청(= 모든 서버 액션 · 쓰기 route)과
@@ -46,12 +46,24 @@
 > 건너뛴다 — `/mobile/users/x.png` 같은 동적 주소는 확장자가 있어도 미들웨어를 지난다.
 > 덮는 범위 증명 테스트: `src/lib/__tests__/support-mode-write-guard.test.ts`(모든 쓰기 route · 화면을 걸어 matcher · 막기 판정 확인, 모든 `"use server"`
 > 파일이 세션 관문(직접 또는 `requireAdminPageSession` · `assigner` · `runCheckinAction`)을 지나는지 — 내 계정만 다루는 3개는 이유와 함께 예외 목록).
-> ③ 화면 기록: 미들웨어가 `/admin` · `/mobile` 화면 요청마다(미리 받기 제외) `current_platform_access` 로 다시 묻고 RPC
+> ③ 화면 기록: 미들웨어가 `/admin` · `/mobile` 화면 GET 요청마다 `current_platform_access` 로 다시 묻고 RPC
 > `log_platform_access_view`(운영자 본인 클라이언트, `logSupportScreenView`)로 한 줄(`platform_access.view`, 문서 57) — 레이아웃은 화면 이동 때
 > 다시 그려지지 않아 미들웨어에서 한다. 같은 (승인, 주소 — 쿼리 빼고)는 **10분에 한 번**(`createSupportViewDeduper` — 「기록함」 표시는 RPC 가 true 일 때만, 실패 · false 면 다음 요청이 다시 시도. 서버 메모리 · 인스턴스마다 —
 > 쿠키에 두면 위조로 기록을 피할 수 있어서. 인스턴스가 여럿이면 더 남는 쪽으로만 틀린다). 화면 이동(RSC 요청)은 남긴다 — 화면이 바뀌었다는 유일한 신호라서,
-> 같은 화면 새로 고침 반복은 위 10분이 줄인다. 넘기는 주소는 DB 와 같은 규칙(`supportViewLogPath` — `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$` · 300자 이하,
-> `%` 든 주소 · 넘는 주소는 자르지 않고 RPC 를 부르지 않음). ④ 화면을 그리며 생기는 곁쓰기(읽음 · 마지막 본 시각 · 자동 만들기 등)는 `shouldSkipSideEffectWrite(session)`
+> 같은 화면 새로 고침 반복은 위 10분이 줄인다. 넘기는 주소는 DB 와 같은 규칙(`supportViewLogPath` — `^/(admin|mobile)(/[A-Za-z0-9._~/-]*)?$` · 300자 이하)이고
+> **`/admin` · `/mobile` 로 시작하는 주소는 안 맞아도 건너뛰지 않는다**(2026-12-29): 칸마다 글자 코드를 한 번 풀어(`%2D` → `-`) 남기고, 풀 수 없거나 규칙에 안 맞는
+> 칸 · 300자를 넘기는 칸부터는 버려 맞는 앞부분(예: `/mobile/messages`)으로 남긴다. 앞부분은 목록 주소와 같아 10분 안에 목록을 열었으면 새 줄이 없다.
+> **변장 주소는 자료를 주기 전에 막는다**(2026-12-29, `isSupportModeSecretPath` 안의 `isDisguisedScreenPath` — 미들웨어는 표면 첫 화면으로 303, 세션도 지원 세션을
+> 안 줌): 한 번 푼 주소가 `/admin` · `/mobile` 아래인데 기록할 주소(`supportViewLogPath`)와 다르거나 풀 수 없는 것 — `/%6Dobile/messages` · `/mobile%2Fmessages` ·
+> `/mobile/tasks/{uuid}` · 한글 칸 · 300자 초과. 로컬 정식 빌드(Next 16.4.6 `next start`)에서는 이런 주소로 자료가 나오지 않았다(표면 · 빗금을 바꾼 주소는 고정 화면
+> 119개에서 404, `{uuid}` 는 Next 가 값을 다시 감싸 상세가 안 열림). **Vercel 에서는 재지 못해 대비로 둔 막음이다.** 지원 보기 쿠키가 살아 있을 때만 걸리고 보통 직원은
+> 그대로다. `%2D` 처럼 풀면 규칙에 맞는 주소, 대문자 · 붙임표 없는 uuid 는 열리고 그 주소로 기록된다. 지금 동적 칸은 모두 uuid 라 막히는 화면이 없다 — **한글 · 특수문자를 칸 값으로
+> 쓰는 화면을 만들면 지원 보기에서 안 열린다**(값은 `?` 뒤에 둔다). 시험 `support-mode-disguised-path.test.ts`. DB 가 모르는 화면 종류는 `home` 으로 넘기고 주소는 그대로 둔다
+> (`SUPPORT_SCREEN_KINDS` = DB `v_kinds`, 새 화면이 목록에 없으면 `support-mode.test.ts` 가 실패).
+> **미리 받기(2026-12-29, Next 16.4.6 정식 빌드로 확인):** `purpose` · `sec-purpose` 는 화면 전체를 받으면서 붙일 수 있고, 브라우저 미리 받기 · 미리 그리기는
+> 나중에 요청 없이 그 화면을 보여 주므로 **기록한다**. 본문이 빠지는 것은 `rsc: 1` + `next-router-prefetch` 1 · 2 · 3 뿐인데, Next 가 미들웨어에 넘기기 전에
+> 이 헤더들을 지워서 구별할 수 없다 — 그래서 **화면에 보이는 링크의 Next 미리 받기도 기록된다**(예전부터 그랬다. 홈 하나를 열면 `/admin` 8줄 · `/mobile` 13줄).
+> 기록에 있는 주소가 모두 운영자가 직접 연 화면은 아니다. 줄이려면 지원 보기에서 링크 미리 받기를 꺼야 한다(아직 안 함). ④ 화면을 그리며 생기는 곁쓰기(읽음 · 마지막 본 시각 · 자동 만들기 등)는 `shouldSkipSideEffectWrite(session)`
 > 하나로 조용히 건너뛴다(운영자 흔적이 고객 데이터에 안 남게). 건너뛰는 곳(가드 테스트 `support-mode-side-effect-guard.test.ts`): 공지 읽음
 > (`app/mobile/announcements/[id]/page.tsx`, 글자 검사) · 게시판 읽음(`ensureBoardPostRead`) · 직원 서류 인쇄 열람 기록(`recordPrint`) · 신고 목록의 사라진 글
 > 정리(`listPendingBoardReports`) — 이 셋은 service 클라이언트를 흉내 내 실제로 돌려 지원 보기면 쓰기 0 · 보통 세션이면 쓰기를 확인 · 운영 캘린더 열 때 Beds24 가격 작업 깨우기 · 낡은 창 당기기(크레딧 씀, `scheduleOpsCalendarOpenRefresh` 두 화면, 글자 검사).

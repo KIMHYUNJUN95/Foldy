@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { ACTIVITY_ACTIONS, ACTIVITY_FEATURES, isActivityFeature } from "@/config
 import {
   SUPPORT_MODE_COOKIE,
   SUPPORT_MODE_MAX_MS,
+  SUPPORT_SCREEN_KINDS,
   buildSupportModeCookie,
   checkPlatformAccess,
   displayRoleOf,
@@ -16,6 +17,7 @@ import {
   grantMatchesSupportMode,
   createSupportViewDeduper,
   isForeignOrigin,
+  isPrefetchRequest,
   isSupportModeReadMethod,
   supportSessionRequestAllowed,
   supportViewLogPath,
@@ -269,26 +271,123 @@ describe("화면 기록 줄이기(M1, createSupportViewDeduper)", () => {
 });
 
 describe("기록 주소 규칙(supportViewLogPath — DB log_platform_access_view 와 같음)", () => {
+  const ID = "c1210000-0000-4000-8000-0000000000c1";
+  const DB_RULE = /^\/(admin|mobile)(\/[A-Za-z0-9._~/-]*)?$/;
+
   it("맞는 주소는 쿼리 · 조각을 떼고 그대로", () => {
     expect(supportViewLogPath("/admin")).toBe("/admin");
     expect(supportViewLogPath("/mobile/users/abc-1_2.x~y?tab=1#a")).toBe("/mobile/users/abc-1_2.x~y");
-  });
-
-  it("% · 공백 · 한글 · 다른 표면 · 300자 넘김은 null(자르지 않음)", () => {
-    for (const bad of ["/admin/%ED%95%9C", "/admin/a b", "/admin/한", "/api/x", "/adminx", `/admin/${"x".repeat(300)}`]) {
-      expect(supportViewLogPath(bad), bad).toBeNull();
-    }
     expect(supportViewLogPath(`/admin/${"x".repeat(293)}`)).toHaveLength(300);
   });
 
-  it("규칙에 안 맞으면 RPC 를 부르지 않는다", async () => {
-    let called = 0;
-    const client = { rpc: async () => (called++, { data: true, error: null }) };
-    await expect(logSupportScreenView(client, { organizationId: ORG, grantId: GRANT, pathname: "/admin/%41" })).resolves.toBe(false);
-    await expect(
-      logSupportScreenView(client, { organizationId: ORG, grantId: GRANT, pathname: `/admin/${"x".repeat(400)}` }),
-    ).resolves.toBe(false);
-    expect(called).toBe(0);
+  it("글자 코드 주소는 한 번 풀어 실제로 열리는 주소로 남긴다", () => {
+    expect(supportViewLogPath(`/mobile/messages/${ID.replaceAll("-", "%2D")}`)).toBe(`/mobile/messages/${ID}`);
+    expect(supportViewLogPath(`/mobile/messages/%63${ID.slice(1)}`)).toBe(`/mobile/messages/${ID}`);
+    expect(supportViewLogPath("/mobile/%6Dessages")).toBe("/mobile/messages");
+  });
+
+  it("대문자 · 붙임표 없는 uuid 는 상세가 열리므로 자르지 않고 그대로 남긴다", () => {
+    for (const id of [ID.toUpperCase(), ID.replaceAll("-", "")]) {
+      expect(supportViewLogPath(`/mobile/announcements/${id}`)).toBe(`/mobile/announcements/${id}`);
+    }
+  });
+
+  it("풀어도 규칙에 안 맞는 칸부터는 버리고 맞는 앞부분으로 남긴다(기록을 건너뛰지 않음)", () => {
+    for (const [raw, expected] of [
+      ["/mobile/messages/%ED%95%9C", "/mobile/messages"], // 한글
+      ["/mobile/messages/한", "/mobile/messages"],
+      ["/mobile/messages/a b/c", "/mobile/messages"],
+      ["/mobile/messages/a%2Fb", "/mobile/messages"], // 한 칸 안의 빗금 — 풀면 다른 주소로 보인다
+      ["/mobile/messages/a%252Db", "/mobile/messages"], // 두 번 감싼 것은 한 번만 푼다
+      ["/mobile/messages/a%3Fb", "/mobile/messages"],
+      ["/mobile/messages/a%0Ab", "/mobile/messages"],
+      [`/mobile/messages/%7B${ID}%7D`, "/mobile/messages"], // Next 가 `%7B` 로 다시 감싸 넘겨 상세가 안 열린다
+      ["/mobile/messages/%ZZ", "/mobile/messages"], // 풀 수 없음
+      ["/mobile/messages/%FF", "/mobile/messages"],
+      [`/mobile/messages/${"x".repeat(300)}`, "/mobile/messages"], // 300자 넘김 — 칸 가운데를 자르지 않는다
+      ["/admin/%ED%95%9C", "/admin"],
+    ] as const) {
+      expect(supportViewLogPath(raw), raw).toBe(expected);
+      expect(supportViewLogPath(raw), raw).toMatch(DB_RULE);
+    }
+  });
+
+  // `/%6Dobile/…` · `/mobile%2F…` 는 기록 전에 막힌다 — support-mode-disguised-path.test.ts.
+  it("관리자 · 모바일 밖은 null", () => {
+    for (const bad of ["/api/x", "/adminx", "/ops", "/", "/%6Dobile/messages", "/mobile%2Fmessages"]) expect(supportViewLogPath(bad), bad).toBeNull();
+  });
+
+  it("DB 로 넘기는 값 — 글자 코드 주소는 푼 주소와 종류로, 규칙에 안 맞으면 앞부분으로", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const client = { rpc: async (_fn: string, args: Record<string, unknown>) => (calls.push(args), { data: true, error: null }) };
+    const log = (pathname: string) => logSupportScreenView(client, { organizationId: ORG, grantId: GRANT, pathname });
+    await expect(log(`/mobile/messages/${ID.replaceAll("-", "%2D")}`)).resolves.toBe(true);
+    await expect(log("/mobile/%6Dessages/%ED%95%9C")).resolves.toBe(true);
+    await expect(log(`/admin/${"x".repeat(400)}`)).resolves.toBe(true);
+    expect(calls.map((c) => [c.screen_surface, c.screen_kind, c.screen_path])).toEqual([
+      ["mobile", "messages", `/mobile/messages/${ID}`],
+      ["mobile", "messages", "/mobile/messages"],
+      ["admin", "home", "/admin"],
+    ]);
+  });
+});
+
+describe("기록할 화면 종류 — DB 가 모르는 종류로 조용히 빠지지 않게", () => {
+  /** 최신 DB 함수의 v_kinds. */
+  const dbKinds = (() => {
+    const dir = join(process.cwd(), "supabase/migrations");
+    const latest = readdirSync(dir)
+      .filter((name) => name.endsWith(".sql"))
+      .sort()
+      .map((name) => readFileSync(join(dir, name), "utf8"))
+      .filter((sql) => sql.includes("function public.log_platform_access_view("))
+      .at(-1);
+    const body = /v_kinds constant text\[\] := array\[([^\]]+)\]/.exec(latest ?? "")?.[1] ?? "";
+    return [...body.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  })();
+
+  it("앱의 종류 목록 = DB 함수의 목록", () => {
+    expect(dbKinds.length).toBeGreaterThan(30);
+    expect([...SUPPORT_SCREEN_KINDS].sort()).toEqual([...dbKinds].sort());
+  });
+
+  it("실제 화면의 첫 칸은 모두 목록에 있다(열지 않는 화면 제외)", () => {
+    for (const surface of ["admin", "mobile"]) {
+      const names = readdirSync(join(process.cwd(), "src/app", surface), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !isSupportModeSecretPath(`/${surface}/${entry.name}`))
+        .map((entry) => entry.name);
+      expect(names.filter((name) => !dbKinds.includes(name)), surface).toEqual([]);
+    }
+  });
+
+  it("목록에 없는 종류는 home 으로 넘겨 기록하고 주소는 그대로 둔다", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const client = { rpc: async (_fn: string, args: Record<string, unknown>) => (calls.push(args), { data: true, error: null }) };
+    await expect(logSupportScreenView(client, { organizationId: ORG, grantId: GRANT, pathname: "/mobile/new-screen/1" })).resolves.toBe(true);
+    expect(calls[0]).toMatchObject({ screen_kind: "home", screen_path: "/mobile/new-screen/1" });
+  });
+});
+
+describe("미리 받기 판정(isPrefetchRequest) — 자료를 돌려주는 요청은 미리 받기로 보지 않는다", () => {
+  // 정식 빌드(Next 16.4.6)에 실제로 보내 본 결과. 화면 자료가 온 조합은 모두 false 여야 한다.
+  it.each([
+    ["purpose 만", { purpose: "prefetch" }],
+    ["sec-purpose(브라우저 미리 받기)", { "sec-purpose": "prefetch" }],
+    ["sec-purpose(미리 그리기)", { "sec-purpose": "prefetch;prerender" }],
+    ["RSC + purpose", { rsc: "1", purpose: "prefetch" }],
+    ["next-router-prefetch 만(RSC 없음 → 문서 전체)", { "next-router-prefetch": "1" }],
+    ["RSC 값이 1 이 아님", { rsc: "true", "next-router-prefetch": "1" }],
+    ["RSC + 모르는 값(전체)", { rsc: "1", "next-router-prefetch": "0" }],
+    ["RSC + segment 만(전체)", { rsc: "1", "next-router-segment-prefetch": "/mobile/messages/$d$id/__PAGE__" }],
+    ["보통 이동", { rsc: "1" }],
+    ["보통 문서", {}],
+  ])("%s → 기록", (_name, headers) => {
+    expect(isPrefetchRequest(new Headers(headers as Record<string, string>))).toBe(false);
+  });
+
+  it("Next 가 화면 본문을 빼고 주는 조합(RSC 1 + prefetch 1)만 미리 받기", () => {
+    expect(isPrefetchRequest(new Headers({ rsc: "1", "next-router-prefetch": "1" }))).toBe(true);
+    expect(isPrefetchRequest(new Headers({ rsc: "1", "next-router-prefetch": "1", "next-router-segment-prefetch": "/_tree" }))).toBe(true);
   });
 });
 
@@ -493,7 +592,8 @@ describe("지원 세션 표시 · 부수 쓰기 건너뛰기", () => {
     for (const path of ["/mobile/app%2Dcompanion", "/mobile/app%2dcompanion", "/admin/settings/integr%61tions", "/admin/settings%2Fintegrations", "/mobile/%", "/admin/%E0%A4%A"]) {
       expect(isSupportModeSecretPath(path), path).toBe(true);
     }
-    expect(isSupportModeSecretPath(`/admin/properties/${encodeURIComponent("아라키초A")}`)).toBe(false);
+    // 한글 칸은 기록 규칙에 안 맞아 막는다 — 이런 화면은 없다(건물은 `?b=` 로 고른다).
+    expect(isSupportModeSecretPath(`/admin/properties/${encodeURIComponent("아라키초A")}`)).toBe(true);
     expect(isSupportModeSecretPath("/mobile/%61ttendance")).toBe(false);
     expect(isSupportModeSecretPath("/admin/settings")).toBe(false);
     expect(isSupportModeSecretPath("/admin/settings/integrationsX")).toBe(false);

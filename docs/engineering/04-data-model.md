@@ -3672,7 +3672,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
 - 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.
 
-## 2026-12-29 지식베이스 「답변 필요」 (`202702150101_kb_gap_marks`, 51a §10-19, **운영 적용 전**)
+## 2026-12-29 지식베이스 「답변 필요」 (`202702150101_kb_gap_marks`, 51a §10-19, **운영 적용 끝 2026-12-30**)
 
 - 새 표 없음. `ai_auto_replies` + `gap_dismissed_at` · `gap_dismissed_by`(→ `profiles`, 사람이 지워지면 null): 직원이 질문을 제외한 때 · 사람, 되돌리면 null. `gap_notified_at`: 이 질문까지 알림을 보낸 때.
 - `ai_org_settings` + `kb_gap_alert`(기본 true) · `kb_gap_alert_days`(7) · `kb_gap_alert_count`(3): 회사 알림 기준. CHECK `ai_org_settings_kb_gap_alert_check` — 기간 1~30일 · 건수 1~50.

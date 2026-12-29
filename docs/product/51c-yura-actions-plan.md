@@ -1,6 +1,6 @@
 # 51c. 유라 — Foldy 의 모든 조작 (읽기 + 쓰기) 계획
 
-> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) main 반영(2026-12-24, 1f783e33) · Y5-6b-3(오늘 할 일 한 번에 답하기) main 반영(2026-12-24, 1525dc0d) · Y5-7a(관리자의 근태 · 연차 · 교통비 보기) main 반영(2026-12-25, 4e28fd6b) · Y5-7b(사람 · 초대 코드 · 직원 서류 · 채용 · 공지 읽음) main 반영(2026-12-25) · Y5-8(급여 보기) main 반영(2026-12-25) · Y5-9a(연결 · 자동화 · AI 설정 보기) main 반영(2026-12-27) · Y5-9b 부터 남음 · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
+> 상태: **Y5(읽기) 진행 중 — Y5-0 ~ Y5-5 main 반영(2026-12-24, 9dbb69e9) · Y5-6a(내 근무) · Y5-6b-1(내 소식 — 공지 · 알림 · 게시판 · 내 신고) main 반영(2026-12-24, 442e1242) · Y5-6b-2(업무 관리 · 업무일지 예약 · 업무 개선 제안) main 반영(2026-12-24, 1f783e33) · Y5-6b-3(오늘 할 일 한 번에 답하기) main 반영(2026-12-24, 1525dc0d) · Y5-7a(관리자의 근태 · 연차 · 교통비 보기) main 반영(2026-12-25, 4e28fd6b) · Y5-7b(사람 · 초대 코드 · 직원 서류 · 채용 · 공지 읽음) main 반영(2026-12-25) · Y5-8(급여 보기) main 반영(2026-12-25) · Y5-9a(연결 · 자동화 · AI 설정 보기) main 반영(2026-12-27) · Y5-9b(손님용 정보 · 활동 이력 · 셀프 체크인 보기) main 반영(2026-12-29) · Y6 · Y7(쓰기)은 구현 전**. 단계별 상태는 §8 (2026-12-22 사용자 범위 확정 — 「유라는 Foldy 의 모든 조작을 할 수 있어야 한다. 권한별로 다르게, 그 사람 권한에 맞게」 · 원칙 7개 승인).
 > 앞 문서: [51b 유라에게 묻기 설계](./51b-yura-chat-design.md)(채팅 틀 · Y1~Y4) · [51 AI 비서 기획](./51-ai-guest-messaging-product.md) · [51a](./51a-ai-guest-messaging-stage1-design.md).
 > 제품 기준: CLAUDE.md 규칙 11 — 유라의 도구 · 스위치 · 한도는 **회사 설정 · 데이터**로 움직인다. 우리 회사 것(건물 · 직원 · 지시문)을 코드에 적지 않는다.
 > 근거 조사: 2026-12-22 읽기 전용 조사 2건(운영 영역 281개 · 사람 · 설정 영역 351개 서버 액션). 겹치는 22개를 빼면 **610개**. 줄 번호는 `feat/yura-chat-y4b` 작업 트리 기준이며, 이 문서를 쓰며 다시 확인하지 못한 것은 「확인 필요」로 적었다(§10).
@@ -232,7 +232,8 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 > - **Y5-4b(2026-12-24)** — 예정에서 18개가 빠졌다: 15개는 도구의 액션(지식 답 2 · 검토 대기 · 제외된 답장 · 설비 체크표 · 참고 자료 2 · 가져오기 3 · 객실 비밀번호 상태 · 대화의 AI 상태 · 근거 2 · 답장 후보), 3개는 제외(`getReplyAssist` · `getHandoffKbSuggestion` = 화면에서만, `getComposerInserts` = 비밀). `getGuestMessageLinkForTarget` 은 예정에 남기고 단계를 Y5-5 로 옮겼다.
 > - **Y5-6a(2026-12-24)** — 예정 · 제외 수는 그대로다. 새 도구 7개(`my_work` 묶음)는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/attendance-sessions.ts` · `attendance-history.ts` · `attendance-corrections.ts` · `annual-leave-server.ts` · `annual-leave-requests-server.ts` · `transport-reimbursement.ts` · `staff-documents/server.ts`)를 가리킨다. 그래서 수는 **도구 65 + 예정 367 + 제외 237**(서버 액션 651개 가운데 도구의 액션은 그대로 47). `getCorrectionStartReference`(정정 요청 양식에 그날 출근 시각을 채우는 보조 읽기)는 예정(Y5-6)에 그대로 두고 Y5-6b 에서 판정한다.
 > - **Y5-6b-2(2026-12-24)** — 예정에서 7개가 빠졌다. 도구로 1: `listReportSchedules`(`my_report_schedule`). 제외로 6: 대체 4(`getConsoleTaskDetail` · `getConsoleProjectDetail` — 사진 주소와 사람 id 를 돌려주고 읽기 실패를 삼킨다, `getReportSchedule` — 하루치만, `generateConsoleReport` — `generateDailyReport` 의 얇은 감싸기), 화면에서만 2(`fetchPickerBuildings` · `fetchPickerRooms` — 만들기 창의 고르개). `generateDailyReport` 는 끝까지 읽어 **쓰기 · AI 호출 · 비용이 없는 틀 채우기**임을 확인했고 예정(Y5-6)에 남긴다 — 일지 글은 Y6 의 Slack 보내기 확인 카드와 함께 여는 것이 맞다. 그래서 수는 **도구 78 + 예정 352 + 제외 251**(서버 액션 651개 = 도구의 액션 48 + 예정 352 + 제외 251). 그 뒤 웹훅 채널 액션 11개와 AI 자동 응답 액션 13개가 예정에 더해져 지금은 **예정 376**(읽기 46 · 낮음 157 · 중간 124 · 높음 49), 서버 액션 675개다. 위험별 예정 수: 읽기 41 · 낮음 157 · 중간 117 · 높음 37.
-> - **Y5-9a(2026-12-27)** — 예정에서 읽기 22개가 빠져 모두 제외로 갔다(대체 13 · 화면에서만 9). 새 도구 7개는 서버 액션이 아니라 화면이 쓰는 본체를 가리킨다 — 액션은 세션을 스스로 다시 읽고 읽기 실패를 삼키는 것이 있어서다. 그래서 **지금 수는 도구 105 + 예정 346 + 제외 279**(서버 액션 677개 = 도구의 액션 52 + 예정 346 + 제외 279). 위험별 예정 수: 읽기 16 · 낮음 157 · 중간 124 · 높음 49. 판정은 §8-1 「Y5-9a 에서 정한 세부」. 연결 · 자동화 · AI 설정의 쓰기 액션은 Y6 · Y7 예정 그대로다.
+> - **Y5-9b(2026-12-28)** — 예정에서 읽기 9개가 빠졌다: 7개는 새 도구 7개의 액션, 2개는 제외(대체 — `loadActivityDetailExtrasAction` · `getCheckinStaffCallSetting`). **지금 수는 도구 112 + 예정 337 + 제외 281**(서버 액션 677개 = 도구의 액션 59 + 예정 337 + 제외 281). 위험별 예정 수: 읽기 7(모두 Y5-6) · 낮음 157 · 중간 124 · 높음 49. 판정은 §8-1 「Y5-9b 에서 정한 세부」.
+> - **Y5-9a(2026-12-27)** — 예정에서 읽기 22개가 빠져 모두 제외로 갔다(대체 13 · 화면에서만 9). 새 도구 7개는 서버 액션이 아니라 화면이 쓰는 본체를 가리킨다 — 액션은 세션을 스스로 다시 읽고 읽기 실패를 삼키는 것이 있어서다. 그래서 이때 수는 도구 105 + 예정 346 + 제외 279(서버 액션 677개 = 도구의 액션 52 + 예정 346 + 제외 279). 위험별 예정 수: 읽기 16 · 낮음 157 · 중간 124 · 높음 49. 판정은 §8-1 「Y5-9a 에서 정한 세부」. 연결 · 자동화 · AI 설정의 쓰기 액션은 Y6 · Y7 예정 그대로다.
 > - **Y5-8(2026-12-25)** — 예정에서 1개가 빠져 도구의 액션이 됐다: `previewPayrollCarryOver`(`payroll_carry_over_preview`). 나머지 새 도구 3개는 화면이 쓰는 본체(`src/lib/attendance-pay.ts` · `payroll-prep-server.ts` · `admin-attendance.ts`)를 가리킨다. 그래서 그때 수는 도구 98 + 예정 368 + 제외 257(서버 액션 677개 = 도구의 액션 52 + 예정 368 + 제외 257 — 자동 응답 「비교 보기」 액션 2개 포함). 위험별 예정 수: 읽기 38 · 낮음 157 · 중간 124 · 높음 49. 급여의 쓰기 액션은 Y6 · Y7 예정 그대로다.
 > - **Y5-7b(2026-12-25)** — 예정에서 1개가 빠져 도구의 액션이 됐다: `getAnnouncementReadStatusConsole`(`announcement_read_status`). 나머지 새 도구 4개는 서버 액션이 아니라 화면이 쓰는 본체(`src/lib/user-management-data.ts` · `invite-codes-server.ts` · `staff-documents/roster-server.ts` · `recruit/applications.ts`)를 가리킨다. 그래서 그때 수는 도구 94 + 예정 368 + 제외 256(서버 액션 675개 = 도구의 액션 51 + 예정 368 + 제외 256). 위험별 예정 수: 읽기 38 · 낮음 157 · 중간 124 · 높음 49. 사람 · 초대 · 채용의 쓰기 액션은 Y6 · Y7 예정 그대로다.
 > - **Y5-7a(2026-12-25)** — 예정에서 5개가 빠졌다. 도구로 2: `loadAdminTransportDetail`(`transport_claim`) · `loadSessionAuditTrail`(`attendance_record_history`). 제외(대체)로 3: `loadAdminAttendanceRoster`(범위 밖 날짜를 조용히 오늘로 바꾼다) · `loadLeaveApprovalDetail`(권한 없음과 없는 신청이 똑같이 null) · `loadApplicantLeaveSummary`(직원별 잔여 도구가 답한다) — 새 도구가 같은 본체를 직접 부른다. 그래서 그때 수는 도구 89 + 예정 369 + 제외 256(서버 액션 675개 = 도구의 액션 50 + 예정 369 + 제외 256). 위험별 예정 수: 읽기 39 · 낮음 157 · 중간 124 · 높음 49. 제외 이유별: 화면 74 · 대체 60 · 금지 37 · 파일(내보내기) 34 · 운영자 15 · 로그인 14 · 사진 · 파일 올리기 11 · 비밀 11.
@@ -266,7 +267,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 가드 · 권한 | 위험 | 메모 |
 | --- | --- | --- | --- |
-| loadBuildingGuestInfoAction (163) | B 만 | 읽기 | **Y5-9 로 옮김**(2026-12-22) — 건물의 손님 안내(오시는 길 · 이용 안내)라 판매 질문과 다르고, 안내 글에 출입 번호 같은 비밀값이 섞일 수 있어 「설정 · 건물 정보」 묶음에서 비밀값 거르기와 같이 다룬다 |
+| loadBuildingGuestInfoAction (163) | B 만 | 읽기 | **Y5-9b** — `building_guest_guide`. Y5-9 로 옮긴 까닭(2026-12-22): 건물의 손님 안내(오시는 길 · 이용 안내)라 판매 질문과 다르고, 안내 글에 출입 번호 같은 비밀값이 섞일 수 있어 「설정 · 건물 정보」 묶음에서 비밀값 거르기와 같이 다룬다 |
 | saveReservationInternalNoteAction (39) | B 만 — 전용 키 없음 | 낮음 | 가드가 넓다(§5-4). 유라에 싣기 전에 의도 확인 |
 | savePropertyOperationInfoAction (75) | B + `property_info.edit` | 중간 | |
 | saveBuildingGuestInfoAction (119) | B + `property_info.edit` | 중간 | AI 손님 답장의 근거가 바뀜 |
@@ -309,10 +310,10 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| getRingingStaffCalls (47) | calls.ts | `checkin.call` | 읽기 | |
-| listCheckinDevices (126) | devices.ts | `checkin.manage` | 읽기 | |
-| getCheckinPropertySettings (78) · getCheckinStaffCallSetting (199) | settings.ts | `checkin.manage` | 읽기 | |
-| getCheckinArrivals (38) · getCheckinStayDetail (56) | stays.ts | `checkin.view` | 읽기 | 상세의 서류 칸은 로더가 뺀다 |
+| getRingingStaffCalls (47) | calls.ts | `checkin.call` | 읽기 | **Y5-9b** — `ringing_staff_calls`. 액션에는 45초 지난 호출을 닫는 쓰기가 있어 부르지 않는다 |
+| listCheckinDevices (126) | devices.ts | `checkin.manage` | 읽기 | **Y5-9b** — `checkin_devices` |
+| getCheckinPropertySettings (78) · getCheckinStaffCallSetting (199) | settings.ts | `checkin.manage` | 읽기 | **Y5-9b** — `checkin_settings` 하나(통화 켜짐도 여기서) |
+| getCheckinArrivals (38) · getCheckinStayDetail (56) | stays.ts | `checkin.view` | 읽기 | **Y5-9b** — `checkin_arrivals` · `checkin_stay`. 상세의 서류 · 개인 칸은 고르지도 않는다 |
 | invalidateCheckinEnrollmentCode (54) · renameCheckinDevice (165) | devices.ts | `checkin.manage` | 낮음 | |
 | saveCheckinPropertySettings (97) · setCheckinStaffCallEnabled (220) | settings.ts | `checkin.manage` | 중간 | 손님 체크인 화면이 바뀜 |
 | markCheckinStayCheckedOut (185) | stays.ts | `checkin.view` | 중간 | 반대 조작이 안 보임 |
@@ -698,7 +699,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 
 | 액션 (줄) | 파일 | 권한 | 위험 | 메모 |
 | --- | --- | --- | --- | --- |
-| listActivityLogsAction (47) · loadActivityDetailExtrasAction (102) | src/actions/activity-log.ts | `activity_log.view`(어드민만) | 읽기 | 「누가 이 예약 바꿨어」 |
+| listActivityLogsAction (47) · loadActivityDetailExtrasAction (102) | src/actions/activity-log.ts | `activity_log.view`(어드민만) | 읽기 | **Y5-9b** — `activity_log`. 자세히의 덧붙임(보낸 답장 원문 등)은 제외(대체) |
 | exportActivityLogWorkbook / Report (63 / 84) | 〃 | 〃 | 안 함(파일) | |
 | redactActivityLogSubjectAction (18) | src/actions/activity-log-redact.ts | 어드민 단계 | 안 함(금지) | 남긴 기록을 지움 |
 
@@ -937,7 +938,7 @@ Y5-0 에서 `src/lib/ai-yura/chat/chat-llm.ts` 에 캐싱 표시(`cache_control`
 | **Y5-7b 사람 · 채용 · 공지 읽음** | 직원 목록 · 초대 코드 현황 · 직원 서류 상태 · 채용 지원서(스위치 켜진 회사) · 공지 읽음 현황 | **main 반영(2026-12-25)** — 묶음 4개(`people` · `staff_documents` · `recruit` · `announcement_reads`), 도구 5개, 모두 읽기. 매니저는 직원 서류만 막힌다. 초대 코드 값은 어디에도 없다. 세부는 §8-1 「Y5-7b 에서 정한 세부」 |
 | **Y5-8 급여** | 급여 준비 상태 · 결재 상태 · 수당 · 이어받기 미리 보기. 가드가 안에 있는 입구만 | **main 반영(2026-12-25)** — 묶음 3개(`my_pay` · `payroll` · `pay_allowances`), 도구 4개. 본인 급여는 금액까지, 남의 것은 합계 · 사람 수 · 상태만(합계는 금액이 굳은 달에, 다른 사람 3명 이상일 때만). 계좌 번호 없음 · 지원 보기에서 전부 막힘. 세부는 §8-1 「Y5-8 에서 정한 세부」 |
 | **Y5-9a 연결 · 자동화 · AI 설정** | 예약 연결 · 메신저 상태, 알림 채널, 웹훅 발송 결과, 연결 사용량, 자동화 상태 · 실행 결과, AI 설정 상태, 자동 응답 상태 | **main 반영(2026-12-27)** — 묶음 4개(`integrations` · `automation` · `ai_settings` · `auto_reply`), 도구 7개. 바깥 호출 0 · 비밀값 없음 · 읽기 실패는 「연결 안 됨」이 아니라 실패. 세부는 §8-1 「Y5-9a 에서 정한 세부」 |
-| **Y5-9b 체크인 · 활동 로그 · 건물 정보** | 체크인 도착 · 기기 · 설정, 활동 로그(어드민), 건물 손님 안내 | 비밀값 없음. 활동 로그는 어드민만 |
+| **Y5-9b 체크인 · 활동 로그 · 건물 정보** | 체크인 도착 · 기기 · 설정, 활동 로그(어드민), 건물 손님 안내 | **main 반영(2026-12-29)** — 묶음 4개(`building_guide` · `activity_log` · `checkin` · `checkin_calls`), 도구 7개. 비밀값 · 급여 금액 · 여권 정보 없음. 활동 로그는 어드민만. 세부는 §8-1 「Y5-9b 에서 정한 세부」 |
 
 **Y5-0 진행(2026-12-22 구현)**
 
@@ -1516,7 +1517,36 @@ Y5-9a 에서 정한 세부(2026-12-27):
 - **시각**은 회사 시간대의 현지 시각 + 시차(`zonedLocalTime`). 크레딧의 「오늘」만 화면처럼 도쿄 0시부터라 시작 시각(`since`)을 함께 준다.
 - **액션 판정 22개.** 대체 13: `getAutoReplyView` · `listWaitingAutoReplies` · `getAiSettingsPage` · `getAiSetupState` · `getPastConversationImport` · `loadBeds24CreditDetail` · `loadBeds24CreditSummary` · `getBeds24IntegrationStatus` · `loadNotificationChannelSettings` · `listNotificationWebhookDeliveries` · `loadNotificationWebhooks` · `loadAutomationLive` · `getSlackIntegrationStatus`. 화면에서만 9: `listAutoReplyComparisons` · `listConversationAutoReply`(손님 · 직원 글) · `estimatePastConversations`(예상 금액) · `getAiTestQuestions`(손님 질문) · `loadBeds24CreditCalls`(직원 이름) · `loadAssigneeBoard` · `loadAutomationRunMessage` · `previewAutomationMessage`(글 원문) · `listSlackChannels`(바깥 호출).
 - **낱말.** 「채널」 하나로는 싣지 않는다(예약 채널은 매출 묶음). 「연결」도 「연결 잘 · 연결 상태 · 연결 끊」 처럼 짝으로만 보고, 와이파이 · 전화 · 객실 · 도어락 · 키오스크 · 가전 · 항공편 이야기는 뺀다. 「청소 명단」 도 「언제 · 나갔」 같은 발송 말과 짝일 때만, 「이 대화」 나 「가져오기 이력」(지식베이스 관리)이 있으면 AI 설정을 싣지 않는다. 서비스 이름은 도구 설명에 넣지 않는다. 다만 「Beds24 잘 돼?」 처럼 이름으로만 묻는 말이 있어 고르기 낱말에 `beds24 잘 · beds24 work · beds24は正常` 같은 짝만 소문자로 둔다(모델에 가지 않는 글이다).
-- **한계.** ① 한 웹훅의 실패 까닭 종류는 회사의 최근 실패 1,000줄에서 센다 — 넘으면 `failureKindsCapped`. ② 연결 상태는 저장된 마지막 값이라 방금 끊긴 것은 다음 동기화 뒤에 보인다. 웹훅의 마지막 성공 시각에는 시험 발송도 들어간다. ③ 이름 가리기는 꼴로 판단한다 — 짧고 평범한 낱말처럼 생긴 비밀(예: 여덟 글자 비밀번호)은 알아보지 못한다. ④ 자동화 설정을 누가 바꿨는지는 답하지 않는다(9b 활동 로그).
+- **한계.** ① 한 웹훅의 실패 까닭 종류는 회사의 최근 실패 1,000줄에서 센다 — 넘으면 `failureKindsCapped`. ② 연결 상태는 저장된 마지막 값이라 방금 끊긴 것은 다음 동기화 뒤에 보인다. 웹훅의 마지막 성공 시각에는 시험 발송도 들어간다. ③ 이름 가리기는 꼴로 판단한다 — 짧고 평범한 낱말처럼 생긴 비밀(예: 여덟 글자 비밀번호)은 알아보지 못한다. ④ 자동화 설정을 누가 바꿨는지는 `activity_log`(Y5-9b)가 답한다.
+
+Y5-9b 에서 정한 세부(2026-12-28):
+
+| 묶음 | 도구 | 답하는 것 | 권한(화면과 같음) | 어드민 | 매니저 | 스태프 · 지원 보기 | 모바일에서 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `building_guide` | `building_guest_guide` | 한 건물의 이용 안내 글(체크인 · 체크아웃 · 짐 · 주차 · 쓰레기 · 오시는 길 · 그 밖), 빈 칸, 비밀 칸이 저장돼 있는지, 출입 번호 개수 | 관리자 웹 접근 | 됨 | 됨 | 안 됨 | 안 됨(창이 대시보드에만) |
+| `activity_log` | `activity_log` | 누가 · 언제 · 무엇을 바꿨는지(전 → 후), 행동별 수. 기간 · 사람 · 기능 · 결과 · 찾는 말 · 예약 한 건 | `activity_log.view`(대시보드는 관리자 웹 접근도) | 됨 | 안 됨 | 안 됨 | 됨 |
+| `checkin` | `checkin_arrivals` | 그날 셀프 체크인 도착 목록 · 상태 · 수 | `checkin.view` + 관리자 웹 접근 | 됨 | 됨 | 안 됨 | 안 됨(화면이 대시보드에만) |
+| 〃 | `checkin_stay` | 한 건의 준비 상태 — 사람마다 빠진 칸의 종류 · 직원 확인 필요 | 〃 | 됨 | 됨 | 안 됨 | 안 됨 |
+| 〃 | `checkin_devices` | 태블릿 연결 · 마지막 신호 · 배터리 | `checkin.manage` + 관리자 웹 접근 | 됨 | 안 됨 | 안 됨 | 안 됨 |
+| 〃 | `checkin_settings` | 건물마다 언어 · 필수 칸 바꾼 것 · 시간 · 직원 통화 켜짐 · PIN 있음 | 〃 | 됨 | 안 됨 | 안 됨 | 안 됨 |
+| `checkin_calls` | `ringing_staff_calls` | 지금 울리는 직원 호출 | `checkin.call` | 됨 | 됨 | 안 됨 | 됨(갈 화면이 없어 링크 없음) |
+
+- **공용 가리기 보강.** 알려진 토큰 꼴은 `tools/secret-shapes.ts` 한 곳에 두고 공용 가리기(`maskTexts`)와 연결 이름 가리기(`connection-names.ts`)가 같이 쓴다 — `maskTexts` 만 쓰던 지식베이스 · 손님 메시지 · 요청 로더의 구멍도 함께 막혔다. `maskShort` 도 주소를 도메인까지만 남긴다. 자유 글은 보통 낱말이 될 수 있는 앞머리면 뒤가 토큰만큼 길고 숫자 · 대문자가 섞였을 때만 가린다(「TEAM/BOOKING/2026」 「/hook/room12」 「hf_room」 「npm_package_name_long」 은 글). 2만 자가 넘는 글은 `maskTexts` 입구에서 먼저 자르고, **모든 가리기가 끝난 뒤** 끝 200자를 한 번 버린다(걸친 토큰 · 등록값의 앞부분이 남지 않게). **긴 무작위 토막 · UUID · IPv6 규칙은 자유 글에 넣지 않는다** — 예약 · 송장 · 채널 예약 번호를 지운다. 지식 답 · 손님 글의 주소 뒤쪽은 자르지 않는다(지도 링크가 답에 쓰인다).
+- **손님용 정보의 비밀값.** 와이파이 이름 · 비밀번호 · 운영 메모는 저장돼 있는지만, 출입 번호는 개수만 준다. 글은 주소 줄이기 → 안내 글 규칙(`guide-mask.ts`) → 공용 가리기(등록된 값 · 토큰 · 연락처) → 자르기 차례다. **안내 글 규칙은 값을 알아보지 않는다** — 값의 꼴을 하나씩 더하는 방식도, 문장 하나만 숨기는 방식도 여러 줄 · 표 · 목록에서 샜다. ① 비밀 이야기(비밀번호 · 와이파이 · 코드 · 번호를 말하는 문장, 열쇠 자리나 누르고 돌리는 말이 숫자 · 「여는 법」 과 함께 있는 문장)가 시작되면 **그 문장부터 문단 끝(빈 줄)까지** 숨긴다. ② 다음 문단이 목록 · 표 · 짧은 줄 · 숫자 줄로 시작하거나 앞 문단이 「아래와 같습니다」 로 끝났으면 이어서 숨기고, 보통 문장으로 시작하는 문단에서 멈춘다. ③ 같은 문단의 앞 문장은 뜻 모를 숫자가 있을 때만 숨긴다. ④ 비밀 이야기가 없어도 뜻 모를 네 자리 이상 번호, 번호뿐인 문장, 문과 함께 적힌 시각 · 날짜 · 호수 · 우편번호는 그 문장을 숨긴다(「현관은 15:00 부터 열려요」 도 숨는다 — 번호와 구분하려 애쓰지 않는다). 번지 예외는 주소의 첫 번호에만. 그 밖의 문장은 번지 · 우편번호 · 노선 · 호실 · 시각 · 거리까지 그대로다. 숨긴 칸에는 `partlyHidden` 과 「여기부터는 화면에서 보라」 는 안내가 간다.
+- **활동 이력의 값은 허용 목록.** `activity-log-values.ts` 에 적은 칸만 전 → 후 값을 주고, 금액 · 계좌 · 연락처 · 메모 · 링크 · 앞으로 생길 칸은 「바뀜」 만 준다. 가격은 판매 캘린더 · 예약의 줄에서 돈을 볼 수 있는 사람에게만.
+- **급여 금액은 나가지 않는다.** 급여 · 시급 기능의 줄과 근태의 추가 수당 · 교통비 줄은 어떤 칸도 값을 주지 않고, 대상은 이 회사 직원의 이름(그만둔 사람 포함)과 똑같을 때만 보인다 — 「25만엔」 처럼 적힌 금액도 나가지 않게. 금액으로 찾아도 맞은 줄이 없다.
+- **찾는 말로 맞혀 볼 수 없다.** 가린 뒤에도 그 말이 남은 줄만 맞은 것으로 센다. `unclearOldRecords` 도 그렇게 세고, 가려서 뺀 줄이 있으면 `totalIsAtLeast` 를 말하지 않는다(대신 찾는 말을 쓴 답에는 늘 「실제보다 적을 수 있다」 고 붙는다). 초대 코드 줄은 대상 이름을 통째로 뺀다 — 지운 코드는 표에 없어 알아볼 수 없다.
+- **보낸 답장 원문은 넘기지 않는다.** 활동 이력은 어드민 전용이고 손님 글의 가리기 · 권한은 손님 메시지 도구에 있다. 같은 글이 두 길로 나가면 한쪽 규칙만 고쳐지는 일이 생긴다. `metadata` · 오류 코드 · IP · 기기도 넘기지 않는다.
+- **사람 찾기.** 지금 직원 이름에서 먼저 찾고(정확한 이름이 먼저), 여럿이면 되묻는다. 없으면 기록에 남은 이름으로 찾고 그렇다고 알린다. 이름의 일부만 맞은 한 사람이면 찾은 이름(`personMatched`)을 함께 준다. 본체의 사람 목록은 읽기 실패를 삼켜 직접 읽는다.
+- **예약 한 건**은 기간 없이 본다. 화면 본체에는 대상으로 거르는 길이 없어 본체의 순수 규칙(`planActivityFilters`)으로 직접 읽는다 — 민감 줄 거르기가 같다. `target_id` 는 uuid 칸이라 예약 id 만 견주고, 그 칸이 빈 옛 줄은 `metadata.target_ref` → `booking_id` 의 채널 번호로 찾아 화면의 판정(`pickReservationLinkId`)으로 그 방 줄만 센다. 어느 방인지 못 가리는 줄은 `unclearOldRecords` 로 수만 알린다.
+- **기간.** `from` 만 주면 오늘까지다. 끝이 앞날이면 오늘까지로 보고, 시작이 앞날 · 뒤집힘 · 366일 넘음은 읽지 않고 까닭(`badPeriod`)을 답한다. 링크에는 화면이 받는 거르기(`person` · `who` · `q`)도 실어 답과 범위를 맞춘다 — 가릴 값이 든 찾는 말은 싣지 않는다. 그만둔 사람 이름과 찾는 말을 같이 물었거나 같은 이름이 여럿이면 화면이 다 거르지 못해, 링크가 답보다 넓다고 알린다. 화면은 예약 한 건으로 거르지 못해 예약 기능까지만 맞는다.
+- **이름을 모르는 칸.** 화면 사전에 없는 바뀐 칸은 `otherFields` 로 수만 준다.
+- **체크인은 화면 본체를 부르지 않는다.** 본체는 주소 · 연락처 · 나이 · 성별 · 여권 번호를 읽어 온다. 유라는 그 칸을 **채운** 사람의 번호만 읽고(읽는 사이에 들어온 손님은 「다 채움」 이 아니라 「빠짐」 이 된다), 판정은 본체의 순수 함수(`checkin/model.ts`)로 한다. 이름은 화면 목록에 보이는 대표자만, 서류는 있는지만. 방 이름은 화면 줄과 같은 함수(`roomsText`)로 적되 줄이 길면 방 단위로 자르고 나머지는 `roomsOmitted` 로 센다.
+- **울리는 호출은 읽기만.** `getRingingStaffCalls` 는 45초 지난 호출을 닫는 쓰기를 한다. 도구는 시간이 안 지난 것만 읽고 아무것도 닫지 않는다.
+- **준비 전 · 안 쓰는 회사.** 스키마 · 표가 없다는 코드면 `notReady`(실패도 0건도 아니다). 설정 · 기기 · 기록이 하나도 없는 회사에는 `notUsed` 와 예약 도구를 쓰라는 안내를 준다.
+- **액션 판정 9개.** 도구 7: `loadBuildingGuestInfoAction` · `listActivityLogsAction` · `getCheckinArrivals` · `getCheckinStayDetail` · `listCheckinDevices` · `getCheckinPropertySettings` · `getRingingStaffCalls`. 대체 2: `loadActivityDetailExtrasAction` · `getCheckinStaffCallSetting`(`checkin_settings` 가 함께 준다).
+- **낱말.** 「체크인」 홑낱말로는 싣지 않는다(오늘 체크인 수는 핵심 묶음). 「누가 … 바꿨어」 처럼 사이에 말이 끼는 물음은 묶음의 `keywordPatterns`(정규식)로 센다. 활동 이력은 이 꼴이 맞으면 두 자리가 먼저 차도 둘째 자리에 싣는다(`keywordPatternsKeepSlot`, 첫째 자리는 점수대로) — 「누가 청소 배정 바꿨어?」 는 청소 + 활동 이력이다. 「로그」 도 로그인 · 블로그와 겹쳐 쓰지 않는다. 「가격 바꾼 기록」 은 그대로 판매 캘린더 묶음이다.
+- **한계.** ① 활동 이력은 최신 1,000줄(예약 한 건은 200줄)까지 읽고 넘으면 `totalIsAtLeast`. ② 방이 많은 가격 변경은 대상 이름에 앞의 방 몇 개만 남아 방 이름으로 찾으면 빠질 수 있다 — 안내를 붙인다. ③ 방이 여럿인 예약의 옛 줄에 방이 적혀 있지 않으면 어느 방 것인지 몰라 세지 않는다(수는 알린다). 지금 없는 방의 접미사가 붙은 옛 줄은 세지 않는다. ④ 체크인의 「오늘」 은 화면처럼 도쿄 날짜다. ⑤ 안내 글 규칙은 덜 보이는 쪽이라 「비밀번호는 당일 보내 드려요」 「WiFi 속도 100Mbps」 와 같은 문단의 뒤 글도 함께 숨는다. 비밀 · 문 · 동작 낱말이 하나도 없는 문장의 세 자리 이하 번호나 낱말 비밀번호, 비밀 문단 뒤에 보통 문장 꼴로 적은 값, 열쇠를 둔 자리(「열쇠는 화분 밑」)는 알아보지 못한다. ko · ja · en 밖의 언어는 몇 낱말만 안다. ⑥ 점 하나에 모르는 끝 마디인 짧은 주소는 보통 글과 구별되지 않아 남는다. ⑦ 국적 칸이 공백으로 저장된 손님은 화면처럼 채운 것으로 본다.
 
 ### 8-2. Y6 — 낮음 · 중간 쓰기
 

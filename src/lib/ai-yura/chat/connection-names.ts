@@ -3,6 +3,7 @@
  * 이 이름들은 사람이 설정 화면에서 붙인 글이라 주소 · 토큰을 통째로 붙여 넣은 일이 있다. 공용 `text-mask.ts` 앞에 한 번 더 거른다.
  * 확실하지 않으면 덜 보이는 쪽을 고른다. 「#ops-team」 「회계 연동」 같은 보통 이름은 그대로 둔다.
  */
+import { NAME_TOKENS, plainShape } from "../tools/secret-shapes";
 import { HIDDEN_LABEL } from "./text-mask";
 
 const CUT = "…";
@@ -50,10 +51,8 @@ const KNOWN_SECRET = new RegExp(
     String.raw`\b[Bb](?:earer|EARER)\s+\S+`,
     // 받는 주소의 경로 — 호스트가 한 마디이거나 없을 때(도메인이 있으면 위에서 잘렸다)
     String.raw`\S*\/(?:hooks?|webhooks?|services)\/\S+`,
-    String.raw`(?<![A-Za-z0-9])(?:xox[a-z]-|xapp-|whsec_|eyJ|gh[a-z]_|github_pat_|glpat-|AIza|AKIA|shpat_|hf_|SG\.|[spr]k_(?:live|test)_|sk-(?:ant|proj|or|live|test)-)\S+`,
-    String.raw`(?<![A-Za-z0-9])sk-(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{8,}`,
-    // 세 마디이거나 숫자가 섞였을 때만 — 「TEAM/BOOKING」 은 이름이다
-    String.raw`(?:services\/)?\bT[A-Z0-9]{3,}\/B[A-Z0-9]{3,}\/\S+`,
+    ...NAME_TOKENS,
+    // 두 마디뿐이면 숫자가 섞였을 때만 — 「TEAM/BOOKING」 은 이름이다
     String.raw`\b(?=[A-Z/]*\d)T[A-Z0-9]{3,}\/B[A-Z0-9]{3,}\b`,
     String.raw`\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b`,
     // IPv6 — 「::」 가 있고 숫자가 섞였거나 여덟 토막
@@ -70,14 +69,13 @@ function randomLooking(run: string): boolean {
   return run.length >= 16 && turns((char) => (/[A-Z]/.test(char) ? "A" : "a")) >= run.length / 2;
 }
 
-/** 폭 없는 글자 — 토큰 사이에 끼면 꼴을 알아보지 못한다. 그림 글자를 잇는 ZWJ 는 둔다. */
-const INVISIBLE = /[\u00AD\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\uFEFF]|(?<!\p{Extended_Pictographic}\uFE0F?)\u200D/gu;
+/** 이름은 짧다 — 이보다 긴 글은 앞부분만 본다(부르는 쪽은 많아야 2,000자를 쓴다). */
+const NAME_TEXT_MAX = 4000;
 
 export function maskConnectionText(text: string): string {
-  return text
-    .replace(INVISIBLE, "")
-    // 전각으로 적은 주소 · 토큰도 본다.
-    .replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+  if (text.length > NAME_TEXT_MAX) return maskConnectionText(text.slice(0, NAME_TEXT_MAX)).slice(0, -200);
+  // 전각으로 적었거나 폭 없는 글자가 낀 주소 · 토큰도 본다.
+  return plainShape(text)
     .replace(ADDRESS, addressOnly)
     .replace(KNOWN_SECRET, HIDDEN_LABEL)
     .replace(/[A-Za-z0-9+=]{12,}/g, (run) => (randomLooking(run) ? HIDDEN_LABEL : run));

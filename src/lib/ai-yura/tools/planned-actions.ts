@@ -10,10 +10,6 @@ import type { YuraPlannedAction } from "./types";
  * - 새 서버 액션을 더했으면: 유라가 할 일이면 여기에, 아니면 `excluded-actions.ts` 에 이유와 함께 적는다.
  */
 export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> = {
-  // src/actions/activity-log.ts
-  "src/actions/activity-log.ts#listActivityLogsAction": { bundle: "activity_log", risk: "read", stage: "Y5-9" },
-  "src/actions/activity-log.ts#loadActivityDetailExtrasAction": { bundle: "activity_log", risk: "read", stage: "Y5-9" },
-
   // src/actions/ai-auto-reply.ts — 손님에게 나가는 답을 바꾸는 설정. 「다시 켜기」(setAutoReplyPaused false) 등급은 사용자 결정 대기(51c).
   "src/actions/ai-auto-reply.ts#saveAutoReplyBuilding": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
   "src/actions/ai-auto-reply.ts#saveAutoReplyConditions": { bundle: "ai_settings", outside: "guest", risk: "high", stage: "Y7" },
@@ -48,23 +44,15 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/actions/board-moderation.ts#unblockBoardUser": { bundle: "board", risk: "low", stage: "Y6" },
   "src/actions/board-moderation.ts#withdrawBoardReport": { bundle: "board", risk: "low", stage: "Y6" },
 
-  // src/actions/checkin/calls.ts
-  "src/actions/checkin/calls.ts#getRingingStaffCalls": { bundle: "checkin", risk: "read", stage: "Y5-9" },
-
   // src/actions/checkin/devices.ts
   "src/actions/checkin/devices.ts#invalidateCheckinEnrollmentCode": { bundle: "checkin", risk: "low", stage: "Y6" },
-  "src/actions/checkin/devices.ts#listCheckinDevices": { bundle: "checkin", risk: "read", stage: "Y5-9" },
   "src/actions/checkin/devices.ts#renameCheckinDevice": { bundle: "checkin", risk: "low", stage: "Y6" },
 
   // src/actions/checkin/settings.ts
-  "src/actions/checkin/settings.ts#getCheckinPropertySettings": { bundle: "checkin", risk: "read", stage: "Y5-9" },
-  "src/actions/checkin/settings.ts#getCheckinStaffCallSetting": { bundle: "checkin", risk: "read", stage: "Y5-9" },
   "src/actions/checkin/settings.ts#saveCheckinPropertySettings": { bundle: "checkin", risk: "medium", stage: "Y6" },
   "src/actions/checkin/settings.ts#setCheckinStaffCallEnabled": { bundle: "checkin", risk: "medium", stage: "Y6" },
 
   // src/actions/checkin/stays.ts
-  "src/actions/checkin/stays.ts#getCheckinArrivals": { bundle: "checkin", risk: "read", stage: "Y5-9" },
-  "src/actions/checkin/stays.ts#getCheckinStayDetail": { bundle: "checkin", risk: "read", stage: "Y5-9" },
   "src/actions/checkin/stays.ts#markCheckinStayCheckedOut": { bundle: "checkin", risk: "medium", stage: "Y6" },
 
   // src/actions/cleaning-assign-room.ts
@@ -313,7 +301,6 @@ export const YURA_PLANNED_ACTIONS: Readonly<Record<string, YuraPlannedAction>> =
   "src/app/admin/attendance/leave/actions.ts#saveEmployeeLeaveBaselineAction": { bundle: "attendance", risk: "medium", stage: "Y6" },
 
   // src/app/admin/calendar/actions.ts
-  "src/app/admin/calendar/actions.ts#loadBuildingGuestInfoAction": { bundle: "reservations", risk: "read", stage: "Y5-9" },
   "src/app/admin/calendar/actions.ts#saveBuildingGuestInfoAction": { bundle: "reservations", risk: "medium", stage: "Y6" },
   "src/app/admin/calendar/actions.ts#savePropertyOperationInfoAction": { bundle: "reservations", risk: "medium", stage: "Y6" },
   "src/app/admin/calendar/actions.ts#saveReservationInternalNoteAction": { bundle: "reservations", risk: "low", stage: "Y6" },

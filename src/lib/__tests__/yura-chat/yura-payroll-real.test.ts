@@ -79,6 +79,8 @@ const input = (user_id: string, ym: string, over: Record<string, unknown> = {}) 
 const event = (action: string, at: string, over: Record<string, unknown> = {}) => ({ action, actor_user_id: BOSS, created_at: at, id: `ev-${at}`, organization_id: ORG, reason: null, slot: null, target_month: `${YM}-01`, ...over });
 const snapshotRow = (user_id: string, ym = YM) => ({ finalized_at: "2026-12-01T00:00:00Z", gross_amount: 9000, id: `fs-${user_id}-${ym}`, organization_id: ORG, status: "finalized", target_month: `${ym}-01`, total_paid_minutes: 477, user_id });
 
+// 이 파일의 자료 번호는 짧은 글자다.
+db.strictUuids = false;
 function seed() {
   resetDb();
   const days = ["2026-08-05", "2026-10-05", `${YM}-05`];

@@ -9,6 +9,9 @@ import type { YuraGuestMessageLoaders } from "./guest-messages-types";
 import type { YuraKnowledgeLoaders } from "./knowledge-types";
 import type { YuraMyWorkLoaders } from "./my-work-types";
 import type { YuraNewsLoaders } from "./news-types";
+import type { YuraActivityLogLoaders } from "./activity-log-types";
+import type { YuraBuildingGuideLoaders } from "./building-guide-types";
+import type { YuraCheckinLoaders } from "./checkin-types";
 import type { YuraAiStatusLoaders, YuraConnectionsLoaders } from "./connections-types";
 import type { YuraPayrollLoaders } from "./payroll-types";
 import type { YuraPeopleAdminLoaders } from "./people-admin-types";
@@ -244,7 +247,7 @@ export type YuraToolLoaders = {
   YuraSuggestionsLoaders &
   YuraAttendanceAdminLoaders &
   YuraPeopleAdminLoaders &
-  YuraPayrollLoaders & YuraConnectionsLoaders & YuraAiStatusLoaders & {
+  YuraPayrollLoaders & YuraConnectionsLoaders & YuraAiStatusLoaders & YuraBuildingGuideLoaders & YuraActivityLogLoaders & YuraCheckinLoaders & {
     /** 이 사람의 「지금 회사」 가 아직 이 세션의 회사인가 — `runYuraTool` 이 도구가 끝난 뒤 한 번 부른다(`company-guard.ts`). */
     sameCompany?(session: AppSession): Promise<boolean>;
   };
@@ -397,6 +400,10 @@ export type YuraBundle = {
   allCapability?: readonly Capability[];
   /** 묶음 고르기의 첫 단계에 쓰는 낱말(소문자). 회사 고유 낱말은 넣지 않는다. */
   keywords: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] };
+  /** 사이에 다른 말이 끼는 물음(「누가 이 예약 가격을 바꿨어」) — 맞은 꼴마다 낱말 한 개로 센다. 소문자로 편 질문에 맞춘다. `g` 를 붙이지 않는다. */
+  keywordPatterns?: readonly RegExp[];
+  /** `keywordPatterns` 가 맞으면 자리 두 개가 먼저 차도 둘째 자리에 싣는다(첫째 자리는 점수대로). */
+  keywordPatternsKeepSlot?: boolean;
   /**
    * 이 낱말이 질문에 있으면 낱말 점수를 0 으로 본다(화면 점수는 그대로) — 같은 낱말이 다른 뜻으로 쓰이는 질문을 거른다
    * (예: 「내 근무」 묶음에 「손님 교통비」 · 「오늘 출근한 사람」). 맞추는 방식은 `keywords` 와 같다. 모델은 여전히 `load_bundle` 로 실을 수 있다.

@@ -24,6 +24,7 @@ import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { YuraConversationRow, YuraGuestMessageLoaders, YuraHandoffRow } from "../tools/guest-messages-types";
 import { buildingSecrets, isSecretTopicQuery, looseDigitCount, maskOutsideText, mentionsSecretTopic, type OutsideMaskOptions } from "../tools/outside-text";
+import { maskKnownTokens } from "../tools/secret-shapes";
 import { screenLocalTime } from "./screen-time";
 
 const has = (session: AppSession, capability: string) => (session.capabilities as readonly string[]).includes(capability);
@@ -46,12 +47,18 @@ export type MaskItem = string | null | undefined | { text: string | null | undef
 const textOf = (item: MaskItem) => (typeof item === "object" && item !== null ? item.text : item) ?? "";
 const optionsOf = (item: MaskItem) => (typeof item === "object" && item !== null ? item.options : undefined);
 
+const LONG_TEXT = 20_000;
+const LONG_TAIL = 200;
+/** 아주 긴 글은 먼저 자른다(뒤는 어차피 싣지 않는다). 자른 자리에 걸린 토큰 · 등록값은 알아볼 수 없어, **모든 가리기가 끝난 뒤** 끝을 한 번 버린다(`maskTexts`). */
+const knownTokensOut = (text: string) => maskKnownTokens(text.slice(0, LONG_TEXT));
+
 /**
  * 글 묶음을 한 번에 가린다(순서 유지). 빈 글은 그대로 두고, 가릴 글이 없으면 아무것도 읽지 않는다.
  * 읽기(건물 칸 · 저장소 함수)가 실패하면 던진다.
  */
 export async function maskTexts(session: AppSession, items: readonly MaskItem[]): Promise<string[]> {
-  const wanted = items.map(textOf);
+  // 등록값이 아니어도 꼴만으로 알 수 있는 토큰은 먼저 — 이 함수를 지나는 모든 글에 걸린다(`secret-shapes.ts`).
+  const wanted = items.map((item) => knownTokensOut(textOf(item)));
   const filled = wanted.filter((text) => text !== "");
   if (filled.length === 0) return wanted;
   const db = getSupabaseServiceClient();
@@ -60,7 +67,11 @@ export async function maskTexts(session: AppSession, items: readonly MaskItem[])
   if (stored.length !== filled.length) throw new Error("yura_mask_length_mismatch");
   const secrets = buildingSecrets(buildings);
   let next = 0;
-  return wanted.map((text, index) => (text === "" ? "" : maskOutsideText(stored[next++], secrets, optionsOf(items[index]))));
+  return wanted.map((text, index) => {
+    if (text === "") return "";
+    const masked = maskOutsideText(stored[next++], secrets, optionsOf(items[index]));
+    return textOf(items[index]).length > LONG_TEXT ? masked.slice(0, -LONG_TAIL) : masked;
+  });
 }
 
 type ListRow = Awaited<ReturnType<typeof loadInboxList>>["rows"][number];

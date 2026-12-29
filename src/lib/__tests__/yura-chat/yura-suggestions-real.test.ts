@@ -37,6 +37,8 @@ const BEN = id(3);
 const DOOR = "4471#";
 type Db = Record<string, unknown>;
 const at = (day: string, hm = "10:00") => new Date(`${day}T${hm}:00+09:00`).toISOString();
+// 이 파일의 자료 번호는 짧은 글자다.
+db.strictUuids = false;
 const session = (over: Record<string, unknown> = {}) => ({ capabilities: [], enabledFeatures: ["suggestions"], organization: { id: ORG, name: "" }, supportMode: null, user: { id: ME, preferredLanguage: "ko" }, ...over }) as never;
 type Out = { data: Record<string, unknown> & { items: (Db & { material: Record<string, string> })[]; commentItems: (Db & { material: Record<string, string> })[] }; error?: string; ok: boolean };
 const run = async (name: string, input: Db = {}, over: Record<string, unknown> = {}) =>

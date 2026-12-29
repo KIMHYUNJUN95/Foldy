@@ -67,7 +67,7 @@ const OWN_REQUEST = /신청한|申請した/;
 export const yuraQuestionRefersToSelf = (question: string) =>
   (OWN_REQUEST.test(question) || !NOT_OWN.test(question)) && (SELF_KO.test(question) || SELF_JA.test(question) || SELF_EN.test(question.replace(ASK_EN, " ")));
 
-function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageContext | null): number {
+function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageContext | null): { score: number; sure: boolean } {
   // 한국어 · 일본어는 띄어쓰기에 기대지 않는다(조사 · 붙여 쓰기). 영어는 낱말의 앞에서만 맞춘다("rate" 가 "separate" 에 맞지 않게).
   const hits = (words: { ko: readonly string[]; ja: readonly string[]; en: readonly string[] }, text = question) =>
     [...words.ko, ...words.ja].filter((word) => text.includes(normalize(word))).length +
@@ -82,21 +82,23 @@ function bundleScore(bundle: YuraBundle, question: string, context: YuraMessageC
   const excluded = (bundle.excludeKeywords !== undefined && hits(bundle.excludeKeywords) > 0 && !(bundle.excludeKeywordsYieldToSelf && yuraQuestionRefersToSelf(question))) || softExcluded();
   const whoseWords = yuraQuestionRefersToSelf(question) ? bundle.keywordsWhenSelf : bundle.keywordsWhenNotSelf;
   const whoseHits = whoseWords ? hits(whoseWords) : 0;
-  let score = excluded ? 0 : hits(bundle.keywords) + whoseHits;
+  const patternHits = excluded ? 0 : (bundle.keywordPatterns ?? []).filter((pattern) => pattern.test(question)).length;
+  let score = excluded ? 0 : hits(bundle.keywords) + patternHits + whoseHits;
   if (context && bundle.screens?.some((screen) => (screen.startsWith("/") ? onScreen(context.path, screen) : context.kind === screen))) score += excluded && bundle.excludeKeywordsWeakenScreen ? WEAK_SCREEN_SCORE : SCREEN_SCORE;
-  return score;
+  return { score, sure: patternHits > 0 && bundle.keywordPatternsKeepSlot === true };
 }
 
-/** 이 질문에 새로 실을 묶음(최대 2개). 이미 실은 것은 세지 않는다. 점수가 같으면 등록부 순서. */
+/** 이 질문에 새로 실을 묶음(최대 2개). 이미 실은 것은 세지 않는다. 점수가 같으면 등록부 순서. 물음의 꼴이 분명한 묶음(`keywordPatternsKeepSlot`)은 밀려도 둘째 자리에 싣는다. */
 export function pickYuraBundles(input: { question: string; context: YuraMessageContext | null }, loadable: readonly YuraBundle[], already: ReadonlySet<string> = new Set()): string[] {
   const question = normalize(input.question);
-  return loadable
+  const ranked = loadable
     .filter((bundle) => !already.has(bundle.key))
-    .map((bundle, order) => ({ key: bundle.key, order, score: bundleScore(bundle, question, input.context) }))
+    .map((bundle, order) => ({ key: bundle.key, order, ...bundleScore(bundle, question, input.context) }))
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
-    .slice(0, YURA_FIRST_PICK_MAX)
-    .map((item) => item.key);
+    .sort((a, b) => b.score - a.score || a.order - b.order);
+  const sure = ranked.findIndex((item) => item.sure);
+  if (sure >= YURA_FIRST_PICK_MAX) ranked.splice(YURA_FIRST_PICK_MAX - 1, 0, ranked[sure]!);
+  return ranked.slice(0, YURA_FIRST_PICK_MAX).map((item) => item.key);
 }
 
 /**

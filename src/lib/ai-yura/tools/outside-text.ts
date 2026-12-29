@@ -32,6 +32,8 @@ export function buildingSecrets(buildings: readonly BuildingSecretSource[]): str
 export type OutsideMaskOptions = {
   /** guest(기본) = 손님 · 직원이 쓴 글. org = 회사가 쓴 저장 답장 · 자동 안내(주소 · 우편번호를 남긴다). */
   source?: "guest" | "org";
+  /** 번호 · 비밀 낱말은 부르는 쪽이 이미 문장째 숨겼다(`guide-mask.ts`) — 등록된 값 · 연락처만 가린다. 노선 번호 · 비상 전화 같은 숫자를 다시 지우지 않게. */
+  registeredOnly?: boolean;
   /** 대화에서 바로 앞 메시지들에 비밀 낱말이 나왔다(또는 앞이 잘린 조각이다) — 글 전체를 「번호가 답일 수 있는 자리」로 본다. */
   afterSecretTalk?: boolean;
 };
@@ -301,6 +303,7 @@ function secretRanges(view: View, secrets: readonly string[], options: OutsideMa
   const kept = PROTECTED.flatMap((pattern) => find(plain, pattern));
   const work = blank(plain, kept);
   out.push(...contactRanges(plain, work), ...secretVariantRanges(plain, work, secrets));
+  if (options.registeredOnly) return out;
 
   const calm = blank(work, find(work, BENIGN));
   const sentences = sentenceRanges(calm);

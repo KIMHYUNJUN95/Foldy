@@ -1,7 +1,7 @@
 /**
  * 유라가 읽는 글을 가리는 공용 함수 — 요청 묶음(`requests-loaders.ts`)과 내 근무 묶음(`my-work-loaders.ts`)이 같이 쓴다.
  * 자유 글은 `maskFree`(주소를 도메인만 남긴 뒤 공용 가리기), 이름 · 위치 같은 짧은 글은 `maskShort`.
- * 실제 가리기는 `maskTexts`(등록된 비밀값 · 전화 · 메일) 하나다 — 여기서 규칙을 따로 만들지 않는다.
+ * 실제 가리기는 `maskTexts`(알려진 토큰 · 등록된 비밀값 · 전화 · 메일) 하나다 — 여기서 규칙을 따로 만들지 않는다.
  */
 import "server-only";
 
@@ -19,11 +19,12 @@ const SHORT_PAD = `\n${"·".repeat(48)}`;
 /**
  * 이름 · 위치처럼 짧은 글을 가린다. 등록된 비밀값(출입 번호 · 와이파이 · 건물 값) · 전화 · 메일은 가리되,
  * 「999」 「1204」 처럼 짧은 번호 모양이라는 이유만으로는 가리지 않는다(`outside-text.ts` 의 동작은 그대로 두고 여기서만 덧줄을 붙인다).
+ * 붙여 넣은 주소는 자유 글과 같이 도메인만 남긴다.
  * 바깥 사람(지원자)이 쓴 이름은 `options` 에 `source: "guest"` 를 준다.
  * `changed` = 가리면서 글이 바뀌었다.
  */
 export async function maskShort(session: AppSession, labels: readonly string[], options: OutsideMaskOptions = ORG_MASK): Promise<{ text: string; changed: boolean }[]> {
-  const masked = await maskTexts(session, labels.map((label): MaskItem => (label ? { options, text: `${label}${SHORT_PAD}` } : "")));
+  const masked = await maskTexts(session, labels.map((label): MaskItem => (label ? { options, text: `${hostOnlyUrls(label)}${SHORT_PAD}` } : "")));
   return masked.map((text, index) => {
     const label = labels[index]!;
     if (!label) return { changed: false, text: "" };
@@ -59,15 +60,25 @@ export function hostOnlyUrls(text: string): string {
     const rest = urlRest(body);
     // 프로토콜도 www. 도 없는 「낱말.낱말/…」 은 주소 꼴일 때만 자른다 — 「Mr.Kim/Ms.Lee」 「node.js/react」 「report.final/v2.pdf」 는 글이다.
     const bare = rest === body && !/^www\./i.test(body);
-    if (bare && !(host && COMMON_TLDS.has(host.slice(host.lastIndexOf(".") + 1).toLowerCase())) && !/[?=]/.test(body)) return found;
+    if (bare && !(host && looksLikeAddress(host, body)) && !/[?=]/.test(body)) return found;
     if (!host) return `${HIDDEN_LABEL}${tail}`;
     // 자른 자리에는 「/…」 를 남긴다(주소 뒤가 있었다는 표시).
     const after = rest.replace(/^[^/?#]*/, "");
     return `${host}${after && after !== "/" ? "/…" : ""}${tail}`;
   });
 }
-/** 프로토콜 없는 「도메인/경로」 를 주소로 보는 끝 마디 — 흔한 것만(전부가 아니다). */
-const COMMON_TLDS = new Set(["com", "net", "org", "jp", "kr", "io", "co", "ly", "me", "app", "dev", "ai", "cn", "tw", "hk", "uk", "us", "de", "fr", "edu", "gov", "info", "biz", "xyz", "link", "page", "site", "shop", "tv", "cc", "gl", "gg"]);
+/** 프로토콜 없는 「도메인/경로」 를 주소로 보는 끝 마디 — 사람 이름 · 파일 이름 · 영어 낱말 끝(「check.in/」 「look.at/」)과 헷갈리지 않는 것만(전부가 아니다). */
+const ADDRESS_TLDS = new Set(
+  "com net org jp kr io co ly me app dev ai cn tw hk uk us de fr edu gov info biz xyz link page site shop tv cc gl gg cloud online store tech host website space digital network systems services solutions software agency hosting email zone tools codes finance company group global asia hotel travel rentals properties tokyo osaka kyoto eu icu club vip".split(" "),
+);
+/** 끝 마디가 드물어도 주소로 보는 꼴 — 도메인이 세 마디 이상이거나(「e.g.」 같은 한 글자 마디는 아니다), 뒤가 웹훅 길이거나, 뒤에 글자 · 숫자가 자주 바뀌는 긴 토막이 있다. */
+function looksLikeAddress(host: string, body: string): boolean {
+  const parts = host.toLowerCase().split(".");
+  if (ADDRESS_TLDS.has(parts.at(-1)!) || (parts.length >= 3 && parts.every((part) => part.length >= 2))) return true;
+  const path = body.slice(body.search(/[/?#]/));
+  // 채널 예약 번호(10자 안팎)는 여기 들지 않는다.
+  return /\/(?:web)?hooks?\//i.test(path) || (path.match(/[A-Za-z0-9]{12,}/g) ?? []).some((run) => (run.match(/\d(?=[A-Za-z])|[A-Za-z](?=\d)/g) ?? []).length >= 3);
+}
 /** 주소에서 프로토콜 · `//` 를 뗀 나머지(거꾸로 적은 빗금은 바로 세운다). 뗄 것이 없으면 그대로 돌려준다. */
 const urlRest = (found: string) => (/^(?:[a-z][a-z0-9+.-]*:)?(?:\/\/|\\\\)/i.test(found) ? found.replace(/\\/g, "/").replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\//i, "") : found);
 /** 글에서 찾은 주소의 도메인(적힌 대소문자 그대로). 프로토콜이 없으면 붙여서 읽는다. */

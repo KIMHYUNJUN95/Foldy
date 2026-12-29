@@ -1,3 +1,6 @@
+import { YURA_ACTIVITY_LOG_BUNDLE } from "./activity-log-bundle";
+import { YURA_BUILDING_GUIDE_BUNDLE } from "./building-guide-bundle";
+import { YURA_CHECKIN_BUNDLE, YURA_CHECKIN_CALLS_BUNDLE } from "./checkin-bundle";
 import { YURA_CHAT_LIMITS, type YuraEvidenceRef } from "../chat/chat-model";
 import { YURA_ATTENDANCE_ADMIN_BUNDLE, YURA_ATTENDANCE_ROSTER_BUNDLE, YURA_LEAVE_TRANSPORT_ADMIN_BUNDLE } from "./attendance-admin-bundle";
 import { YURA_CLEANING_ASSIGN_BUNDLE, YURA_CLEANING_BUNDLE, YURA_LINEN_BUNDLE } from "./cleaning-bundle";
@@ -62,6 +65,10 @@ export const YURA_BUNDLES: readonly YuraBundle[] = [
   YURA_AUTOMATION_BUNDLE,
   YURA_AI_SETTINGS_BUNDLE,
   YURA_AUTO_REPLY_BUNDLE,
+  YURA_BUILDING_GUIDE_BUNDLE,
+  YURA_ACTIVITY_LOG_BUNDLE,
+  YURA_CHECKIN_BUNDLE,
+  YURA_CHECKIN_CALLS_BUNDLE,
 ];
 
 /** 모델에게 보내는 모양(이름 · 설명 · 입력)만 남긴다 — 판정용 칸 · 실행 함수는 나가지 않는다. */

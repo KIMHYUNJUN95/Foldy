@@ -68,6 +68,8 @@ const notification = (n: number, over: Record<string, unknown> = {}) => ({
   id: id(300 + n), organization_id: ORG, recipient_user_id: ME, actor_user_id: null, title: "새 알림", body: null, category: "announcement", href: null, payload: {}, read_at: null, source_type: null, created_at: at(TODAY, `0${n}:00`), ...over,
 });
 
+// 이 파일의 자료 번호는 짧은 글자다.
+db.strictUuids = false;
 beforeEach(() => {
   resetDb();
   vi.useFakeTimers({ toFake: ["Date"] });

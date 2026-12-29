@@ -13,6 +13,7 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/activity-log-redact.ts#redactActivityLogSubjectAction": { note: "남긴 기록을 지움", reason: "forbidden" },
 
   // src/actions/activity-log.ts
+  "src/actions/activity-log.ts#loadActivityDetailExtrasAction": { note: "예약 묶음은 reservation_detail, 역할은 직원 묶음 — 보낸 답장 원문은 손님 메시지 도구가 자기 권한 · 가리기로 보여 준다", reason: "replaced" },
   "src/actions/activity-log.ts#exportActivityLogReport": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
   "src/actions/activity-log.ts#exportActivityLogWorkbook": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
 
@@ -65,6 +66,9 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/checkin/devices.ts
   "src/actions/checkin/devices.ts#issueCheckinEnrollmentCode": { note: "등록 코드가 대화에 남음", reason: "secret" },
   "src/actions/checkin/devices.ts#revokeCheckinDevice": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 현장 기기가 멈춤", reason: "screen_only" },
+
+  // src/actions/checkin/settings.ts
+  "src/actions/checkin/settings.ts#getCheckinStaffCallSetting": { note: "checkin_settings 가 건물마다 함께 보여 준다", reason: "replaced" },
 
   // src/actions/checkin/stays.ts
   "src/actions/checkin/stays.ts#markCheckinStayVerified": { note: "높음이지만 열지 않고 화면에서만(51c §9 질문 4) — 본인 확인은 법으로 남기는 기록 — 사람이 서류를 본 뒤여야 함(§9 질문 4)", reason: "screen_only" },

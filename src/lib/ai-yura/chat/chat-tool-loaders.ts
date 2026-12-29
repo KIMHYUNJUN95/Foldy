@@ -53,6 +53,9 @@ import { guestMessageLoaders } from "./guest-messages-loaders";
 import { knowledgeLoaders } from "./knowledge-loaders";
 import { myWorkLoaders } from "./my-work-loaders";
 import { newsLoaders } from "./news-loaders";
+import { activityLogLoaders } from "./activity-log-loaders";
+import { buildingGuideLoaders } from "./building-guide-loaders";
+import { checkinLoaders } from "./checkin-loaders";
 import { aiStatusLoaders } from "./ai-status-loaders";
 import { connectionsLoaders } from "./connections-loaders";
 import { payrollLoaders } from "./payroll-loaders";
@@ -687,5 +690,8 @@ export const yuraToolLoaders: YuraToolLoaders = {
   ...payrollLoaders,
   ...connectionsLoaders,
   ...aiStatusLoaders,
+  ...buildingGuideLoaders,
+  ...activityLogLoaders,
+  ...checkinLoaders,
   sameCompany,
 };

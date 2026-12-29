@@ -5,7 +5,7 @@
  * **없는 칸을 고르거나 거르면 진짜 DB 처럼 오류를 낸다**(칸 목록은 `src/types/database.ts` 의 Row). 거기 없는 표는 던진다.
  * **고르지 않은 칸은 결과에 없다.** `maybeSingle` 에 여러 줄이 오면 오류다.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DATABASE_TS = readFileSync(join(process.cwd(), "src/types/database.ts"), "utf8").split("\n");
@@ -29,6 +29,31 @@ export const DB_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
   }
   return out;
 })();
+
+/** 마이그레이션에서 `uuid` 로 만든 칸(「표.칸」) — `database.ts` 에는 글자로만 보인다. 배열 칸은 뺀다. */
+export const UUID_COLUMNS: ReadonlySet<string> = (() => {
+  const out = new Set<string>();
+  const dir = join(process.cwd(), "supabase/migrations");
+  for (const file of readdirSync(dir).filter((name) => name.endsWith(".sql")).sort()) {
+    let table = "";
+    for (const line of readFileSync(join(dir, file), "utf8").split("\n")) {
+      table = /^\s*(?:create table(?: if not exists)?|alter table(?: only)?(?: if exists)?)\s+(?:"?[a-z_]+"?\.)?"?([a-z0-9_]+)"?/i.exec(line)?.[1] ?? table;
+      const [, column, type] = /^\s*(?:.*\badd column(?: if not exists)?\s+)?"?([a-z0-9_]+)"?\s+([a-z]+(?:\[\])?)(?![a-z(])/i.exec(line) ?? [];
+      if (column && type?.toLowerCase() === "uuid" && !/uuid\s*\[\]/i.test(line)) out.add(`${table}.${column}`);
+    }
+  }
+  return out;
+})();
+const IS_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** uuid 칸에 uuid 아닌 값을 견주면 진짜 DB 는 22P02 를 낸다. */
+function badUuid(table: string, ops: Ops): string | null {
+  for (const [op, column, raw] of ops) {
+    if (!["eq", "neq", "in"].includes(op) || !UUID_COLUMNS.has(`${table}.${String(column)}`)) continue;
+    const wrong = (Array.isArray(raw) ? raw : [raw]).find((value) => !IS_UUID.test(String(value)));
+    if (wrong !== undefined) return String(wrong);
+  }
+  return null;
+}
 
 /** 표 → 외래키(이름 · 칸 · 가리키는 표). */
 const DB_LINKS: ReadonlyMap<string, readonly { column: string; name: string; to: string }[]> = (() => {
@@ -158,6 +183,8 @@ export const db = {
   rls: {} as Record<string, (row: Row) => boolean>,
   /** 읽기만 하는 RPC 의 답 — 줄 목록이면 이어 읽기(`range`)를 따른다. */
   rpcs: {} as Record<string, (args: Row) => unknown>,
+  /** uuid 칸 검사 — 자료 번호를 짧은 글자로 적은 옛 시험 파일만 끈다(`resetDb` 는 건드리지 않는다). */
+  strictUuids: true,
   tables: {} as Record<string, Row[]>,
   unknownOps: new Set<string>(),
   writes: [] as string[],
@@ -188,6 +215,49 @@ const PARENTS: Record<string, Record<string, { from: string; to: string }>> = {
   task_participants: { tasks: { from: "task_id", to: "id" } },
   task_updates: { tasks: { from: "task_id", to: "id" } },
 };
+
+/** 괄호 · 따옴표 밖의 쉼표에서 나눈다. */
+function splitTop(text: string): string[] {
+  const parts = [""];
+  let [depth, quoted] = [0, false];
+  for (const char of text) {
+    if (char === '"') quoted = !quoted;
+    else if (!quoted && char === "(") depth += 1;
+    else if (!quoted && char === ")") depth -= 1;
+    if (char === "," && depth === 0 && !quoted) parts.push("");
+    else parts[parts.length - 1] += char;
+  }
+  return parts;
+}
+const unquoted = (value: string) => value.replace(/^"([\s\S]*)"$/, "$1");
+const isTime = (value: string) => /^\d{4}-\d{2}-\d{2}T/.test(value);
+/** `or()` 안의 조건 하나 — 묶음(`and(…)` · `or(…)`)도 된다. 모르는 꼴은 던진다. */
+function orTest(part: string): (row: Row) => boolean {
+  const group = /^(and|or)\(([\s\S]*)\)$/.exec(part);
+  if (group) {
+    const tests = splitTop(group[2]!).map(orTest);
+    return (row) => (group[1] === "and" ? tests.every((test) => test(row)) : tests.some((test) => test(row)));
+  }
+  const [, col, not, op, raw] = /^([a-z_]+)\.(not\.)?(eq|gte|lt|is|in|ilike)\.([\s\S]*)$/.exec(part) ?? [];
+  if (!col || !op || raw === undefined) throw new Error(`fake or(): ${part}`);
+  if (op === "is") {
+    if (raw !== "null") throw new Error(`fake or(): ${part}`);
+    return (row) => (row[col] == null) !== Boolean(not);
+  }
+  const value = unquoted(raw);
+  const compare = (cell: unknown) => (isTime(value) ? Date.parse(String(cell)) - Date.parse(value) : String(cell) < value ? -1 : Number(String(cell) > value));
+  const list = op === "in" ? splitTop(raw.slice(1, -1)).map(unquoted) : [];
+  const test = (cell: unknown) => {
+    if (op === "eq") return isTime(value) ? compare(cell) === 0 : String(cell) === value;
+    if (op === "gte") return compare(cell) >= 0;
+    if (op === "lt") return compare(cell) < 0;
+    if (op === "in") return list.includes(String(cell));
+    if (!/^\*[^*%]*\*$/.test(raw)) throw new Error(`fake or(): ${part}`);
+    return String(cell).toLowerCase().includes(raw.slice(1, -1).toLowerCase());
+  };
+  // null 과 견주면 참도 거짓도 아니다 — `not` 이어도 빠진다.
+  return (row) => row[col] != null && test(row[col]) !== Boolean(not);
+}
 
 const failCode = (call: FakeCall) => {
   const code = db.fail?.(call);
@@ -229,6 +299,11 @@ export function fakeClient(rls: boolean) {
       const orders: { col: string; dir: number }[] = [];
       let window: [number, number] | null = null;
       const cell = (row: Row, col: string) => {
+        if (col.includes("->>")) {
+          const [column, key] = col.split("->>") as [string, string];
+          const value = (row[column] as Row | null | undefined)?.[key];
+          return value == null ? null : String(value);
+        }
         if (!col.includes(".")) return row[col];
         const [owner, field] = col.split(".") as [string, string];
         return parentOf(table, embeds.find((embed) => embed.out === owner)?.name ?? owner, row)?.[field];
@@ -247,20 +322,7 @@ export function fakeClient(rls: boolean) {
         order: (col: string, opts?: { ascending?: boolean }) => void orders.push({ col, dir: (opts?.ascending ?? true) ? 1 : -1 }),
         returns: () => undefined,
         or: (filter: string) => {
-          // 꺼진 기능의 알림을 빼는 조건(알림 목록 · 안 읽은 수).
-          const hidden = /^source_type\.is\.null,source_type\.not\.in\.\(([a-z_,]+)\)$/.exec(filter)?.[1]?.split(",");
-          if (hidden) return void (rows = rows.filter((row) => row.source_type == null || !hidden.includes(String(row.source_type))));
-          // 퇴근을 안 찍고 넘어간 근무(넘어간 것 + 오늘보다 앞날의 열린 것).
-          const missed = /^status\.eq\.abandoned,and\(status\.eq\.open,operating_date\.lt\.([\d-]+)\)$/.exec(filter)?.[1];
-          if (missed) return void (rows = rows.filter((row) => row.status === "abandoned" || (row.status === "open" && String(row.operating_date) < missed)));
-          // 이 회사 줄 + 회사 없는 줄(계정 전체 작업).
-          const mine = /^and\(or\(organization_id\.eq\.([0-9a-f-]+),organization_id\.is\.null\)\)$/.exec(filter)?.[1];
-          if (mine) return void (rows = rows.filter((row) => row.organization_id == null || row.organization_id === mine));
-          const tests = filter.split(",").map((part) => {
-            const [, col, op, value] = /^([a-z_]+)\.(eq|gte)\.(.+)$/.exec(part) ?? [];
-            if (!col || !value) throw new Error(`fake or(): ${filter}`);
-            return (row: Row) => (op === "eq" ? row[col] === value : row[col] != null && Date.parse(String(row[col])) >= Date.parse(value));
-          });
+          const tests = splitTop(filter).map(orTest);
           rows = rows.filter((row) => tests.some((test) => test(row)));
         },
         eq: (col: string, value: unknown) => keep(col, (v) => v === value),
@@ -304,7 +366,10 @@ export function fakeClient(rls: boolean) {
               const [missing] = badColumnsIn(table, call.ops);
               const paged = (window ? sorted.slice(window[0], window[1] + 1) : sorted).slice(0, db.maxRows);
               if (missing) db.missingColumns.add(missing);
-              const result = missing
+              const wrongId = db.strictUuids ? badUuid(table, call.ops) : null;
+              const result = wrongId !== null
+                ? { count: null, data: null, error: { code: "22P02", message: `invalid input syntax for type uuid: "${wrongId}"` } }
+                : missing
                 ? { count: null, data: null, error: { code: "42703", message: `column ${missing} does not exist` } }
                 : db.lost?.(call)
                 ? { count: null, data: null, error: null, status: 204 }

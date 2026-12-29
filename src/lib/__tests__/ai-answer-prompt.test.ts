@@ -25,6 +25,11 @@ describe("자동 응답 전용 지시문(51d §5-12)", () => {
     for (const part of ["{entry_code_room}", "{wifi}", "Never write a door code", "early check-in", "refund"]) expect(prompt).toContain(part);
   });
 
+  it("와이파이 이름을 다르게 불러도 같은 것으로 본다 — 출입 번호와 헷갈리면 넘긴다", () => {
+    const prompt = buildAutoReplySystemPrompt(phrase);
+    for (const part of ["SSID", "network ID", "access ID", "door or building access", "does not mention Wi-Fi or internet", "outside or downstairs", "does not work or connect"]) expect(prompt).toContain(part);
+  });
+
   it("회사 말투 · 서명은 초안과 같은 블록을 쓴다", () => {
     const block = buildDraftSystemPrompt(phrase, profile).slice(buildDraftSystemPrompt(phrase).length);
     expect(block).toContain("Harbor team");

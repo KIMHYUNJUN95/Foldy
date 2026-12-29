@@ -56,7 +56,7 @@ type ReplyUpdate = Database["public"]["Tables"]["ai_auto_replies"]["Update"];
 type ReplyStatus = ReplyRow["status"];
 
 export const AUTO_REPLY_RUN = {
-  promptVersion: "auto_reply_v3",
+  promptVersion: "auto_reply_v4",
   reserveMicroUsd: 100_000,
   /** 고객이 이어 쓰는 동안 기다리는 시간(초). */
   quietSeconds: 60,

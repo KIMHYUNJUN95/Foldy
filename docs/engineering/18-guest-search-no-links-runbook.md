@@ -239,7 +239,9 @@ create index concurrently if not exists guest_messages_body_trgm_idx
 
 ## 마지막 — 마이그레이션 기록
 
-세 단계를 다 끝낸 뒤 운영 `supabase_migrations.schema_migrations` 에 `202702170101` 을 기록할지는 지금까지 해 온 방식대로 정한다.
+**운영 적용 기록(2026-12-30, 도쿄 0:53~1:35):** 1 · 2 · 3단계 모두 끝. 새 색인 유효 · 77MB, 함수 md5 `e18ad8d661eb145a257ddef609195fb0`,
+옛 색인 없음. 이제 되돌리려면 옛 색인을 먼저 다시 만들어야 한다. 마이그레이션 이력은 SQL Editor 로 적용하면 안 남으므로
+`insert into supabase_migrations.schema_migrations(version, name) values ('202702170101', 'guest_message_search_no_links') on conflict do nothing;` 한 줄로 남긴다.
 파일은 멱등이다(`if not exists` · `create or replace` · `drop … if exists`). 나중에 통째로 다시 돌아가도 이미 있는 것은 건너뛴다.
 단, 파일 안의 `create index` 는 이미 있으면 건너뛰므로 잠금이 생기지 않는다.
 
@@ -257,3 +259,10 @@ create index concurrently if not exists guest_messages_body_trgm_idx
   예약번호 · 이름 · 건물 · 전화 · 이메일 검색과 미리보기 원문, 2글자 90일 규칙은 그대로.
 - **engineering 04**: `guest_message_search_text(text)` immutable · 색인 `guest_messages_search_text_trgm_idx` · 식 통계 `guest_messages_search_text_stats`(꼭 필요) · 옛 색인 `guest_messages_body_trgm_idx` 삭제.
 - **engineering 05**: 새 함수 실행은 service_role 만 — 검색 RPC 와 `guest_messages` 쓰기를 서버 키로만 하기 때문.
+
+### 47 §5-10 · 16 에 옮길 문구 — 뒤로 와도 검색어 유지(2026-12-30)
+
+- **47 §5-10:** 검색어는 주소 `q` 에 서버 렌더 없이 쓴다. 대화를 열었다가 뒤로 오면 목록은 주소의 `q` 를 기준으로 다시 시작한다(주소가 그 목록
+  화면일 때만 믿고, 앞으로 이동할 때는 서버가 준 값). 뒤로 왔을 때 전체 검색은 한 번이다. 떠날 때의 결과는 같은 회사 · 사용자 · 화면 · 필터 ·
+  검색어로 5분 안에 돌아왔을 때 첫 그리기에 한 번만 쓴다(탭 메모리만, 새로 고침에서는 없음).
+- **16:** `replaceState` 로 주소만 바꾸는 목록 화면은 뒤로 왔을 때 서버가 준 처음 값이 아니라 주소를 기준으로 상태를 되살린다(예: 고객 메시지 검색).

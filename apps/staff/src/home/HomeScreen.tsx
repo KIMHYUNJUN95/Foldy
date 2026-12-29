@@ -1,7 +1,7 @@
 // 네이티브 홈 — 순서 · 모습은 웹 홈(src/app/mobile/page.tsx · home-screen.css)과 같다. 구역은 `home/ui`, 글과 배치 규칙은 `home/view.ts`.
-// 건물 지도는 아직 없다(관리자에게는 서버가 이 화면을 주지 않는다). 팝업 공지는 동반 웹 화면이 띄운다.
+// 건물 지도(`home/map`)는 볼 수 있는 사람에게만 자리가 있다. 팝업 공지는 동반 웹 화면이 띄운다.
 // 자료는 메모리(`home/store.ts`)에만 있다. 웹 로그인을 기다리지 않는다.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,11 +16,13 @@ import { Button } from '../ui/Button';
 import { TabRoot } from '../ui/NativeStack';
 import { useReducedMotion } from '../ui/Press';
 import { ui } from '../ui/tokens';
+import { MapSection, showsMap } from './map/ui/MapSection';
 import type { HomeData } from './parse';
 import type { HomeFailure, HomeStore } from './store';
 import { Bands } from './ui/Bands';
 import { Clock } from './ui/Clock';
 import { SectionTitle, type Reload } from './ui/parts';
+import { createScroller } from './ui/scroller';
 import { Cleaning, ImportantNotice, Log, QuickActions } from './ui/Sections';
 import { StaySheet, Stays, useStaySheet } from './ui/Stays';
 import { homeLayout, type HomeLayout } from './view';
@@ -50,7 +52,8 @@ function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTo
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const sheet = useStaySheet(state.data !== null);
   const reduced = useReducedMotion();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [scroller] = useState(createScroller);
+  const attach = useCallback((node: ComponentRef<typeof ScrollView> | null) => scroller.attach(node), [scroller]);
 
   useEffect(() => {
     store.shown(visible);
@@ -59,13 +62,18 @@ function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTo
 
   // 앱 틀이 주는 함수는 그릴 때마다 새것이라 ref 로 잡아 둔다.
   const retap = useRef(registerRetap);
+  const open = useRef(onOpenHref);
   useEffect(() => {
     retap.current = registerRetap;
+    open.current = onOpenHref;
   });
   useEffect(() => {
-    retap.current(() => scroll.current?.scrollTo({ y: 0, animated: !reduced }));
+    retap.current(() => scroller.toTop(!reduced));
     return () => retap.current(null);
-  }, [reduced]);
+  }, [reduced, scroller]);
+  /** 지도 카드에 주는 함수는 바뀌지 않아야 한다 — 바뀌면 건물 모형이 모두 다시 그려진다. */
+  const openHref = useCallback((href: string) => open.current(href), []);
+  const retryMap = useCallback(() => void store.reloadMap(), [store]);
 
   const { phase, data, stale } = state;
   const failure = phase === 'offline' || phase === 'maintenance' || phase === 'error' ? phase : phase === 'denied' ? 'error' : null;
@@ -84,10 +92,13 @@ function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTo
           <ScreenBar t={t} notifications={notifications} initial={initial} compactTitle={{ text: home.title, shown: titleGone && !problem && data !== null }} onMenu={onMenu} onNotifications={onNotifications} onAccount={onAccount} />
         ) : null}
         <ScrollView
-          ref={scroll}
+          ref={attach}
           scrollsToTop={scrollsToTop}
           showsVerticalScrollIndicator={false}
-          onScroll={(event) => setTitleGone(titleEnd.current > 0 && event.nativeEvent.contentOffset.y > titleEnd.current)}
+          onScroll={({ nativeEvent: { contentOffset } }) => {
+            scroller.moved(contentOffset.y);
+            setTitleGone(titleEnd.current > 0 && contentOffset.y > titleEnd.current);
+          }}
           scrollEventThrottle={32}
           contentContainerStyle={[styles.content, layout === 'phone' ? styles.contentPhone : [styles.contentWide, { paddingRight: 28 + insets.right, paddingBottom: 40 + insets.bottom }]]}
           refreshControl={
@@ -134,6 +145,7 @@ function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTo
                   reload={{ onRetry: () => void store.reload(), busy: state.refreshing }}
                   onStay={sheet.show}
                   onOpenHref={onOpenHref}
+                  map={showsMap(state.map) ? <MapSection t={home} loading={t.loading} map={state.map} scroller={scroller} onRetry={retryMap} onOpenHref={openHref} /> : null}
                 />
               </>
             ) : (
@@ -155,10 +167,12 @@ type SectionsProps = {
   reload: Reload;
   onStay: (kind: 'in' | 'out') => void;
   onOpenHref: (href: string) => void;
+  /** 건물 지도 — 볼 수 없는 사람 · 건물 없는 회사면 null. */
+  map: ReactNode;
 };
 
 /** 구역의 자리. 화면 읽기도 보이는 순서대로 간다. */
-function Sections({ data, layout, now, running, reload, onStay, onOpenHref }: SectionsProps) {
+function Sections({ data, layout, now, running, reload, onStay, onOpenHref, map }: SectionsProps) {
   const { t, locale, phase } = useSession();
   const home = homeCopyFor(locale);
   const quickActions = phase.kind === 'ready' ? phase.me.quickActions : null;
@@ -202,6 +216,7 @@ function Sections({ data, layout, now, running, reload, onStay, onOpenHref }: Se
         <Block>{stays}</Block>
         <Block>{cleaning}</Block>
         <Block>{quick}</Block>
+        <Block>{map}</Block>
         <Block>{log}</Block>
       </>
     );
@@ -224,20 +239,24 @@ function Sections({ data, layout, now, running, reload, onStay, onOpenHref }: Se
           {quick ? <View style={styles.cell}>{quick}</View> : null}
           <View style={styles.cell}>{cleaning}</View>
         </View>
+        {map ? <View style={styles.foldRow}>{map}</View> : null}
         <View style={styles.foldLog}>{log}</View>
       </>
     );
   }
   return (
-    <View style={[styles.pair, styles.tabletRow]}>
-      <View style={styles.work}>
-        <View>{attendance}</View>
-        <View>{stays}</View>
-        {quick ? <View>{quick}</View> : null}
-        <View>{cleaning}</View>
+    <>
+      <View style={[styles.pair, styles.tabletRow]}>
+        <View style={styles.work}>
+          <View>{attendance}</View>
+          <View>{stays}</View>
+          {quick ? <View>{quick}</View> : null}
+          <View>{cleaning}</View>
+        </View>
+        <View style={styles.record}>{log}</View>
       </View>
-      <View style={styles.record}>{log}</View>
-    </View>
+      {map ? <View style={styles.foldRow}>{map}</View> : null}
+    </>
   );
 }
 

@@ -483,6 +483,30 @@ const HOME_PICKS = {
   supportMore: 'supportAccess.homeBandMore',
   supportOperator: 'supportAccess.operatorFallback',
   taskUnknown: 'cleaning.taskUnknown',
+  // 건물 지도(관리자) — 웹 카드(dashboard-building-map.tsx)가 실제로 그리는 글만. 용어 표가 덮는 글은 아래 `mapTerm.*`.
+  'map.title': 'admin.console.dhMapTitle',
+  'map.live': 'admin.console.dhRealtime',
+  'map.filterLabel': 'admin.console.dhMapFilterAria',
+  'map.inout': 'admin.console.dhMapFilterInOut',
+  'map.inN': 'admin.console.dhMapInN',
+  'map.outN': 'admin.console.dhMapOutN',
+  'map.inOutN': 'admin.console.dhMapInOutN',
+  'map.full': 'mobile.calendarW.mapFull',
+  'map.feedEmpty': 'admin.console.dhMapFeedEmpty',
+  'map.now': 'admin.console.dhMapEvNow',
+  'map.nights': 'admin.console.dhMapNights',
+  'map.floors': 'admin.console.dhMapFloors',
+  'map.roomsN': 'admin.console.dhMapRoomsN',
+  'map.statIn': 'admin.console.dhMapStatIn',
+  'map.statOut': 'admin.console.dhMapStatOut',
+  'map.legStay': 'admin.console.dhMapLegStay',
+  'map.legIn': 'admin.console.dhMapLegIn',
+  'map.schedule': 'admin.console.dhMapSchedule',
+  'map.schOut': 'admin.console.dhMapSchOut',
+  'map.schIn': 'admin.console.dhMapSchIn',
+  'map.schNone': 'admin.console.dhMapSchNone',
+  'map.openCal': 'admin.console.dhMapOpenCal',
+  'map.back': 'admin.console.dhMapBack',
 };
 /** 묶음째 — 앱 키는 `task.checkout` · `what.cleaningByType.checkout` 모양. */
 const HOME_TREES = { task: 'cleaning.taskOptions', what: 'mobile.homeActivityWhat' };
@@ -533,7 +557,7 @@ function searchNames(navigation, legacyLabels, items) {
 
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }] = await Promise.all([
+  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }, { dashboardMapTerms }] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
@@ -543,6 +567,7 @@ export async function buildWebCopy() {
     import(pathToFileURL(`${webSrc}lib/lost-found-constants.ts`).href),
     import(pathToFileURL(`${webSrc}lib/guest-messages/task-link-model.ts`).href),
     import(pathToFileURL(`${webSrc}lib/greetings.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/dashboard-map-terms.ts`).href),
   ]);
   const items = new Map();
   for (const item of [...navigation.customizableBottomNavItems, navigation.mobileNavBugs, navigation.mobileNavComplaints]) {
@@ -580,6 +605,8 @@ export async function buildWebCopy() {
       if (!node || typeof node !== 'object') throw new Error(`웹 사전에 묶음이 없다: ${path}`);
       flatten(node, prefix, [], home);
     }
+    // 건물 지도의 용어 표 — `mapTerm.vacant` 모양.
+    flatten(dashboardMapTerms[locale], 'mapTerm', [], home);
     // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).
     const { loginAlways, loginMorning, loginDay, loginEvening } = GREETING_CATALOG[locale];
     const greetings = { always: loginAlways, morning: loginMorning, day: loginDay, evening: loginEvening };
@@ -600,7 +627,7 @@ export async function buildWebCopy() {
 export function renderWebCopy(copy) {
   return [
     '// 자동으로 만든 파일 — 손으로 고치지 않는다. 웹 문구가 바뀌면 `npm run gen:copy`.',
-    '// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts · src/lib/greetings.ts (scripts/web-copy.mjs 의 PICKS).',
+    '// 출처: src/lib/i18n.ts · src/config/navigation.ts · src/lib/sidebar-i18n.ts · src/lib/greetings.ts · src/lib/dashboard-map-terms.ts (scripts/web-copy.mjs 의 PICKS).',
     `export const webCopy = ${JSON.stringify(copy, null, 2)} as const;`,
     '',
   ].join('\n');

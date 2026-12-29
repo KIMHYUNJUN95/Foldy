@@ -1,4 +1,4 @@
-// `/me` 의 `nativeScreens` — 서버 환경변수 하나로 켜고 끈다. 기본은 꺼짐, 건물 지도가 보이는 사람에게는 홈을 주지 않는다.
+// `/me` 의 `nativeScreens` — 서버 환경변수 하나로 켜고 끈다. 기본은 꺼짐, 켜면 단계와 상관없이 모두에게 준다(건물 지도도 네이티브에 있다).
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -19,11 +19,10 @@ describe("nativeScreens", () => {
     expect(screens(sessionOf("staff"))).toEqual([]);
   });
 
-  it.each(["home", " home , unknown ", "home,home"])("%j → 스태프에게만 home(아는 값만 · 한 번만)", (value) => {
+  it.each(["home", " home , unknown ", "home,home"])("%j → 모든 단계에 home(아는 값만 · 한 번만)", (value) => {
     vi.stubEnv("STAFF_NATIVE_SCREENS", value);
-    expect(screens(sessionOf("staff"))).toEqual(["home"]);
-    expect(screens(sessionOf("manager"))).toEqual([]);
-    expect(screens(sessionOf("admin"))).toEqual([]);
-    expect(screens(sessionOf("staff", true))).toEqual([]);
+    for (const session of [sessionOf("staff"), sessionOf("manager"), sessionOf("admin"), sessionOf("staff", true)]) {
+      expect(screens(session)).toEqual(["home"]);
+    }
   });
 });

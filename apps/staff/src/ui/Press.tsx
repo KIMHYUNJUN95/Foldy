@@ -1,6 +1,6 @@
 // 누름 반응 하나로 — 살짝 줄어든다(웹의 공용 누름 규칙과 같은 0.97, 탭은 0.9). 움직임 줄이기면 흐려지기만 한다.
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ComponentRef, type Ref } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, type PressableProps, type StyleProp, type View, type ViewStyle } from 'react-native';
 
 export function useReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -19,6 +19,7 @@ export function useReducedMotion(): boolean {
 }
 
 type Props = Omit<PressableProps, 'style'> & {
+  ref?: Ref<ComponentRef<typeof View>>;
   style?: StyleProp<ViewStyle>;
   /** 안쪽(줄어드는) 상자의 모양. */
   contentStyle?: StyleProp<ViewStyle>;

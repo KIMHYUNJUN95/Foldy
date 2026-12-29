@@ -70,7 +70,7 @@ export function buildAppMe(session: AppSession): AppMeSuccess {
       pinned: visible([mobileNavActivityLog], session),
       tabCandidates: visible(customizableBottomNavItems, session),
     },
-    nativeScreens: nativeScreensFor(session),
+    nativeScreens: nativeScreensFor(),
     minimumClientVersion: { ...MINIMUM_APP_CLIENT_VERSION },
   };
 }

@@ -22,15 +22,15 @@ export type HomeData = Omit<AppHomeSuccess, 'ok' | 'live'> & { live: AppHomeLive
 type Fields = Record<string, unknown>;
 const ACTIVITY = new Set<string>(['cleaning_completed', 'lost_item_reported', 'maintenance_reported', 'order_requested', 'linen_returned'] satisfies AppHomeActivityType[]);
 
-const record = (value: unknown): Fields | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : null);
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
+export const record = (value: unknown): Fields | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : null);
+export const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const textOrNull = (value: unknown) => (typeof value === 'string' && value ? value : null);
 /** 셀 수 있는 시각만 — 모양이 틀리면 null(00:00 으로 그리지 않게). */
-const timeOrNull = (value: unknown) => (Number.isFinite(Date.parse(text(value))) ? text(value) : null);
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+export const timeOrNull = (value: unknown) => (Number.isFinite(Date.parse(text(value))) ? text(value) : null);
+export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** 읽지 못한 줄이 하나라도 있으면 null — 일부만 보여 주면 빠진 줄을 알 수 없다. */
-function all<T>(value: unknown, read: (row: Fields) => T | null): T[] | null {
+export function all<T>(value: unknown, read: (row: Fields) => T | null): T[] | null {
   if (!Array.isArray(value)) return null;
   const rows: T[] = [];
   for (const item of value) {

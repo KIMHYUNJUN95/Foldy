@@ -150,7 +150,15 @@ vi.mock("@/lib/app-api/building-catalog", async (orig) => {
     },
   };
 });
-vi.mock("@/lib/org-locale", () => ({ getOrgLocale: async () => ({ timezone: "Asia/Tokyo" }) }));
+/** 회사마다 다른 시간대 — 안 적힌 회사는 도쿄, null 이면 못 읽음(진짜 도우미처럼 던진다). */
+const timezones = vi.hoisted(() => new Map<string, string | null>());
+vi.mock("@/lib/org-locale", () => ({
+  getOrgLocale: async (organizationId: string) => {
+    const timezone = timezones.has(organizationId) ? timezones.get(organizationId) : "Asia/Tokyo";
+    if (!timezone) throw new Error("org_locale_read_failed: test");
+    return { timezone };
+  },
+}));
 // 웹 홈의 껍데기 — 본문(HomeBody)과 건물 지도는 진짜 코드를 부른다.
 vi.mock("@/lib/nav-badges", () => ({ getMobileNavBadges: async () => ({}) }));
 vi.mock("@/components/shell/mobile-shell", () => ({ MobileShell: () => null }));
@@ -615,7 +623,7 @@ describe("GET /home/building-map", () => {
       expect([typeof shortLabel, typeof house, typeof wide, floors === null || typeof floors === "number"]).toEqual(["string", "boolean", "boolean", true]);
     });
     const without = (item: object, key: string) => Object.fromEntries(Object.entries(item).filter(([name]) => name !== key));
-    expect(body.feed.map((item) => without(item, "place"))).toEqual(shown.feed.map((item) => without(item, "room")));
+    expect(body.feed.map((item) => without(without(item, "place"), "timeLabel"))).toEqual(shown.feed.map((item) => without(item, "room")));
   });
 
   it("고정한 기대값 — 새 예약 · 청소 소식의 장소가 완성돼 온다", async () => {
@@ -623,12 +631,39 @@ describe("GET /home/building-map", () => {
     expect(body.buildings).toMatchObject([{ property: "Blue Loft", label: "블루 로프트", shortLabel: "BLUE", house: true, floors: 2, wide: true, checkIns: 2, checkOuts: 1 }]);
     expect(body.feed.length).toBeGreaterThan(0);
     for (const item of body.feed) expect(item.place).toMatch(/^BLUE \d{3}$/);
+    // 시각 글자는 서버가 완성한다 — 웹 지도 카드가 그리는 모양(도쿄 · 0~23시)과 같다.
+    const clock = new Intl.DateTimeFormat("ko", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Tokyo" });
+    for (const item of body.feed) expect(item.timeLabel).toBe(clock.format(new Date(item.at)));
     expect(body.feed.find((item) => item.kind === "cleanDone")?.who).toMatch(/^직원-/);
   });
 
   it.each(["staffA", "staffB", "staffEmpty", "multi"] as Person[])("%s(스태프) → 403, 아무것도 읽지 않는다", async (name) => {
     expect(await map(name)).toMatchObject({ status: 403, body: { ok: false, errorKey: "forbidden" } });
     expect(state.reads).toEqual([]);
+  });
+
+  it("자정 바로 뒤의 소식은 24:05 가 아니라 00:05", async () => {
+    for (const row of state.tables.cleaning_sessions) Object.assign(row, { status: "completed", completed_at: "2026-12-27T15:05:00+00:00" });
+    const { body } = (await map("adminA")) as { body: AppHomeBuildingMapSuccess };
+    const cleaned = body.feed.filter((item) => item.kind === "cleanDone");
+    expect(cleaned.length).toBeGreaterThan(0);
+    for (const item of cleaned) expect(item.timeLabel).toBe("00:05");
+  });
+
+  it("소식의 시각은 그 회사의 시간대 — 다른 회사 것은 그대로, 못 읽으면 도쿄로 넘기지 않고 500", async () => {
+    for (const row of state.tables.cleaning_sessions) Object.assign(row, { status: "completed", completed_at: "2026-12-28T02:05:00+00:00" });
+    const cleanedAt = async (name: Person) => {
+      const { body } = (await map(name)) as { body: AppHomeBuildingMapSuccess };
+      return [...new Set(body.feed.filter((item) => item.kind === "cleanDone").map((item) => item.timeLabel))];
+    };
+    try {
+      timezones.set(ORG_A, "America/New_York");
+      expect([await cleanedAt("adminA"), await cleanedAt("adminB")]).toEqual([["21:05"], ["11:05"]]);
+      timezones.set(ORG_A, null);
+      expect(await map("adminA")).toMatchObject({ status: 500, body: { ok: false, errorKey: "failed" } });
+    } finally {
+      timezones.clear();
+    }
   });
 
   it("방이 하나뿐인 건물 — 방 이름 자리에 기준 이름이 아니라 지도 이름표가 온다", async () => {

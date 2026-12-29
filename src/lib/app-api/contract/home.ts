@@ -153,6 +153,8 @@ export type AppHomeMapFeedItem = {
   /** 「건물 방」 — 보는 사람 언어로 완성. */
   place: string;
   at: string;
+  /** 시각 글자(`09:05`) — `/home` 의 오늘 기록처럼 서버가 완성한다. 회사의 시간대다. */
+  timeLabel: string;
   /** 청소한 사람. 새 예약은 빈 글자. */
   who: string;
   checkIn?: string;

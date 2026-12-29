@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import type { ApiRequest, ApiResult } from '../../core/api';
 import { deferred, tick } from '../../core/__tests__/helpers';
+import { sample } from '../map/__tests__/sample';
 import type { LiveClient, LiveManager } from '../../messages/realtime';
 import { createHomeLive, liveOfOrganization, signalMatters, tablesClient } from '../live';
 import { parseHome } from '../parse';
@@ -260,8 +261,9 @@ test('문지기 — 켜진 동안만 들어가고, 꺼지면 비운다. 회사�
   const log: string[] = [];
   type Session = ReturnType<Parameters<typeof createHomeGate>[0]['session']>;
   let session = { phase: { kind: 'loading' }, switching: false, ending: false } as unknown as Session;
-  const ready = (switching: boolean) => ({ phase: { kind: 'ready', me: { organization: { id: 'o1' } } }, switching, ending: false }) as unknown as Session;
-  const gate = createHomeGate({ store: { enter: (id) => void log.push(id), leave: () => void log.push('leave') }, session: () => session });
+  let capabilities: string[] = [];
+  const ready = (switching: boolean) => ({ phase: { kind: 'ready', me: { organization: { id: 'o1' }, capabilities } }, switching, ending: false }) as unknown as Session;
+  const gate = createHomeGate({ store: { enter: (id, map) => void log.push(map ? `${id}+map` : id), leave: () => void log.push('leave') }, session: () => session });
   gate.sync();
   gate.want(true);
   assert.deepEqual(log, []);
@@ -270,9 +272,244 @@ test('문지기 — 켜진 동안만 들어가고, 꺼지면 비운다. 회사�
   assert.deepEqual(log, []);
   session = ready(false);
   gate.sync();
+  // 권한이 바뀌면 지도를 읽을지도 다시 정해진다.
+  capabilities = ['admin_web.access'];
+  session = ready(false);
+  gate.sync();
   gate.want(false);
   gate.sync();
-  assert.deepEqual(log, ['o1', 'leave']);
+  assert.deepEqual(log, ['o1', 'o1+map', 'leave']);
+});
+
+const mapOk = (property = 'A'): ApiResult<unknown> => ({ kind: 'ok', data: sample({ buildings: [{ ...sample().buildings[0], property }] }) }) as ApiResult<unknown>;
+const mapOf = (store: ReturnType<typeof setup>['store']) => {
+  const { phase, data, busy, failed } = store.getState().map;
+  return { phase, property: data?.buildings[0]?.property ?? null, busy, failed };
+};
+/** 홈과 지도가 함께 읽힌 관리자 — 부른 순서는 홈 · 지도. */
+async function admin() {
+  const s = setup();
+  s.store.enter('o1', true);
+  s.store.shown(true);
+  await s.answer(0, ok());
+  await s.answer(1, mapOk());
+  return s;
+}
+const paths = (s: ReturnType<typeof setup>) => s.calls.map(({ request }) => request.path);
+
+test('지도 — 볼 수 있는 사람만 읽는다. 아니면 요청도 자리도 없다', async () => {
+  const s = setup();
+  s.store.enter('o1', false);
+  s.store.shown(true);
+  await s.answer(0, ok());
+  assert.deepEqual([paths(s), mapOf(s.store).phase], [['home'], 'hidden']);
+  // 권한이 생기면 바로 읽고, 없어지면 요청을 끊고 비운다.
+  s.store.enter('o1', true);
+  assert.deepEqual([paths(s), mapOf(s.store).phase], [['home', 'home/building-map'], 'loading']);
+  await s.answer(1, mapOk());
+  assert.equal(mapOf(s.store).property, 'A');
+  void s.store.reload();
+  s.store.enter('o1', false);
+  await s.answer(3, mapOk('late'));
+  assert.deepEqual(mapOf(s.store), { phase: 'hidden', property: null, busy: false, failed: false });
+  await s.answer(2, ok('kept'));
+  assert.equal(guestOf(s.store), 'kept');
+});
+
+test('지도 — 홈과 같은 때에 읽지만 서로 기다리지 않는다: 늦거나 실패해도 홈은 그대로', async () => {
+  const s = setup();
+  s.store.enter('o1', true);
+  assert.deepEqual(paths(s), []);
+  s.store.shown(true);
+  assert.deepEqual(paths(s), ['home', 'home/building-map']);
+  await s.answer(0, ok('first'));
+  assert.deepEqual([s.store.getState().phase, guestOf(s.store), mapOf(s.store).phase], ['ready', 'first', 'loading']);
+  await s.answer(1, refused('failed'));
+  assert.deepEqual([s.store.getState().phase, s.store.getState().stale], ['ready', null]);
+  assert.deepEqual(mapOf(s.store), { phase: 'error', property: null, busy: false, failed: true });
+  // 「다시 시도」는 지도만 읽는다. 읽는 동안에도 오류 자리는 그대로다.
+  void s.store.reloadMap();
+  assert.deepEqual([paths(s).slice(2), mapOf(s.store).phase, mapOf(s.store).busy], [['home/building-map'], 'error', true]);
+  await s.answer(2, mapOk());
+  assert.deepEqual(mapOf(s.store), { phase: 'ready', property: 'A', busy: false, failed: false });
+});
+
+test('지도 — 다시 읽기가 실패하면 보던 지도를 남기고 알린다. 모양이 틀린 답도 실패다', async () => {
+  const s = await admin();
+  void s.store.reload();
+  await s.answer(2, ok());
+  await s.answer(3, { kind: 'ok', data: { ok: true, buildings: 'x' } } as ApiResult<unknown>);
+  assert.deepEqual(mapOf(s.store), { phase: 'ready', property: 'A', busy: false, failed: true });
+});
+
+test('지도 — 다시 보임 · 앱 복귀 · 당김은 새로 읽고 늦은 답은 버린다', async () => {
+  const s = await admin();
+  s.store.shown(false);
+  s.store.shown(true);
+  s.store.paused();
+  s.store.resumed();
+  void s.store.reload();
+  assert.equal(paths(s).filter((path) => path === 'home/building-map').length, 4);
+  await s.answer(7, mapOk('new'));
+  await s.answer(3, mapOk('old'));
+  await s.answer(5, mapOk('older'));
+  assert.equal(mapOf(s.store).property, 'new');
+});
+
+test('지도 — 신호는 읽던 것을 끊지 않고 끝난 뒤 한 번 더. 느린 지도가 신호에 밀려 영영 안 뜨지 않는다', async () => {
+  const s = await admin();
+  s.signal();
+  s.fire();
+  await s.answer(2, ok());
+  for (let i = 0; i < 2; i += 1) {
+    s.signal();
+    s.fire();
+    await s.answer(4 + i, ok());
+  }
+  assert.equal(paths(s).filter((path) => path === 'home/building-map').length, 2);
+  await s.answer(3, mapOk('second'));
+  assert.equal(mapOf(s.store).property, 'second');
+  assert.equal(paths(s).filter((path) => path === 'home/building-map').length, 3);
+  // 안 보이면 이어 읽지 않는다.
+  s.signal();
+  s.fire();
+  s.store.shown(false);
+  const before = s.calls.length;
+  await s.answer(6, mapOk('third'));
+  assert.equal(s.calls.length, before);
+});
+
+test('지도 — 떠나면 요청을 버리고 비운다. 403 이면 직원 이름이 든 지도를 지우고 권한을 다시 확인한다', async () => {
+  const s = await admin();
+  void s.store.reload();
+  s.store.leave();
+  await s.answer(3, mapOk('late'));
+  assert.deepEqual(mapOf(s.store), { phase: 'hidden', property: null, busy: false, failed: false });
+
+  const refusedOne = await admin();
+  void refusedOne.store.reloadMap();
+  await refusedOne.answer(2, refused('forbidden'));
+  assert.deepEqual([mapOf(refusedOne.store), refusedOne.doubts()], [{ phase: 'error', property: null, busy: false, failed: true }, 1]);
+  assert.equal(refusedOne.store.getState().phase, 'ready');
+  // 권한 확인이 「그대로」로 끝나도 되풀이해 묻지 않는다.
+  refusedOne.store.enter('o1', true);
+  assert.equal(refusedOne.calls.length, 3);
+});
+
+test('지도 — 토큰이 바뀌며 취소된 답은 오류가 아니다. 조용히 다시 읽는다', async () => {
+  const s = setup();
+  s.store.enter('o1', true);
+  s.store.shown(true);
+  await s.answer(0, ok());
+  await s.answer(1, { kind: 'aborted' });
+  assert.equal(mapOf(s.store).phase, 'loading');
+  s.fire();
+  await s.answer(2, mapOk());
+  assert.equal(mapOf(s.store).phase, 'ready');
+});
+
+test('지도 — 지도만 연결 · 서버 오류로 실패하면 홈과 같은 간격으로 지도만 다시 읽고, 다섯 번 뒤에는 멈춘다', async () => {
+  for (const failure of [{ kind: 'network' } as ApiResult<unknown>, refused('failed')]) {
+    const s = await admin();
+    s.signal();
+    s.fire();
+    await s.answer(2, ok());
+    await s.answer(3, failure);
+    const waits: number[] = [];
+    while (s.timers().length > 0 && waits.length < 20) {
+      waits.push(...s.timers());
+      s.fire();
+      // 스스로 다시 읽는 동안 안내가 깜빡이지 않는다.
+      assert.deepEqual(mapOf(s.store), { phase: 'ready', property: 'A', busy: false, failed: true });
+      await s.answer(s.calls.length - 1, failure);
+    }
+    assert.deepEqual(waits, [2_000, 4_000, 8_000, 16_000, 30_000]);
+    assert.deepEqual(paths(s).slice(4), Array(5).fill('home/building-map'));
+    // 사람이 부르면 처음부터 다시 센다. 읽히면 멈춘다.
+    void s.store.reloadMap();
+    await s.answer(9, failure);
+    assert.deepEqual(s.timers(), [HOME_HEAL_BASE_MS]);
+    s.fire();
+    await s.answer(10, mapOk('B'));
+    assert.deepEqual([mapOf(s.store).property, mapOf(s.store).failed, s.timers()], ['B', false, []]);
+  }
+});
+
+test('지도 — 다시 읽기 예약은 숨거나 권한이 없어지면 지운다. 점검 · 거절은 예약하지 않는다', async () => {
+  const fail = async (result: ApiResult<unknown>) => {
+    const s = await admin();
+    void s.store.reloadMap();
+    await s.answer(2, result);
+    return s;
+  };
+  const hidden = await fail({ kind: 'network' });
+  hidden.store.shown(false);
+  assert.deepEqual(hidden.timers(), []);
+  const lost = await fail({ kind: 'network' });
+  lost.store.enter('o1', false);
+  assert.deepEqual(lost.timers(), []);
+  for (const result of [{ kind: 'maintenance' } as ApiResult<unknown>, refused('forbidden')]) assert.deepEqual((await fail(result)).timers(), []);
+});
+
+test('지도 — 홈도 연결이 끊겼으면 예약이 겹쳐도 지도를 두 번 읽지 않는다', async () => {
+  const s = await admin();
+  void s.store.reload();
+  await s.answer(2, { kind: 'network' });
+  await s.answer(3, { kind: 'network' });
+  s.fire();
+  await s.answer(4, ok());
+  await s.answer(5, mapOk());
+  assert.deepEqual(paths(s).slice(4), ['home', 'home/building-map']);
+});
+
+test('지도 — 홈과 함께 끊긴 동안 횟수를 다 썼어도, 홈이 돌아오면 지도도 다시 예약한다. 홈이 계속 읽히는 동안에는 되살리지 않는다', async () => {
+  const down: ApiResult<unknown> = { kind: 'network' };
+  /** 홈 · 지도가 함께 끊겨 지도의 횟수를 다 쓴 관리자. 다음 예약(홈)이 불리면 홈 · 지도를 새로 부른다. */
+  const exhausted = async () => {
+    const s = await admin();
+    void s.store.reload();
+    for (let round = 0; round < 8; round += 1) {
+      const at = s.calls.length - 2;
+      await s.answer(at, down);
+      await s.answer(at + 1, down);
+      s.fire();
+    }
+    return s;
+  };
+  // 돌아온 바로 그때 지도만 한 번 더 실패 — 지도의 답이 홈보다 늦든 빠르든.
+  for (const mapFirst of [false, true]) {
+    const s = await exhausted();
+    const at = s.calls.length - 2;
+    const order: [number, ApiResult<unknown>][] = [[at, ok()], [at + 1, down]];
+    for (const [index, result] of mapFirst ? order.reverse() : order) await s.answer(index, result);
+    assert.deepEqual(s.timers(), [HOME_HEAL_BASE_MS], `mapFirst ${mapFirst}`);
+    // 이제 홈은 멀쩡하고 지도만 실패한다 — 다섯 번이면 끝이고, 신호로 홈이 읽혀도 다시 세지 않는다.
+    let reads = 0;
+    while (s.timers().length > 0 && reads < 20) {
+      s.fire();
+      reads += 1;
+      await s.answer(s.calls.length - 1, down);
+    }
+    assert.equal(reads, 5);
+    s.signal();
+    s.fire();
+    await s.answer(s.calls.length - 2, ok());
+    await s.answer(s.calls.length - 1, down);
+    assert.deepEqual(s.timers(), []);
+  }
+});
+
+test('지도 — 401 은 홈의 401 처럼 비우고 세션을 확인한다. 다시 들어와 또 지도만 401 이면 되풀이하지 않는다', async () => {
+  const s = await admin();
+  void s.store.reloadMap();
+  await s.answer(2, refused('unauthorized'));
+  assert.deepEqual([s.store.getState().organizationId, s.store.getState().data, mapOf(s.store).property, s.doubts()], [null, null, null, 1]);
+  s.store.enter('o1', true);
+  await s.answer(3, ok('back'));
+  await s.answer(4, refused('unauthorized'));
+  assert.deepEqual([guestOf(s.store), mapOf(s.store), s.doubts()], ['back', { phase: 'error', property: null, busy: false, failed: true }, 2]);
+  s.store.enter('o1', true);
+  assert.deepEqual([s.calls.length, s.timers()], [5, []]);
 });
 
 test('실시간 — 아는 종류나 종류 없는 신호만, 표 변경은 모두, 다시 붙으면 한 번', () => {

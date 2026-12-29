@@ -35,6 +35,7 @@ import { formatActivityTimeJst, getHomeActiveCleaningSession, getHomeCheckInOutR
 import { formatTokyoDateTitle } from "@/lib/home-date-title";
 import { homeActivityPlace, localizeHomeRoomLabel, toHomeReservationGroups } from "@/lib/home-view";
 import { requestLiveSources } from "@/lib/live-sources";
+import { getOrgLocale } from "@/lib/org-locale";
 import { getActivePlatformNotices } from "@/lib/platform-notices-server";
 import { requestImageSrc } from "@/lib/request-image-src";
 import type { AppSession } from "@/lib/session";
@@ -81,6 +82,9 @@ function cleaningTaskOf(raw: string | null | undefined): AppHomeCleaningTask {
   if (!value || value === "-") return null;
   return /^[a-z][a-z0-9_]*$/.test(value) ? { key: value } : { text: value };
 }
+
+/** 지도 소식의 시각 글자(`09:05`) — 모양은 웹 지도 카드(`dashboard-building-map.tsx` 의 `Feed`)와 같고, 시간대는 회사의 것. */
+const feedTimeFor = (timeZone: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
 
 async function allow(request: Request): Promise<{ ok: true; value: AppRequestContext } | { ok: false; response: Response }> {
   const context = await requireAppSession(request, "read");
@@ -247,10 +251,13 @@ export async function handleHomeBuildingMap(request: Request): Promise<Response>
     if (failed) throw new Error("building_catalog_read_failed");
     if (!catalog.list.length) return appJson({ ...head, buildings: [], feed: [] } satisfies AppHomeBuildingMapSuccess);
     const db = createAppUserClient(session, accessToken);
-    const [source, sessions] = await Promise.all([
+    const [source, sessions, { timezone }] = await Promise.all([
       fetchBuildingMapSource(session, today, { db, strict: true }),
       getCleaningSessionsForDate(session, today, { db }),
+      // 기본값이 없다 — 못 읽으면 던져 지도 전체가 `failed` 다(틀린 시각을 보이지 않는다).
+      getOrgLocale(session.organization.id),
     ]);
+    const feedTime = feedTimeFor(timezone);
     const map = buildDashboardBuildingMap(source, sessions, today, namesOf(catalog, session), catalog);
     const shortLabels = new Map(map.buildings.map((b) => [b.property, catalog.lookup(b.property)?.mapStyle.mapLabel ?? b.label]));
     const shortLabelOf = (property: string) => shortLabels.get(property) ?? property;
@@ -280,6 +287,7 @@ export async function handleHomeBuildingMap(request: Request): Promise<Response>
       }),
       feed: map.feed.map(({ room, ...item }) => ({
         ...item,
+        timeLabel: feedTime.format(new Date(item.at)),
         place: [shortLabelOf(item.property), room && room !== item.property ? room : ""].filter(Boolean).join(" "),
       })),
     } satisfies AppHomeBuildingMapSuccess);

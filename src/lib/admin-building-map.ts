@@ -228,13 +228,14 @@ export function buildDashboardBuildingMap(
   };
 
   const feed: DashFeedItem[] = [];
-  const todayStart = tokyoDayStart(today);
+  // DB 시각(UTC)과 오늘의 시작은 시간대 표기가 달라 글자가 아니라 시각으로 견준다.
+  const todayStart = Date.parse(tokyoDayStart(today));
   for (const r of source.reservations) {
     if (r.status === "cancelled" || r.status === "no_show") continue;
     if (isExcludedOperationalProperty(r.property_name ?? "") || isExcludedOperationalRoom(r.property_name ?? "", r.room_label ?? "")) continue;
     const { property, room } = place(r);
     if (!roomsByProperty.has(property)) continue;
-    if (r.created_at >= todayStart) {
+    if (Date.parse(r.created_at) >= todayStart) {
       feed.push({ id: `booking-${r.id}`, kind: "booking", property, room, at: r.created_at, who: "", checkIn: r.check_in_date, checkOut: r.check_out_date, source: (r.source ?? "").trim() });
     }
     if (r.check_in_date > today || r.check_out_date < today) continue;
@@ -303,6 +304,6 @@ export function buildDashboardBuildingMap(
     };
   });
 
-  feed.sort((x, y) => y.at.localeCompare(x.at));
+  feed.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   return { buildings, feed: feed.slice(0, FEED_LIMIT) };
 }

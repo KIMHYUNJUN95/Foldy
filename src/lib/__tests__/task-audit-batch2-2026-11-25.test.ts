@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 /**
  * 할 일 점검 묶음 2 (2026-11-25).
@@ -503,6 +503,13 @@ describe("5. 완료 이력은 1,000행에서 잘리지 않는다", () => {
   });
 
   it("같은 날 완료 → 다시 열기는 시각 순으로 상쇄된다(id 순과 달라도)", async () => {
+    // 「같은 날」은 도쿄 날짜 기준이다. 실제 시계를 쓰면 도쿄 00:00~00:30 에는 30분 전이 어제가 되어 깨진다 —
+    // 시계를 도쿄 한낮에 세워 둔다(Date 만 — 타이머는 진짜 그대로).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T03:00:00.000Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
     state.db.task_participants = [{ user_id: ME, task_id: "t-1", role: "assignee", tasks: { project_id: null, organization_id: ORG } }];
     state.db.project_participants = [];

@@ -440,6 +440,53 @@ const GM_TREES = [
 /** 손님 메시지 화면이 다른 묶음에서 가져오는 문구: 앱 키 → 웹 사전 경로. */
 const GM_EXTRA = { handoffMark: 'handoffs.inboxMark', offlineTitle: 'appShell.offlineTitle', offlineBody: 'appShell.offlineBody', back: 'auth.email.back' };
 
+/** 네이티브 홈 — 웹 홈(src/app/mobile/page.tsx)이 쓰는 문구 그대로: 앱 키 → 웹 사전 경로. */
+const HOME_PICKS = {
+  title: 'mobile.homeTitle',
+  clockTitle: 'attendance.pageTitle',
+  clockBefore: 'mobile.homeClockBefore',
+  clockWorking: 'attendance.ringWorking',
+  clockOnBreak: 'attendance.ringOnBreak',
+  clockIdleTitle: 'mobile.homeClockIdleTitle',
+  clockIdleSub: 'mobile.homeClockIdleSub',
+  clockIn: 'mobile.homeClockIn',
+  clockOpenTitle: 'mobile.homeClockOpenTitle',
+  clockOpenSub: 'mobile.homeClockOpenSub',
+  clockBreakSub: 'mobile.homeClockBreakSub',
+  clockOpenCta: 'mobile.homeClockOpenCta',
+  clockSite: 'attendance.clockInSite',
+  clockTime: 'attendance.clockInTime',
+  noticeImportant: 'mobile.homeAnnouncementImportant',
+  noticeTitle: 'mobile.homeAnnouncementTitle',
+  stays: 'mobile.homeStatsSectionLabel',
+  stayIn: 'mobile.homeStatsCheckIn',
+  stayOut: 'mobile.homeStatsCheckOut',
+  stayInToday: 'admin.stats.checkIns',
+  stayOutToday: 'admin.stats.checkOuts',
+  stayInEmpty: 'mobile.homeCheckInEmpty',
+  stayOutEmpty: 'mobile.homeCheckOutEmpty',
+  guestUnknown: 'mobile.homeGuestUnknown',
+  cleaning: 'mobile.homeActiveTaskTitle',
+  cleaningNone: 'mobile.homeActiveTaskNone',
+  cleaningElapsed: 'mobile.homeActiveTaskElapsed',
+  quick: 'mobile.homeQuickActionsTitle',
+  log: 'mobile.homeTodayActivityTitle',
+  logEmpty: 'mobile.homeActivityEmpty',
+  loadError: 'mobile.homeSectionLoadError',
+  retry: 'mobile.homeRetry',
+  retrying: 'board.loadingMore',
+  bandDismiss: 'platformNotice.dismiss',
+  bandInfo: 'platformNotice.severityInfo',
+  bandWarning: 'platformNotice.severityWarning',
+  bandCritical: 'platformNotice.severityCritical',
+  support: 'supportAccess.homeBand',
+  supportMore: 'supportAccess.homeBandMore',
+  supportOperator: 'supportAccess.operatorFallback',
+  taskUnknown: 'cleaning.taskUnknown',
+};
+/** 묶음째 — 앱 키는 `task.checkout` · `what.cleaningByType.checkout` 모양. */
+const HOME_TREES = { task: 'cleaning.taskOptions', what: 'mobile.homeActivityWhat' };
+
 function at(tree, path) {
   let node = tree;
   for (const key of path.split('.')) node = node?.[key];
@@ -526,10 +573,17 @@ export async function buildWebCopy() {
       if (!node || typeof node !== 'object') throw new Error(`웹 사전에 묶음이 없다: ${tree.prefix}`);
       flatten(node, tree.prefix, tree.skip ?? [], gm);
     }
+    const home = {};
+    for (const [key, path] of Object.entries(HOME_PICKS)) home[key] = at(dictionaries[locale], path);
+    for (const [prefix, path] of Object.entries(HOME_TREES)) {
+      const node = path.split('.').reduce((tree, key) => tree?.[key], dictionaries[locale]);
+      if (!node || typeof node !== 'object') throw new Error(`웹 사전에 묶음이 없다: ${path}`);
+      flatten(node, prefix, [], home);
+    }
     // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).
     const { loginAlways, loginMorning, loginDay, loginEvening } = GREETING_CATALOG[locale];
     const greetings = { always: loginAlways, morning: loginMorning, day: loginDay, evening: loginEvening };
-    out[locale] = { text, nav, groups, gm, greetings };
+    out[locale] = { text, nav, groups, gm, home, greetings };
   }
   out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).

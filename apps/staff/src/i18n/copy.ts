@@ -214,3 +214,10 @@ export type GuestCopy = Record<keyof (typeof webCopy)['ko']['gm'], string>;
 export function guestCopyFor(locale: Locale): GuestCopy {
   return webCopy[locale].gm;
 }
+
+/** 네이티브 홈 문구 — 전부 웹 홈이 쓰는 사전에서 뽑은 것이다. */
+export type HomeCopy = Record<keyof (typeof webCopy)['ko']['home'], string>;
+
+export function homeCopyFor(locale: Locale): HomeCopy {
+  return webCopy[locale].home;
+}

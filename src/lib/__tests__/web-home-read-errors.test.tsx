@@ -196,6 +196,17 @@ describe("읽힌 상태는 전과 같다", () => {
     expect(html).toContain(`${CAPTURE}?mode=out"`);
   });
 
+  it.each(LOCALES)("근무 중인데 출근 시각이 없다 — 「아직 출근 전」이라고 하지 않는다(%s)", async (locale) => {
+    state.locale = locale;
+    state.tables.attendance_breaks = [];
+    state.tables.attendance_sessions[0].clock_in_at = null;
+    const { mobile: m, attendance: a } = getDictionary(locale);
+    const { clock } = await home();
+    expect(clock).toContain(a.ringWorking);
+    expect(clock).toContain(`<div class="hm__ch-big">${m.homeClockOpenTitle}</div>`);
+    expect(clock).not.toContain(m.homeClockIdleTitle);
+  });
+
   it("진짜 출근 전 — 「출근 전」과 출근 단추, 다시 읽지 않는다", async () => {
     state.tables.attendance_sessions = [];
     const m = getDictionary("ko").mobile;

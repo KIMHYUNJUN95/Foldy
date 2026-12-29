@@ -167,7 +167,8 @@
           "ios": {
             "fonts": [
               "./assets/fonts/FoldySansKR.ttf",
-              "./assets/fonts/FoldySansJP.ttf"
+              "./assets/fonts/FoldySansJP.ttf",
+              "./assets/fonts/FoldyMono.ttf"
             ]
           },
           "android": {
@@ -185,6 +186,16 @@
               {
                 "fontFamily": "Foldy Sans JP",
                 "path": "./assets/fonts/FoldySansJP.ttf",
+                "fontDefinitions": [
+                  { "weight": 400 },
+                  { "weight": 500 },
+                  { "weight": 600 },
+                  { "weight": 700 }
+                ]
+              },
+              {
+                "fontFamily": "Foldy Mono",
+                "path": "./assets/fonts/FoldyMono.ttf",
                 "fontDefinitions": [
                   { "weight": 400 },
                   { "weight": 500 },

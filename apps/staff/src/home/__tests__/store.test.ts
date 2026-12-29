@@ -6,6 +6,7 @@ import { deferred, tick } from '../../core/__tests__/helpers';
 import type { LiveClient, LiveManager } from '../../messages/realtime';
 import { createHomeLive, liveOfOrganization, signalMatters, tablesClient } from '../live';
 import { parseHome } from '../parse';
+import { createServerClock } from '../serverClock';
 import { HOME_HEAL_BASE_MS, HOME_SIGNAL_MS, createHomeGate, createHomeStore } from '../store';
 
 const LIVE = { broadcast: { topic: 'beds24-live:o1', event: 'change', kinds: ['reservations'] }, tables: [{ table: 'orders', filter: 'organization_id=eq.o1' }] };
@@ -35,6 +36,8 @@ test('읽기 — 구역마다 따로: 모르는 상태 · 틀린 모양은 그 �
         data: [
           { id: 'a1', type: 'order_requested', task: null, place: '101', at: '', timeLabel: '' },
           { id: 'a2', type: 'new_kind', task: null, place: '101', at: '', timeLabel: '' },
+          // 장소가 없는 기록도 줄은 남는다 — 웹도 장소 글자만 뺀다.
+          { id: 'a3', type: 'linen_returned', task: null, place: '', at: '', timeLabel: '' },
         ],
       },
       bands: { platformNotices: { status: 'ok', data: [{ id: 'n', title: 't', body: '', severity: 'loud', updatedAt: '' }] } },
@@ -44,9 +47,25 @@ test('읽기 — 구역마다 따로: 모르는 상태 · 틀린 모양은 그 �
   assert.deepEqual(home.clock, { status: 'error' });
   assert.deepEqual(home.cleaning, { status: 'error' });
   assert.equal(home.checkInOut.status, 'ok');
-  assert.equal(home.activity.status === 'ok' && home.activity.data.length, 1);
+  assert.deepEqual(home.activity.status === 'ok' && home.activity.data.map(({ id }) => id), ['a1', 'a3']);
   assert.equal(home.bands.platformNotices.status === 'ok' && home.bands.platformNotices.data[0].severity, 'info');
   assert.deepEqual(home.bands.supportRequests, { status: 'error' });
+});
+
+test('읽기 — 앱이 아는 기록이 하나도 없으면 「기록 없음」이 아니라 못 읽음이다', () => {
+  const home = parseHome(body('Guest', { activity: { status: 'ok', data: [{ id: 'a', type: 'new_kind', task: null, place: '', at: '', timeLabel: '' }] } }));
+  assert.deepEqual(home?.activity, { status: 'error' });
+});
+
+test('읽기 — 시각의 모양이 틀리면 00:00 으로 세지 않는다: 청소는 못 읽음, 출근은 시각만 없음', () => {
+  const home = parseHome(
+    body('Guest', {
+      clock: { status: 'ok', data: { state: 'working', clockInAt: 'soon', clockInTimeLabel: '09:01', siteName: 'Front' } },
+      cleaning: { status: 'ok', data: { id: 'c1', place: '101', task: null, startedAt: 'soon' } },
+    }),
+  );
+  assert.deepEqual(home?.cleaning, { status: 'error' });
+  assert.deepEqual(home?.clock, { status: 'ok', data: { state: 'working', clockInAt: null, clockInTimeLabel: '09:01', siteName: 'Front' } });
 });
 
 test('읽기 — 홈이 아닌 응답은 null, 실시간 정보만 틀리면 실시간 없이', () => {
@@ -61,7 +80,9 @@ function setup() {
   let doubts = 0;
   let seq = 0;
   const timers = new Map<number, { fn: () => void; ms: number }>();
+  let mono = 0;
   const store = createHomeStore({
+    clock: createServerClock({ mono: () => mono, wall: () => WALL + mono, monoCountsSleep: true }),
     call: (request) => {
       const answer = deferred<ApiResult<unknown>>();
       calls.push({ request, answer });
@@ -86,6 +107,7 @@ function setup() {
     store,
     calls,
     log,
+    pass: (ms: number) => void (mono += ms),
     doubts: () => doubts,
     signal: () => signal(),
     timers: () => [...timers.values()].map(({ ms }) => ms),
@@ -107,6 +129,9 @@ const guestOf = (store: ReturnType<typeof setup>['store']) => {
   return part?.status === 'ok' ? part.data.checkIns.groups[0].items[0].guestName : null;
 };
 
+/** 기기 시계 — 서버보다 한 시간 빠르다. */
+const WALL = Date.parse('2026-12-28T01:00:00.000Z');
+
 test('보일 때 읽는다 — 다시 보이면 앞 요청을 끊고 새로 읽으며, 늦은 답은 버린다', async () => {
   const s = setup();
   s.store.enter('o1');
@@ -119,6 +144,18 @@ test('보일 때 읽는다 — 다시 보이면 앞 요청을 끊고 새로 읽�
   await s.answer(1, ok('new'));
   await s.answer(0, ok('old'));
   assert.equal(guestOf(s.store), 'new');
+});
+
+test('경과 시간의 기준은 서버 시계 — 기기 시계가 틀린 만큼을 함께 둔다', async () => {
+  const s = setup();
+  s.store.enter('o1');
+  s.store.shown(true);
+  s.pass(4_000);
+  await s.answer(0, ok());
+  // 서버가 언제 적었는지는 보낸 때와 받은 때 사이라는 것만 안다 — 가운데로 본다.
+  assert.equal(s.store.serverNow(), Date.parse(body().serverNow) + 2_000);
+  s.pass(60_000);
+  assert.equal(s.store.serverNow(), Date.parse(body().serverNow) + 62_000);
 });
 
 test('떠나기 — 구독 끊기 → 요청 버리기 → 비우기, 그 뒤의 답 · 신호는 아무것도 못 바꾼다', async () => {

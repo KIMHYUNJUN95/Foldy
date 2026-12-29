@@ -26,6 +26,7 @@ import { createVault } from '../core/vault';
 import { safeVersion } from '../core/version';
 import { LOCALES, copyFor, resolveLocale, type Copy, type Locale } from '../i18n/copy';
 import { createHomeLive, tablesClient } from '../home/live';
+import { createServerClock } from '../home/serverClock';
 import { createHomeGate, createHomeStore, type HomeGate, type HomeStore } from '../home/store';
 import { createMessagesGate, type MessagesGate } from '../messages/gate';
 import { createPhotos, type Photos } from '../messages/photos';
@@ -191,6 +192,7 @@ function createController(
   });
   const gate = createMessagesGate({ store: messages, session: () => controller.state() });
   const home: HomeStore = createHomeStore({
+    clock: createServerClock({ mono: () => performance.now(), wall: () => Date.now(), monoCountsSleep: Platform.OS === 'ios' }),
     call: api,
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

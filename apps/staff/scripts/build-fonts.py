@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""앱에 심는 글꼴 두 개(FoldySansKR · FoldySansJP)를 만든다. 실행 방법은 README 「글꼴」.
+"""앱에 심는 글꼴 세 개(FoldySansKR · FoldySansJP · FoldyMono)를 만든다. 실행 방법은 README 「글꼴」.
 
     python -I scripts/build-fonts.py <원본을 받을 빈 폴더>      # fonttools==4.60.1
 
 웹(src/app/layout.tsx · globals.css)의 순서를 글꼴 하나에 담는다.
   KR: Geist(라틴 · 숫자) → Noto Sans KR → Noto Sans JP
   JP: Geist(라틴 · 숫자) → Noto Sans JP → Noto Sans KR
+  Mono: Geist Mono 의 숫자 · 콜론 · 줄표만(경과 시간 · 시각)
 굵기는 가변 축 하나(wght 400~700). 세로 치수는 Geist 것 — 웹에서 줄의 기준이 되는 글꼴과 같다.
 여기 없는 글자(이모지 · 간체 · 태국어 …)는 넣지 않는다. 기기 글꼴로 넘어간다.
 """
@@ -31,9 +32,11 @@ BASE = f"https://raw.githubusercontent.com/google/fonts/{COMMIT}/ofl"
 SOURCES = {
     "geist": ("geist/Geist%5Bwght%5D.ttf", "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659"),
     "kr": ("notosanskr/NotoSansKR%5Bwght%5D.ttf", "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252"),
+    "mono": ("geistmono/GeistMono%5Bwght%5D.ttf", "d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196"),
     "jp": ("notosansjp/NotoSansJP%5Bwght%5D.ttf", "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f"),
 }
 LICENSES = {
+    # Geist Mono 의 OFL.txt 는 Geist 것과 같은 파일이다(같은 저장소 · 이름 예약 없음).
     "OFL-Geist.txt": ("geist/OFL.txt", "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f"),
     "OFL-NotoSansKR.txt": ("notosanskr/OFL.txt", "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"),
     "OFL-NotoSansJP.txt": ("notosansjp/OFL.txt", "1c05c68c34f9708415aada51f17e1b0092d2cea709bf4a94cd38114f9e73d7d9"),
@@ -56,6 +59,7 @@ GEIST_CHARS = spans(
     "0000-02FF 0300-0301 0303-0304 0308-0309 0323 0329 0400-052F 1C80-1C8A 1D00-1DBF 1E00-1EFF 2000-206F "
     "20A0-20C4 2113 2116 2122 2191 2193 2212 2215 2C60-2C7F 2DE0-2DFF A640-A69F A720-A7FF FE2E-FE2F FEFF FFFD"
 )
+MONO_CHARS = {ord(c) for c in "0123456789: -–—"}
 HANGUL = spans("AC00-D7A3")
 # 이어 쓰는 자모 · 세로쓰기 모양은 뺀다(풀어 쓴 한글은 기기가 한 글자로 모아 그린다).
 SKIP = spans(
@@ -184,7 +188,14 @@ def append(base, donor, chars):
     return len(added)
 
 
-def rename(font, family):
+GEIST_NOTICE = "Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font). "
+MERGED_NOTICE = (
+    GEIST_NOTICE + "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. "
+    "Modified: merged and subset for the Foldy app."
+)
+
+
+def rename(font, family, notice=MERGED_NOTICE):
     """OFL 의 이름 예약(Adobe 「Source」)과 원본 이름을 피해 새 이름을 쓴다. 저작권 · 라이선스 표시는 남긴다."""
     ps = family.replace(" ", "")
     name = font["name"]
@@ -196,12 +207,7 @@ def rename(font, family):
         name.setName(text, name_id, 3, 1, 0x409)
         return name_id
 
-    put(
-        "Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font). "
-        "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. "
-        "Modified: merged and subset for the Foldy app.",
-        0,
-    )
+    put(notice, 0)
     put(family, 1)
     put("Regular", 2)
     put(f"{VERSION};FOLDY;{ps}-Regular", 3)
@@ -220,6 +226,43 @@ def rename(font, family):
         instance.subfamilyNameID = 2 if weight == 400 else put(style)
         instance.postscriptNameID = 6 if weight == 400 else put(f"{ps}-{style}")
         font["fvar"].instances.append(instance)
+
+
+def write_cmap(font, chars):
+    cmap = newTable("cmap")
+    cmap.tableVersion = 0
+    cmap.tables = []
+    for fmt, platform, encoding, top in ((4, 3, 1, 0xFFFF), (12, 3, 10, 0x10FFFF)):
+        table = CmapSubtable.newSubtable(fmt)
+        table.platformID, table.platEncID, table.language = platform, encoding, 0
+        table.cmap = {c: g for c, g in chars.items() if c <= top}
+        cmap.tables.append(table)
+    font["cmap"] = cmap
+
+
+def finish(font, family, chars, note=""):
+    font["post"].formatType = 3.0
+    os2 = font["OS/2"]
+    os2.fsSelection |= 1 << 7  # USE_TYPO_METRICS — hhea · typo 가 같은 값이다.
+    os2.recalcUnicodeRanges(font)
+    os2.recalcCodePageRanges(font)
+    font["head"].fontRevision = float(VERSION)
+    # 같은 입력이면 언제 만들어도 같은 파일.
+    font.recalcTimestamp = False
+    font["head"].created = font["head"].modified = 3849206400
+    path = OUT / f"{family.replace(' ', '')}.ttf"
+    font.save(path)
+    print(f"{path.name}  {path.stat().st_size:,} bytes  글자 {len(chars):,}{note}  sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+
+
+def build_mono(family, source):
+    # 폭이 모두 같아 굵기별 폭 표(HVAR)는 필요 없다.
+    font = subset_font(load(source), MONO_CHARS, [])
+    chars = dict(font.getBestCmap())
+    assert set(chars) == MONO_CHARS and len({font["hmtx"][name][0] for name in chars.values()}) == 1
+    write_cmap(font, chars)
+    rename(font, family, GEIST_NOTICE + "Modified: subset to digits for the Foldy app.")
+    finish(font, family, chars)
 
 
 base_cmap = {}
@@ -245,29 +288,10 @@ def build(family, first, second, second_chars, sources):
     assert fill["avar"].segments == main["avar"].segments
     counts.append(append(font, fill, second_chars(set(fill.getBestCmap())) - SKIP - set(base_cmap)))
 
-    cmap = newTable("cmap")
-    cmap.tableVersion = 0
-    cmap.tables = []
-    for fmt, platform, encoding, top in ((4, 3, 1, 0xFFFF), (12, 3, 10, 0x10FFFF)):
-        table = CmapSubtable.newSubtable(fmt)
-        table.platformID, table.platEncID, table.language = platform, encoding, 0
-        table.cmap = {c: g for c, g in base_cmap.items() if c <= top}
-        cmap.tables.append(table)
-    font["cmap"] = cmap
+    write_cmap(font, base_cmap)
     rename(font, family)
     add_HVAR(font)
-    font["post"].formatType = 3.0
-    os2 = font["OS/2"]
-    os2.fsSelection |= 1 << 7  # USE_TYPO_METRICS — hhea · typo 가 같은 값이다.
-    os2.recalcUnicodeRanges(font)
-    os2.recalcCodePageRanges(font)
-    font["head"].fontRevision = float(VERSION)
-    # 같은 입력이면 언제 만들어도 같은 파일.
-    font.recalcTimestamp = False
-    font["head"].created = font["head"].modified = 3849206400
-    path = OUT / f"{family.replace(' ', '')}.ttf"
-    font.save(path)
-    print(f"{path.name}  {path.stat().st_size:,} bytes  글자 {len(base_cmap):,}  붙인 모양 {counts}  sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+    finish(font, family, base_cmap, f"  붙인 모양 {counts}")
 
 
 def main():
@@ -287,6 +311,7 @@ def main():
 
     # 일본어 파일의 한글은 자주 쓰는 2,350자만 — 전체를 넣으면 두 파일 합이 15MB 를 넘는다.
     han = lambda chars: chars & (JIS_KANJI | KS_HANJA)
+    build_mono("Foldy Mono", sources["mono"])
     build("Foldy Sans KR", ("kr", lambda c: symbols(c) | HANGUL | han(c)), "jp", lambda c: symbols(c) | han(c), sources)
     build("Foldy Sans JP", ("jp", lambda c: symbols(c) | (c & JIS_KANJI)), "kr", lambda c: symbols(c) | KS_HANGUL, sources)
 

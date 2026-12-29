@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode, type Ref } from 're
 import { Platform, Text, TextInput, type TextInputInstance, type TextInputProps, type TextProps, type TextStyle } from 'react-native';
 
 import type { Locale } from '../i18n/copy';
-import { fontFamilyFor } from './font';
+import { fontFamilyFor, numberFamilyFor } from './font';
 import { MAX_FONT_SCALE, ui } from './tokens';
 
 function fontStyle(locale: Locale): TextStyle {
@@ -31,10 +31,15 @@ const inputTint =
     ? { cursorColor: ui.primary, selectionHandleColor: ui.primary, selectionColor: 'rgba(122, 82, 230, 0.28)' }
     : { selectionColor: ui.primary };
 
-/** 앱 글꼴로, 기기 글자 크기를 따르되 1.35배에서 멈추는 공용 글자. */
-export function AppText({ style, ...props }: TextProps) {
+const numberStyle: TextStyle = { fontFamily: numberFamilyFor(Platform.OS, Platform.Version), fontVariant: ['tabular-nums'] };
+
+/**
+ * 앱 글꼴로, 기기 글자 크기를 따르되 1.35배에서 멈추는 공용 글자. `numbers` 는 웹이 Geist Mono 로 그리는 자리(경과 시간 · 시각) —
+ * 숫자 · 콜론만 있는 글에 쓴다.
+ */
+export function AppText({ style, numbers = false, ...props }: TextProps & { numbers?: boolean }) {
   const font = useFontStyle();
-  return <Text maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[font, style]} />;
+  return <Text maxFontSizeMultiplier={MAX_FONT_SCALE} {...props} style={[font, numbers && numberStyle, style]} />;
 }
 
 /**

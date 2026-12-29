@@ -598,9 +598,11 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       if (Native) {
         const presence = panePresence(id === active);
         // 자리는 늘 화면 끝까지 — 탭은 화면의 목록이 안고 함께 움직인다. 상세가 덮고 있는 동안은 자판이 떠도 탭을 치우지 않는다(돌아올 때 뒤늦게 올라오지 않게).
+        // 하단 탭이 없는 홈은 OS 이동 줄 뒤까지 스크롤이 지나간다(iOS 는 자리가 원래 끝까지다). 자리의 크기는 그대로 둔다 — 숨은 웹 화면이 다시 그려지지 않게.
+        const under = id === HOME_SCREEN_ID && mode !== 'tabs' ? { bottom: -bottomPad } : null;
         const typing = keyboard && Platform.OS === 'android' && id === active && !hiddenBar[id];
         return (
-          <View key={`${epoch}:${id}`} onLayout={id === HOME_SCREEN_ID ? onHomeLayout : undefined} {...presence} style={[StyleSheet.absoluteFill, presence.style]}>
+          <View key={`${epoch}:${id}`} onLayout={id === HOME_SCREEN_ID ? onHomeLayout : undefined} {...presence} style={[StyleSheet.absoluteFill, under, presence.style]}>
             <SheetScope.Provider value={id === active && !raised}>
               <Native
                 visible={id === active}

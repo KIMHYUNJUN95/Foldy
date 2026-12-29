@@ -8,6 +8,7 @@ import { webData } from './webData';
 const SESSION_KEY = 'foldy.session';
 const LOCALE_KEY = 'foldy.locale';
 const SPLASH_DAY_KEY = 'foldy.splashDay';
+const NOTICES_KEY = 'foldy.noticesDismissed';
 
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -45,4 +46,10 @@ export const splashDayStore = {
       return false;
     }
   },
+};
+
+/** 닫은 Foldy 안내(안내 번호와 고친 때뿐이다) — 웹처럼 기기에만, 로그인과 상관없이 남는다. 오류 처리는 `home/noticeDismiss`. */
+export const noticeDismissStore = {
+  load: () => SecureStore.getItem(NOTICES_KEY, OPTIONS),
+  save: (text: string) => SecureStore.setItem(NOTICES_KEY, text, OPTIONS),
 };

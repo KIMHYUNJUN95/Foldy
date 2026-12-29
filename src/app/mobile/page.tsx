@@ -120,7 +120,8 @@ async function HomeBody({
               <HomeElapsedTimer startedAt={openAttendanceSession.clockInAt} />
             </div>
           ) : (
-            <div className="hm__ch-big">{m.homeClockIdleTitle}</div>
+            // 출근 시각만 못 읽은 근무도 근무 중이다 — 「아직 출근 전」이라고 하지 않는다.
+            <div className="hm__ch-big">{openAttendanceSession ? m.homeClockOpenTitle : m.homeClockIdleTitle}</div>
           )}
           <div className="hm__ch-sub">
             {openAttendanceSession

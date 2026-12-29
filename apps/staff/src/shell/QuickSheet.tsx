@@ -11,7 +11,8 @@ import { Press } from '../ui/Press';
 import { ui } from '../ui/tokens';
 import { TabEditor } from './TabEditor';
 
-const LOOK: Record<QuickActionId, { icon: LucideIcon; label: keyof Copy }> = {
+/** 빠른 실행의 그림 · 이름 — 네이티브 홈의 빠른 실행도 이것을 쓴다. */
+export const QUICK_LOOK: Record<QuickActionId, { icon: LucideIcon; label: keyof Copy }> = {
   cleaning: { icon: Sparkles, label: 'quickCleaning' },
   maintenance: { icon: Wrench, label: 'quickMaintenance' },
   lostItem: { icon: Search, label: 'quickLostItem' },
@@ -63,7 +64,7 @@ export function QuickSheet({ state, setState, actions, pool, candidates, locale,
           {actions.length > 0 ? (
             <View style={styles.actions}>
               {actions.map(({ id, href }) => {
-                const { icon: Icon, label } = LOOK[id];
+                const { icon: Icon, label } = QUICK_LOOK[id];
                 return (
                   <Press key={id} accessibilityRole="button" onPress={() => onOpenHref(href)} style={styles.actionSpace} contentStyle={styles.action}>
                     <View style={styles.icon}>

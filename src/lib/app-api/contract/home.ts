@@ -60,7 +60,7 @@ export type AppHomeActivity = {
   type: AppHomeActivityType;
   /** `cleaning_completed` 에만 값이 있을 수 있다. */
   task: AppHomeCleaningTask;
-  /** 장소. 빈 글자면 줄을 그리지 않는다. */
+  /** 장소. 빈 글자면 장소 글자만 그리지 않는다(기록 줄은 남긴다). */
   place: string;
   at: string;
   timeLabel: string;

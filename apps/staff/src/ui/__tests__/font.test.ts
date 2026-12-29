@@ -5,7 +5,7 @@ import test from 'node:test';
 import { asStoreApp, withUncompressedFonts } from '../../../app.config.ts';
 import { LANGUAGE_NAMES, LOCALES, copyFor, type Locale } from '../../i18n/copy.ts';
 import { webCopy } from '../../i18n/webCopy.generated.ts';
-import { FONT_FAMILY, fontFamilyFor } from '../font.ts';
+import { FONT_FAMILY, NUMBER_FAMILY, fontFamilyFor, numberFamilyFor } from '../font.ts';
 
 const root = new URL('../../../', import.meta.url);
 const app = JSON.parse(readFileSync(new URL('app.json', root), 'utf8')).expo;
@@ -93,13 +93,27 @@ test('일본어 화면만 일본 글꼴, 가변 굵기를 못 그리는 옛 Andr
 
 test('두 기기에 같은 파일을 심고, 앱이 부르는 이름이 파일 안의 이름과 같다', () => {
   assert.deepEqual([...plugin.ios.fonts].sort(), plugin.android.fonts.map((font) => font.path).sort());
-  assert.deepEqual(plugin.android.fonts.map((font) => font.fontFamily).sort(), [...new Set(Object.values(FONT_FAMILY))].sort());
+  assert.deepEqual(plugin.android.fonts.map((font) => font.fontFamily).sort(), [...new Set<string>(Object.values(FONT_FAMILY)), NUMBER_FAMILY].sort());
   for (const locale of LOCALES) {
     assert.ok(existsSync(new URL(fileOf(locale).path, root)));
     assert.equal(fonts[locale].names.get(1), FONT_FAMILY[locale]);
     // 이름 예약(OFL): 바꾼 글꼴은 원본 이름을 쓰지 않는다.
     for (const id of [1, 4, 6]) assert.doesNotMatch(fonts[locale].names.get(id) ?? '', /source|noto|geist/i);
   }
+});
+
+test('흐르는 시각의 숫자 글꼴 — 웹의 Geist Mono 와 같은 모양 · 같은 세로 치수, 이름은 바꿨다', () => {
+  const file = plugin.android.fonts.find((font) => font.fontFamily === NUMBER_FAMILY);
+  assert.ok(file);
+  assert.deepEqual(file.fontDefinitions.map((row) => row.weight), [400, 500, 600, 700]);
+  const font = readFont(file.path);
+  assert.deepEqual(font.missing('0123456789: -—'), []);
+  assert.deepEqual(font.vertical, fonts.ko.vertical);
+  assert.equal(font.names.get(1), NUMBER_FAMILY);
+  assert.deepEqual(font.instances.map(({ name }) => name), ['Regular', 'Medium', 'SemiBold', 'Bold'].map((style) => `FoldyMono-${style}`));
+  for (const id of [1, 4, 6]) assert.doesNotMatch(font.names.get(id) ?? '', /source|noto|geist/i);
+  assert.equal(numberFamilyFor('ios', '18.0'), NUMBER_FAMILY);
+  assert.equal(numberFamilyFor('android', 25), undefined);
 });
 
 test('화면이 쓰는 굵기가 모두 글꼴 안에 있고 Android 에도 등록된다', () => {
@@ -155,7 +169,7 @@ test('한글 전체 · 자주 쓰는 한자가 들어 있고, 이모지는 비�
   }
 });
 
-test('글꼴 두 개를 합쳐 15MB 이하, 원본 라이선스가 함께 있다', () => {
+test('글꼴을 모두 합쳐 15MB 이하, 원본 라이선스가 함께 있다', () => {
   assert.ok(plugin.ios.fonts.reduce((sum, path) => sum + statSync(new URL(path, root)).size, 0) <= 15_000_000);
   for (const name of ['Geist', 'NotoSansKR', 'NotoSansJP']) {
     assert.match(readFileSync(new URL(`assets/fonts/OFL-${name}.txt`, root), 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/);

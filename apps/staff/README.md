@@ -88,10 +88,11 @@ keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -st
 | --- | --- | --- |
 | `assets/fonts/FoldySansKR.ttf` | 한국어 · 영어 화면 | Geist(라틴 · 숫자) → Noto Sans KR → Noto Sans JP |
 | `assets/fonts/FoldySansJP.ttf` | 일본어 화면 | Geist → Noto Sans JP → Noto Sans KR |
+| `assets/fonts/FoldyMono.ttf` | 경과 시간 · 시각(`<AppText numbers>`) | Geist Mono 의 숫자 · 콜론 · 줄표만. 다른 글자가 섞인 글에는 쓰지 않는다 |
 
 - 글자는 `AppText`, 입력칸은 `AppTextInput`(둘 다 `src/ui/AppText.tsx`) — 글꼴 · 커서 색 · Android 가로 전체 화면 입력창 끄기가 들어 있다. react-native 의 `Text` · `TextInput` 을 바로 쓰면 시험이 실패한다. `fontFamily` 를 직접 쓰지 않는다. 언어에 따른 고르기는 `src/app/_layout.tsx` 의 `FontProvider` 한 곳.
 - 굵기는 지금처럼 `fontWeight` 400 · 500 · 600 · 700. 파일 하나가 가변 굵기라 굵기마다 파일을 두지 않는다. 다른 굵기를 쓰려면 스크립트의 축 범위와 `app.json` 을 함께 넓힌다.
-- 두 파일을 합친 까닭: iOS 는 글꼴에 없는 글자를 앱이 고른 다음 글꼴이 아니라 기기 글꼴로 넘긴다.
+- 한 언어의 글꼴들을 한 파일로 합친 까닭: iOS 는 글꼴에 없는 글자를 앱이 고른 다음 글꼴이 아니라 기기 글꼴로 넘긴다.
 - 들어 있는 글자: 라틴 · 키릴 · 그리스 · 베트남어, 가나, 일본 한자(JIS 제1 · 2수준 + 이름용 확장), 기호. KR 은 한글 11,172자 전체와 한국 한자까지, JP 의 한글은 자주 쓰는 2,350자만(크기 때문). 이모지 · 중국어 간체 일부 · 태국어 · 아랍어 등은 기기 글꼴로 나온다.
 - Android 7.1 이하는 가변 굵기를 못 그려 기기 글꼴을 쓴다. Android 글꼴은 압축하지 않고 담는다(`app.config.ts` `withUncompressedFonts` — 메모리를 아낀다).
 
@@ -102,7 +103,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 <빈 폴더>/venv/bin/python -I scripts/build-fonts.py <원본을 받을 새 폴더>
 ```
 
-라이선스는 셋 다 SIL OFL 1.1 이고 원문은 `assets/fonts/OFL-*.txt`. Noto 원본에 이름 예약(「Source」)이 있어 합친 글꼴은 「Foldy Sans」로 이름을 바꿨다.
+라이선스는 모두 SIL OFL 1.1 이고 원문은 `assets/fonts/OFL-*.txt`(Geist Mono 는 Geist 와 같은 파일). Noto 원본에 이름 예약(「Source」)이 있어 합친 글꼴은 「Foldy Sans」로 이름을 바꿨다.
 
 ## 구성
 
@@ -119,7 +120,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | `src/splash/` | 로고 화면: `SplashGate`(언제 띄우고 걷나) · `SplashLogo`(그림) · `signals`(첫 화면이 열렸다 · 로그인 단추 자리 · 다시 틀어도 되나) |
 | `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
-| `src/home/` | 네이티브 홈: `HomeScreen`(지금은 자리만 — 머리 · 날짜 · 뼈대 · 오류) · `store` `GET /home` 읽기와 다시 읽기 · `parse` 구역별 읽기 · `live` 실시간. 아래 「네이티브 홈」 |
+| `src/home/` | 네이티브 홈: `HomeScreen`(머리 · 날짜 · 구역의 자리) · `ui/` 구역(띠 · 출근 · 체크인/아웃과 손님 시트 · 공지 · 청소 · 빠른 실행 · 기록) · `view` 배치와 글(순수) · `noticeDismiss` Foldy 안내 닫기 · `store` `GET /home` 읽기와 다시 읽기 · `parse` 구역별 읽기 · `live` 실시간. 아래 「네이티브 홈」 |
 | `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
 | `src/pilot/` | R1 대화 화면 시험판(가짜 데이터) — 아래 「대화 화면 시험판」 |
 
@@ -276,9 +277,12 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 
 - **켜는 법**: 서버 환경변수 `STAFF_NATIVE_SCREENS=home`. `/me` 의 `nativeScreens` 에 `home` 이 온 사람만 네이티브 홈을 본다. 값이 없거나 앱이 모르는 값이면 웹 홈이다. `admin_web.access` 가 있는 사람에게는 서버가 주지 않으므로 **스태프 단계 계정으로 본다**.
 - 쓰는 중에 값이 바뀌면(앱이 `/me` 를 다시 읽을 때) 하던 일이 없을 때 바꾼다 — 홈 탭의 하위 화면 · 열린 시트 · 통화 · 자판이 있으면 끝날 때까지 미룬다(`core/home` `homeCanSwitch`).
-- **겹치는 순서**(아래 → 위): 화면과 하단 탭 · 레일 → 메뉴 → 빠른 실행 · 회사 바꾸기 → **동반 웹 화면**(`shell/Companion`) → 로그아웃 막. 동반 웹 화면은 `/mobile/app-companion` 을 투명하게 열어 배지 · 이름/카드 안내 · 직원 통화 · 웹 로그인 끝맺음을 맡는다. 평소에는 터치도 화면 읽기도 받지 않고, 시트 · 통화가 열리면 앞에 나온다.
+- **겹치는 순서**(아래 → 위): 화면과 하단 탭 · 레일 → 메뉴 → 빠른 실행 · 회사 바꾸기 → **동반 웹 화면**(`shell/Companion`) → 로그아웃 막. 동반 웹 화면은 `/mobile/app-companion` 을 투명하게 열어 배지 · 팝업 공지 · 이름/카드 안내 · 직원 통화 · 웹 로그인 끝맺음을 맡는다. 평소에는 터치도 화면 읽기도 받지 않고, 시트 · 통화가 열리면 앞에 나온다.
 - 네이티브 화면은 웹 로그인을 기다리지 않는다. 웹이 안 되면 웹 탭을 볼 때만 「다시 시도」가 보이고, 뒤에서는 2 · 5 · 15 · 30 · 60초, 그 뒤로는 60초마다 스스로 다시 한다(앱이 앞에 있을 때만. 앱이나 네이티브 화면으로 돌아오면 처음부터). 연결 때문에 쉬던 것은 홈 읽기가 되면 기다리지 않고 다시 한다(실패한 지 5초는 띄운다).
 - 웹 탭을 보는 동안 동반 화면은 쉰다(그 탭이 같은 안내 · 통화를 맡는다). 네이티브 메시지 화면을 보는 동안에는 깨어 있다.
+- 홈의 모습 · 순서는 웹 홈을 따른다. 문구는 웹 사전에서 뽑은 것뿐이라(`homeCopyFor`) 웹 문구를 고치면 `npm run gen:copy` 를 돌린다. 건물 지도는 아직 없다.
+- 구역이 `error` 면 「없음 · 0 · 출근 전」이 아니라 못 읽었다고 그린다. 경과 시간은 서버 시계 기준이다(`home/serverClock`).
+- 닫은 Foldy 안내만 기기에 남는다(`foldy.noticesDismissed` — 안내 번호와 고친 때).
 - 홈 자료(손님 이름 포함)는 메모리에만 있다. 실시간 소켓은 메시지와 하나를 같이 쓰고, 토큰은 둘 다 끝났을 때만 지운다(`native/realtimeClient`).
 
 ## 정식 앱 만들기 (스토어용)

@@ -110,13 +110,20 @@ private class GuardedClient(private val origin: () -> String) : RNCWebViewClient
     if (webView.canGoBack() && now - wentBackAt > BACK_WAIT_MS) {
       wentBackAt = now
       webView.goBack()
-      webView.postDelayed({
-        val at = webView.url
-        if (at != null && !mayOpen(at, origin())) webView.loadUrl(home)
-      }, BACK_WAIT_MS)
+      checkBack(webView, home, mayWait = true)
     } else {
       webView.loadUrl(home)
     }
+  }
+
+  /** 뒤로 갔는데도 바깥이면 우리 첫 화면을 연다. 느린 망에서 아직 읽는 중이면 그 뒤로 가기를 끊지 않게 한 번만 더 기다린다. */
+  private fun checkBack(webView: WebView, home: String, mayWait: Boolean) {
+    webView.postDelayed({
+      val at = webView.url
+      if (at != null && !mayOpen(at, origin())) {
+        if (mayWait && webView.progress < 100) checkBack(webView, home, mayWait = false) else webView.loadUrl(home)
+      }
+    }, BACK_WAIT_MS)
   }
 }
 

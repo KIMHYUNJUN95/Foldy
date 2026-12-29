@@ -25,6 +25,8 @@ const ACTIVITY = new Set<string>(['cleaning_completed', 'lost_item_reported', 'm
 const record = (value: unknown): Fields | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : null);
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const textOrNull = (value: unknown) => (typeof value === 'string' && value ? value : null);
+/** 셀 수 있는 시각만 — 모양이 틀리면 null(00:00 으로 그리지 않게). */
+const timeOrNull = (value: unknown) => (Number.isFinite(Date.parse(text(value))) ? text(value) : null);
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** 읽지 못한 줄이 하나라도 있으면 null — 일부만 보여 주면 빠진 줄을 알 수 없다. */
@@ -56,7 +58,7 @@ function taskOf(value: unknown): AppHomeCleaningTask {
 function clockOf(value: unknown): AppHomeClock | null {
   const source = record(value);
   if (!source || (source.state !== 'working' && source.state !== 'on_break')) return null;
-  return { state: source.state, clockInAt: textOrNull(source.clockInAt), clockInTimeLabel: text(source.clockInTimeLabel), siteName: text(source.siteName) };
+  return { state: source.state, clockInAt: timeOrNull(source.clockInAt), clockInTimeLabel: text(source.clockInTimeLabel), siteName: text(source.siteName) };
 }
 
 function importantOf(value: unknown): AppHomeImportantNotice | null {
@@ -99,19 +101,19 @@ function checkInOutOf(value: unknown): { checkIns: AppHomeReservationList; check
 
 function cleaningOf(value: unknown): AppHomeCleaning | null {
   const source = record(value);
-  return source && text(source.id) && text(source.startedAt)
-    ? { id: text(source.id), place: text(source.place), task: taskOf(source.task), startedAt: text(source.startedAt) }
-    : null;
+  const startedAt = timeOrNull(source?.startedAt);
+  return source && text(source.id) && startedAt ? { id: text(source.id), place: text(source.place), task: taskOf(source.task), startedAt } : null;
 }
 
-/** 모르는 종류 · 장소가 빈 줄은 그리지 않는다(계약). 나머지 줄은 남긴다. */
+/** 모르는 종류의 줄만 뺀다(계약). 장소가 없는 줄은 남긴다 — 화면이 장소 글자만 뺀다(웹과 같다). 아는 줄이 하나도 없으면 못 읽은 것이다. */
 function activityOf(value: unknown): AppHomeActivity[] | null {
   if (!Array.isArray(value)) return null;
-  return value.flatMap((item): AppHomeActivity[] => {
+  const rows = value.flatMap((item): AppHomeActivity[] => {
     const row = record(item);
-    if (!row || !text(row.id) || !ACTIVITY.has(text(row.type)) || !text(row.place)) return [];
+    if (!row || !text(row.id) || !ACTIVITY.has(text(row.type))) return [];
     return [{ id: text(row.id), type: row.type as AppHomeActivityType, task: taskOf(row.task), place: text(row.place), at: text(row.at), timeLabel: text(row.timeLabel) }];
   });
+  return rows.length === 0 && value.length > 0 ? null : rows;
 }
 
 const platformNoticesOf = (value: unknown) =>

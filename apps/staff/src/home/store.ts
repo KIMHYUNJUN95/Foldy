@@ -13,6 +13,7 @@ import { sessionOrganization } from '../messages/gate';
 
 import { liveOfOrganization, type HomeLive } from './live';
 import { parseHome, type HomeData } from './parse';
+import type { ServerClock } from './serverClock';
 
 export const HOME_SIGNAL_MS = 600;
 /** 연결이 끊겨 못 읽었을 때 스스로 다시 읽는 간격(두 배씩). 서버 오류는 스스로 되풀이하지 않는다. */
@@ -33,6 +34,8 @@ export type HomeState = {
 const IDLE: HomeState = { organizationId: null, phase: 'idle', data: null, refreshing: false, stale: null };
 
 export type HomeStoreDeps = {
+  /** 경과 시간의 기준(서버 시계). */
+  clock: ServerClock;
   call: (request: ApiRequest) => Promise<ApiResult<unknown>>;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
@@ -119,6 +122,7 @@ export function createHomeStore(deps: HomeStoreDeps) {
     // 스스로 다시 읽는 동안 오류 안내를 깜빡이지 않는다.
     const phase = state.data ? state.phase : byUser || state.phase === 'idle' ? 'loading' : state.phase;
     set({ ...state, phase, refreshing: state.data !== null && (byUser || state.refreshing) });
+    const sentAt = deps.clock.device();
     const result = await deps.call({ method: 'GET', path: 'home', signal: mine.signal }).catch((): ApiResult<unknown> => ({ kind: 'network' }));
     if (current !== mine) return;
     current = null;
@@ -126,6 +130,7 @@ export function createHomeStore(deps: HomeStoreDeps) {
     if (data) {
       doubted = false;
       healAttempt = 0;
+      deps.clock.sync(sentAt, Date.parse(data.serverNow));
       const missed = again;
       again = false;
       set({ ...state, phase: 'ready', data, refreshing: false, stale: null });
@@ -162,6 +167,8 @@ export function createHomeStore(deps: HomeStoreDeps) {
 
   return {
     getState: () => state,
+    /** 서버의 지금(ms). */
+    serverNow: deps.clock.now,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -187,12 +194,14 @@ export function createHomeStore(deps: HomeStoreDeps) {
     },
     paused() {
       background = true;
+      deps.clock.paused();
       clearTimers();
       deps.live.paused();
     },
     resumed() {
       if (!background) return;
       background = false;
+      deps.clock.resumed();
       deps.live.resumed();
       wake();
     },

@@ -28,12 +28,12 @@ export function tabPress(tab: string, active: string): 'root' | 'show' {
   return tab === active ? 'root' : 'show';
 }
 
-/** 주소로 연 네이티브 화면. `id` 가 null 이면 목록. */
-export type NativeTarget = { screen: string; id: string | null; seq: number };
+/** 주소로 연 네이티브 화면. `id` 가 null 이면 목록. `search` = 주소의 `?` 뒤(QR 토큰은 없다). */
+export type NativeTarget = { screen: string; id: string | null; search: string; seq: number };
 
 /** 주소로 열 때마다 새 신호(`seq`)를 만든다 — 목록 주소도 신호가 있어야 앞서 연 대화를 닫는다. 탭으로 돌아올 때는 만들지 않는다. */
-export function nextTarget(current: NativeTarget | null, screen: string, id: string | null): NativeTarget {
-  return { screen, id, seq: (current?.seq ?? 0) + 1 };
+export function nextTarget(current: NativeTarget | null, screen: string, id: string | null, search = ''): NativeTarget {
+  return { screen, id, search, seq: (current?.seq ?? 0) + 1 };
 }
 
 /** 첫 문서가 뜨기 전에 앱이 막은 이동 — 보여 줄 문서가 없으니 실패 화면으로 끝낸다. 로그인 주소는 세션이 따로 처리한다. */

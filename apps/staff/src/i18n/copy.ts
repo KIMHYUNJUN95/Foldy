@@ -221,3 +221,10 @@ export type HomeCopy = Record<keyof (typeof webCopy)['ko']['home'], string>;
 export function homeCopyFor(locale: Locale): HomeCopy {
   return webCopy[locale].home;
 }
+
+/** 네이티브 근태 홈 문구 — 전부 웹 근태 홈이 쓰는 사전에서 뽑은 것이다. */
+export type AttendanceCopy = Record<keyof (typeof webCopy)['ko']['attendance'], string>;
+
+export function attendanceCopyFor(locale: Locale): AttendanceCopy {
+  return webCopy[locale].attendance;
+}

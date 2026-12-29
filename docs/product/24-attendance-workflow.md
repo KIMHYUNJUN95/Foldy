@@ -1096,6 +1096,8 @@ DB 트리거는 더 넓은 조건 그대로다(적용된 마이그레이션은 �
 - 출퇴근 `src/lib/attendance/punch-core.ts` · 휴게 `break-core.ts` · 퇴근 안내 답 `reminder-core.ts`. 웹 액션(`actions.ts`)은 세션 · 기억된 기기 · 화면
   갱신만 하고, 앱은 `/api/app/v1/attendance/…` 로 같은 본체를 부른다. 판정을 바꿀 때는 본체 한 곳만 고친다. 정정 요청은 아직 `actions.ts` 에 있다.
 - 앱에만 있는 답 둘: `already_recorded`(오늘 직접 찍어 이미 기록됨 — 실제 시각) · `state_changed`(그 사이 근무가 바뀜). 자세한 것은 `planning/23a` §7-22.
+- 직원 앱의 근태 홈은 네이티브 화면이 따로 있다(`apps/staff/src/attendance`, 서버 스위치 `attendance` 를 켤 때만). 규칙 · 모습은 웹 홈과 같고, 찍기 · 기록 · 급여 ·
+  정정 · 연차 · 명단 · 교통비는 웹 화면을 연다. 웹 홈의 상태 · 안내 · 색을 바꾸면 앱도 같이 바꾼다(시험이 문구 · 색 · 이른 출근 계산을 견준다). `planning/23a` §7-23.
 
 ## 급여 · 마감 버그 수정 (2026-10-19)
 

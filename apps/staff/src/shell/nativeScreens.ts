@@ -1,12 +1,13 @@
 // 네이티브로 옮긴 화면의 등록표. 여기에 없거나 스위치가 꺼진 화면은 앱 안 웹 화면으로 연다.
 // 화면을 더할 때는 아래에 한 줄(id · 여는 주소 · 컴포넌트)을 더한다 — 메뉴 · 탭 · 링크는 모두 core/nativeRoutes.ts 로 이 표를 본다.
 //
-// 홈(`home`)은 **서버 스위치**로 켠다: `/me` 의 `nativeScreens` 에 있을 때만(`server`). 빌드에는 늘 들어 있다.
+// 홈(`home`) · 근태 홈(`attendance`)은 **서버 스위치**로 켠다: `/me` 의 `nativeScreens` 에 있을 때만(`server`). 빌드에는 늘 들어 있다.
 // 손님 메시지(`messages`)는 **시험용 스위치**로만 켠다: 빌드할 때 `EXPO_PUBLIC_NATIVE_MESSAGES=1`.
 // 스위치를 안 켠 번들(운영 기본)에서는 아래 가지가 통째로 빠져 웹 화면으로 열린다.
 // 번들 확인(`npm run check:bundle`)과 `messages/__tests__/switch.test.ts` 가 이 기본값을 고정한다.
 import type { ComponentType } from 'react';
 
+import { ATTENDANCE_SCREEN_ID, matchAttendance } from '../core/attendance';
 import type { AppMeSuccess } from '../core/contract';
 import { HOME_SCREEN_ID, matchHome } from '../core/home';
 import type { NavMode } from '../core/layout';
@@ -25,7 +26,7 @@ export type NativeScreenProps = {
   /** 폰 · 폴드에서 메뉴 열기(세 줄 단추). */
   onMenu: () => void;
   /** 알림 · 링크 · 메뉴의 주소로 열렸다. `id` = 바로 열 대화, null 이면 목록. `seq` 가 바뀌면 같은 값이라도 다시 따른다. */
-  target: { id: string | null; seq: number } | null;
+  target: { id: string | null; search: string; seq: number } | null;
   /** 폰에서 상세 화면이 하단 탭을 덮고 있는지 — 메뉴 끌어 열기 · 로고 다시 틀기 판정에 쓴다. */
   onTabBar: (hidden: boolean) => void;
   /** Android 뒤로 — 화면이 처리했으면 true 를 돌려주는 함수를 맡긴다. */
@@ -60,6 +61,15 @@ export const NATIVE_SCREENS: NativeScreen[] = [
     get component(): ComponentType<NativeScreenProps> {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       return require('../home/HomeScreen').HomeScreen;
+    },
+  },
+  {
+    id: ATTENDANCE_SCREEN_ID,
+    server: 'attendance',
+    match: matchAttendance,
+    get component(): ComponentType<NativeScreenProps> {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require('../attendance/AttendanceScreen').AttendanceScreen;
     },
   },
 ];

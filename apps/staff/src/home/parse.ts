@@ -42,7 +42,7 @@ export function all<T>(value: unknown, read: (row: Fields) => T | null): T[] | n
   return rows;
 }
 
-function section<T>(value: unknown, read: (data: unknown) => T | null): AppHomeSection<T> {
+export function section<T>(value: unknown, read: (data: unknown) => T | null): AppHomeSection<T> {
   const source = record(value);
   if (source?.status === 'empty') return { status: 'empty' };
   const data = source?.status === 'ok' ? read(source.data) : null;

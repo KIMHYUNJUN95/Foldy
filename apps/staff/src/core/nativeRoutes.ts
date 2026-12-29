@@ -1,11 +1,13 @@
 // 주소 → 화면. 메뉴 · 하단 탭 · 웹 화면 안의 링크 · 네이티브 화면이 여는 링크가 모두 여기로 정한다. 순수 함수.
 // 네이티브 화면이 스스로 「내가 열 수 있다」고 한 주소만 네이티브로 가고, 나머지(모르는 주소 · 꺼진 화면)는 웹이다.
+import { withoutQrToken } from './attendance';
 import { normalizePath } from './urls';
 
 /** 네이티브 화면이 아는 주소. `target` = 그 화면에서 바로 열 것(예: 대화 id), 첫 화면이면 null. 모르는 주소면 null 을 돌려준다. */
 export type NativeRoute = { id: string; match: (path: string) => { target: string | null } | null };
 
-export type Destination = { kind: 'native'; screen: string; target: string | null } | { kind: 'web'; href: string };
+/** `search` — 주소의 `?` 뒤(`?mode=in`, 없으면 빈 글). 앱 틀의 상태에 남으므로 QR 토큰은 빼고 준다. */
+export type Destination = { kind: 'native'; screen: string; target: string | null; search: string } | { kind: 'web'; href: string };
 
 /** 서버가 켜고 끄는 화면(`server`)은 `/me` 의 `nativeScreens` 에 있을 때만 남긴다. 표시가 없는 화면은 빌드 스위치가 정한 그대로다. */
 export function servedRoutes<T extends NativeRoute & { server?: string }>(routes: readonly T[], served: readonly string[] | undefined): T[] {
@@ -23,7 +25,7 @@ export function resolveHref(href: string, natives: readonly NativeRoute[]): Dest
   if (path) {
     for (const { id, match } of natives) {
       const found = match(path);
-      if (found) return { kind: 'native', screen: id, target: found.target };
+      if (found) return { kind: 'native', screen: id, target: found.target, search: /\?[^#]*/.exec(withoutQrToken(href).split('#')[0])?.[0] ?? '' };
     }
   }
   return { kind: 'web', href };

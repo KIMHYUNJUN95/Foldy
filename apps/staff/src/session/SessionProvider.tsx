@@ -6,6 +6,8 @@ import { getLocales } from 'expo-localization';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 
+import { createPayMask, type PayMask } from '../attendance/payMask';
+import { createAttendanceGate, createAttendanceStore, type AttendanceGateKeeper, type AttendanceStore } from '../attendance/store';
 import { createApi } from '../core/api';
 import { readConfig, type AppConfig } from '../core/config';
 import { formatAppClientHeader } from '../core/contract';
@@ -37,7 +39,7 @@ import { forgetPhotos } from '../native/photoCache';
 import { clearReplyPhotoTemp, discardFile, preparePhoto, uploadPhoto } from '../native/replyPhotos';
 import { createRealtimeHub } from '../native/realtimeClient';
 import { createRefreshExchange } from '../native/refreshExchange';
-import { localeStore, sessionStorage } from '../native/tokenStore';
+import { localeStore, payMaskStore, sessionStorage } from '../native/tokenStore';
 import { webData } from '../native/webData';
 
 type SessionValue = SessionState & {
@@ -72,6 +74,12 @@ type SessionValue = SessionState & {
   home: HomeStore | null;
   /** 네이티브 홈이 켜져 있다 / 아니다 — 꺼지면 구독과 자료를 버린다. */
   wantHome: (on: boolean) => void;
+  /** 네이티브 근태의 자료 — 메모리에만 있다(급여 · 근무 시각). 설정을 읽기 전에는 없다. */
+  attendance: AttendanceStore | null;
+  /** 네이티브 근태가 켜져 있다 / 아니다 — 꺼지면 자료를 버린다. */
+  wantAttendance: (on: boolean) => void;
+  /** 급여 금액 가리기(기기에 남는 것은 가렸는지뿐). */
+  payMask: PayMask;
   /** 알림 · 링크로 온 대화를 연다(문지기를 거친다). */
   openMessage: (threadId: string) => boolean;
 };
@@ -84,6 +92,7 @@ export function useSession(): SessionValue {
   return value;
 }
 
+const payMask = createPayMask(payMaskStore);
 const VERSION = safeVersion(Constants.expoConfig?.version);
 
 function deviceLocale(): Locale {
@@ -114,7 +123,7 @@ function createController(
   config: AppConfig,
   onChange: (state: SessionState) => void,
   onLanguage: (language: unknown) => void,
-): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos; home: HomeStore; homeGate: HomeGate } {
+): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos; home: HomeStore; homeGate: HomeGate; attendance: AttendanceStore; attendanceGate: AttendanceGateKeeper } {
   const vault = createVault(sessionStorage);
   // 앱 API 는 Bearer 만 쓴다 — 웹 화면의 쿠키를 싣지도, 받은 쿠키를 남기지도 않는다.
   const api = createApi({
@@ -200,16 +209,29 @@ function createController(
     onSessionDoubt: () => void controller.refreshQuietly().finally(() => homeGate.sync()),
   });
   const homeGate = createHomeGate({ store: home, session: () => controller.state() });
+  const attendance: AttendanceStore = createAttendanceStore({
+    clock: createServerClock({ mono: () => performance.now(), wall: () => Date.now(), monoCountsSleep: Platform.OS === 'ios' }),
+    call: api,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    onSessionDoubt: () => void controller.refreshQuietly().finally(() => attendanceGate.sync()),
+  });
+  const attendanceGate = createAttendanceGate({ store: attendance, session: () => controller.state() });
   const controller: SessionController = createSessionController({
     origin: config.origin,
     vault,
     api,
-    // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지 · 홈 자료를 비운다. 한쪽이 실패해도 다른 쪽은 비운다.
+    // 회사 바꾸기 · 로그아웃 · 세션 끝: 구독을 먼저 끊고 메모리의 메시지 · 홈 · 근태 자료를 비운다. 하나가 실패해도 나머지는 비운다.
     onLeave: () => {
       try {
         messages.leave();
       } finally {
-        home.leave();
+        try {
+          home.leave();
+        } finally {
+          attendance.leave();
+          payMask.reset();
+        }
       }
     },
     google: GOOGLE
@@ -228,9 +250,10 @@ function createController(
       // 회사 바꾸기가 거절 · 응답을 잃어 같은 회사로 돌아왔을 때 등 — 비워진 스토어를 다시 채운다.
       gate.sync();
       homeGate.sync();
+      attendanceGate.sync();
     },
   });
-  return { controller, messages, gate, photos, home, homeGate };
+  return { controller, messages, gate, photos, home, homeGate, attendance, attendanceGate };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -243,6 +266,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const gate = useRef<MessagesGate | null>(null);
   const [home, setHome] = useState<HomeStore | null>(null);
   const homeGate = useRef<HomeGate | null>(null);
+  const [attendance, setAttendance] = useState<AttendanceStore | null>(null);
+  const attendanceGate = useRef<AttendanceGateKeeper | null>(null);
 
   // 앱을 켤 때: 설정 → 저장된 로그인 → `/me`.
   useEffect(() => {
@@ -267,6 +292,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     gate.current = created.gate;
     homeGate.current = created.homeGate;
     setHome(created.home);
+    attendanceGate.current = created.attendanceGate;
+    setAttendance(created.attendance);
     setMessages(created.messages);
     setPhotos(created.photos);
     setConfig(read.config);
@@ -283,14 +310,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 뒤에 있는 동안은 실시간의 토큰 갱신 · 다시 붙기를 돌리지 않는다.
         messages?.paused();
         home?.paused();
+        attendance?.paused();
         return;
       }
       void controller.current?.resumed();
       messages?.resumed();
       home?.resumed();
+      attendance?.resumed();
     });
     return () => subscription.remove();
-  }, [home, messages]);
+  }, [attendance, home, messages]);
 
   // 넘기기가 끝나지 않으면 빈 화면에 멈추지 않고 「다시 시도」로. 확인 · 넘기는 중을 통틀어 한 번만 잰다.
   const { phase, webStage, handoffAttempt, epoch } = state;
@@ -324,6 +353,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       webEvent: (event: HandoffEvent) => controller.current?.webEvent(event),
       retryHandoff: () => controller.current?.retryHandoff(),
       wantHome: (on: boolean) => homeGate.current?.want(on),
+      wantAttendance: (on: boolean) => attendanceGate.current?.want(on),
       wantMessages: (on: boolean) => gate.current?.want(on),
       openMessage: (threadId: string) => gate.current?.open(threadId) ?? false,
     }),
@@ -331,8 +361,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos, home }),
-    [actions, config, home, locale, messages, photos, setLocale, state],
+    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos, home, attendance, payMask }),
+    [actions, attendance, config, home, locale, messages, photos, setLocale, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

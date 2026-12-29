@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { matchAttendance } from '../attendance.ts';
 import { matchMessages } from '../../messages/switch.ts';
 import { openNatives, resolveHref, servedRoutes, type NativeRoute } from '../nativeRoutes.ts';
 
@@ -10,11 +11,23 @@ const tasks: NativeRoute = { id: 'tasks', match: (path) => (path === '/mobile/ta
 
 test('네이티브가 열 수 있는 주소만 네이티브로 — 대화 · 목록', () => {
   const on = [messages, tasks];
-  assert.deepEqual(resolveHref('/mobile/messages', on), { kind: 'native', screen: 'messages', target: null });
-  assert.deepEqual(resolveHref('/mobile/messages/?status=done#x', on), { kind: 'native', screen: 'messages', target: null });
-  assert.deepEqual(resolveHref(`/mobile/messages/${ID}`, on), { kind: 'native', screen: 'messages', target: ID });
-  assert.deepEqual(resolveHref(`/mobile/%6Dessages//${ID.toUpperCase()}/`, on), { kind: 'native', screen: 'messages', target: ID });
-  assert.deepEqual(resolveHref('/mobile/tasks', on), { kind: 'native', screen: 'tasks', target: null });
+  assert.deepEqual(resolveHref('/mobile/messages', on), { kind: 'native', screen: 'messages', target: null, search: '' });
+  assert.deepEqual(resolveHref('/mobile/messages/?status=done#x', on), { kind: 'native', screen: 'messages', target: null, search: '?status=done' });
+  assert.deepEqual(resolveHref(`/mobile/messages/${ID}`, on), { kind: 'native', screen: 'messages', target: ID, search: '' });
+  assert.deepEqual(resolveHref(`/mobile/%6Dessages//${ID.toUpperCase()}/`, on), { kind: 'native', screen: 'messages', target: ID, search: '' });
+  assert.deepEqual(resolveHref('/mobile/tasks', on), { kind: 'native', screen: 'tasks', target: null, search: '' });
+});
+
+test('`?` 뒤를 화면에 넘기되 QR 토큰은 빼고 준다', () => {
+  const attendance: NativeRoute = { id: 'attendance', match: matchAttendance };
+  const search = (href: string) => {
+    const to = resolveHref(href, [attendance]);
+    return to.kind === 'native' ? to.search : null;
+  };
+  assert.equal(search('/mobile/attendance?mode=in#x'), '?mode=in');
+  assert.equal(search('/mobile/attendance?token=att_secret&mode=in'), '?mode=in');
+  assert.equal(search('/mobile/attendance#a?b=1'), '');
+  assert.equal(search('/mobile/attendance/capture?mode=in'), null);
 });
 
 test('모르는 주소 · 하위 화면은 웹 그대로', () => {

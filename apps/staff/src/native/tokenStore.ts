@@ -9,6 +9,7 @@ const SESSION_KEY = 'foldy.session';
 const LOCALE_KEY = 'foldy.locale';
 const SPLASH_DAY_KEY = 'foldy.splashDay';
 const NOTICES_KEY = 'foldy.noticesDismissed';
+const PAY_MASK_KEY = 'foldy.payMask';
 
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -52,4 +53,10 @@ export const splashDayStore = {
 export const noticeDismissStore = {
   load: () => SecureStore.getItem(NOTICES_KEY, OPTIONS),
   save: (text: string) => SecureStore.setItem(NOTICES_KEY, text, OPTIONS),
+};
+
+/** 근태 홈의 급여 금액을 가렸는가(「가림 · 보임」 두 글뿐) — 금액은 저장하지 않는다. 규칙은 `attendance/payMask`. */
+export const payMaskStore = {
+  load: () => SecureStore.getItem(PAY_MASK_KEY, OPTIONS),
+  save: (text: string) => SecureStore.setItem(PAY_MASK_KEY, text, OPTIONS),
 };

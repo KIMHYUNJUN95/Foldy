@@ -508,6 +508,30 @@ const HOME_PICKS = {
   'map.openCal': 'admin.console.dhMapOpenCal',
   'map.back': 'admin.console.dhMapBack',
 };
+/** 근태 홈 — 웹 화면(attendance-home.tsx · clock-in-gate-panel.tsx)이 그리는 글만. 앱 키는 사전 키 그대로. */
+const ATTENDANCE_KEYS = [
+  'ringIdleLabel', 'ringWorking', 'ringOnBreak', 'ringAccumLabel', 'ringScaleNote', 'ringWorkLabel',
+  'clockIn', 'clockOut', 'clockOutDisabled', 'startBreak', 'endBreak', 'clockInSite', 'clockInTime', 'breakTotal', 'breakCount', 'breakWarning',
+  'breakErrorNoSession', 'breakErrorAlreadyOnBreak', 'breakErrorNoOpenBreak', 'breakErrorGeneric', 'actionNetworkError',
+  'reminderTitle', 'reminderBody', 'reminderLeft', 'abandonedTitle', 'abandonedBody',
+  'weeklyNoticeTitle', 'weeklyNoticeNear', 'weeklyNoticeOver', 'weeklyHours', 'weeklyHoursWhole',
+  'idCardExpiredTitle', 'idCardExpiredBody', 'idCardExpiringTitle', 'idCardExpiringTodayTitle', 'idCardExpiringBody', 'idCardAction',
+  'homeShortcutLabel', 'homeHistTitle', 'homeHistSub', 'homePayTitle', 'homePaySub', 'homePayHide', 'homeLeaveTitle', 'homeLeaveSub',
+  'homeRosterTitle', 'homeRosterSub', 'homeTodayLog', 'homeLogClockIn', 'homeLogBreaks',
+  'gateUntilOpen', 'gateUnitSecond', 'gateLockedButton', 'gateStartsAt', 'gateOpensBefore', 'gateOpensAtStart', 'gateLate', 'gateLateHint',
+  'gateNowOpen', 'gateDayOver', 'gateRecheck',
+  'startSourceApplication', 'startSourceAssignment', 'startSourceWorkConditions', 'startSourceDefault', 'startUnitHour', 'startUnitMinute',
+];
+const ATTENDANCE_EXTRA = {
+  transportTitle: 'transport.homeTransportTitle',
+  transportSub: 'transport.homeTransportSubNow',
+  loadError: 'mobile.homeSectionLoadError',
+  retry: 'mobile.homeRetry',
+  retrying: 'board.loadingMore',
+};
+/** 사전에서 함수인 글 — 숫자 자리에 `{n}` 을 넣어 뽑는다. */
+const ATTENDANCE_COUNTS = ['breakCountOrdinal'];
+
 /** 묶음째 — 앱 키는 `task.checkout` · `what.cleaningByType.checkout` 모양. */
 const HOME_TREES = { task: 'cleaning.taskOptions', what: 'mobile.homeActivityWhat' };
 
@@ -607,10 +631,18 @@ export async function buildWebCopy() {
     }
     // 건물 지도의 용어 표 — `mapTerm.vacant` 모양.
     flatten(dashboardMapTerms[locale], 'mapTerm', [], home);
+    const attendance = {};
+    for (const key of ATTENDANCE_KEYS) attendance[key] = at(dictionaries[locale], `attendance.${key}`);
+    for (const [key, path] of Object.entries(ATTENDANCE_EXTRA)) attendance[key] = at(dictionaries[locale], path);
+    for (const key of ATTENDANCE_COUNTS) {
+      const text = dictionaries[locale].attendance[key]?.('{n}');
+      if (typeof text !== 'string' || !text.includes('{n}')) throw new Error(`웹 사전의 숫자 문구가 달라졌다: attendance.${key}`);
+      attendance[key] = text;
+    }
     // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).
     const { loginAlways, loginMorning, loginDay, loginEvening } = GREETING_CATALOG[locale];
     const greetings = { always: loginAlways, morning: loginMorning, day: loginDay, evening: loginEvening };
-    out[locale] = { text, nav, groups, gm, home, greetings };
+    out[locale] = { text, nav, groups, gm, home, attendance, greetings };
   }
   out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).

@@ -70,9 +70,9 @@ test('웹 화면이 모두 떨어지면(연결 실패 · 다시 시도) 그려�
 
 test('주소로 네이티브 화면을 열면 목록이어도 새 신호가 된다', () => {
   const first = nextTarget(null, 'messages', 'a');
-  assert.deepEqual(first, { screen: 'messages', id: 'a', seq: 1 });
+  assert.deepEqual(first, { screen: 'messages', id: 'a', search: '', seq: 1 });
   const list = nextTarget(first, 'messages', null);
-  assert.deepEqual(list, { screen: 'messages', id: null, seq: 2 });
+  assert.deepEqual(list, { screen: 'messages', id: null, search: '', seq: 2 });
   assert.equal(nextTarget(list, 'messages', null).seq, 3);
 });
 

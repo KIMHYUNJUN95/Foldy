@@ -3,6 +3,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { withoutQrToken } from '../core/attendance';
 import { parseStaffWebMessage, type StaffWebMessage } from '../core/contract';
 import type { HandoffEvent } from '../core/handoff';
 import { navMarkerScript, tabBarMarkerScript } from '../core/layout';
@@ -81,7 +82,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
   const canGoBack = useRef(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  // 마지막으로 연 우리 화면 — 프로세스가 죽어 새로 읽을 때 그 자리로 돌아간다.
+  // 마지막으로 연 우리 화면 — 프로세스가 죽어 새로 읽을 때 그 자리로 돌아간다. QR 토큰은 남기지 않는다 — 토큰만 있던 촬영 주소는 근태 홈으로 다시 열린다.
   const lastUrl = useRef<string | null>(null);
   /** Android — 「읽는 중」으로만 온 주소. 문서가 다 열렸다고 답하거나 「다 열림」이 오면 비운다. */
   const waitingUrl = useRef<string | null>(null);
@@ -173,11 +174,11 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
       web.current?.injectJavaScript(marker + visibility);
       const nav = classifyNavigation(url, origin);
       if (nav.kind === 'app') {
-        lastUrl.current = url;
+        lastUrl.current = withoutQrToken(url);
         onPath?.(nav.path);
       }
       // 웹 안에서 주소만 바꿔 PC 화면으로 간 경우 — 이 자리의 첫 화면으로 되돌린다.
-      if (nav.kind === 'desktop') web.current?.injectJavaScript(`location.replace(${JSON.stringify(href)});true;`);
+      if (nav.kind === 'desktop') web.current?.injectJavaScript(`location.replace(${JSON.stringify(withoutQrToken(href))});true;`);
       // 로그아웃 주소 자체는 지나가는 길이다 — 그 뒤의 로그인 주소에서 판단한다.
       if (nav.kind === 'login' && nav.signOut) return;
       if (nav.kind === 'app' || nav.kind === 'login') onEvent({ type: 'loaded', url });

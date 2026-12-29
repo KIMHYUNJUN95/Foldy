@@ -8,7 +8,7 @@ import { buildSearchArgs } from "@/lib/guest-messages/inbox-search";
 import { matchesGuestName, normalizeGuestText } from "@/lib/guest-search";
 
 /**
- * 손님 메시지 검색 DB 함수(202611180001 → 202611200001 → 202611200002)를 **실제 Postgres(PGlite)** 에 올려 돌린다.
+ * 손님 메시지 검색 DB 함수(202611180001 → 202611200001 → 202611200002 → 202702170101 링크 빼기)를 **실제 Postgres(PGlite)** 에 올려 돌린다.
  * docs/product/47-guest-messaging.md §5-10 「이름은 DB 에서 정확히」
  *
  * PGlite 는 이 저장소의 의존성이 아니다 — 설치한 폴더를 `FOLDY_PGLITE_DIR` 로 넘기면 돈다(없으면 DB 검사는 건너뛰고,
@@ -18,7 +18,12 @@ import { matchesGuestName, normalizeGuestText } from "@/lib/guest-search";
  */
 
 const PGLITE_DIR = process.env.FOLDY_PGLITE_DIR;
-const MIGRATIONS = ["202611180001_guest_message_search.sql", "202611200001_guest_message_search_perf.sql", "202611200002_guest_name_search.sql"];
+const MIGRATIONS = [
+  "202611180001_guest_message_search.sql",
+  "202611200001_guest_message_search_perf.sql",
+  "202611200002_guest_name_search.sql",
+  "202702170101_guest_message_search_no_links.sql",
+];
 const ORG = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG = "00000000-0000-4000-8000-000000000002";
 const NOW = new Date("2026-11-20T03:00:00.000Z");
@@ -38,7 +43,7 @@ describe("손님 메시지 검색 마이그레이션 파일 — PGlite 없이", 
   it.runIf(!PGLITE_DIR)("FOLDY_PGLITE_DIR 없음 — DB 검사를 건너뛴 것을 출력에 남긴다", () => {
     process.stderr.write("[guest-message-search-sql] FOLDY_PGLITE_DIR 가 없어 DB 검사를 건너뜁니다 — 파일 머리 주석의 설치 방법을 보세요.\n");
   });
-  it("세 파일이 모두 있다", () => {
+  it("네 파일이 모두 있다", () => {
     for (const file of MIGRATIONS) expect(migrationSql(file).length, file).toBeGreaterThan(0);
   });
   it("202611200002 — 이름 열쇠는 저장 칸(식 색인 없음) · 칸 색인 · 도우미 권한 거두기 · 끝에 analyze", () => {
@@ -338,6 +343,69 @@ describe.skipIf(!PGLITE_DIR)("손님 메시지 검색 DB 함수 — PGlite", () 
     } finally {
       await db.exec("reset role");
     }
+  });
+
+  describe("202702170101 — 메시지 내용 검색에서 링크 빼기", () => {
+    const LINK_CONV = uuid(970);
+    beforeAll(async () => {
+      // 운영과 같은 표 권한(202611120002 · 예약 표) — 웹훅 · 서버 액션(service_role)이 메시지를 넣고 검색한다.
+      await db.exec("grant all on table public.guest_messages to service_role; grant select on table public.reservations to service_role");
+      await db.exec(`insert into public.guest_conversations (id, organization_id, guest_name, provider_booking_id, property_name, room_label, status, channel, last_message_at)
+        values ('${LINK_CONV}', '${ORG}', 'Link Guest', 'b970', '아라키초A', '9', 'awaiting', 'airbnb', '${NOW.toISOString()}')`);
+    });
+
+    it("다시 돌려도(한 트랜잭션에서 두 번) 새 색인 하나 · 식 통계 하나 · 옛 본문 색인 없음 · lock_timeout 복원", async () => {
+      const sql = migrationSql(MIGRATIONS[3]);
+      await db.exec(`begin; ${sql} ${sql} commit;`);
+      const { rows } = await db.query<{ idx: string[]; stats: number; t: string }>(
+        `select array(select indexname::text from pg_indexes where schemaname = 'public' and tablename = 'guest_messages' and indexname like '%trgm%' order by 1) as idx,
+                (select count(*)::int from pg_statistic_ext where stxname = 'guest_messages_search_text_stats') as stats,
+                current_setting('lock_timeout') as t`,
+      );
+      expect(rows[0]).toEqual({ idx: ["guest_messages_search_text_trgm_idx"], stats: 1, t: "0" });
+    });
+
+    it("service_role 이 메시지를 넣을 수 있다(색인 식 함수 실행 권한) · 링크 안 낱말은 안 맞고 링크 밖 낱말은 맞는다", async () => {
+      await db.exec("set role service_role");
+      try {
+        await db.exec(`insert into public.guest_messages values ('${uuid(20_970)}', '${ORG}', '${LINK_CONV}', 'guest',
+          'please see https://www.airbnb.com/rooms/zqlinkonly?utm_source=email&c=qq here wobblecat', '${NOW.toISOString()}')`);
+        const hit = async (q: string) => (await search(db, q)).filter((r) => r.conversation_id === LINK_CONV).map((r) => r.body_message_id);
+        expect(await hit("wobblecat")).toEqual([uuid(20_970)]);
+        expect(await hit("zqlinkonly")).toEqual([]);
+        expect(await hit("airbnb.com")).toEqual([]);
+        expect(await hit("utm_source")).toEqual([]);
+        // 2글자(원문 ilike 로 먼저 거르는 길) — 결과는 같다: 링크 밖 두 글자는 맞고, 링크 안에만 있는 두 글자는 안 맞는다.
+        expect(await hit("wo")).toEqual([uuid(20_970)]);
+        expect(await hit("zq")).toEqual([]);
+        expect(await hit("qq")).toEqual([]);
+      } finally {
+        await db.exec("reset role");
+      }
+      // 링크 뺀 글 — 링크 자리는 공백, 링크 바로 뒤 한글은 남는다.
+      const { rows } = await db.query<{ v: string }>("select public.guest_message_search_text('a https://x.test/p?q=1한글 b') as v");
+      expect(rows[0].v).toBe("a  한글 b");
+    });
+
+    it("검색 조건이 새 색인을 쓴다", async () => {
+      await db.exec("set enable_seqscan = off");
+      const { rows } = await db.query<{ "QUERY PLAN": string }>(
+        `explain select m.id from public.guest_messages m
+          where m.direction in ('guest', 'host') and public.guest_message_search_text(m.body) ilike '%wobblecat%'`,
+      );
+      await db.exec("reset enable_seqscan");
+      expect(rows.map((r) => r["QUERY PLAN"]).join("\n")).toContain("guest_messages_search_text_trgm_idx");
+    });
+
+    it("authenticated 는 검색 함수 · 링크 뺀 글 함수를 부를 수 없다 — 검색은 서버가 service_role 로만 부른다(건너뛰지 않고 거절을 확인)", async () => {
+      await db.exec("set role authenticated");
+      try {
+        await expect(db.query(`select * from public.guest_conversation_search('${ORG}', '%wobblecat%')`)).rejects.toThrow(/permission denied/);
+        await expect(db.query("select public.guest_message_search_text('x')")).rejects.toThrow(/permission denied/);
+      } finally {
+        await db.exec("reset role");
+      }
+    });
   });
 
   it("한 트랜잭션 안에서 두 번 돌려도 된다 · 끝나면 lock_timeout 이 돌아온다", async () => {

@@ -3671,6 +3671,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 새 표 · 새 정책 없음. 다시 정의한 함수의 권한은 그대로: `ai_auto_set_topic_mode` · `ai_auto_set_staff_only` · `ai_auto_reply_enqueue` · `ai_auto_reply_drop_stale` 은 service_role 만, `ai_consent_revoke` 는 authenticated · service_role.
 - 거두기는 세 종류 모두 본문에서 고른 회사 + `guest_messages.manage` 를 확인한다(`42501`). 매니저 · 스태프 · 다른 회사 어드민 · 익명 거절을 역할별로 확인했다(`scripts/dev/ai-auto-send-consent-role-sim.sql`).
 
+## 2026-12-30 AI 성과 집계 (`202702180101`)
+
+- `ai_performance_*` 3개: security invoker · service_role 만 실행(anon · authenticated · public 회수), 회사 id 인자 필수. 보기 · 내보내기 권한 `guest_messages.view` 는 페이지와 `src/actions/ai-performance.ts` 가 확인한다.
+
 ## 2026-12-29 지식베이스 「답변 필요」 (`202702150101`, 51a §10-19, **운영 적용 끝 2026-12-30**)
 
 - 새 표 · 정책 · 권한 변경 없음. 더한 칸은 `ai_auto_replies` · `ai_org_settings` 의 기존 정책을 따르고 쓰기는 service_role 만.

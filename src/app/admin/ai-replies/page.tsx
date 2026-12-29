@@ -14,6 +14,7 @@ import { navTerms } from "@/lib/navigation-terms";
 import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
+import { aiPerformanceDictionary } from "@/lib/ai-performance-i18n";
 import { getDictionary } from "@/lib/i18n";
 import { kbGapsDictionary } from "@/lib/kb-gaps-i18n";
 import { kbReviewDictionary } from "@/lib/kb-review-i18n";
@@ -76,8 +77,8 @@ export default async function AdminAiRepliesPage({
             <AdminSectionTabs ariaLabel={title} currentId="ai-replies" tabs={sectionTabs} />
           </div>
         ) : null}
-        {/* AI 응대 관리 안의 화면 줄 — 지식베이스 · 자동 응답(51d). */}
-        <AiRepliesTabs current="kb" ariaLabel={copy.tabsAria} labels={{ kb: copy.subKb, auto: aiAutoReplyDictionary[locale].tab }} />
+        {/* AI 응대 관리 안의 화면 줄 — 지식베이스 · 자동 응답(51d) · 성과(51e). */}
+        <AiRepliesTabs current="kb" ariaLabel={copy.tabsAria} labels={{ kb: copy.subKb, auto: aiAutoReplyDictionary[locale].tab, performance: aiPerformanceDictionary[locale].tab }} />
         <div className="gm-tabpage">
           <AiSetupBand copy={dict.aiSetup} settingsCopy={dict.aiSettings} state={setupState} supportMode={supportMode} />
             <KbConsole

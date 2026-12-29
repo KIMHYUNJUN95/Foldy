@@ -20,6 +20,10 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   // src/actions/ai-handoffs.ts
   "src/actions/ai-handoffs.ts#markHandoffSeen": { note: "유라가 읽었다고 사람이 본 것이 아님", reason: "screen_only" },
 
+  // src/actions/ai-performance.ts
+  "src/actions/ai-performance.ts#exportAiPerformanceReport": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
+  "src/actions/ai-performance.ts#exportAiPerformanceWorkbook": { note: "결과가 파일 — 화면의 내보내기 버튼으로", reason: "file_out" },
+
   // src/actions/ai-setup.ts
   "src/actions/ai-setup.ts#estimatePastConversations": { note: "가져오기 시작 창의 예상 금액 · 한도 어림 — 시작은 화면에서", reason: "screen_only" },
   "src/actions/ai-setup.ts#getAiSettingsPage": { note: "ai_settings_status 가 같은 본체를 읽는다 — 서명 · 동의한 사람 이름은 빼고", reason: "replaced" },

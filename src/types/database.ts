@@ -12225,6 +12225,18 @@ export type Database = {
         Args: { p_organization_id: string; p_since: string }
         Returns: { topic_key: string; samples: number; same_count: number; reask_count: number; answered: number; excluded: number; excluded_same: number; excluded_reask: number }[]
       }
+      ai_performance_facts: {
+        Args: { p_organization_id: string; p_since: string }
+        Returns: Json
+      }
+      ai_performance_outcomes: {
+        Args: { p_organization_id: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      ai_performance_reply_times: {
+        Args: { p_organization_id: string; p_bounds: string[] }
+        Returns: { week_no: number; median_minutes: number; answers: number }[]
+      }
       ai_auto_reply_claim: {
         Args: { p_organization_id: string; p_now: string; p_limit?: number; p_retry_seconds?: number; p_max_attempts?: number }
         Returns: Database["public"]["Tables"]["ai_auto_replies"]["Row"][]

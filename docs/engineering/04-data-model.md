@@ -3672,6 +3672,11 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
 - 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.
 
+## 2026-12-30 AI 성과 집계 (`202702180101_ai_performance`, 51e, **운영 적용 끝 2026-12-30**)
+
+- 집계 함수 3개: `ai_performance_outcomes`(기간의 상태 · 직원이 눌렀나 · 본문 유무 · 주제 · 이유 묶음 수, jsonb) · `ai_performance_reply_times`(주별 첫 답변 중간값) · `ai_performance_facts`(다른 점 수 · 첫 자동 발송 · 기록 유무).
+- 표 · 색인은 바뀌지 않는다. **앱보다 먼저 적용한다**(확인 · 되돌리기는 파일 머리 주석). 숫자의 뜻은 `docs/product/51e-ai-performance.md`.
+
 ## 2026-12-29 지식베이스 「답변 필요」 (`202702150101_kb_gap_marks`, 51a §10-19, **운영 적용 끝 2026-12-30**)
 
 - 새 표 없음. `ai_auto_replies` + `gap_dismissed_at` · `gap_dismissed_by`(→ `profiles`, 사람이 지워지면 null): 직원이 질문을 제외한 때 · 사람, 되돌리면 null. `gap_notified_at`: 이 질문까지 알림을 보낸 때.

@@ -1,0 +1,82 @@
+/* AI 응대 관리 › 성과 — docs/product/51e. 보라 하나 + 회색, 구분선은 공용(--gm-sep). */
+.pf { --pf-1: #7a52e6; --pf-1b: #c3b1f4; --pf-2: #8f8c9b; --pf-3: #b9b7c3; --pf-4: #dddbe3; display: flex; flex-direction: column; gap: 36px; max-width: 1080px; /* 아래는 유라 말풍선 자리 */ padding: 22px 32px 148px; color: var(--gm-ink); font-variant-numeric: tabular-nums; word-break: keep-all; }
+:lang(ja) .pf { word-break: normal; }
+.pf h2, .pf h3, .pf h4, .pf p, .pf ul { margin: 0; padding: 0; }
+.pf ul { list-style: none; }
+
+.pf-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.pf-top > div:first-child { min-width: 0; }
+.pf-top h2 { font-size: 20px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; text-wrap: balance; }
+.pf .pf-top p, .pf .pf-note { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--gm-muted); }
+.pf-top[aria-busy="true"] ~ * { opacity: .55; }
+.pf-top ~ * { transition: opacity 160ms ease; }
+.pf-tools { display: flex; gap: 8px; flex: none; }
+/* 공용 날짜 · 내보내기 버튼을 이 화면의 채운 모양으로. 눌림 · 진행 · 결과 색은 공용 그대로. */
+.adm .pf .datepick, .adm .pf .chipbtn { height: 36px; padding: 0 12px; gap: 6px; border: 0; border-radius: 10px; background: var(--gm-fill); font-size: 13px; font-weight: 500; color: var(--gm-ink); white-space: nowrap; }
+.adm .pf .datepick:hover, .adm .pf .chipbtn:hover:not(:disabled) { background: #efeff3; }
+.adm .pf .datepick .v { font-family: inherit; }
+.adm .pf .datepick:focus-visible, .adm .pf .chipbtn:focus-visible, .pf-link:focus-visible, .pf-t tr:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; border-radius: 6px; }
+.adm .pf .chipbtn.is-done { background: #effaf3; color: #1b7f45; }
+.adm .pf .chipbtn.is-error, .adm .pf .chipbtn.is-blocked { background: #fdedec; color: #c0352b; }
+
+.pf-sec { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pf-sec h3 { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.pf-when { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--gm-muted); }
+.pf .pf-note { max-width: 480px; text-wrap: pretty; }
+.pf .pf-note--wide { max-width: none; }
+.pf-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: #5a30cf; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.pf-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pf-link--start { align-self: flex-start; }
+
+.pf-bar { display: flex; gap: 2px; height: 14px; margin-top: 4px; }
+.pf-bar i { flex: 1 1 0; min-width: 4px; border-radius: 3px; }
+.pf i[data-part="auto"] { background: var(--pf-1); }
+.pf i[data-part="prepared"] { background: var(--pf-1b); }
+.pf i[data-part="staff"] { background: var(--pf-2); }
+.pf i[data-part="nokb"] { background: var(--pf-3); }
+.pf i[data-part="unknown"] { background: var(--pf-4); }
+.pf i[data-part="other"] { background: #edecf1; }
+.pf-parts li { display: grid; grid-template-columns: 12px minmax(0, 1fr) 72px 56px 168px; align-items: center; gap: 12px; min-height: 48px; font-size: 14px; border-bottom: .5px solid var(--gm-sep); }
+.pf-parts li:last-child { border-bottom: 0; }
+.pf-parts i { width: 10px; height: 10px; border-radius: 3px; }
+.pf-parts small { display: block; font-size: 12px; line-height: 1.4; color: var(--gm-muted); }
+.pf-parts b, .pf-parts em { font-style: normal; text-align: right; }
+.pf-parts b { font-weight: 600; }
+.pf-parts em { color: var(--gm-muted); }
+.pf-parts .pf-link { justify-self: end; }
+
+.pf-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; }
+.pf-big { font-size: 28px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
+.pf-big span { margin-left: 8px; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--gm-muted); }
+.pf-big--none { font-size: 15px; letter-spacing: 0; line-height: 1.5; }
+.pf-sec svg { display: block; width: 100%; height: auto; overflow: visible; }
+.pf-sec svg text { font-size: 12px; font-family: inherit; fill: var(--gm-muted); }
+.pf-sec svg .v { font-weight: 600; fill: var(--gm-ink); /* 시작 점선이 숫자를 지나도 읽히게 */ paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.pf-axis { stroke: var(--gm-sep); stroke-width: 1; }
+.pf-start { stroke: #a9a6b4; stroke-dasharray: 3 3; }
+.pf-line { fill: none; stroke: var(--pf-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.pf-dot { fill: var(--pf-1); stroke: #fff; stroke-width: 2; }
+.pf-prog { height: 8px; border-radius: 4px; background: #e7e6ec; overflow: hidden; }
+.pf-prog i { display: block; height: 100%; border-radius: 4px; background: var(--pf-1); }
+.pf .pf-df h4 { margin-bottom: 2px; font-size: 12px; font-weight: 400; color: var(--gm-muted); }
+.pf-df li { display: flex; justify-content: space-between; align-items: center; min-height: 30px; font-size: 13px; }
+.pf-df b { font-weight: 500; }
+
+.pf-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pf-t thead th { height: 36px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--gm-muted); text-align: right; white-space: nowrap; border-bottom: .5px solid var(--gm-sep); }
+.pf-t tbody th, .pf-t td { height: 48px; padding: 0 12px; border-bottom: .5px solid var(--gm-sep); }
+.pf-t td { text-align: right; white-space: nowrap; }
+.pf-t tbody th { font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+.pf-t th:first-child { padding-left: 0; text-align: left; }
+.pf-t th:last-child, .pf-t td:last-child { padding-right: 0; }
+.pf-t tbody tr:last-child > * { border-bottom: 0; }
+.pf-t .m { color: var(--gm-muted); }
+
+.pf-empty { display: flex; flex-direction: column; gap: 8px; max-width: 460px; padding: 72px 0; }
+.pf-empty h2 { font-size: 20px; font-weight: 600; }
+.pf-empty p { font-size: 14px; line-height: 1.6; color: var(--gm-muted); }
+.pf-empty .gm-btn { display: inline-flex; align-items: center; align-self: flex-start; margin-top: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-top ~ * { transition: none; }
+}

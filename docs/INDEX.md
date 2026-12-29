@@ -106,6 +106,7 @@ Historical: Retained for decision history but superseded by a newer document or 
 | [Ask Yura — Chat Design](./product/51b-yura-chat-design.md) | 구현 — Y1~Y4b main 반영 | 「유라에게 묻기」 채팅 상세 설계 |
 | [Yura Actions Plan](./product/51c-yura-actions-plan.md) | 진행 중 — Y5(읽기) 진행 · Y6 · Y7(쓰기) 구현 전 | 유라의 모든 조작 계획 — 읽기 · 쓰기를 사용자 권한대로, 액션 등록 규칙(§7) |
 | [AI Auto-Reply](./product/51d-ai-auto-reply.md) | 운영 반영 · 자동 발송 스위치 꺼짐 | AI 자동 응답(묶음 G) — 비교 · 자동 발송 · 설정 · 대화 화면 · 올리는 순서 (2026-12-24) |
+| [AI Performance](./product/51e-ai-performance.md) | 구현 · 운영 적용 전 | AI 응대 관리 › 성과 — 숫자의 뜻 · 상태 · 권한 · 적용 순서 (2026-12-30) |
 | [Owner Management](./product/52-owner-management.md) | 기획 | 운영대행(B) — owners, contracts (fee type as settings), monthly owner statements (Excel + PDF), owner portal `/portal` |
 | [AI Pricing Product](./product/53-ai-pricing-product.md) | 기획 | 주력 ② — PriceLabs A+, price-owner lock per date × room, overrides, change log source |
 | [Self Check-in Productization](./product/54-self-checkin-productization.md) | 기획 | 주력 ③ — remove company hardcoding, door codes as secrets (Vault), regional legal rule table |

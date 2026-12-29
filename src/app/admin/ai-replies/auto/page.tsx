@@ -10,6 +10,7 @@ import { AdminShell } from "@/components/shell/admin-shell";
 import { resolveAdminSectionTabs } from "@/config/navigation";
 import { requireAdminPageSession } from "@/lib/admin-page-auth";
 import { aiAutoReplyDictionary } from "@/lib/ai-auto-reply-i18n";
+import { aiPerformanceDictionary } from "@/lib/ai-performance-i18n";
 import { getDictionary } from "@/lib/i18n";
 import { navTerms } from "@/lib/navigation-terms";
 import "@/components/guest-messages/guest-messages.css";
@@ -47,7 +48,7 @@ export default async function AdminAiAutoReplyPage() {
             <AdminSectionTabs ariaLabel={title} currentId="ai-replies" tabs={sectionTabs} />
           </div>
         ) : null}
-        <AiRepliesTabs current="auto" ariaLabel={copy.tabsAria} labels={{ kb: dict.knowledgeBase.subKb, auto: copy.tab }} />
+        <AiRepliesTabs current="auto" ariaLabel={copy.tabsAria} labels={{ kb: dict.knowledgeBase.subKb, auto: copy.tab, performance: aiPerformanceDictionary[locale].tab }} />
         <div className="gm-tabpage">
           {result?.ok ? (
             <AutoReplyConsole

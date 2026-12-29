@@ -216,7 +216,7 @@ beforeEach(() => {
   );
   classify = vi.fn(async () => ({ ok: true, parsed: { topics: [{ n: 1, topic: TOPIC }] }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 300 }));
   draft = vi.fn(async () => ({ ok: true, output: { kind: "draft", text: "Yes, there is coin parking next door.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 2_000 }));
-  compare = vi.fn(async () => ({ ok: true, same: true, model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
+  compare = vi.fn(async () => ({ ok: true, answers: [1], same: true, model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -619,7 +619,11 @@ describe("직원 확인 · 비교만 · 넘김", () => {
     expect(replies()[0]).toMatchObject({ status: "shadow", mode: "shadow" });
     expect(samples).toEqual([]);
     addMessage("host", "Sure — coin parking is right next door.", nowMs + 60_000);
+    // 직원이 아직 이어 쓸 수 있어 15분은 기다린다(§5-16).
     nowMs += 120_000;
+    await run();
+    expect(compare).not.toHaveBeenCalled();
+    nowMs += 15 * 60_000;
     await run();
     expect(compare).toHaveBeenCalledTimes(1);
     expect(samples).toEqual([{ reply: replies()[0].id, verdict: "same" }]);
@@ -632,11 +636,11 @@ describe("직원 확인 · 비교만 · 넘김", () => {
 
   it("다르면 무엇이 달랐는지 코드로 함께 적는다", async () => {
     service.tables.ai_auto_policies.splice(0);
-    compare.mockImplementation(async () => ({ ok: true, same: false, difference: "price", model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
+    compare.mockImplementation(async () => ({ ok: true, answers: [1], same: false, difference: "price", model: "m", inputTokens: 5, outputTokens: 1, costMicroUsd: 100 }));
     ask();
     await run();
     addMessage("host", "Parking is 1,000 yen per day.", nowMs + 60_000);
-    nowMs += 120_000;
+    nowMs += 17 * 60_000;
     await run();
     expect(samples).toEqual([{ reply: replies()[0].id, verdict: "different", difference: "price" }]);
   });
@@ -886,10 +890,12 @@ describe("안전 검사에서 찾은 것", () => {
     ask();
     await run();
     addMessage("host", "Sure, next door.", nowMs + 1_000);
+    nowMs += 15 * 60_000;
     for (let i = 0; i < 20; i += 1) {
       nowMs += 60_000;
       await run();
     }
+    expect(compare.mock.calls.length).toBeGreaterThan(0);
     expect(compare.mock.calls.length).toBeLessThanOrEqual(2);
   });
 });

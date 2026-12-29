@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * 한 번의 주고받음 읽기 — AI 가 답한 고객 글(이어 쓴 글 묶음)과 그 뒤 첫 사람 답. docs/product/51d-ai-auto-reply.md §5-1 · §5-9.
+ * 한 번의 주고받음 읽기 — AI 가 답한 고객 글(이어 쓴 글 묶음)과 그 뒤 사람 답. docs/product/51d-ai-auto-reply.md §5-1 · §5-9 · §5-16.
  * 답 만들기 · 비교 · 비교 보기가 같은 규칙으로 읽는다(화면에 보이는 두 답 = 실제로 비교한 두 답).
  */
 
@@ -91,4 +91,60 @@ export async function readStaffReply(service: Service, organizationId: string, r
   if (error) throw new Error(`auto reply staff reply read failed: ${error.code ?? "unknown"}`);
   const staff = (data ?? []).find((message) => isHumanReply(message.origin) && message.body.trim());
   return staff ? { body: staff.body, lang: staff.body_lang ?? null } : null;
+}
+
+// ── 비교(§5-16) ─────────────────────────────────────────────────
+
+/** 비교할 때 읽는 글 수. */
+const AFTER_ASK = { read: 100, staff: 20, guest: 20 } as const;
+
+/** 질문 뒤 대화 한 줄. */
+export type AfterLine = { id: string; from: "guest" | "staff"; at: string; body: string };
+
+/**
+ * 그 고객 글 뒤 24시간 안의 대화(오래된 것부터) — 사람 답 여럿과 그 사이 고객이 쓴 글. 어느 글이 그 질문의 답인지는 비교 모델이 고른다.
+ * 자동 안내 · AI 가 보낸 글은 없고, 마지막 사람 답 뒤의 고객 글도 뺀다(판단에 필요 없다).
+ */
+export async function readAfterAsk(service: Service, organizationId: string, row: Turn): Promise<AfterLine[]> {
+  const { data, error } = await service
+    .from("guest_messages")
+    .select("id, direction, origin, body, sent_at")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", row.conversation_id)
+    .in("direction", ["guest", "host"])
+    .gt("sent_at", row.guest_sent_at)
+    .lte("sent_at", new Date(Date.parse(row.guest_sent_at) + STAFF_REPLY_WINDOW_MS).toISOString())
+    .order("sent_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(AFTER_ASK.read);
+  if (error) throw new Error(`auto reply after-ask read failed: ${error.code ?? "unknown"}`);
+  const left = { guest: AFTER_ASK.guest, staff: AFTER_ASK.staff } as { guest: number; staff: number };
+  const lines: AfterLine[] = [];
+  for (const message of data ?? []) {
+    const from = message.direction === "guest" ? "guest" : isHumanReply(message.origin) ? "staff" : null;
+    if (!from || !message.body.trim() || left[from] === 0) continue;
+    left[from] -= 1;
+    lines.push({ id: message.id, from, at: message.sent_at, body: message.body });
+  }
+  return lines.slice(0, lines.findLastIndex((line) => line.from === "staff") + 1);
+}
+
+/** 비교에 쓴 직원 글(표본에 적힌 id) — 오래된 것부터. 지워진 글은 빠진다. */
+export async function readComparedStaff(
+  service: Service,
+  organizationId: string,
+  conversationId: string,
+  ids: readonly string[],
+): Promise<Array<{ body: string; lang: string | null }>> {
+  const { data, error } = await service
+    .from("guest_messages")
+    .select("id, body, body_lang, sent_at")
+    .eq("organization_id", organizationId)
+    .eq("conversation_id", conversationId)
+    .eq("direction", "host")
+    .in("id", [...ids])
+    .order("sent_at", { ascending: true })
+    .order("id", { ascending: true });
+  if (error) throw new Error(`auto reply compared staff read failed: ${error.code ?? "unknown"}`);
+  return (data ?? []).filter((message) => message.body.trim()).map((message) => ({ body: message.body, lang: message.body_lang ?? null }));
 }

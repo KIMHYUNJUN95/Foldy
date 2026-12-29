@@ -95,7 +95,7 @@ const deps = (topic: string, body?: string) => ({
   }) as never,
   compare: (async (prompt: unknown) => {
     prompts.push({ stage: "compare", text: JSON.stringify(prompt) });
-    return { ok: true, same: true, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 10 };
+    return { ok: true, answers: [1], same: true, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 10 };
   }) as never,
 });
 
@@ -346,6 +346,9 @@ describe.skipIf(!CONTAINER || !LOCAL || !KEY)("두 회사 분리 — 자동 응�
     const { conversation } = await ask(A, "Is there a parking space?");
     await runAutoReplies(service, A.org, deps("parking"));
     await service.from("guest_messages").insert({ organization_id: A.org, conversation_id: conversation, provider: "beds24", direction: "host", origin: "staff", body: "Yes, next door.", sent_at: at(-1) });
+    // 직원 글 뒤 15분을 기다린다(§5-16) — 시계를 돌리는 대신 이 대화만 그만큼 앞으로 옮긴다.
+    await psql(`update public.guest_messages set sent_at = sent_at - interval '20 minutes' where conversation_id = '${conversation}';
+      update public.ai_auto_replies set guest_sent_at = guest_sent_at - interval '20 minutes' where conversation_id = '${conversation}';`);
     const before = await fingerprint(B);
     prompts = [];
     expect((await runAutoReplies(service, A.org, deps("parking"))).compare?.compared ?? 0).toBeGreaterThan(0);

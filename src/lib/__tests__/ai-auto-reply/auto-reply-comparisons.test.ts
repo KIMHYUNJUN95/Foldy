@@ -45,7 +45,7 @@ const as = (capabilities: string[] | null, { org = ORG as string | null, support
 };
 
 /** 비교 한 건 — 고객 글 · AI 답 · 직원 답 · 표본. */
-function add(n: number, over: { org?: string; topic?: string; verdict?: string | null; difference?: string | null; reasked?: boolean; counted?: boolean; ago?: number; question?: string; ai?: string; staff?: string | null; lang?: string; mode?: string } = {}) {
+function add(n: number, over: { org?: string; topic?: string; verdict?: string | null; difference?: string | null; reasked?: boolean; counted?: boolean; ago?: number; question?: string; ai?: string; staff?: string | null; lang?: string; mode?: string; staffIds?: string[] | null } = {}) {
   const org = over.org ?? ORG;
   const ago = over.ago ?? n * 10 + 100;
   const conversation = uuid(5000 + n);
@@ -55,7 +55,7 @@ function add(n: number, over: { org?: string; topic?: string; verdict?: string |
   message(n, "guest", over.question ?? `question ${n}`, ago);
   if (over.staff !== null) message(1000 + n, "host", over.staff ?? `staff ${n}`, ago - 5);
   fake.tables.ai_auto_replies.push({ id: uuid(2000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, guest_sent_at: iso(ago), body: over.ai ?? `ai ${n}`, body_lang: over.lang ?? "en", mode: over.mode ?? "shadow" });
-  fake.tables.ai_auto_samples.push({ id: uuid(3000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, topic_key: over.topic ?? "wifi", building_id: "b1", channel: "airbnb", verdict: over.verdict === undefined ? "different" : over.verdict, difference: over.difference ?? null, reasked: over.reasked ?? false, counted: over.counted ?? true, compared_at: iso(ago - 6) });
+  fake.tables.ai_auto_samples.push({ id: uuid(3000 + n), organization_id: org, conversation_id: conversation, guest_message_id: id, topic_key: over.topic ?? "wifi", building_id: "b1", channel: "airbnb", verdict: over.verdict === undefined ? "different" : over.verdict, difference: over.difference ?? null, reasked: over.reasked ?? false, counted: over.counted ?? true, staff_message_ids: over.staffIds ?? null, compared_at: iso(ago - 6) });
   return id;
 }
 
@@ -104,7 +104,7 @@ describe("비교 모델 — 다른 점 고르기", () => {
   };
 
   it("다르면 정해진 코드 하나를 함께 준다", async () => {
-    expect(await answer({ same: false, difference: "price" })).toMatchObject({ ok: true, same: false, difference: "price" });
+    expect(await answer({ answers: [1], same: false, difference: "price" })).toMatchObject({ ok: true, same: false, difference: "price" });
   });
   it("같으면 다른 점은 없다", async () => {
     expect(await answer({ same: true, difference: "time" })).toMatchObject({ ok: true, same: true, difference: null });
@@ -114,7 +114,7 @@ describe("비교 모델 — 다른 점 고르기", () => {
     expect(await answer({ same: false })).toMatchObject({ ok: true, same: false, difference: null });
   });
   it("프롬프트가 바뀌었으니 판 이름도 바뀐다", () => {
-    expect(AUTO_COMPARE.promptVersion).toBe("auto_compare_v2");
+    expect(AUTO_COMPARE.promptVersion).toBe("auto_compare_v3");
   });
 });
 
@@ -202,6 +202,52 @@ describe("비교 목록", () => {
     const [item] = (await list({ topicKey: "wifi", filter: "different" })).items;
     expect(item.question).toBe("first line\nsecond line");
     expect(item.staff).toEqual({ kind: "reply", text: "human answer" });
+  });
+
+  describe("비교한 직원 글이 적힌 줄(§5-16)", () => {
+    const setup = (staffIds: string[], over: Parameters<typeof add>[1] = {}) => {
+      const id = add(1, { ago: 200, staff: null, staffIds, ...over });
+      const push = (key: number, body: string, ago: number, extra: Row = {}) =>
+        fake.tables.guest_messages.push({ id: uuid(key), organization_id: ORG, conversation_id: uuid(5001), direction: "host", body, sent_at: iso(ago), origin: "staff", attachments: null, body_lang: "en", ...extra });
+      push(101, "Booking guide", 199, { origin: null });
+      push(102, "It is 4 pm.", 180);
+      push(103, "Door 9911#, bring a passport.", 170);
+      return { id, push };
+    };
+    const staffOf = async () => (await list({ topicKey: "wifi", filter: "different" })).items[0].staff;
+
+    it("첫 사람 글이 아니라 적힌 글을, 여러 개면 시간순으로 이어서 보여 준다 — 비밀값은 가린다", async () => {
+      setup([uuid(103), uuid(102)]);
+      expect(await staffOf()).toEqual({ kind: "reply", text: "It is 4 pm.\n\nDoor [출입 비밀번호], bring a passport." });
+    });
+    it("일부가 지워졌으면 남은 글만, 전부 지워졌으면 「글이 남아 있지 않아요」", async () => {
+      setup([uuid(102), uuid(777)]);
+      expect(await staffOf()).toEqual({ kind: "reply", text: "It is 4 pm." });
+      fake.tables.ai_auto_samples[0].staff_message_ids = [uuid(777)];
+      expect(await staffOf()).toEqual({ kind: "missing" });
+    });
+    it("다른 회사 · 다른 대화 · 고객 글 id 는 읽지 않는다", async () => {
+      const { push } = setup([uuid(201), uuid(202), uuid(1)]);
+      push(201, "other company", 175, { organization_id: ORG_B });
+      push(202, "other conversation", 175, { conversation_id: uuid(5002) });
+      expect(await staffOf()).toEqual({ kind: "missing" });
+    });
+    it("그대로 보낸 글이면 표시만", async () => {
+      setup([uuid(102)], { ai: "It is  4 PM." });
+      expect(await staffOf()).toEqual({ kind: "as_is" });
+    });
+    it("이어 붙인 글을 한 번에 번역한다", async () => {
+      const { id } = setup([uuid(102), uuid(103)]);
+      const result = await actions.translateAutoReplyComparisons([id], "ko");
+      expect(result).toMatchObject({ partial: null, translations: { [id]: { staff: "KO:It is 4 pm.\n\nDoor [출입 비밀번호], bring a passport." } } });
+      expect(JSON.stringify(mocks.deepl.mock.calls)).not.toContain("9911#");
+    });
+    it("언어가 섞인 글은 영어로 보기에서 이미 영어라고 보지 않는다", async () => {
+      const { id, push } = setup([uuid(102), uuid(104)]);
+      push(104, "Bitte Pass mitbringen.", 165, { body_lang: "de" });
+      const result = await actions.translateAutoReplyComparisons([id], "en");
+      expect(result).toMatchObject({ translations: { [id]: { staff: expect.stringMatching(/^EN-US:/) } } });
+    });
   });
 
   it("그대로 보낸 답 · AI 가 먼저 보낸 답은 글 대신 표시만", async () => {

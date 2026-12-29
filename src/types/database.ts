@@ -904,6 +904,7 @@ export type Database = {
           id: string
           organization_id: string
           reasked: boolean
+          staff_message_ids: string[] | null
           topic_key: string
           verdict: "same" | "different" | null
         }
@@ -919,6 +920,7 @@ export type Database = {
           id?: string
           organization_id: string
           reasked?: boolean
+          staff_message_ids?: string[] | null
           topic_key: string
           verdict: "same" | "different" | null
         }
@@ -934,6 +936,7 @@ export type Database = {
           id?: string
           organization_id?: string
           reasked?: boolean
+          staff_message_ids?: string[] | null
           topic_key?: string
           verdict?: "same" | "different" | null
         }
@@ -12268,7 +12271,7 @@ export type Database = {
       }
       ai_auto_reply_mark_reask: { Args: { p_organization_id: string; p_reply_id: string }; Returns: number }
       ai_auto_reply_record_sample: {
-        Args: { p_organization_id: string; p_reply_id: string; p_verdict: string | null; p_now: string; p_difference?: string | null }
+        Args: { p_organization_id: string; p_reply_id: string; p_verdict: string | null; p_now: string; p_difference?: string | null; p_staff_message_ids?: string[] | null }
         Returns: boolean
       }
       ai_auto_reply_started_orgs: { Args: Record<PropertyKey, never>; Returns: string[] }

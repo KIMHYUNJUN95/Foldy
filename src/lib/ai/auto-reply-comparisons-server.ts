@@ -12,7 +12,7 @@ import "server-only";
 
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import { sameAnswerText } from "@/lib/ai/auto-reply-compare";
-import { readGuestAsk, readStaffReply } from "@/lib/ai/auto-reply-exchange";
+import { readComparedStaff, readGuestAsk, readStaffReply } from "@/lib/ai/auto-reply-exchange";
 import {
   AUTO_REPLY_COMPARE_PAGE,
   AUTO_REPLY_LIMITS,
@@ -41,10 +41,10 @@ import type { Database } from "@/types/database";
 type Service = ReturnType<typeof getSupabaseServiceClient>;
 type Sample = Pick<
   Database["public"]["Tables"]["ai_auto_samples"]["Row"],
-  "id" | "conversation_id" | "guest_message_id" | "building_id" | "channel" | "verdict" | "difference" | "counted" | "reasked" | "compared_at"
+  "id" | "conversation_id" | "guest_message_id" | "building_id" | "channel" | "verdict" | "difference" | "counted" | "reasked" | "compared_at" | "staff_message_ids"
 >;
 
-const SAMPLE_COLUMNS = "id, conversation_id, guest_message_id, building_id, channel, verdict, difference, counted, reasked, compared_at";
+const SAMPLE_COLUMNS = "id, conversation_id, guest_message_id, building_id, channel, verdict, difference, counted, reasked, compared_at, staff_message_ids";
 const DAY_MS = 86_400_000;
 
 function must<T extends { error: { code?: string } | null }>(result: T, what: string): T {
@@ -63,6 +63,21 @@ type Exchange = {
   ai: string | null;
   staff: AutoReplyComparisonItem["staff"];
 };
+
+type StaffText = { texts: string[]; lang: string | null };
+
+/** 비교에 쓴 직원 글 — 적힌 글이 있으면 그 글들(§5-16), 그 전에 비교한 줄이면 첫 사람 답. 남은 글이 없으면 null. */
+async function readStaffOf(service: Service, organizationId: string, sample: Sample, reply: { conversation_id: string; guest_sent_at: string }): Promise<StaffText | null> {
+  if (!sample.staff_message_ids) {
+    const first = await readStaffReply(service, organizationId, reply);
+    return first && { texts: [first.body], lang: first.lang };
+  }
+  const messages = await readComparedStaff(service, organizationId, sample.conversation_id, sample.staff_message_ids);
+  if (messages.length === 0) return null;
+  // 언어가 섞였으면 영어가 아닌 쪽 — 「이미 영어」로 보고 번역을 건너뛰지 않게.
+  const langs = messages.map((message) => message.lang);
+  return { texts: messages.map((message) => message.body), lang: langs.find((lang) => lang && !lang.toLowerCase().startsWith("en")) ?? (langs.includes(null) ? null : langs[0]) };
+}
 
 /** 표본 → 실제로 비교한 두 글(비밀값은 가리고 `labelLang` 이름표로). */
 async function loadExchanges(service: Service, organizationId: string, samples: readonly Sample[], labelLang: Locale): Promise<Exchange[]> {
@@ -86,13 +101,13 @@ async function loadExchanges(service: Service, organizationId: string, samples: 
       if (!reply) return { sample, askedAt: sample.compared_at, aiLang: null, messages: [], question: null, ai: null, staff: null };
       const [ask, staff] = await Promise.all([
         readGuestAsk(service, organizationId, reply),
-        sample.verdict === null ? null : readStaffReply(service, organizationId, reply),
+        sample.verdict === null ? null : readStaffOf(service, organizationId, sample, reply),
       ]);
       return { sample, askedAt: reply.guest_sent_at, aiLang: reply.body_lang, messages: ask.messages, question: ask.text, ai: reply.body, staff };
     }),
   );
 
-  const texts = raw.flatMap((row) => [row.ai, row.staff?.body]).filter((text): text is string => Boolean(text));
+  const texts = raw.flatMap((row) => [row.ai, ...(row.staff?.texts ?? [])]).filter((text): text is string => Boolean(text));
   const masked = await maskStoredAccessCodes(service, organizationId, texts);
   const maskedOf = new Map(texts.map((text, i) => [text, masked[i]]));
   const show = (text: string) =>
@@ -108,9 +123,9 @@ async function loadExchanges(service: Service, organizationId: string, samples: 
         ? { kind: "ai_sent" as const }
         : !staff
           ? { kind: "missing" as const }
-          : row.ai && sameAnswerText(row.ai, staff.body)
+          : row.ai && sameAnswerText(row.ai, staff.texts.join("\n"))
             ? { kind: "as_is" as const }
-            : { kind: "reply" as const, text: show(staff.body) },
+            : { kind: "reply" as const, text: staff.texts.map(show).filter(Boolean).join("\n\n") },
   }));
 }
 

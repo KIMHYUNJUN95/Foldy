@@ -23,6 +23,7 @@ import { loadGuestAccessValues } from "@/lib/ai/access-codes-server";
 import { logSystemActivities } from "@/lib/activity-log";
 import { runAnswerCore, type AnswerCoreDeps, type AnswerLang } from "@/lib/ai/answer-core";
 import { replyLanguage } from "@/lib/ai/reply-language";
+import { misplacesRoomCode } from "@/lib/ai/room-code-guard";
 import { runAutoReplyCompare, type AnswerComparer, type AutoCompareResult } from "@/lib/ai/auto-reply-compare";
 import { readGuestAsk } from "@/lib/ai/auto-reply-exchange";
 import { mergeBuildingConditions, qualityDemotes, thresholdsOf, type TopicQuality } from "@/lib/ai/auto-reply-model";
@@ -505,6 +506,8 @@ async function sendOne(service: Service, organizationId: string, row: ReplyRow, 
   ]);
   if (!guestText) return toShadow(["no_guest_text"]);
   if (blocked) return toShadow([blocked]);
+  // 만들 때 본 것을 한 번 더 — 규칙이 바뀌기 전에 만든 답도 여기서 걸린다.
+  if (misplacesRoomCode(guestText, row.body)) return toShadow(["model_not_confident"]);
   const judged = { organizationId, guestText, topicKey: row.topic_key, now };
   const gathered = await gatherDecisionEvidence(service, context, { ...judged, lang: row.body_lang });
   // 설비 확인은 답을 만들 때 모델이 고른 설비 키로 이미 했다(그 키는 저장하지 않는다) — 여기서는 근거 · 정책 · 조건을 다시 본다.

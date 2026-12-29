@@ -10,6 +10,7 @@ import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { maskStoredAccessCodes } from "@/lib/ai/access-codes-server";
 import type { EarlierLine } from "@/lib/ai/auto-reply-exchange";
 import { decideAiAction, looksLikePromptInjection, LUGGAGE_TOPIC, type AiDecision, type DecisionInput } from "@/lib/ai/decide";
+import { misplacesRoomCode } from "@/lib/ai/room-code-guard";
 import { isGeneralLuggageQuestion } from "@/lib/guest-messages/ai-assist-model";
 import { decisionInputOf, gatherDecisionEvidence, judgeDecision, type DecisionContext, type GatheredEvidence } from "@/lib/ai/decide-server";
 import { cleanSecrets } from "@/lib/ai/kb-import-server";
@@ -298,7 +299,7 @@ export async function runAnswerCore(deps: AnswerCoreDeps, input: AnswerCoreInput
     const [cleanBody] = await cleanAll([output.text]);
     // 6) 모델 답까지 넣어 실제와 같은 마지막 판정.
     const last = await judge({
-      confident: !output.needsHuman && !promisesFollowUp(cleanBody),
+      confident: !output.needsHuman && !promisesFollowUp(cleanBody) && !misplacesRoomCode(text, cleanBody),
       checks: output.checks.map((check) => (typeof check === "string" ? check : check.text)),
       body: cleanBody,
       equipmentKeys: output.equipmentKeys ?? null,

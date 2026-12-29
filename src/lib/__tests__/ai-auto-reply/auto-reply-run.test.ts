@@ -335,6 +335,15 @@ describe("자동 발송", () => {
     expect(draft.mock.calls[0][1].text).toContain("Write the reply in English.");
   });
 
+  it("건물 현관 번호를 물었는데 방 번호를 주는 답은 보내지 않는다(51d §5-15)", async () => {
+    service.tables.guest_conversations[0].check_in_date = "2026-12-15";
+    ask("주차장이 있나요? 그리고 현관 번호도 알려주세요");
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text: "네, 옆에 주차장이 있어요. 방 번호는 {entry_code_room} 이에요.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }));
+    await run();
+    expect(outbox()).toEqual([]);
+    expect(replies()[0].reason_codes).toEqual(["model_not_confident"]);
+  });
+
   it("조건이 모두 열려 있으면 답을 만들어 큐에 넣고, 첫 답에만 안내 문구가 붙는다", async () => {
     ask();
     const result = await run();
@@ -353,6 +362,19 @@ describe("자동 발송", () => {
     expect(replies()[0].status).toBe("sent");
     expect(samples).toEqual([{ reply: replies()[0].id, verdict: null }]);
     expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  it("기다리던 답도 보내기 직전에 다시 본다 — 건물 현관을 물었는데 방 번호를 주는 답이면 보내지 않는다", async () => {
+    settings().auto_wait_minutes = 5;
+    service.tables.guest_conversations[0].check_in_date = "2026-12-15";
+    const message = ask("주차장이 있나요? 현관 번호도 알려주세요");
+    expect(await run()).toMatchObject({ waiting: 1 });
+    // 규칙이 생기기 전에 만든 답.
+    replies()[0].body = "방 번호는 {entry_code_room} 이에요.";
+    nowMs = t(message.sent_at) + 300_000;
+    await run();
+    expect(outbox()).toEqual([]);
+    expect(replies()[0]).toMatchObject({ status: "shadow", reason_codes: ["model_not_confident"] });
   });
 
   it("기다리는 시간 전에는 보내지 않고, 지나면 보낸다(시간 경계)", async () => {

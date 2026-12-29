@@ -149,6 +149,9 @@ describe("시험 채팅", () => {
     expect(await ask()).toMatchObject({ ok: true, answer: { action: "draft", reasons: expect.arrayContaining(["auto_not_started"]) } });
     service.tables.ai_org_settings.push({ organization_id: ORG, enabled: true, paused_at: null, human_active_minutes: 30, max_consecutive_auto: 2, access_info_days_before: 1, reference_auto_send: false, ...OPEN_AUTO_SETTINGS });
     service.tables.ai_auto_building_settings = [openAutoBuildingRow(ORG, BLD)];
+    // 주차를 물었는데 출입 번호까지 붙인 답은 자동이 아니다(51d §5-15).
+    expect(await ask()).toMatchObject({ ok: true, answer: { action: "draft", reasons: expect.arrayContaining(["model_not_confident"]) } });
+    draft.mockImplementation(async () => ({ ok: true, output: { kind: "draft", text: "Yes, there is a coin parking next door.", checks: [], needsHuman: false, reason: null }, model: "m", inputTokens: 10, outputTokens: 5, costMicroUsd: 2_000 }));
     expect(await ask()).toMatchObject({ ok: true, answer: { action: "auto" } });
   });
 

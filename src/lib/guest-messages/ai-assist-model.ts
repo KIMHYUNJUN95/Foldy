@@ -246,6 +246,8 @@ export const ASSIST_PLACEHOLDER_LABELS: Record<keyof typeof ASSIST_TOKENS, Recor
 };
 
 const ENTRY_TOKEN_RE = /\{\s*(?:entry_code[a-z_]*|door_code|room_code|password)\s*\}/gi;
+/** 출입 번호로 채워질 자리 표시가 있나 — `fillAssistPlaceholders` 와 같은 표기(모두 그 방 번호로 채워진다). */
+export const hasEntryToken = (text: string): boolean => new RegExp(ENTRY_TOKEN_RE.source, "i").test(text);
 const WIFI_TOKEN_RE = /\{\s*wifi[a-z_]*\s*\}/gi;
 
 /**

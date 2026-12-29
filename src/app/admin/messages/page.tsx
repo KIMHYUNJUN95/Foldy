@@ -195,6 +195,9 @@ export default async function AdminMessagesPage({
         building={building}
         channel={channel}
         initialQuery={normalizeSearchQuery(params.q) ?? ""}
+        listPath="/admin/messages"
+        organizationId={organizationId}
+        userId={session.user.id}
       >
         <MessagesConsole
           key={inboxListKey(status)}

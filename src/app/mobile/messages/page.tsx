@@ -71,6 +71,9 @@ export default async function MobileMessagesPage({
           building={building}
           channel={channel}
           initialQuery={normalizeSearchQuery(params.q) ?? ""}
+          listPath="/mobile/messages"
+          organizationId={session.organization.id}
+          userId={session.user.id}
         >
           <MobileInbox
             key={inboxListKey(status)}

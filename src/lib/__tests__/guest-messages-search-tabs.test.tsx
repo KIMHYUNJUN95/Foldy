@@ -71,7 +71,14 @@ function mount(strict: boolean) {
   const root = createRoot(container as unknown as Element);
   const page = (status: string): ReactNode => {
     const tree = (
-      <Provider key={inboxSearchSlotKey(filter)} {...filter} initialQuery="ab">
+      <Provider
+        key={inboxSearchSlotKey(filter)}
+        {...filter}
+        initialQuery="ab"
+        listPath="/mobile/messages"
+        organizationId="org-1"
+        userId="user-1"
+      >
         <List key={inboxListKey(status)} />
       </Provider>
     );

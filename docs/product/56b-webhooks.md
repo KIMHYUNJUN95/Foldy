@@ -1,6 +1,6 @@
 # 56b · 웹훅 — 회사가 지정한 주소로 알림 사건 보내기 (0-I D 묶음)
 
-> 상태: **결정 W1~W6 확정(2026-12-24, 모두 추천대로) · 시안 확정(2026-12-24, [캔버스](https://claude.ai/artifact/Y9ySg2EYPfm2PspsWAse7M)) · 구현 중(커밋 전).** 부모 문서 56 §10 · §13, 진행표 22 「0-I」 ①.
+> 상태: **결정 W1~W6 확정(2026-12-24, 모두 추천대로) · 시안 확정(2026-12-24, [캔버스](https://claude.ai/artifact/Y9ySg2EYPfm2PspsWAse7M)) · 운영 배포 끝(2026-12-24 — 마이그레이션 `202702060101` · 코드 `72713456`). 실제 Zapier 발송 확인 2026-12-25.** 부모 문서 56 §10 · §13, 진행표 22 「0-I」 ①.
 > Zapier · Make · n8n 은 모두 「아무 웹훅이나 받는 주소」를 주므로, 표준 웹훅 하나로 셋 다 연결된다.
 
 ## 1. 무엇을 만드나
@@ -147,5 +147,5 @@ PC `/admin/settings/integrations` 와 모바일 설정 둘 다, ko · ja · en.
 
 ## 9. 확인 못 한 것
 
-- 우리 서버에서 실제 Zapier 주소로 보내 본 적은 아직 없다. 시험에는 Zapier 유료 계정이 필요하다.
+- ~~실제 Zapier 주소로 보내기~~ — 2026-12-25 확인: 운영에서 「새 고객 메시지」(`guest_message.new`) 3건이 사람이 누르지 않고 Zapier 받기 주소로 나갔다. Zapier 안에서 그다음 앱까지 이어지는 자동화는 시험하지 않았다.
 - 조사(2026-12-24, 공식 문서): [Zapier 웹훅](https://help.zapier.com/hc/en-us/articles/8496288690317-Trigger-Zap-workflows-from-webhooks) · [Zapier 한도](https://help.zapier.com/hc/en-us/articles/29972220283789-Webhooks-by-Zapier-rate-limits) · [Zapier 앱 공개 요건](https://docs.zapier.com/platform/publish/integration-publishing-requirements) · [Make](https://help.make.com/webhooks) · [n8n](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) · [Stripe](https://docs.stripe.com/webhooks) · [GitHub](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/viewing-webhook-deliveries). Zapier 앱 공개에 필요한 최소 사용자 수는 확인 못 함.

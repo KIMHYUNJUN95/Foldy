@@ -3640,7 +3640,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 고용 형태 바꾸기 · 초대 합류와 같은 회사 · 사람 잠금을 잡고, 잠금 안에서 줄을 직접 읽는다. 화면이 본 열린 줄과 다르면 쓰지 않고 `stale`.
 - 두 이력 표의 RLS 정책과 표 권한은 바꾸지 않았다. 겹침 제약은 서비스 키의 직접 쓰기에도 걸린다(23P01).
 
-## 2026-12-24 웹훅 채널 (0-I D) — `notification_webhooks` · `notification_webhook_deliveries` · `notification_webhook_daily_counts` (`202702060101`, **운영 적용 전**)
+## 2026-12-24 웹훅 채널 (0-I D) — `notification_webhooks` · `notification_webhook_deliveries` · `notification_webhook_daily_counts` (`202702060101`, **운영 적용 끝 2026-12-24 · 코드 `72713456` main 배포**)
 
 설계 [56b](../product/56b-webhooks.md). 채널 · 구독 표의 권한은 바꾸지 않았다(위 「알림 채널」).
 

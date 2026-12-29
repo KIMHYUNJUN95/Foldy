@@ -1382,7 +1382,7 @@ order by a.created_at desc;
 - 로컬 Supabase 에 네 파일을 차례로 올려 확인했다(2026-12-21, `docker exec -i supabase_db_local-sb psql -U postgres -X -v ON_ERROR_STOP=1 < <파일>`). 처음 0103 은 `app_language = text` 비교 오류로 멈췄고(회사 기본 언어 칸은 enum) `::text` 로 고쳤다 — 시험 DB 도 같은 enum 을 쓰게 바꿨다.
 - 확인: `FOLDY_PGLITE_DIR=… npx vitest run src/lib/__tests__/notification-channels-sql`(네 파일을 차례로 두 번 올려 본다) · 역할 시험 `scripts/dev/notif-slack-queue-role-sim.sql`(로컬 Supabase 전용 · rollback).
 
-### 0-I D 웹훅 채널 — `202702060101_notification_webhooks.sql` (2026-12-24, **로컬만 적용 · 운영 미적용**)
+### 0-I D 웹훅 채널 — `202702060101_notification_webhooks.sql` (**운영 적용 끝 2026-12-24 · 코드 `72713456` main 배포**)
 
 - **순서: 마이그레이션 → 코드 배포**(대시보드 SQL 편집기, 사용자 컨펌 뒤). 새 코드의 웹훅 화면과 보내기는 이 파일의 표 · 함수를 쓴다.
 - **새 환경 변수 없음.** 호출 주소는 `app_cron_base_url()`, 토큰은 알림 발송과 같은 Vault 값 `notification_dispatch_cron_token` 을 쓴다.

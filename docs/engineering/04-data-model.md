@@ -3638,7 +3638,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `202702100102_wage_history_no_overlap`: 두 이력 표에 `*_no_overlap` — 같은 회사 · 같은 사람의 기간(`effective_from` ~ `effective_to`, 양 끝 포함 · 끝이 비면 계속)이 겹치면 23P01. `apply_employment_type_change` 도 새 시작일 이후 닫힌 줄을 정리하고, 빈 날 채우기가 겹치면 `stale`.
 - 이력 표에 직접 쓰는 새 코드는 만들지 않는다. 권한은 05, 적용 순서 · 되돌리기는 07.
 
-## 2026-12-24 웹훅 채널 (0-I D) — `202702060101_notification_webhooks` (**운영 적용 전**)
+## 2026-12-24 웹훅 채널 (0-I D) — `202702060101_notification_webhooks` (**운영 적용 끝 2026-12-24 · 코드 `72713456` main 배포**)
 
 설계 [56b](../product/56b-webhooks.md), 권한은 [05](05-rls-permissions.md) 「웹훅 채널」. 채널 · 구독 · 조건 · 건물 범위는 위 「알림 채널」 표를 그대로 쓴다.
 

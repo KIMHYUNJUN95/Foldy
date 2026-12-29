@@ -12,12 +12,17 @@ import { inboxListKey, inboxSearchSlotKey } from "@/lib/guest-messages/inbox-sea
 
 const server = vi.hoisted(() => ({
   calls: [] as { query: string; input: Record<string, unknown>; resolve: (value: unknown) => void }[],
+  rowCalls: [] as { ids: string[]; input: Record<string, unknown>; resolve: (value: unknown) => void }[],
 }));
 
 vi.mock("@/actions/guest-messages", () => ({
   searchGuestConversations: (input: { query: string }) =>
     new Promise((resolve) => {
       server.calls.push({ query: input.query, input: { ...input }, resolve });
+    }),
+  getGuestConversationRows: (input: { ids: string[] }) =>
+    new Promise((resolve) => {
+      server.rowCalls.push({ ids: [...input.ids], input: { ...input }, resolve });
     }),
 }));
 
@@ -58,8 +63,8 @@ function List() {
 }
 
 const filter = { building: null, channel: "all" as const };
-const hit = (id: string) => ({ row: { id }, match: { hits: ["name"], snippet: null } });
-const answerOf = (...ids: string[]) => ({ ok: true, query: "ab", results: ids.map(hit), truncated: false, bodyRecentOnly: false });
+const hit = (id: string, state = "awaiting") => ({ row: { id, state }, match: { hits: ["name"], snippet: null } });
+const answerOf = (...ids: string[]) => ({ ok: true, query: "ab", results: ids.map((id) => hit(id)), truncated: false, bodyRecentOnly: false });
 
 function mount(strict: boolean) {
   const container = { nodeType: 1, nodeName: "DIV", tagName: "DIV", ownerDocument: fakeDocument, addEventListener: noop, removeEventListener: noop };
@@ -83,10 +88,27 @@ async function answer(index: number, value: unknown) {
     server.calls[index].resolve(value);
   });
 }
+async function answerRows(index: number, value: unknown) {
+  await act(async () => {
+    server.rowCalls[index].resolve(value);
+  });
+}
+const rowsOf = (...rows: Array<{ id: string; state: string }>) => ({
+  ok: true,
+  updates: rows.map((row) => ({ row, matches: false })),
+  missing: [],
+  awaitingCount: 0,
+  navAwaitingCount: null,
+});
+const stateOf = (id: string) =>
+  seen.current?.answer?.status === "ready"
+    ? (seen.current.answer.results.find((r) => r.row.id === id)?.row as { state?: string } | undefined)?.state
+    : undefined;
 const ids = () => (seen.current?.answer?.status === "ready" ? seen.current.answer.results.map((r) => r.row.id) : null);
 
 beforeEach(() => {
   server.calls.length = 0;
+  server.rowCalls.length = 0;
   seen.current = null;
 });
 afterEach(() => {
@@ -120,7 +142,7 @@ describe.each([
   it("A → B → C: 가장 새 답을 쓴다", async () => {
     const { view, base } = await start();
     await view.show("done");
-    await act(async () => seen.current?.refresh());
+    await act(async () => seen.current?.submit());
     expect(server.calls.length).toBe(base + 1);
     await answer(base, answerOf("c2", "c1"));
     expect(ids()).toEqual(["c2", "c1"]);
@@ -130,15 +152,32 @@ describe.each([
     view.unmount();
   });
 
-  it("바꾸기 바로 전 refresh — 그 답이 바꾼 뒤 목록에 들어온다", async () => {
+  it("바꾸기 바로 전 「처리 끝」 — 그 줄 다시 읽기 답이 바꾼 뒤 목록에 들어온다(검색 RPC 는 다시 안 부름)", async () => {
     const { view, base } = await start();
-    await act(async () => seen.current?.refresh()); // 「처리 끝」 · 「나중에」 뒤
-    expect(server.calls.length).toBe(base + 1);
+    await act(async () => seen.current?.changed(["c1"])); // 「처리 끝」 · 「나중에」 뒤
+    expect(server.calls.length).toBe(base);
+    expect(server.rowCalls.map((c) => c.ids)).toEqual([["c1"]]);
     await view.show("done"); // 답이 오기 전에 탭을 바꿈
     expect(ids()).toEqual(["c1"]); // 그동안 보이던 결과는 그대로(깜빡이지 않음)
-    await answer(base, answerOf("c3"));
-    expect(ids()).toEqual(["c3"]);
-    expect(server.calls.length).toBe(base + 1);
+    await answerRows(0, rowsOf({ id: "c1", state: "done" }));
+    expect(ids()).toEqual(["c1"]);
+    expect(stateOf("c1")).toBe("done");
+    expect(server.calls.length).toBe(base);
+    view.unmount();
+  });
+
+  it("실시간 신호 · 내 동작 — 결과 안 줄만 다시 읽고, 완료한 대화도 그 자리에 남는다", async () => {
+    const view = mount(strict);
+    await view.show("needs_reply");
+    const base = server.calls.length;
+    for (let i = 0; i < base; i += 1) await answer(i, answerOf("c1", "c2", "c3"));
+    await act(async () => seen.current?.changed(["c2", "outside"]));
+    expect(server.calls.length).toBe(base);
+    expect(server.rowCalls.map((c) => c.ids)).toEqual([["c2"]]);
+    await answerRows(0, rowsOf({ id: "c2", state: "done" }));
+    expect(ids()).toEqual(["c1", "c2", "c3"]);
+    expect(stateOf("c2")).toBe("done");
+    expect(server.calls.length).toBe(base);
     view.unmount();
   });
 
@@ -174,8 +213,19 @@ describe("페이지 key · 검색 요청 모양", () => {
     expect(server.calls.length).toBe(1);
     expect(Object.keys(server.calls[0].input).sort()).toEqual(["building", "channel", "query"]);
     expect(server.calls[0].input).not.toHaveProperty("status");
-    await act(async () => seen.current?.refresh());
+    await act(async () => seen.current?.submit());
     expect(server.calls.every((call) => !("status" in call.input))).toBe(true);
+    view.unmount();
+  });
+
+  it("줄 다시 읽기는 기존 서버 액션(getGuestConversationRows)으로 — 상태 탭 무관(all) · 처리 끝 경계 읽기 없음", async () => {
+    const view = mount(false);
+    await view.show("done");
+    await answer(0, answerOf("c1"));
+    await act(async () => seen.current?.changed(["c1"]));
+    expect(server.calls.length).toBe(1);
+    expect(server.rowCalls).toHaveLength(1);
+    expect(server.rowCalls[0].input).toMatchObject({ ids: ["c1"], status: "all", building: null, channel: "all", doneHasMore: false });
     view.unmount();
   });
 });

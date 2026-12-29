@@ -215,50 +215,52 @@ describe("검색 묻는 때 — 사라질 때 · 지웠다 다시 · 실시간�
   it("사라진 뒤에는 타이머 · 묻고 있던 답 · 기다리던 검색 모두 onStart / onResult 를 부르지 않는다", async () => {
     const { clock, server, results, starts, runner } = setup();
     runner.submit("kim");
-    runner.live();
+    runner.catchUp();
     runner.type("kimu");
     runner.dispose();
     await server.answer(0);
-    clock.advance(10_000);
+    clock.advance(120_000);
     runner.type("kimur");
     runner.submit("kimura");
-    runner.refresh();
-    runner.live();
-    clock.advance(10_000);
+    runner.changed(["c1"]);
+    runner.catchUp();
+    clock.advance(120_000);
     expect(starts).toEqual(["kim"]);
     expect(results).toEqual([]);
     expect(server.calls).toHaveLength(1);
   });
 
-  it("묻는 중에 온 실시간 신호는 끝난 뒤 한 번만 이어 돈다", async () => {
+  it("묻는 중에 온 따라잡기는 끝난 뒤 간격(60초)을 지켜 한 번만 이어 돈다", async () => {
     const { clock, server, results, runner } = setup();
     runner.submit("kim");
-    clock.advance(6000); // 간격(5초)은 지났지만 아직 묻는 중
-    runner.live();
-    runner.live();
-    runner.live();
+    clock.advance(6000);
+    runner.catchUp();
+    runner.catchUp();
+    runner.catchUp();
     expect(server.calls).toHaveLength(1);
     await server.answer(0);
     expect(results).toEqual([["kim", "answer:kim"]]);
+    expect(server.calls).toHaveLength(1);
+    clock.advance(54_000); // 앞 검색 시작에서 60초
     expect(server.calls.map((c) => c.query)).toEqual(["kim", "kim"]);
     await server.answer(1);
-    clock.advance(10_000);
+    clock.advance(200_000);
     expect(server.calls).toHaveLength(2);
   });
 
-  it("실시간 타이머가 입력 중(300ms 대기)에 울리면 건너뛰고, 새 검색어로 한 번만 찾는다", async () => {
+  it("따라잡기 타이머가 입력 중(300ms 대기)에 울리면 건너뛰고, 새 검색어로 한 번만 찾는다", async () => {
     const { clock, server, runner } = setup();
     runner.submit("kim");
     await server.answer(0);
-    runner.live(); // 5초 뒤 타이머
-    clock.advance(4900);
+    runner.catchUp(); // 60초 뒤 타이머
+    clock.advance(59_900);
     runner.type("kimu");
-    clock.advance(100); // 실시간 타이머가 여기서 울림 — 입력 중이라 건너뜀
+    clock.advance(100); // 따라잡기 타이머가 여기서 울림 — 입력 중이라 건너뜀
     expect(server.calls.map((c) => c.query)).toEqual(["kim"]);
     clock.advance(200);
     expect(server.calls.map((c) => c.query)).toEqual(["kim", "kimu"]);
     await server.answer(1);
-    clock.advance(10_000);
+    clock.advance(200_000);
     expect(server.calls).toHaveLength(2);
   });
 
@@ -344,36 +346,36 @@ describe("검색 묻는 때 — 입력 · 한 번에 하나 · 실시간 간격"
     expect(commits).toEqual(["kim", null]);
   });
 
-  it("실시간 신호는 5초에 한 번까지 — 그 안에 온 신호는 끝에 한 번으로 모은다", async () => {
+  it("따라잡기는 60초에 한 번까지 — 그 안에 온 것은 끝에 한 번으로 모은다", async () => {
     const { clock, server, runner } = setup();
     runner.submit("kim");
     await server.answer(0);
     for (let i = 0; i < 10; i += 1) {
-      runner.live();
+      runner.catchUp();
       clock.advance(100);
     }
     expect(server.calls).toHaveLength(1);
-    clock.advance(5000);
+    clock.advance(60_000);
     expect(server.calls).toHaveLength(2);
     await server.answer(1);
-    clock.advance(10_000);
+    clock.advance(200_000);
     expect(server.calls).toHaveLength(2);
   });
 
-  it("입력 중(300ms 대기)에는 실시간 신호 · 다시 찾기를 건너뛴다", () => {
+  it("입력 중(300ms 대기)에는 따라잡기 · 바뀐 대화 알림을 건너뛴다", () => {
     const { clock, server, runner } = setup();
     runner.type("kim");
-    runner.live();
-    runner.refresh();
+    runner.catchUp();
+    runner.changed(["c1"]);
     clock.advance(300);
     expect(server.calls.map((c) => c.query)).toEqual(["kim"]);
   });
 
-  it("내 손으로 바꾼 뒤(refresh)는 간격 없이 바로 — 묻는 중이면 끝난 뒤 한 번", async () => {
+  it("직접 다시 실행(submit)은 간격 없이 바로 — 묻는 중이면 끝난 뒤 한 번", async () => {
     const { server, results, runner } = setup();
     runner.submit("kim");
-    runner.refresh();
-    runner.refresh();
+    runner.submit("kim");
+    runner.submit("kim");
     expect(server.calls).toHaveLength(1);
     await server.answer(0);
     // 같은 검색어라 앞 답도 그린다(보이던 결과를 갈아 끼움) — 그리고 모아 둔 다시 찾기 한 번.

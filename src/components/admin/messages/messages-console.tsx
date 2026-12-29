@@ -206,14 +206,15 @@ export function MessagesConsole({
   const listSources = useMemo(() => guestInboxLiveSources(organizationId), [organizationId]);
   useLiveChanges(listSources, {
     toKeys: (change) => liveKeysOf(change).filter((key) => key.startsWith("c:")),
-    // 검색 중이면 결과는 같은 검색어로 다시 찾아 갈아 끼운다(줄을 하나씩 고치면 필터 · 순서가 어긋난다). 신호마다 찾지 않고 5초에 한 번까지(`live`).
+    // 검색 중이면 결과 안 대화만 그 줄을 고친다 — 검색 전체를 다시 돌리지 않는다(언제 · 무엇을 다시 찾는지는 `useInboxSearch`).
     onFlush: (keys) => {
-      void inbox.applyIds(idsOfKind(keys, "c"));
-      search.live();
+      const ids = idsOfKind(keys, "c");
+      void inbox.applyIds(ids);
+      search.changed(ids);
     },
     onCatchUp: () => {
       void inbox.reload();
-      search.live();
+      search.catchUp();
     },
   });
   // 열린 대화 구독 — 대화를 바꿔도 같은 조직 토픽 채널을 그대로 쓰고(필터는 신호가 올 때 지금 대화로 거른다, `liveSubscriptionKey`),
@@ -272,8 +273,10 @@ export function MessagesConsole({
 
   const afterChange = () => {
     controller.refresh();
-    if (selected) void inbox.applyIds([selected]);
-    search.refresh();
+    if (selected) {
+      void inbox.applyIds([selected]);
+      search.changed([selected]);
+    }
   };
   const afterSend = () => {
     follow.follow();
@@ -332,7 +335,7 @@ export function MessagesConsole({
         if (done) setUndo({ id, stamp: Date.now() });
         else showToast(copy.reopenToast);
         void inbox.applyIds([id]);
-        search.refresh();
+        search.changed([id]);
       } else {
         setLeaving((prev) => {
           const next = new Set(prev);
@@ -358,7 +361,7 @@ export function MessagesConsole({
           }),
         );
         void inbox.applyIds([id]);
-        search.refresh();
+        search.changed([id]);
       } else {
         setLeaving((prev) => {
           const next = new Set(prev);
@@ -379,7 +382,7 @@ export function MessagesConsole({
     controller.unsnooze((result) => {
       if (result.ok) {
         void inbox.applyIds([id]);
-        search.refresh();
+        search.changed([id]);
       } else {
         setLeaving((prev) => {
           const next = new Set(prev);
@@ -425,7 +428,7 @@ export function MessagesConsole({
               {found && found.length > 0 ? (
                 <div data-stale={search.loading ? "" : undefined}>
                   {found.map(({ row, match }) => (
-                    // 검색 줄은 접지 않는다(`row-leave`) — 결과는 refresh 로 새 상태를 받는다.
+                    // 검색 줄은 접지 않는다(`row-leave`) — 결과는 그 줄 다시 읽기(`search.changed`)로 새 상태를 받는다.
                     <div className="row-collapse" key={row.id}>
                       <div>
                         <button
@@ -708,7 +711,7 @@ export function MessagesConsole({
             void settleWrite(() => guestWrites.setDone(id, false)).then((result) => {
               if (result.ok) {
                 void inbox.applyIds([id]);
-                search.refresh();
+                search.changed([id]);
               } else showToast(errorText(result.errorKey, copy));
             });
           }}

@@ -124,9 +124,107 @@ export function searchViewState<R>(answer: SearchAnswer<R> | null, query: string
   };
 }
 
-/** 찾기 시작할 때 — 실패 답은 지워 바로 「찾는 중」으로(다시 시도). 결과는 새 답이 올 때까지 둔다(실시간 다시 찾기 · 흐린 앞 결과). */
+/** 찾기 시작할 때 — 실패 답은 지워 바로 「찾는 중」으로(다시 시도). 결과는 새 답이 올 때까지 둔다(따라잡기 · 끼워 넣기 합치기 · 흐린 앞 결과). */
 export function answerOnRunStart<R>(answer: SearchAnswer<R> | null): SearchAnswer<R> | null {
   return answer?.status === "error" ? null : answer;
+}
+
+/**
+ * 검색 칸의 답 + 줄마다 「그 값을 준 요청 번호」(47 §5-10 「실시간」, 2026-12-29). 번호는 러너가 요청을 **시작할 때** 붙인다 —
+ * 그래서 늦게 온 답(번호가 작음)이 더 나중에 시작한 줄 다시 읽기 · 검색의 값을 덮지 않는다.
+ */
+export type SearchAnswerState<T extends { row: { id: string } }> = {
+  answer: SearchAnswer<T> | null;
+  stamps: ReadonlyMap<string, number>;
+};
+
+type SearchPayload<T> = { results: T[]; truncated: boolean; bodyRecentOnly: boolean };
+
+export type SearchAnswerAction<T extends { row: { id: string } }> =
+  | { type: "start" }
+  | { type: "clear" }
+  /** 전체 검색 답 — `replace` = 검색어 · 필터 · 제출(서버 순서대로), `merge` = 따라잡기 · 끼워 넣기(있던 줄 자리 유지). */
+  | { type: "result"; query: string; seq: number; mode: "replace" | "merge"; result: SearchPayload<T> | null }
+  /** 결과 안 몇 줄만 다시 읽은 답(`getGuestConversationRows` 모양 — `matches` 는 보지 않는다: 검색은 상태 탭과 무관). */
+  | { type: "rows"; query: string; seq: number; result: { updates: Array<{ row: T["row"]; matches?: boolean }>; missing: string[] } | null };
+
+export function initialSearchAnswerState<T extends { row: { id: string } }>(): SearchAnswerState<T> {
+  return { answer: null, stamps: new Map() };
+}
+
+/** 지금 손에 든 결과 id(그 검색어의 답일 때만) — 러너가 「결과 안 줄인가」를 가를 때. */
+export function heldSearchIds<T extends { row: { id: string } }>(state: SearchAnswerState<T>, query: string): string[] {
+  return state.answer?.status === "ready" && state.answer.query === query ? state.answer.results.map((item) => item.row.id) : [];
+}
+
+export function reduceSearchAnswer<T extends { row: { id: string } }>(
+  state: SearchAnswerState<T>,
+  action: SearchAnswerAction<T>,
+): SearchAnswerState<T> {
+  if (action.type === "start") {
+    const answer = answerOnRunStart(state.answer);
+    return answer === state.answer ? state : { ...state, answer };
+  }
+  if (action.type === "clear") return initialSearchAnswerState<T>();
+  const prev = state.answer?.status === "ready" && state.answer.query === action.query ? state.answer : null;
+  const stampOf = (id: string) => (prev ? (state.stamps.get(id) ?? Number.NEGATIVE_INFINITY) : Number.NEGATIVE_INFINITY);
+
+  if (action.type === "rows") {
+    if (!prev || !action.result) return state;
+    const fresh = new Map(action.result.updates.filter((u) => action.seq > stampOf(u.row.id)).map((u) => [u.row.id, u.row]));
+    const gone = new Set(action.result.missing.filter((id) => action.seq > stampOf(id)));
+    if (fresh.size === 0 && gone.size === 0) return state;
+    const stamps = new Map(state.stamps);
+    const results: T[] = [];
+    for (const item of prev.results) {
+      const id = item.row.id;
+      if (gone.has(id)) continue;
+      const row = fresh.get(id);
+      if (row) {
+        stamps.set(id, action.seq);
+        results.push({ ...item, row });
+      } else results.push(item);
+    }
+    return { answer: { ...prev, results }, stamps };
+  }
+
+  const result = action.result;
+  if (!result) {
+    // 합치기 실패는 조용히 — 보이던 결과를 실패 화면으로 바꾸지 않는다.
+    if (action.mode === "merge" && state.answer?.query === action.query) return state;
+    return { answer: { query: action.query, status: "error" }, stamps: new Map() };
+  }
+  const stamps = new Map<string, number>();
+  // 더 나중에 시작한 줄 읽기가 준 줄 값은 지킨다(맞은 곳은 새 답으로).
+  const take = (next: T, held: T | undefined): T => {
+    const id = next.row.id;
+    if (held && stampOf(id) > action.seq) {
+      stamps.set(id, stampOf(id));
+      return { ...next, row: held.row };
+    }
+    stamps.set(id, action.seq);
+    return next;
+  };
+  const heldById = new Map(prev?.results.map((item) => [item.row.id, item]) ?? []);
+  let results: T[];
+  if (action.mode === "merge" && prev) {
+    // 읽는 동안 순서가 튀지 않게: 있던 줄은 그 자리(새 답에서 빠져도 남김), 새로 맞은 대화만 맨 위에.
+    const nextById = new Map(result.results.map((item) => [item.row.id, item]));
+    const added = result.results.filter((item) => !heldById.has(item.row.id)).map((item) => take(item, undefined));
+    const kept = prev.results.map((item) => {
+      const next = nextById.get(item.row.id);
+      if (next) return take(next, item);
+      stamps.set(item.row.id, stampOf(item.row.id));
+      return item;
+    });
+    results = [...added, ...kept];
+  } else {
+    results = result.results.map((item) => take(item, heldById.get(item.row.id)));
+  }
+  return {
+    answer: { query: action.query, status: "ready", results, truncated: result.truncated, bodyRecentOnly: result.bodyRecentOnly },
+    stamps,
+  };
 }
 
 export type InboxSearchArgs = {

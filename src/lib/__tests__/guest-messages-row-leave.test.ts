@@ -106,21 +106,21 @@ function block(file: string, start: string, end: string): string {
 }
 
 describe("연결 — 나중에 풀기 · 실행 취소", () => {
-  it("PC 「나중에 풀기」: 같은 판정으로 접고, 성공 때 목록 · 검색 다시 읽기, 실패 때 펴기", () => {
+  it("PC 「나중에 풀기」: 같은 판정으로 접고, 성공 때 목록 · 검색 줄 다시 읽기, 실패 때 펴기", () => {
     const code = block("src/components/admin/messages/messages-console.tsx", "const applyUnsnooze", "\n  };");
     expect(code).toMatch(/leavesStatusList\(\{\s*searching: search\.active,\s*filter: status,\s*next: stateAfterAction\("unsnooze"\)/);
     expect(code).toContain("controller.unsnooze(");
     expect(code).toContain("inbox.applyIds([id])");
-    expect(code).toContain("search.refresh()");
+    expect(code).toContain("search.changed([id])");
     expect(code).toMatch(/next\.delete\(id\)/);
     const button = block("src/components/admin/messages/messages-console.tsx", 'state === "snoozed" ?', "copy.unsnooze}");
     expect(button).toContain("onClick={applyUnsnooze}");
   });
 
-  it("PC 다른 대화 「실행 취소」: 성공 때 검색도 다시 찾는다", () => {
+  it("PC 다른 대화 「실행 취소」: 성공 때 검색 결과의 그 줄도 다시 읽는다", () => {
     const code = block("src/components/admin/messages/messages-console.tsx", "settleWrite(() => guestWrites.setDone(id, false))", "});");
     expect(code).toContain("inbox.applyIds([id])");
-    expect(code).toContain("search.refresh()");
+    expect(code).toContain("search.changed([id])");
   });
 
   it("모바일 「나중에 풀기」: 처리 끝 · 나중에와 같은 tellList 로 next(실패면 null)", () => {
@@ -155,12 +155,23 @@ describe("연결 — 처리 끝 · 나중에 · 칸 바깥 목록 · 검색 줄"
     expect(snooze).toContain("tellList(conversationId, null)");
   });
 
-  it("칸 바깥 목록: rowRule 에 지금 검색 · 탭, 칸의 쓰기(gm-write) 뒤엔 검색도 다시 찾음", () => {
+  it("칸 바깥 목록: rowRule 에 지금 검색 · 탭, 칸의 쓰기(gm-write) 뒤엔 검색 결과의 그 줄도 다시 읽음", () => {
     const handler = block(MOBILE, "const onMessage = createPaneMessageHandler(", "window.addEventListener");
     expect(handler).toContain("rowRule: { searching, filter: status }");
-    expect(handler).toMatch(/applyIds: \(ids\) => \{\s*refreshSearch\(\);\s*return applyIds\(ids\);/);
+    expect(handler).toMatch(/applyIds: \(ids\) => \{\s*searchChanged\(ids\);\s*return applyIds\(ids\);/);
     expect(block(MOBILE, "const searching = ", "\n")).toContain("search.active");
-    expect(block(MOBILE, "const refreshSearch = ", "\n")).toContain("search.refresh");
+    expect(block(MOBILE, "const searchChanged = ", "\n")).toContain("search.changed");
+  });
+
+  it.each([CONSOLE, MOBILE])("%s 목록 실시간: 신호 → 목록 합치기 + 검색 줄만(changed) · 따라잡기 → 목록 다시 읽기 + search.catchUp(검색 전체 바로 안 돎)", (file) => {
+    const flushBlock = block(file, "onFlush: (keys) => {", "onCatchUp:");
+    expect(flushBlock).toContain("inbox.applyIds(ids)");
+    expect(flushBlock).toContain("search.changed(ids)");
+    const catchUpBlock = block(file, "onCatchUp: () => {", "});");
+    expect(catchUpBlock).toContain("inbox.reload()");
+    expect(catchUpBlock).toContain("search.catchUp()");
+    const src = readFileSync(join(process.cwd(), file), "utf8");
+    expect(src).not.toMatch(/search\.(refresh|live)\(/);
   });
 
   it.each([CONSOLE, MOBILE])("%s 검색 줄엔 data-leaving 이 없다(목록 줄엔 있다)", (file) => {

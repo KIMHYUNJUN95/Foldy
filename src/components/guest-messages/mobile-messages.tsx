@@ -183,31 +183,32 @@ export function MobileInbox({
   const found = search.active ? searchRows(search) : null;
   const listed = useAutoReplyRows(found ? found.map((each) => each.row) : (list?.rows ?? NO_ROWS), copy, autoCopy, autoStarted, list);
   const liveSources = useMemo(() => guestInboxLiveSources(organizationId), [organizationId]);
-  // 검색 중에도 목록은 계속 합쳐 둔다(지우면 바로 맞는 목록). 결과는 같은 검색어로 다시 찾아 갈아 끼운다 — 줄을 하나씩 고치면 필터 · 순서가 어긋난다.
+  // 검색 중에도 목록은 계속 합쳐 둔다(지우면 바로 맞는 목록). 결과는 그 안 대화만 줄을 고친다 — 검색 전체는 다시 돌리지 않는다(`useInboxSearch`).
   useLiveChanges(liveSources, {
     toKeys: (change) => liveKeysOf(change).filter((key) => key.startsWith("c:")),
     onFlush: (keys) => {
-      void inbox.applyIds(idsOfKind(keys, "c"));
-      search.live();
+      const ids = idsOfKind(keys, "c");
+      void inbox.applyIds(ids);
+      search.changed(ids);
     },
     onCatchUp: () => {
       void inbox.reload();
-      search.live();
+      search.catchUp();
     },
   });
 
   // 칸 안 대화가 보낸 신호(`pane-messages`) — 「빠짐 / 되돌림」은 서버 응답 전에 줄을 접고 실패하면 다시 편다(16 「줄 접힘」).
   // 「썼다」는 이 창에도 쓰기 표시를 남기고 그 줄을 바로 다시 읽는다 — 메뉴 숫자(레일 · 사이드바)도 실시간 신호 없이 같이 고쳐진다.
-  // 검색 중이면 접지 않는다(`row-leave`) — 칸의 쓰기 뒤엔 검색 결과도 새 상태로 다시 찾는다(검색 줄 상태 표시가 따라오게).
+  // 검색 중이면 접지 않는다(`row-leave`) — 칸의 쓰기 뒤엔 검색 결과의 그 줄도 다시 읽는다(검색 줄 상태 표시가 따라오게).
   const applyIds = inbox.applyIds;
   const searching = search.active;
-  const refreshSearch = search.refresh;
+  const searchChanged = search.changed;
   useEffect(() => {
     const onMessage = createPaneMessageHandler({
       self: window,
       freshness: guestWriteFreshness,
       applyIds: (ids) => {
-        refreshSearch();
+        searchChanged(ids);
         return applyIds(ids);
       },
       rowRule: { searching, filter: status },
@@ -221,7 +222,7 @@ export function MobileInbox({
     });
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [applyIds, refreshSearch, searching, status]);
+  }, [applyIds, searchChanged, searching, status]);
 
   // 먼저 접어 둔 줄은 서버 답이 올 때까지 접힌 채 — 다른 줄의 실시간 합치기로 펴지 않는다(16 「줄 접힘」: 실패할 때만 다시 편다).
   // 그 줄이 목록에서 빠지면 표시를 지운다(나중에 같은 대화가 다시 들어오면 펴진 채로 나타나게).
@@ -292,7 +293,7 @@ export function MobileInbox({
           {found && found.length > 0 ? (
             <div className="gm-mrows" data-stale={search.loading ? "" : undefined}>
               {found.map(({ row, match }) => (
-                // 검색 줄은 접지 않는다(`row-leave`) — 결과는 refresh 로 새 상태를 받는다.
+                // 검색 줄은 접지 않는다(`row-leave`) — 결과는 그 줄 다시 읽기(`search.changed`)로 새 상태를 받는다.
                 <div className="row-collapse" key={row.id}>
                   <div>
                     <Link className="gm-row" href={`/mobile/messages/${row.id}`}>

@@ -97,7 +97,8 @@
 /* 새로 들어온 소식 — 위에서 끼어들며 잠깐 옅은 보라 */
 .dhm-fd.is-new { animation: dhm-new 1800ms var(--dhm-out) backwards; }
 @keyframes dhm-new { 0% { opacity: 0; transform: translateY(-10px); background: rgba(122, 82, 230, 0.12); } 25% { opacity: 1; transform: none; background: rgba(122, 82, 230, 0.12); } 100% { background: transparent; } }
-.dhm-foot { margin-top: auto; padding-top: 14px; display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; font-size: 13px; font-weight: 600; color: #6641cc; text-decoration: none; }
+/* 링크 셋은 `.dhm a` 로 좁힌다 — 모바일 홈의 `.hm a { color: inherit }` 이 색을 이겨 보라 단추에 검은 글자가 나왔다(2026-12-30). */
+.dhm a.dhm-foot { margin-top: auto; padding-top: 14px; display: inline-flex; align-items: center; gap: 2px; align-self: flex-start; font-size: 13px; font-weight: 600; color: #6641cc; text-decoration: none; }
 .dhm-foot svg { width: 14px; height: 14px; }
 
 /* 건물 상세 */
@@ -170,8 +171,8 @@
 .dhm-tl i.c { background: #e8a13a; }
 .dhm-tl i.n { background: #7a52e6; }
 .dhm-act { margin-top: 0; display: flex; align-items: center; gap: 16px; padding-top: 8px; }
-.dhm-go { height: 38px; padding: 0 12px 0 16px; border-radius: 19px; background: linear-gradient(180deg, #8a63f0, #6a3fe0); box-shadow: 0 10px 20px -10px rgba(91, 43, 214, 0.8); color: #fff; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; transition: scale 140ms var(--dhm-out); }
-.dhm-ln { font-size: 13.5px; font-weight: 600; color: #6641cc; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; }
+.dhm a.dhm-go { height: 38px; padding: 0 12px 0 16px; border-radius: 19px; background: linear-gradient(180deg, #8a63f0, #6a3fe0); box-shadow: 0 10px 20px -10px rgba(91, 43, 214, 0.8); color: #fff; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; transition: scale 140ms var(--dhm-out); }
+.dhm a.dhm-ln { font-size: 13.5px; font-weight: 600; color: #6641cc; display: inline-flex; align-items: center; gap: 2px; text-decoration: none; }
 .dhm-go svg, .dhm-ln svg { width: 15px; height: 15px; }
 
 .dhm[data-compact="true"] .dhm-panel { inset: 445px 0 0; border-radius: 20px 20px 0 0; border-width: 1px 0 0; }

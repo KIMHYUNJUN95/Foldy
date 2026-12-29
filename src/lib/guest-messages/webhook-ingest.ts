@@ -20,6 +20,7 @@ import {
   readBookingContext,
   redactMessageAttachments,
 } from "@/lib/guest-messages/beds24-normalize";
+import { createGuestMessageIngestWaitBudget, withGuestMessageIngestLock } from "@/lib/guest-messages/ingest-lock";
 import { resolveMessageOrganization, type MessageOrganizationPin, type ResolvedOrganization } from "@/lib/guest-messages/org-resolve";
 import {
   groupMessagesByBooking,
@@ -122,6 +123,10 @@ export async function ingestBeds24WebhookMessages(args: {
   /** 연결 주소(0-C-2a) — 연결 줄의 회사로 고정 · 연결이 본 숙소 번호(`org-resolve.ts`). */
   pinOrganization?: MessageOrganizationPin;
   now?: Date;
+  /** 시험용 — 같은 예약 잠금을 다시 잡기 전 기다리는 간격(`ingest-lock.ts`). */
+  ingestLockWaitsMs?: readonly number[];
+  /** 시험용 — 배달 하나의 잠금 기다림 예산(기본 `GUEST_MESSAGE_INGEST_WAIT_BUDGET_MS`). */
+  ingestLockWaitBudgetMs?: number;
 }): Promise<WebhookIngestSummary> {
   const summary: WebhookIngestSummary = {
     messages: 0,
@@ -168,6 +173,7 @@ export async function ingestBeds24WebhookMessages(args: {
       if (id) touched.set(id, touched.get(id) ?? false);
     }
 
+    const lockWaitBudget = createGuestMessageIngestWaitBudget(args.ingestLockWaitBudgetMs);
     for (const [providerBookingId, group] of groupMessagesByBooking(messages)) {
       const entry = bookings.get(providerBookingId) ?? null;
       const first = group[0];
@@ -186,22 +192,30 @@ export async function ingestBeds24WebhookMessages(args: {
       }
       touched.set(organizationId, true);
       try {
-        const seed = await resolveConversationSeed(args.supabase, {
-          organizationId,
-          providerBookingId,
-          booking: context,
-          externalPropertyId: first.externalPropertyId,
-          externalRoomId: first.externalRoomId,
-          reservationId: entry?.reservationId ?? null,
-        });
-        const result = await ingestConversationMessages(args.supabase, {
-          organizationId,
-          provider: "beds24",
-          providerBookingId,
-          seed,
-          messages: group,
-          now,
-        });
+        // 같은 배달이 두 주소로 동시에 와도 같은 회사 · 예약은 하나씩(고유 키 대기 → 57014 방지). 진 쪽은 이긴 쪽이 넣은 뒤 읽기만 한다.
+        const result = await withGuestMessageIngestLock(
+          args.supabase,
+          { organizationId, provider: "beds24", providerBookingId },
+          async () => {
+            const seed = await resolveConversationSeed(args.supabase, {
+              organizationId,
+              providerBookingId,
+              booking: context,
+              externalPropertyId: first.externalPropertyId,
+              externalRoomId: first.externalRoomId,
+              reservationId: entry?.reservationId ?? null,
+            });
+            return ingestConversationMessages(args.supabase, {
+              organizationId,
+              provider: "beds24",
+              providerBookingId,
+              seed,
+              messages: group,
+              now,
+            });
+          },
+          { budget: lockWaitBudget, ...(args.ingestLockWaitsMs ? { waitsMs: args.ingestLockWaitsMs } : {}) },
+        );
         summary.inserted += result.inserted;
         if (result.insertedIds?.length) {
           summary.mediaMessageIds[organizationId] = [...(summary.mediaMessageIds[organizationId] ?? []), ...result.insertedIds];

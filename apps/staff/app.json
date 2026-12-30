@@ -130,6 +130,9 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS"
       ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-adaptive.png",
         "monochromeImage": "./assets/icon-adaptive.png",
@@ -149,6 +152,28 @@
         "expo-image-picker",
         {
           "microphonePermission": "Foldy uses the microphone so staff can talk with a guest who calls from a self check-in tablet. Calls are not recorded."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Foldy uses the camera to scan the attendance QR code, to take photos you attach to work records such as maintenance and lost & found reports, and to photograph your residence card (front and back) or the front of your My Number card for your staff records.",
+          "microphonePermission": "Foldy uses the microphone so staff can talk with a guest who calls from a self check-in tablet. Calls are not recorded.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Foldy checks your location only at the moment you clock in or out, to confirm you are at the work site. Location is never tracked in the background.",
+          "locationAlwaysAndWhenInUsePermission": "Foldy checks your location only at the moment you clock in or out, to confirm you are at the work site. Location is never tracked in the background.",
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "isAndroidMotionActivityEnabled": false
         }
       ],
       "expo-localization",

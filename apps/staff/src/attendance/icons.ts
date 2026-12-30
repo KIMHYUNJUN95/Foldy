@@ -18,6 +18,7 @@ export const ICONS = {
   users: [{ circle: [9, 9, 3.2], w: 1.8 }, { d: 'M3.5 19c.9-2.7 3-4.2 5.5-4.2S13.6 16.3 14.5 19', w: 1.8 }, { d: 'M16 6.2a3 3 0 010 5.6M18 18.6c-.5-1.7-1.6-2.9-3-3.6', w: 1.8 }],
   bus: [{ rect: [4, 4, 16, 13, 2.5], w: 1.8 }, { d: 'M4 9h16', w: 1.8 }, { d: 'M8 17v2M16 17v2', w: 1.8 }, { circle: [8.5, 14.5, 1.3], w: null }, { circle: [15.5, 14.5, 1.3], w: null }],
   beach: [{ d: 'M12 20V9M12 9a7 7 0 00-8 3l16-2a7 7 0 00-8-1z', w: 1.7 }, { d: 'M4 20h16', w: 1.8 }],
+  refresh: [{ d: 'M20 11a8 8 0 10-1.5 5', w: 1.9 }, { d: 'M20 5v6h-6', w: 1.9 }],
 } as const satisfies Record<string, readonly Shape[]>;
 
 export type IconName = keyof typeof ICONS;

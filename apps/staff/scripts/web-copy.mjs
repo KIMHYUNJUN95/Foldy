@@ -521,6 +521,16 @@ const ATTENDANCE_KEYS = [
   'gateUntilOpen', 'gateUnitSecond', 'gateLockedButton', 'gateStartsAt', 'gateOpensBefore', 'gateOpensAtStart', 'gateLate', 'gateLateHint',
   'gateNowOpen', 'gateDayOver', 'gateRecheck',
   'startSourceApplication', 'startSourceAssignment', 'startSourceWorkConditions', 'startSourceDefault', 'startUnitHour', 'startUnitMinute',
+  // 촬영 화면(attendance-capture.tsx) — 스캔 · 실패 시트 · 완료.
+  'scanTitleIn', 'scanTitleOut', 'captureHintScan', 'captureHintSubmitting', 'captureHintCamera', 'captureRetryCamera', 'landingScanned', 'scanNoQr',
+  'gpsPending', 'gpsOk', 'gpsDenied', 'gpsUnavailable',
+  'resultRetry', 'resultHomeButton', 'resultConfirm', 'resultInTitle', 'resultOutTitle', 'resultGenericTitle', 'resultGenericSub',
+  'resultRadiusTitle', 'resultSiteFallback', 'resultGpsTitle', 'resultGpsSub', 'resultQrTitle', 'resultQrSub',
+  'resultOpenSessionTitle', 'resultOpenSessionSub', 'resultOpenSessionCanRetry', 'resultNoSessionTitle', 'resultNoSessionSub', 'resultNoSessionHint',
+  'resultOpenBreakTitle', 'resultOpenBreakSub', 'resultOpenBreakHint', 'resultMonthFinalizedTitle', 'resultMonthFinalizedSub',
+  'resultStaleTitle', 'resultStaleSub', 'resultStaleHint', 'resultStaleCorrection',
+  'tooEarlyTitle', 'tooEarlyOpens', 'tooEarlyStart', 'tooEarlyCorrection',
+  'cinWelcome', 'cinName', 'cinTogether', 'cinTrackIn', 'cinTrackOut', 'cinRecording', 'cinDayDone',
 ];
 const ATTENDANCE_EXTRA = {
   transportTitle: 'transport.homeTransportTitle',
@@ -529,8 +539,8 @@ const ATTENDANCE_EXTRA = {
   retry: 'mobile.homeRetry',
   retrying: 'board.loadingMore',
 };
-/** 사전에서 함수인 글 — 숫자 자리에 `{n}` 을 넣어 뽑는다. */
-const ATTENDANCE_COUNTS = ['breakCountOrdinal'];
+/** 사전에서 함수인 글 — 값 자리에 넣을 이름. */
+const ATTENDANCE_CALLS = { breakCountOrdinal: ['{n}'], resultRadiusDetail: ['{site}', '{radius}'], resultRadiusDistance: ['{distance}'] };
 
 /** 묶음째 — 앱 키는 `task.checkout` · `what.cleaningByType.checkout` 모양. */
 const HOME_TREES = { task: 'cleaning.taskOptions', what: 'mobile.homeActivityWhat' };
@@ -634,9 +644,9 @@ export async function buildWebCopy() {
     const attendance = {};
     for (const key of ATTENDANCE_KEYS) attendance[key] = at(dictionaries[locale], `attendance.${key}`);
     for (const [key, path] of Object.entries(ATTENDANCE_EXTRA)) attendance[key] = at(dictionaries[locale], path);
-    for (const key of ATTENDANCE_COUNTS) {
-      const text = dictionaries[locale].attendance[key]?.('{n}');
-      if (typeof text !== 'string' || !text.includes('{n}')) throw new Error(`웹 사전의 숫자 문구가 달라졌다: attendance.${key}`);
+    for (const [key, slots] of Object.entries(ATTENDANCE_CALLS)) {
+      const text = dictionaries[locale].attendance[key]?.(...slots);
+      if (typeof text !== 'string' || !slots.every((slot) => text.includes(slot))) throw new Error(`웹 사전의 숫자 문구가 달라졌다: attendance.${key}`);
       attendance[key] = text;
     }
     // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).

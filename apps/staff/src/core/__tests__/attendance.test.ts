@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { ATTENDANCE_HREF, CAPTURE_PATH, attendanceCanSwitch, attendanceSwap, backFromMenu, canRevertTo, isAttendanceSub, isCapture, leavesCapture, matchAttendance, menuOpener, watchesAttendance, withoutQrToken } from '../attendance.ts';
@@ -107,5 +107,5 @@ test('앱 틀 — 남기는 주소는 모두 토큰을 뺀 것이다', () => {
   const pane = read('web/WebPane.tsx');
   assert.ok(pane.includes('lastUrl.current = withoutQrToken(url)') && !pane.includes('lastUrl.current = url'));
   assert.ok(read('shell/Shell.tsx').includes('setMenuHref(withoutQrToken)'));
-  for (const file of ['attendance/store.ts', 'attendance/AttendanceScreen.tsx', 'core/attendance.ts', 'attendance/payMask.ts']) assert.doesNotMatch(read(file), /console\.|SecureStore|AsyncStorage/, file);
+  for (const file of ['attendance/store.ts', 'attendance/AttendanceScreen.tsx', 'core/attendance.ts', 'attendance/payMask.ts', 'attendance/parse.ts', ...readdirSync(new URL('../../attendance/capture', import.meta.url), { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name) && !name.includes('__tests__')).map((name) => `attendance/capture/${name}`)]) assert.doesNotMatch(read(file), /console\.|SecureStore|AsyncStorage/, file);
 });

@@ -3,7 +3,7 @@ import "server-only";
 import type { AttendanceSessionRow } from "@/lib/attendance";
 import type { getSupabaseServiceClient } from "@/lib/supabase/service";
 
-export type LatestSession = Pick<AttendanceSessionRow, "id" | "status" | "operating_date" | "clock_in_at" | "clock_in_site_id" | "clock_in_method">;
+export type LatestSession = Pick<AttendanceSessionRow, "id" | "status" | "operating_date" | "clock_in_at" | "clock_in_site_id" | "clock_in_method" | "clock_out_at">;
 
 /**
  * 이 회사에서 내 **마지막에 만든** 근무 — 앱 출근의 `basis`(docs/planning/23a §7-22). 주는 쪽(`GET /attendance`)과 확인하는
@@ -16,7 +16,7 @@ export async function readLatestSession(
 ): Promise<{ ok: true; row: LatestSession | null } | { ok: false; error: { message: string } }> {
   const { data, error } = await service
     .from("attendance_sessions")
-    .select("id, status, operating_date, clock_in_at, clock_in_site_id, clock_in_method")
+    .select("id, status, operating_date, clock_in_at, clock_in_site_id, clock_in_method, clock_out_at")
     .eq("organization_id", organizationId)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })

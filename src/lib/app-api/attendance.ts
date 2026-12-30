@@ -3,6 +3,7 @@ import "server-only";
 import { requireAppSession, type AppRequestContext } from "@/lib/app-api/auth";
 import { loadAppBuildingCatalog } from "@/lib/app-api/building-catalog";
 import {
+  ATTENDANCE_SESSION_STATES,
   parseAttendanceBreakRequest,
   parseAttendancePunchRequest,
   parseAttendanceReminderRequest,
@@ -10,6 +11,7 @@ import {
   type AppAttendanceBreakSuccess,
   type AppAttendanceClock,
   type AppAttendanceGate,
+  type AppAttendanceLastSession,
   type AppAttendancePunch,
   type AppAttendancePunchReason,
   type AppAttendancePunchSuccess,
@@ -20,6 +22,7 @@ import {
 } from "@/lib/app-api/contract/attendance";
 import { appError, appJson, readJsonBody } from "@/lib/app-api/respond";
 import { yenMark } from "@/components/mobile/payroll/payroll-format";
+import { isStaleOpenSession } from "@/lib/attendance";
 import { endAttendanceBreak, startAttendanceBreak, type BreakActionResult } from "@/lib/attendance/break-core";
 import { readAbandonedSessions, readOpenSessionReminder, readOwnResidenceCard, readOwnWeeklyLimit } from "@/lib/attendance/home-reads";
 import { readLatestSession } from "@/lib/attendance/latest-session";
@@ -92,6 +95,17 @@ async function allow(request: Request, level: "read" | "strict"): Promise<{ ok: 
 const dayLabel = (date: string, locale: string) =>
   new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", day: "numeric" }).format(new Date(`${date}T00:00:00Z`));
 
+/** 기록된 순간의 근태 날짜 글자(「12월 16일 수요일」). 글자를 못 만들어도 이미 저장된 찍기의 답은 그대로 나가야 한다. */
+async function recordedDate(organizationId: string, atIso: string, locale: string): Promise<{ dateLabel?: string }> {
+  try {
+    const date = await attendanceOperatingDate(organizationId, new Date(atIso));
+    return { dateLabel: new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", day: "numeric", weekday: "long" }).format(new Date(`${date}T00:00:00Z`)) };
+  } catch (error) {
+    logFailure("punchDate", error);
+    return {};
+  }
+}
+
 /** `GET /attendance` — 웹 근태 홈(`/mobile/attendance`)과 같은 값. 서로 기대지 않는 읽기는 동시에. */
 export async function handleAttendance(request: Request): Promise<Response> {
   const allowed = await allow(request, "read");
@@ -130,15 +144,38 @@ export async function handleAttendance(request: Request): Promise<Response> {
   const cardPromise = readOwnResidenceCard(service, organizationId, userId, now);
   cardPromise.catch(() => undefined); // 실패는 아래 두 구역이 각각 알린다.
 
-  const [clock, lastSessionId, gate, reminder, abandoned, weekly, idCard, month] = await Promise.all([
+  // 마지막 근무 한 줄로 두 구역(`basis` · 그 근무의 상태)을 만든다 — 따로 읽으면 서로 다른 근무를 말할 수 있다.
+  const latestPromise = readLatestSession(service, organizationId, userId);
+  latestPromise.catch(() => undefined); // 실패는 아래 두 구역이 각각 알린다.
+
+  const [clock, lastSessionId, lastSession, gate, reminder, abandoned, weekly, idCard, month] = await Promise.all([
     clockPromise,
     section<string>("lastSession", async (failed) => {
-      const latest = await readLatestSession(service, organizationId, userId);
+      const latest = await latestPromise;
       if (!latest.ok) {
         failed();
         return EMPTY;
       }
       return okOrEmpty(latest.row?.id ?? null);
+    }),
+    section<AppAttendanceLastSession>("lastSessionState", async (failed) => {
+      const latest = await latestPromise;
+      if (!latest.ok) failed();
+      if (!latest.ok || !latest.row) return EMPTY;
+      const { id, status, operating_date: date, clock_out_at: out } = latest.row;
+      const state = ATTENDANCE_SESSION_STATES.find((known) => known === status);
+      if (!state) {
+        failed(); // 계약에 없는 상태 — 앱이 단정하지 않게 한다.
+        return EMPTY;
+      }
+      const clockOutAt = status === "completed" && out ? new Date(out) : null;
+      return ok({
+        sessionId: id,
+        state: status === "open" && isStaleOpenSession(date, today) ? "abandoned" : state,
+        dateLabel: dayLabel(date, locale),
+        clockOutAt: clockOutAt?.toISOString() ?? null,
+        clockOutTimeLabel: clockOutAt ? dayMinutesLabel((await attendanceOperatingClock(organizationId, clockOutAt)).minutes) : null,
+      });
     }),
     section<AppAttendanceGate>("gate", async (failed) => {
       // 웹처럼 출근 전에만 보인다. 읽기 함수는 실패도 null 이라, 켜진 회사에서 null 이면 실패다.
@@ -189,6 +226,7 @@ export async function handleAttendance(request: Request): Promise<Response> {
     todayLabel: formatTokyoDateTitle(locale, now),
     clock,
     lastSessionId,
+    lastSession,
     gate,
     reminder,
     abandoned,
@@ -262,7 +300,9 @@ export function handleAttendancePunch(request: Request): Promise<Response> {
       },
       { basis },
     );
-    return appJson({ ok: true, punch: toPunch(result, mode, user.preferredLanguage) } satisfies AppAttendancePunchSuccess);
+    const punch = toPunch(result, mode, user.preferredLanguage);
+    const dated = punch.kind === "refused" ? punch : { ...punch, ...(await recordedDate(organization.id, punch.at, user.preferredLanguage)) };
+    return appJson({ ok: true, punch: dated } satisfies AppAttendancePunchSuccess);
   });
 }
 

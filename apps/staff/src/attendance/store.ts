@@ -6,15 +6,18 @@
 //  - **스스로 다시 보내지 않는다**: 답을 못 받으면 `GET` 으로 확인만 한다. 그 읽기도 실패하면 보던 자료를 그대로 두므로, 사용자가 다시 누르면
 //    처음과 같은 `sessionId` · `breakCount` 가 간다 — 서버가 이미 기록된 것을 알아본다(계약).
 //  - **쓰는 동안 읽지 않는다**: 쓰기 전에 떠난 읽기가 뒤늦게 와서 옛 상태를 그리지 않게 끊고, 쓰기가 끝나면 한 번 읽는다.
+//  - **찍기도 같다**: 기준(`basis`)은 촬영을 열 때 정하고, 답도 확인도 못 받았으면 다음 찍기까지 같은 값을 쓴다. 판정은 `capture/verdict.ts`.
+//    촬영 화면은 이 자료의 `capture` 로 열리고 닫힌다 — 회사 바꾸기 · 로그아웃 · 401 · 다른 화면으로 가면 저절로 닫힌다.
 //  - **남기지 않기**: 급여 · 근무 시각은 이 메모리에만 있다(기기 저장소 · 로그에 쓰지 않는다).
 import type { ApiRequest, ApiResult } from '../core/api';
-import { APP_API_ERROR_STATUS, type AppAttendanceBreakRequest, type AppAttendanceReminderRequest } from '../core/contract';
+import { APP_API_ERROR_STATUS, type AppAttendanceBreakRequest, type AppAttendancePunchRequest, type AppAttendanceReminderRequest } from '../core/contract';
 import type { SessionState } from '../core/session';
 import type { ServerClock } from '../home/serverClock';
 import { sessionOrganization } from '../messages/gate';
 
+import { basisOf, punchVerdict, type Basis, type PunchMode, type PunchOutcome } from './capture/verdict';
 import { gateNeedsRead } from './gate';
-import { parseAttendance, parseBreakAnswer, parseReminderAnswer, type AttendanceData } from './parse';
+import { parseAttendance, parseBreakAnswer, parsePunchAnswer, parseReminderAnswer, type AttendanceData } from './parse';
 
 /** 연결이 끊겨 못 읽었을 때 스스로 다시 읽는 간격(두 배씩). 서버 오류는 스스로 되풀이하지 않는다. */
 export const ATTENDANCE_HEAL_BASE_MS = 2_000;
@@ -46,9 +49,13 @@ export type AttendanceState = {
   problem: BreakProblem | null;
   /** 지금 띄울 「아직 근무 중인가요」 안내. */
   prompt: ReminderPrompt | null;
+  /** 열려 있는 촬영 화면. `id` 는 열 때마다 새것 — 닫힌 화면의 늦은 답을 가른다. */
+  capture: { id: number; mode: PunchMode } | null;
+  /** 손님 통화에 비키느라 못 보인 찍기의 까닭 — 다음에 무엇을 할 때까지 홈에 한 줄로 둔다. */
+  note: string | null;
 };
 
-const IDLE: AttendanceState = { owner: null, phase: 'idle', data: null, refreshing: false, stale: null, sending: null, problem: null, prompt: null };
+const IDLE: AttendanceState = { owner: null, phase: 'idle', data: null, refreshing: false, stale: null, sending: null, problem: null, prompt: null, capture: null, note: null };
 
 export type AttendanceStoreDeps = {
   clock: ServerClock;
@@ -79,6 +86,13 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
   /** 촬영에서 돌아왔다 — 한 번 더 읽어야 한다. */
   let followUp = false;
   let followTimer: unknown = null;
+  let captures = 0;
+  /** 열려 있는 촬영의 기준. `sentAt` = 답을 모르는 첫 보내기의 서버 시각, `tried` = 한 번이라도 보냈다. */
+  let punch: { mode: PunchMode; basis: Basis; sentAt: number | null; tried: boolean } | null = null;
+  /** 답도 확인도 못 받은 찍기 — 다음에 같은 방향으로 찍을 때 기준을 물려준다. 읽기에 성공하면 잊는다. */
+  let unsettled: { mode: PunchMode; basis: string | null; sentAt: number | null } | null = null;
+  /** 비키며 한 줄을 남긴 찍기의 기준. */
+  let noted: { mode: PunchMode; basis: Basis } | null = null;
 
   function set(next: AttendanceState) {
     state = next;
@@ -108,6 +122,8 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
     healAttempt = 0;
     dismissed = null;
     punching = false;
+    punch = null;
+    unsettled = null;
     set(next);
   }
 
@@ -132,11 +148,20 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
     }, ms);
   }
 
+  /** 비키며 남긴 한 줄 — 읽은 상태가 찍을 때와 다르면(늦게 저장됐다) 홈과 어긋나므로 버린다. 못 읽은 것으로는 지우지 않는다. */
+  function noteOf({ clock, lastSessionId }: AttendanceData): string | null {
+    if (!state.note || !noted) return state.note;
+    const { mode, basis } = noted;
+    if (clock.status !== 'error' && (clock.status === 'ok' ? clock.data.sessionId : null) !== (mode === 'out' ? basis : null)) return null;
+    if (mode === 'in' && basis !== undefined && lastSessionId.status !== 'error' && (lastSessionId.status === 'ok' ? lastSessionId.data : null) !== basis) return null;
+    return state.note;
+  }
+
   function promptOf(data: AttendanceData): ReminderPrompt | null {
     const { reminder } = data;
     // 못 읽은 것으로 떠 있는 안내를 닫지 않는다.
     if (reminder.status === 'error') return state.prompt;
-    if (reminder.status !== 'ok' || reminder.data.sessionId === dismissed || resting()) return null;
+    if (reminder.status !== 'ok' || reminder.data.sessionId === dismissed || resting() || state.capture) return null;
     return state.prompt?.sessionId === reminder.data.sessionId ? state.prompt : { ...reminder.data, sending: null, failed: false };
   }
 
@@ -155,8 +180,9 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
     if (data) {
       doubted = false;
       healAttempt = 0;
+      unsettled = null;
       deps.clock.sync(sentAt, Date.parse(data.serverNow));
-      set({ ...state, phase: 'ready', data, refreshing: false, stale: null, problem: after ? state.problem : null, prompt: promptOf(data) });
+      set({ ...state, phase: 'ready', data, refreshing: false, stale: null, problem: after ? state.problem : null, prompt: promptOf(data), note: noteOf(data) });
       return true;
     }
     if (refused(result)) return false;
@@ -205,7 +231,7 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
     const clock = state.data?.clock;
     if (write || clock?.status !== 'ok' || resting()) return 'dropped';
     const { sessionId, breakCount } = clock.data;
-    set({ ...state, sending: action, problem: null, refreshing: false });
+    set({ ...state, sending: action, problem: null, note: null, refreshing: false });
     const result = await send({ method: 'POST', path: 'attendance/breaks', body: { action, sessionId, breakCount } satisfies AppAttendanceBreakRequest });
     if (!result) return 'dropped';
     if (resting()) return settleHidden();
@@ -277,6 +303,70 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
     return 'failed';
   }
 
+  const capturing = (id: number) => state.capture?.id === id;
+
+  /** 답을 못 받았다 — 한 번 읽어 확인한다. 부르기 전에 `write` 로 잠가 둔다. */
+  async function confirmPunch(id: number, why: 'network' | 'generic'): Promise<PunchOutcome> {
+    const sent = punch;
+    if (!sent || sent.basis === undefined || sent.sentAt === null) return { kind: 'dropped' };
+    const { mode, basis, sentAt } = sent;
+    const read = await load(false, true);
+    if (!capturing(id)) return { kind: 'dropped' };
+    write = null;
+    const verdict = punchVerdict({ mode, basis, sentAt }, read ? state.data : null);
+    if (verdict.kind === 'unsure') {
+      unsettled = { mode, basis, sentAt };
+      // 뒤의 근태 홈이 옛 상태(출근 전 · 근무 중)를 맞는 것처럼 보이지 않게 한다.
+      if (state.data) set({ ...state, data: { ...state.data, clock: { status: 'error' } } });
+      if (state.stale === 'offline') heal();
+    }
+    return verdict.kind === 'not_recorded' ? { kind: 'not_recorded', why } : verdict;
+  }
+
+  async function submitPunch(id: number, input: Pick<AppAttendancePunchRequest, 'token' | 'location' | 'gpsError'>): Promise<PunchOutcome> {
+    if (!capturing(id) || !punch || write) return { kind: 'dropped' };
+    const mine = punch;
+    if (mine.basis === undefined) {
+      // 상태를 못 읽은 채 열었다 — 기준 없이 보내지 않는다.
+      write = new AbortController();
+      const read = await load(false, true);
+      if (!capturing(id)) return { kind: 'dropped' };
+      write = null;
+      mine.basis = read ? basisOf(mine.mode, state.data) : undefined;
+      if (mine.basis === undefined) return { kind: 'not_recorded', why: state.stale === 'offline' || state.phase === 'offline' ? 'network' : 'generic' };
+    }
+    const { mode, basis } = mine;
+    if (mode === 'out' && basis === null) {
+      return { kind: 'refused', refusal: { reason: 'no_session', siteName: null, distanceMeters: null, radiusMeters: null, stale: null, early: null } };
+    }
+    mine.tried = true;
+    mine.sentAt ??= deps.clock.now();
+    const result = await send({ method: 'POST', path: 'attendance/punches', body: { mode, ...input, basis } satisfies AppAttendancePunchRequest });
+    if (!result || !capturing(id)) return { kind: 'dropped' };
+    const answer = result.kind === 'ok' ? parsePunchAnswer(result.data, mode) : ({ kind: 'unknown' } as const);
+    if (answer.kind === 'unknown') return confirmPunch(id, result.kind === 'network' || result.kind === 'maintenance' || result.kind === 'aborted' ? 'network' : 'generic');
+    write = null;
+    unsettled = null;
+    mine.sentAt = null;
+    return answer.kind === 'state_changed' ? { kind: 'changed' } : answer;
+  }
+
+  /** 촬영을 닫는다. 보낸 적이 있으면 옛 상태를 비우고, 보내는 중이었으면 결과를 모르는 채로 남긴다. */
+  function endCapture(): boolean {
+    if (!state.capture) return false;
+    const { tried, mode, basis, sentAt } = punch ?? { tried: false, mode: 'in' as const, basis: undefined, sentAt: null };
+    if (write) {
+      write.abort();
+      write = null;
+      stopReads();
+      if (tried && basis !== undefined) unsettled = { mode, basis, sentAt };
+      followUp = tried;
+    }
+    punch = null;
+    set(tried ? { ...IDLE, owner: state.owner, phase: 'loading' } : { ...state, capture: null });
+    return tried;
+  }
+
   return {
     getState: () => state,
     /** 서버의 지금(ms). */
@@ -296,11 +386,14 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
       doubted = false;
       drop(IDLE);
     },
-    reload: async () => void (await load(true)),
+    async reload() {
+      if (state.note) set({ ...state, note: null });
+      await load(true);
+    },
     /** 켜 둔 「이른 출근 막기」 화면 — 때가 됐으면 기준을 다시 받는다. */
     recheckGate() {
       const gate = state.data?.gate;
-      if (gate?.status !== 'ok' || resting() || current || write) return;
+      if (gate?.status !== 'ok' || resting() || current || write || state.capture) return;
       if (gateNeedsRead(gate.data, deps.clock.now(), deps.clock.device() - triedAt)) void load(false);
     },
     startBreak: () => sendBreak('start'),
@@ -311,7 +404,35 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
       dismissed = state.prompt.sessionId;
       set({ ...state, prompt: null });
     },
-    /** 촬영 화면을 연다(앱 틀이 부른다 — 어디서 열었든). 이미 숨어 있어도 된다. */
+    /** 네이티브 촬영을 연다. */
+    openCapture(mode: PunchMode) {
+      if (!state.owner || state.capture || write || resting()) return;
+      const kept = unsettled?.mode === mode ? unsettled : null;
+      punch = { mode, basis: kept ? kept.basis : basisOf(mode, state.data), sentAt: kept?.sentAt ?? null, tried: false };
+      captures += 1;
+      set({ ...state, capture: { id: captures, mode }, problem: null, prompt: null, note: null });
+    },
+    submitPunch,
+    /** 「다시 확인」 — 보내지 않고 읽기만 한다. */
+    async recheckPunch(id: number): Promise<PunchOutcome> {
+      if (!capturing(id) || write) return { kind: 'dropped' };
+      write = new AbortController();
+      return confirmPunch(id, 'network');
+    },
+    closeCapture() {
+      if (!state.capture) return;
+      endCapture();
+      wake();
+    },
+    /** 통화 · 안내에 자리를 비킨다. 결과가 이미 왔으면 그 까닭을 홈에 남긴다. */
+    stepAside(note: string | null) {
+      if (!state.capture) return;
+      noted = punch && { mode: punch.mode, basis: punch.basis };
+      endCapture();
+      set({ ...state, note });
+      wake();
+    },
+    /** 웹 촬영 화면을 연다(앱 틀이 부른다 — 어디서 열었든). 이미 숨어 있어도 된다. */
     goPunch() {
       punching = true;
     },
@@ -327,11 +448,12 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
         }
         return wake();
       }
+      if (endCapture()) punching = true;
       stopReads();
       stopFollowUp();
       followUp = false;
       if (punching && !write) set({ ...IDLE, owner: state.owner, phase: state.owner ? 'loading' : 'idle' });
-      else set({ ...state, refreshing: false, problem: null, prompt: write ? state.prompt : null });
+      else set({ ...state, refreshing: false, problem: null, note: null, prompt: write ? state.prompt : null });
     },
     paused() {
       background = true;
@@ -346,8 +468,8 @@ export function createAttendanceStore(deps: AttendanceStoreDeps) {
       deps.clock.resumed();
       wake();
     },
-    /** 쓰기를 보내는 중 — 앱 틀이 화면을 바꾸지 않는다. */
-    writing: () => state.sending !== null || !!state.prompt?.sending,
+    /** 쓰기를 보내는 중이거나 촬영 중 — 앱 틀이 화면을 바꾸지 않는다. */
+    writing: () => state.capture !== null || state.sending !== null || !!state.prompt?.sending,
   };
 }
 

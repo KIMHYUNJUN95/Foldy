@@ -1,10 +1,10 @@
 // 네이티브 근태 홈(`/mobile/attendance`) — 순서 · 모습은 웹(src/components/attendance/attendance-home.tsx)과 같다.
-// 출근 · 퇴근은 웹 촬영 화면을 연다(묶음 3 에서 네이티브로 바꿀 자리 = `punch`). 규칙은 `view.ts` · `gate.ts`, 자료와 쓰기는 `store.ts`.
+// 출근 · 퇴근은 이 화면 위에 네이티브 촬영(`capture/`)을 연다. 규칙은 `view.ts` · `gate.ts`, 자료와 쓰기는 `store.ts`.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ATTENDANCE_SCREEN_ID, CAPTURE_PATH } from '../core/attendance';
+import { ATTENDANCE_SCREEN_ID } from '../core/attendance';
 import { createScroller } from '../home/ui/scroller';
 import { homeLayout } from '../home/view';
 import { attendanceCopyFor, navLabel, type Copy } from '../i18n/copy';
@@ -26,6 +26,12 @@ import { ReminderSheet } from './ui/ReminderSheet';
 import { IdCard, Notices, Shortcuts, TodayLog } from './ui/Side';
 import { idCardText, monthOf, noticesOf, panelOf, problemText, todayLog } from './view';
 
+/** 카메라 · 위치 부품은 처음 찍을 때 싣는다. */
+function captureScreen() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return (require('./capture/ui/CaptureScreen') as typeof import('./capture/ui/CaptureScreen')).CaptureScreen;
+}
+
 export function AttendanceScreen(props: NativeScreenProps) {
   const { attendance, payMask } = useSession();
   return attendance ? <Attendance {...props} store={attendance} payMask={payMask} /> : null;
@@ -38,7 +44,7 @@ function failureCopy(t: Copy, failure: 'offline' | 'maintenance' | 'error' | 'de
 }
 
 function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount }: NativeScreenProps & { store: AttendanceStore; payMask: PayMask }) {
-  const { t, locale } = useSession();
+  const { t, locale, phase } = useSession();
   const copy = attendanceCopyFor(locale);
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -70,13 +76,12 @@ function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRet
   }, [reduced, scroller]);
 
   const actions = useMemo<PanelActions>(() => {
-    const punch = (which: 'in' | 'out') => open.current(`${CAPTURE_PATH}?mode=${which}`);
     const rest = async (action: BreakAction) => {
       const result = await (action === 'start' ? store.startBreak() : store.endBreak());
       // 성공 진동은 서버에 남은 것을 확인한 뒤에만.
       if (result !== 'dropped') haptic(result === 'done' ? 'success' : 'error');
     };
-    return { onPunch: punch, onBreak: (action) => void rest(action), onRetry: () => void store.reload(), onTick: store.recheckGate };
+    return { onPunch: store.openCapture, onBreak: (action) => void rest(action), onRetry: () => void store.reload(), onTick: store.recheckGate };
   }, [store]);
 
   const answer = async (response: ReminderAnswer) => {
@@ -91,13 +96,16 @@ function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRet
     void store.reload().finally(() => setPulling(false));
   };
 
-  const { data, stale } = state;
+  const { data, stale, capture } = state;
+  // 창이 사라지는 동안에도 마지막 내용을 잡아 둔다. 다음에 열 때는 `id` 가 달라 새로 시작한다.
+  const [last, setLast] = useState<{ capture: NonNullable<typeof capture>; Screen: ReturnType<typeof captureScreen> } | null>(null);
+  if (capture && capture.id !== last?.capture.id) setLast({ capture, Screen: captureScreen() });
   const panel = panelOf(state);
   const blocked = panel.kind === 'problem' ? failureCopy(t, panel.failure) : null;
-  const problem = state.problem ? problemText(copy, state.problem) : null;
+  const problem = state.problem ? problemText(copy, state.problem) : state.note;
   const staleText = stale ? failureCopy(t, stale).title.replace(/\n/g, ' ') : null;
   const card = data ? idCardText(copy, data.idCard) : null;
-  const shared = { t: copy, now: store.serverNow, running: visible, reduced, actions };
+  const shared = { t: copy, now: store.serverNow, running: visible && !capture, reduced, actions };
   // 웹의 큰 제목 · 스크롤 뒤 작은 제목과 같은 이름(하단 탭의 짧은 이름이 아니다).
   const title = navLabel(locale, ATTENDANCE_SCREEN_ID);
 
@@ -181,6 +189,19 @@ function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRet
           </View>
         </ScrollView>
         <ReminderSheet t={copy} prompt={state.prompt} onAnswer={(response) => void answer(response)} onClose={store.closePrompt} />
+        {last ? (
+          <last.Screen
+            key={last.capture.id}
+            store={store}
+            capture={last.capture}
+            open={capture?.id === last.capture.id}
+            copy={copy}
+            t={t}
+            userName={phase.kind === 'ready' ? phase.me.user.name : ''}
+            reduced={reduced}
+            onOpenHref={(href) => open.current(href)}
+          />
+        ) : null}
       </View>
     </TabRoot>
   );

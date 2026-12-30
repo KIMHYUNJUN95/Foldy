@@ -1,9 +1,13 @@
 // 근태 응답 읽기 — 구역마다 따로 본다. 모양이 틀린 구역 · 모르는 `status` 는 `error` 다(「없음」으로 바꾸지 않는다 — 계약의 약속).
 import {
   ATTENDANCE_BREAK_REASONS,
+  ATTENDANCE_PUNCH_REASONS,
+  ATTENDANCE_SESSION_STATES,
   type AppAttendanceBreakReason,
   type AppAttendanceClock,
   type AppAttendanceGate,
+  type AppAttendanceLastSession,
+  type AppAttendancePunchReason,
   type AppAttendanceStartSource,
   type AppAttendanceSuccess,
 } from '../core/contract';
@@ -11,7 +15,10 @@ import { all, isCount, record, section, text, timeOrNull } from '../home/parse';
 
 /** 화면이 쓰는 근태 자료. 기준 시각의 출처는 모르는 값이면 null — 출처를 적지 않는다. */
 export type AttendanceGate = Omit<AppAttendanceGate, 'source' | 'firstShift'> & { source: AppAttendanceStartSource | null; firstShift: boolean };
-export type AttendanceData = Omit<AppAttendanceSuccess, 'ok' | 'gate'> & { gate: { status: 'ok'; data: AttendanceGate } | { status: 'empty' } | { status: 'error' } };
+export type AttendanceData = Omit<AppAttendanceSuccess, 'ok' | 'gate' | 'lastSession'> & {
+  /** 옛 서버의 답에는 없다 — 그때는 `error`(모름). */
+  lastSession: { status: 'ok'; data: AppAttendanceLastSession } | { status: 'empty' } | { status: 'error' };
+  gate: { status: 'ok'; data: AttendanceGate } | { status: 'empty' } | { status: 'error' } };
 
 const SOURCES = new Set<string>(['application', 'assignment', 'work_conditions', 'default'] satisfies AppAttendanceStartSource[]);
 
@@ -33,6 +40,19 @@ function clockOf(value: unknown): AppAttendanceClock | null {
     openBreakTimeLabel: text(source.openBreakTimeLabel) || null,
     closedBreakSeconds,
     breakCount,
+  };
+}
+
+function lastSessionOf(value: unknown): AppAttendanceLastSession | null {
+  const source = record(value);
+  const state = ATTENDANCE_SESSION_STATES.find((known) => known === source?.state);
+  if (!source || !state || !text(source.sessionId) || !text(source.dateLabel)) return null;
+  return {
+    sessionId: text(source.sessionId),
+    state,
+    dateLabel: text(source.dateLabel),
+    clockOutAt: timeOrNull(source.clockOutAt),
+    clockOutTimeLabel: text(source.clockOutTimeLabel) || null,
   };
 }
 
@@ -71,6 +91,7 @@ export function parseAttendance(value: unknown): AttendanceData | null {
     todayLabel: text(root.todayLabel),
     clock: section(root.clock, clockOf),
     lastSessionId: section(root.lastSessionId, (id) => text(id) || null),
+    lastSession: section(root.lastSession, lastSessionOf),
     gate: section(root.gate, gateOf),
     reminder: section(root.reminder, (item) => {
       const source = record(item);
@@ -106,4 +127,46 @@ export function parseReminderAnswer(value: unknown): 'done' | 'no_session' | 'fa
   if (answer?.kind === 'recorded') return 'done';
   if (answer?.kind !== 'refused') return 'unknown';
   return answer.reason === 'no_session' ? 'no_session' : 'failed';
+}
+
+export type DonePunch = { mode: 'in' | 'out'; at: string; timeLabel: string; siteName: string | null; firstEver: boolean; dateLabel: string | null };
+export type RefusedPunch = {
+  reason: Exclude<AppAttendancePunchReason, 'error' | 'state_changed'>;
+  siteName: string | null;
+  distanceMeters: number | null;
+  radiusMeters: number | null;
+  stale: { id: string; dateLabel: string } | null;
+  early: { startLabel: string; opensAtLabel: string; minutesLeft: number } | null;
+};
+/** `unknown` = 모르는 답 · 모르는 까닭 · `error` — 저장된 뒤에 난 것일 수 있어 다시 읽어 확인한다. */
+export type PunchAnswer = { kind: 'done'; punch: DonePunch } | { kind: 'refused'; refusal: RefusedPunch } | { kind: 'state_changed' } | { kind: 'unknown' };
+
+/** 보낸 방향(`mode`)과 다른 답은 성공으로 보지 않는다. */
+export function parsePunchAnswer(value: unknown, mode: 'in' | 'out'): PunchAnswer {
+  const answer = record(record(value)?.punch);
+  if (answer?.kind === 'recorded' || answer?.kind === 'already_recorded') {
+    const at = timeOrNull(answer.at);
+    if (answer.mode !== mode || !at || !text(answer.timeLabel)) return { kind: 'unknown' };
+    const firstEver = answer.kind === 'recorded' && mode === 'in' && answer.firstEver === true;
+    return { kind: 'done', punch: { mode, at, timeLabel: text(answer.timeLabel), siteName: text(answer.siteName) || null, firstEver, dateLabel: text(answer.dateLabel) || null } };
+  }
+  const reason = answer?.kind === 'refused' ? ATTENDANCE_PUNCH_REASONS.find((known) => known === answer.reason) : undefined;
+  if (!answer || !reason || reason === 'error') return { kind: 'unknown' };
+  if (reason === 'state_changed') return { kind: 'state_changed' };
+  const stale = record(answer.staleSession);
+  const early = record(answer.tooEarly);
+  return {
+    kind: 'refused',
+    refusal: {
+      reason,
+      siteName: text(answer.siteName) || null,
+      distanceMeters: isCount(answer.distanceMeters) ? answer.distanceMeters : null,
+      radiusMeters: isCount(answer.radiusMeters) ? answer.radiusMeters : null,
+      stale: stale && text(stale.id) && text(stale.dateLabel) ? { id: text(stale.id), dateLabel: text(stale.dateLabel) } : null,
+      early:
+        early && text(early.startLabel) && text(early.opensAtLabel) && isCount(early.minutesLeft)
+          ? { startLabel: text(early.startLabel), opensAtLabel: text(early.opensAtLabel), minutesLeft: early.minutesLeft }
+          : null,
+    },
+  };
 }

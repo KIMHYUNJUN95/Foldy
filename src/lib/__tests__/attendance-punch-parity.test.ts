@@ -206,7 +206,7 @@ describe("출퇴근 — 웹 = 앱", () => {
     // 답도 같은 값이다(모양만 다르다).
     if (web.ok) {
       expect(reason).toBeNull();
-      expect(punch).toEqual({ kind: "recorded", mode: web.kind, at: web.atIso, timeLabel: web.timeLabel, siteName: web.siteName, firstEver: web.firstEver === true });
+      expect(punch).toEqual({ kind: "recorded", mode: web.kind, at: web.atIso, timeLabel: web.timeLabel, siteName: web.siteName, firstEver: web.firstEver === true, dateLabel: "12월 17일 목요일" });
       expect(state.activity).toHaveLength(1);
       expect(state.punches).toHaveLength(1);
     } else {

@@ -78,6 +78,7 @@ keytool -list -v -keystore android/app/debug.keystore -alias androiddebugkey -st
   - Android 는 로컬 모듈 `modules/foldy-web-guard` 가 지킨다. 라이브러리(14.0.1)는 JS 가 250ms 안에 답하지 않으면 주소를 그냥 열고, 마이크 · 카메라 · 위치를 누가 묻는지 보지 않는다. 테두리(`src/native/webGuard.ts`)가 웹 화면을 감싸 ① 우리 서버가 아닌 주소는 맨 위에 열지 않고 ② 폼을 보낸 뒤 바깥으로 넘어가면 앞의 우리 화면으로 돌아가며(바깥 주소는 앱 안 브라우저로) ③ 묻는 곳과 맨 위 문서가 모두 우리 출처일 때만 권한을 넘긴다. 우리 출처는 빌드 설정 `EXPO_PUBLIC_FOLDY_SERVER_URL` 하나다(회사마다 다르지 않다).
   - 웹 화면은 모두 `AppWebView` 로 연다 — 라이브러리를 바로 쓰면 테두리가 빠진다. **라이브러리 판을 올릴 때**: 테두리는 `RNCWebViewClient` · `RNCWebChromeClient` 를 이어받는다. 두 클래스의 `shouldOverrideUrlLoading` · `onPageStarted` · `onPermissionRequest` 와 끼우는 때(`addEventEmitters`)를 다시 보고 `core/__tests__/web-frame.test.ts` 의 판을 고친다.
   - 같은 곳에서 소리에 누름이 필요하다는 규칙도 끈다 — 켜 두면 한 번도 안 누른 화면에서 호출 벨이 울리지 않는다.
+- 카메라 · 위치: 사진 첨부와 **출퇴근 찍기**에 쓴다. 위치는 앞에 떠 있는 촬영 화면에서만 받는다. `expo-camera` · `expo-location` 의 문구는 `ios.infoPlist` 본문과 **같은 글**이어야 한다(다르면 플러그인 글이 덮는다). 백그라운드 위치 · 움직임 · 서비스는 모두 끄고 Android `ACCESS_BACKGROUND_LOCATION` 은 막아 둔다. `expo-camera` 의 `recordAudioAndroid` 는 `false`(마이크는 위 통화용뿐).
 - Face ID: `expo-secure-store` `faceIDPermission: false` — 보안 저장소를 생체 인증 없이 쓴다(`requireAuthentication` 안 씀).
 
 ## 글꼴
@@ -121,7 +122,7 @@ python3 -m venv <빈 폴더>/venv && <빈 폴더>/venv/bin/pip install fonttools
 | `src/shell/` | 앱 틀: 아래 탭(넓이 600 미만) · 왼쪽 레일 78(600~1247) · 사이드바 248(넓이 1248 · 높이 600 이상) · 메뉴 · 회사 바꾸기 · 로그아웃 확인. 레일 · 사이드바를 그리는 동안 웹 문서에 `data-staff-app-nav="rail"` 을 달아 웹 머리의 메뉴 · 알림 · 내 정보 단추를 숨긴다. 하단 탭은 웹 화면 위에 **겹쳐** 그리고, 웹 문서에 `data-staff-app-tabbar="overlay"` 와 `--staff-app-tabbar-h`(덮는 높이)를 달아 웹이 본문 아래를 비우게 한다(레일 · 사이드바 · 자판이면 `off`). 웹이 `chrome { scrolled: true }` 를 보내면 탭 바가 아래로 미끄러져 숨는다 — 웹 화면 크기는 그대로다. 이 값은 화면마다 따로 들고 있어 다른 탭에 다녀와도 남고(`core/paneState`), 새 문서가 열리면 풀린다. 네이티브 화면은 탭 바 높이만큼 아래를 비우고 스크롤로 숨기지 않는다. 웹이 `modal { open }` 을 보내면 탭 바를 치우고 레일 · 사이드바를 웹 시트 바탕과 같은 색으로 덮어 못 누르게 한다(`Dim.tsx`, 새로 읽기 · 읽기 실패 · 로그아웃 · 회사 바꾸기 때 풀림). 배지는 웹이 보낸 값을 통째로 바꿔 들고 있는다(없는 키 = 0) |
 | `src/web/` | 앱 안 웹 화면(`WebPane`) · 로그인 넘기기 전용 숨은 웹 화면(`HandoffView`). UA 표시는 `userAgentTag()` 하나(`FoldyStaff/x.y.z` — 시험으로 지킴). 키보드가 올라오면 웹 화면 칸을 키보드만큼 줄인다(`useKeyboardOverlap` — 머리가 밀려 올라가지 않고 입력 줄이 키보드 바로 위), iOS 키보드 위 보조 줄은 숨긴다. iOS 뒤로 손짓: 화면 왼쪽 끝 24px 은 웹 화면 자체 손짓(`allowsBackForwardNavigationGestures`), 그 안쪽은 웹의 밀어서 뒤로가 맡는다 |
 | `src/home/` | 네이티브 홈: `HomeScreen`(머리 · 날짜 · 구역의 자리) · `ui/` 구역(띠 · 출근 · 체크인/아웃과 손님 시트 · 공지 · 청소 · 빠른 실행 · 기록) · `view` 배치와 글(순수) · `noticeDismiss` Foldy 안내 닫기 · `store` `GET /home` 읽기와 다시 읽기 · `parse` 구역별 읽기 · `live` 실시간. 아래 「네이티브 홈」 |
-| `src/attendance/` | 네이티브 근태 홈(`/mobile/attendance` 만, 서버 스위치 `attendance`): `AttendanceScreen` · `ui/`(고리 · 상태별 단추 · 안내 · 바로가기 · 퇴근 안내 시트) · `view` 상태표와 글(순수) · `gate` 이른 출근 막기 계산 · `store` `GET /attendance` 읽기와 휴게 · 안내 쓰기 · `parse` 구역별 읽기 · `look` · `icons` 웹과 같은 색 · 모양 · `payMask` 급여 가리기. 출근 · 퇴근은 웹 촬영 화면을 연다. 자리 · 스위치 · QR 토큰 규칙은 `core/attendance`. 문서 `docs/planning/23a` §7-23 |
+| `src/attendance/` | 네이티브 근태 홈(`/mobile/attendance` 만, 서버 스위치 `attendance`): `AttendanceScreen` · `ui/`(고리 · 상태별 단추 · 안내 · 바로가기 · 퇴근 안내 시트) · `view` 상태표와 글(순수) · `gate` 이른 출근 막기 계산 · `store` `GET /attendance` 읽기와 휴게 · 안내 쓰기 · `parse` 구역별 읽기 · `look` · `icons` 웹과 같은 색 · 모양 · `payMask` 급여 가리기. 출근 · 퇴근은 `capture/`(QR + 위치)가 앱 안에서 찍는다. 자리 · 스위치 · QR 토큰 규칙은 `core/attendance`. 문서 `docs/planning/23a` §7-23 · §7-24 |
 | `src/i18n/` | 앱 문구 ko · ja · en(`messages.ts`) + 웹 사전에서 뽑은 문구(`webCopy.generated.ts`) |
 | `src/pilot/` | R1 대화 화면 시험판(가짜 데이터) — 아래 「대화 화면 시험판」 |
 
@@ -272,6 +273,7 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 `app.json`(권한 문구 · 플러그인), 네이티브 패키지, `modules/` 를 바꾼 뒤에는 `npx expo prebuild` 와 앱 다시 빌드가 필요하다.
 `modules/foldy-web-guard` 가 들어가기 전에 만든 Android 개발용 앱은 경고만 하고 테두리 없이 열린다 — 다시 빌드한다. 정식 앱은 모듈이 없으면 멈춘다.
 **`modules/foldy-web-data` 가 들어가기 전에 만든 개발용 앱은 켜자마자 `Cannot find native module 'FoldyWebData'` 로 멈춘다 — 개발용 앱을 다시 빌드한다**(`npm run ios` · `npm run android`).
+`expo-camera` · `expo-location` 이 들어가기 전에 만든 개발용 앱은 근태 홈까지는 열리지만 **출근 · 퇴근을 누르면 오류가 난다** — 다시 빌드한다. 카메라가 없는 시뮬레이터에서는 「카메라 다시 시도」 화면이 뜨고, 개발 빌드에만 있는 입력칸(`dev-scan-input`)에 QR 글을 넣어 찍기를 이어 볼 수 있다.
 개발 빌드에서 대화 시험판은 `foldy-staff-pilot://dev/chat` 으로 연다(출시 빌드에서는 첫 화면으로 돌아간다).
 
 ## 네이티브 홈 (서버 스위치)

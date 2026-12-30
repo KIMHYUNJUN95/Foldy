@@ -12,8 +12,10 @@ const FORBIDDEN = {
   'src/pilot/selfDrive/useSelfDrive.ts': '[pilot-run]',
   // 네이티브 손님 메시지 화면(읽기 전용)은 시험용 스위치를 켠 빌드에만 — 운영 기본은 웹 화면이다.
   'src/messages/ui/MessagesScreen.tsx': 'native-messages-screen',
+  // 카메라 없이 QR 글을 넣어 보는 길 — 정식 앱에 있으면 현장에 가지 않고도 토큰을 넣을 수 있다.
+  'src/attendance/capture/ui/DevScan.tsx': '[dev-scan]',
 };
-const REQUIRED = { 'src/native/tokenStore.ts': 'foldy.session' };
+const REQUIRED = { 'src/native/tokenStore.ts': 'foldy.session', 'src/attendance/store.ts': 'attendance/punches' };
 
 const problems = [];
 for (const [path, text] of Object.entries({ ...FORBIDDEN, ...REQUIRED })) {

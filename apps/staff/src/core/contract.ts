@@ -47,6 +47,7 @@ export {
   ATTENDANCE_PATH,
   ATTENDANCE_PUNCHES_PATH,
   ATTENDANCE_PUNCH_REASONS,
+  ATTENDANCE_SESSION_STATES,
   ATTENDANCE_REMINDER_PATH,
   ATTENDANCE_TOKEN_MAX_LENGTH,
 } from '../../../../src/lib/app-api/contract/attendance';
@@ -56,6 +57,7 @@ export type {
   AppAttendanceBreakSuccess,
   AppAttendanceClock,
   AppAttendanceGate,
+  AppAttendanceLastSession,
   AppAttendancePunch,
   AppAttendancePunchReason,
   AppAttendancePunchRequest,

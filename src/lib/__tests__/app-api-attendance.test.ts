@@ -263,7 +263,7 @@ describe("GET — 웹 화면과 같은 값", () => {
     const body = await load("empty");
     const { ok, serverNow, today, todayLabel, ...sections } = body;
     expect({ ok, serverNow, today, todayLabel }).toEqual({ ok: true, serverNow: at("10:00:00"), today: DAY, todayLabel: formatTokyoDateTitle("ko", new Date()) });
-    expect(Object.keys(sections).sort()).toEqual(["abandoned", "clock", "gate", "idCard", "lastSessionId", "month", "reminder", "weekly"]);
+    expect(Object.keys(sections).sort()).toEqual(["abandoned", "clock", "gate", "idCard", "lastSession", "lastSessionId", "month", "reminder", "weekly"]);
     for (const section of Object.values(sections)) expect(section).toEqual({ status: "empty" });
     expect(errorLog).not.toHaveBeenCalled();
   });
@@ -317,6 +317,23 @@ describe("GET — 웹 화면과 같은 값", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["completed", {}, { state: "completed", clockOutAt: at("18:00:00"), clockOutTimeLabel: "18:00" }],
+    ["관리자가 무효로 함", { status: "invalid" }, { state: "invalid", clockOutAt: null, clockOutTimeLabel: null }],
+    ["reopened", { status: "reopened" }, { state: "reopened", clockOutAt: null, clockOutTimeLabel: null }],
+    ["넘어간 근무", { status: "abandoned", clock_out_at: null }, { state: "abandoned", clockOutAt: null, clockOutTimeLabel: null }],
+    ["오늘 열린 근무", { status: "open", clock_out_at: null }, { state: "open", clockOutAt: null, clockOutTimeLabel: null }],
+  ] as const)("마지막 근무의 상태 · 퇴근 시각 — %s", async (_name, over, expected) => {
+    sessions().push(done(10, DAY, over));
+    clockTo("18:30:00");
+    expect((await load()).lastSession).toEqual({ status: "ok", data: { sessionId: uuid(10), dateLabel: "12월 17일", ...expected } });
+  });
+
+  it("어제 열린 채 남은 근무는 퇴근 미기록(abandoned)이다", async () => {
+    sessions().push(work(10, { operating_date: YESTERDAY, clock_in_at: at("09:00:00", YESTERDAY), created_at: at("09:00:00", YESTERDAY) }));
+    expect((await load()).lastSession).toEqual({ status: "ok", data: { sessionId: uuid(10), dateLabel: "12월 16일", state: "abandoned", clockOutAt: null, clockOutTimeLabel: null } });
+  });
+
   it("재류카드 — 다시 요청 · 만료 · 없음이 웹과 같다", async () => {
     for (const over of [{ status: "returned" }, { expires_on: "2026-12-16" }, { expires_on: DAY }, { expires_on: null }, { expires_on: "2027-06-01" }]) {
       tables.staff_id_documents.splice(0, Infinity, card(over));
@@ -367,7 +384,7 @@ describe("GET — 웹 화면과 같은 값", () => {
 
   it.each([
     ["attendance_breaks", ["clock", "month", "reminder", "weekly"]],
-    ["attendance_sessions", ["abandoned", "clock", "lastSessionId", "month", "reminder", "weekly"]],
+    ["attendance_sessions", ["abandoned", "clock", "lastSession", "lastSessionId", "month", "reminder", "weekly"]],
     ["staff_id_documents", ["idCard", "weekly"]],
     ["hourly_rate_history", ["month"]],
     ["organizations", ["reminder"]],
@@ -451,10 +468,10 @@ describe("두 회사", () => {
 describe("basis — 두 번 저장하지 않는다", () => {
   it("출근 응답을 못 받고 다시 누름 → 처음 시각 · 장소로 already_recorded, 알림 · 활동 로그는 한 번", async () => {
     const first = await punch("in", null);
-    expect(first).toEqual({ kind: "recorded", mode: "in", at: at("10:00:00"), timeLabel: "10:00", siteName: "본사", firstEver: true });
+    expect(first).toEqual({ kind: "recorded", mode: "in", at: at("10:00:00"), timeLabel: "10:00", siteName: "본사", firstEver: true, dateLabel: "12월 17일 목요일" });
     clockTo("10:07:00");
     // 다른 현장에서 다시 찍어도 기록된 곳을 말한다.
-    expect(await punch("in", null, { token: "qr-annex" })).toEqual({ kind: "already_recorded", mode: "in", at: at("10:00:00"), timeLabel: "10:00", siteName: "본사" });
+    expect(await punch("in", null, { token: "qr-annex" })).toEqual({ kind: "already_recorded", mode: "in", at: at("10:00:00"), timeLabel: "10:00", siteName: "본사", dateLabel: "12월 17일 목요일" });
     expect(sessions()).toHaveLength(1);
     expect(sideEffects()).toEqual([1, 1]);
     expect(attempts()).toEqual([["clock_in", true, null], ["clock_in", false, "open_session_exists"]]);
@@ -529,7 +546,7 @@ describe("basis — 두 번 저장하지 않는다", () => {
     clockTo("18:00:00");
     expect(await punch("out", uuid(10))).toMatchObject({ kind: "recorded", timeLabel: "18:00" });
     clockTo("18:09:00");
-    expect(await punch("out", uuid(10), { token: "qr-annex" })).toEqual({ kind: "already_recorded", mode: "out", at: at("18:00:00"), timeLabel: "18:00", siteName: "본사" });
+    expect(await punch("out", uuid(10), { token: "qr-annex" })).toEqual({ kind: "already_recorded", mode: "out", at: at("18:00:00"), timeLabel: "18:00", siteName: "본사", dateLabel: "12월 17일 목요일" });
     expect(sessions()[0].clock_out_at).toBe(at("18:00:00"));
     expect(sideEffects()).toEqual([1, 1]);
   });

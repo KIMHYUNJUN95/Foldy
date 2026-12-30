@@ -65,6 +65,19 @@ export type AppAttendanceGate = {
   firstShift: { sessionId: string; startMinutes: number; source: AppAttendanceStartSource; lateMinutes: number } | null;
 };
 
+/** 근무의 상태. `abandoned` = 퇴근을 안 찍고 날짜가 넘어감(아직 열려 있어도 날짜가 지났으면 이것). 모르는 값이면 아무것도 단정하지 않는다. */
+export const ATTENDANCE_SESSION_STATES = ["open", "completed", "reopened", "invalid", "abandoned"] as const;
+export type AppAttendanceSessionState = (typeof ATTENDANCE_SESSION_STATES)[number];
+export type AppAttendanceLastSession = {
+  sessionId: string;
+  state: AppAttendanceSessionState;
+  /** 그 근무의 날짜 글자(「12월 16일」). */
+  dateLabel: string;
+  /** `completed` 일 때만 — 기록된 퇴근 시각과 그 글자. */
+  clockOutAt: string | null;
+  clockOutTimeLabel: string | null;
+};
+
 export type AppAttendanceSuccess = {
   ok: true;
   /** 서버의 지금(ISO) — 경과 시간을 기기 시계가 아니라 이 값에 맞춘다. */
@@ -76,6 +89,10 @@ export type AppAttendanceSuccess = {
   clock: AppAttendanceSection<AppAttendanceClock>;
   /** 내 마지막 근무 id. **출근의 `basis`** — `empty` 면 null 을 보낸다. `error` 면 다시 읽기 전에는 출근을 보내지 않는다. */
   lastSessionId: AppAttendanceSection<string>;
+  /**
+   * 그 근무의 상태(2026-12-31 더함) — 퇴근의 답을 못 받았을 때 정말 퇴근됐는지 본다. 옛 서버의 답에는 없다: 없거나 `error` 면 「퇴근됨」이라 하지 않는다.
+   */
+  lastSession?: AppAttendanceSection<AppAttendanceLastSession>;
   gate: AppAttendanceSection<AppAttendanceGate>;
   /** 「아직 근무 중인가요」 안내 — 오늘 아직 답하지 않았을 때만. */
   reminder: AppAttendanceSection<{ sessionId: string; timeLabel: string }>;
@@ -112,10 +129,11 @@ export const ATTENDANCE_PUNCH_REASONS = [
 export type AppAttendancePunchReason = (typeof ATTENDANCE_PUNCH_REASONS)[number];
 
 export type AppAttendancePunch =
+  // `dateLabel` = 기록된 날짜 글자(「12월 16일 수요일」, 2026-12-31 더함). 없으면 날짜를 비운다 — 화면이 들고 있던 「오늘」은 어제일 수 있다.
   /** `firstEver` = 이 회사에서의 첫 출근(환영 문구). */
-  | { kind: "recorded"; mode: "in" | "out"; at: string; timeLabel: string; siteName: string; firstEver: boolean }
+  | { kind: "recorded"; mode: "in" | "out"; at: string; timeLabel: string; siteName: string; firstEver: boolean; dateLabel?: string }
   /** 이미 직접 찍어 기록돼 있다(응답을 못 받고 다시 누름 · 다른 기기에서 먼저 찍음) — 실제 기록 시각과 장소. 완료 화면을 그린다. */
-  | { kind: "already_recorded"; mode: "in" | "out"; at: string; timeLabel: string; siteName: string | null }
+  | { kind: "already_recorded"; mode: "in" | "out"; at: string; timeLabel: string; siteName: string | null; dateLabel?: string }
   | {
       kind: "refused";
       reason: AppAttendancePunchReason;

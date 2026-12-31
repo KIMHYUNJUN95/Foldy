@@ -338,7 +338,8 @@ describe("청소 배정 바뀜", () => {
         .slice(1)
         .map((after) => after.slice(0, 400).match(/kind: "([a-z_]+)"/)?.[1] ?? after.slice(0, 40).trim());
     };
-    expect(callsIn("src/actions/cleaning-assign-room.ts")).toEqual(["assigned", "unassigned"]);
+    // 방 넣기 · 빼기의 본체는 웹 액션과 앱 API 가 함께 쓰는 파일에 있다(23a §7-27).
+    expect(callsIn("src/lib/cleaning-assign-ops.ts")).toEqual(["assigned", "unassigned"]);
     expect(callsIn("src/actions/cleaning-assign-shift.ts")).toEqual(["day_cancelled", "cancel_rejected"]);
     const admin = callsIn("src/app/admin/cleaning-assign/actions.ts");
     // PC 옮기기 + 일괄 배정 3곳(묶음 2 차이, 2026-12-16 — 제안대로 넣기 · 방 추가 · 달 적용은 `assignedNotices`).

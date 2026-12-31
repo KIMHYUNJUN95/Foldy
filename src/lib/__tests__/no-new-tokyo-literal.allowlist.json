@@ -23,7 +23,6 @@
     "src/app/mobile/bugs/[id]/bug-detail-client.tsx",
     "src/app/mobile/bugs/bugs-list-client.tsx",
     "src/app/mobile/calendar/page.tsx",
-    "src/app/mobile/cleaning/cleaning-board-screen.tsx",
     "src/app/mobile/cleaning/page.tsx",
     "src/app/mobile/linen-return/ledger/page.tsx",
     "src/app/mobile/linen-return/list/page.tsx",

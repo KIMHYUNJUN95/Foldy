@@ -34,5 +34,10 @@ describe("nativeScreens", () => {
     // 「오늘 내 방」(청소) — 서버가 아는 이름이고, 켜기 전에는 답에 없다(planning/23a §7-25).
     vi.stubEnv("STAFF_NATIVE_SCREENS", "my-rooms,home");
     expect(screens(sessionOf("staff"))).toEqual(["home", "my-rooms"]);
+    // 「청소 현황」(현황판) — 이름을 넣어야만 켜진다. 다른 화면을 켠다고 같이 켜지지 않는다(planning/23a §7-27).
+    vi.stubEnv("STAFF_NATIVE_SCREENS", "cleaning,home");
+    expect(screens(sessionOf("manager"))).toEqual(["home", "cleaning"]);
+    vi.stubEnv("STAFF_NATIVE_SCREENS", "home,attendance,my-rooms");
+    expect(screens(sessionOf("manager"))).not.toContain("cleaning");
   });
 });

@@ -273,7 +273,7 @@ describe("들어올 수 있는 사람", () => {
   });
 
   it.each([
-    ["start", startRoute, [{}, { roomLabel: "", date: DAY }, { roomLabel: ROOM }, { roomLabel: ROOM, date: "17/12/2026" }, { roomLabel: "가".repeat(101), date: DAY }, "not json"]],
+    ["start", startRoute, [{}, { roomLabel: "", date: DAY }, { roomLabel: ROOM }, { roomLabel: ROOM, date: "17/12/2026" }, { roomLabel: ROOM, date: "2027-02-31" }, { roomLabel: ROOM, date: "2026-13-99" }, { roomLabel: "가".repeat(101), date: DAY }, "not json"]],
     ["finish", finishRoute, [{}, { sessionId: "sess-1" }, { sessionId: 3 }]],
     ["undo", undoRoute, [{}, { sessionId: "" }]],
     ["stale-close", staleCloseRoute, [{ sessionId: uuid(11) }, { sessionId: uuid(11), cleaned: "yes" }, { cleaned: true }]],

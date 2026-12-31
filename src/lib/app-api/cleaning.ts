@@ -2,10 +2,22 @@ import "server-only";
 
 import { requireAppSession, type AppRequestContext } from "@/lib/app-api/auth";
 import {
+  parseBoardAssignRequest,
   parseMyRoomCodeQuery,
   parseMyRoomSessionRequest,
   parseMyRoomStaleCloseRequest,
   parseMyRoomStartRequest,
+  type AppCleaningBoard,
+  type AppCleaningBoardAssignRequest,
+  type AppCleaningBoardAssignSuccess,
+  type AppCleaningBoardChange,
+  type AppCleaningBoardPerson,
+  type AppCleaningBoardRefusal,
+  type AppCleaningBoardRow,
+  type AppCleaningBoardSuccess,
+  type AppCleaningBoardSummary,
+  type AppCleaningBoardUnassignSuccess,
+  type AppCleaningLive,
   type AppCleaningRefusal,
   type AppMyRoom,
   type AppMyRoomCodeSuccess,
@@ -21,14 +33,20 @@ import {
 import { appError, appJson, readJsonBody } from "@/lib/app-api/respond";
 import { createAppUserClient } from "@/lib/app-api/supabase";
 import { checkInText, dayLabel, timeLabel, tokyoTime } from "@/components/admin/cleaning-assign/format";
+import type { AssignFail } from "@/actions/cleaning-assign-guards";
 import { readTodayWorkState } from "@/lib/attendance-sessions";
+import { BEDS24_LIVE_EVENT, beds24LiveTopic } from "@/lib/beds24-live";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 import { getCleaningOperatingDateKey } from "@/lib/cleaning";
 import { getCleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
 import type { AssignPlace } from "@/lib/cleaning-assign/data";
+import { assignToRoomCore, unassignFromRoomCore, type AssignClient } from "@/lib/cleaning-assign-ops";
+import { groupBoardRows, orderAssignCandidates, type CleaningBoardRow, type CleaningBoardSummary } from "@/lib/cleaning-board";
+import { CLEANING_BOARD_LIVE_KINDS, loadCleaningBoardToday, type CleaningBoardToday } from "@/lib/cleaning-board-load";
 import { canUseMyRooms, loadMyRoomDoorCode, loadMyRoomsToday, startMyRoomFor, type MyRoom, type MyRoomsToday } from "@/lib/cleaning-my-rooms";
 import { closeStaleSessionCore, completeSessionCore, reopenSessionCore, type SessionOpError } from "@/lib/cleaning-session-ops";
-import { localizePropertyName, physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
+import { localizeBuildingName, localizePropertyName, physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
+import type { BuildingNames } from "@/lib/buildings/catalog-model";
 import type { AppSession } from "@/lib/session";
 import { hasOrganizationContext } from "@/lib/session-context";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -55,7 +73,11 @@ const CONTRACT_MATCHES_SERVER: [
   Exact<AppMyRoom["taskKey"], MyRoom["taskKey"]>,
   Exact<AppMyRoom["skipReason"], MyRoom["skipReason"]>,
   Exact<AppMyRoomsDay["state"], MyRoomsToday["data"]["state"]>,
-] = [true, true, true, true, true];
+  Exact<AppCleaningBoardRow["kind"], CleaningBoardRow["kind"]>,
+  Exact<AppCleaningBoardSummary, CleaningBoardSummary>,
+  // 본체의 거절 까닭 가운데 `error` 만 500 으로 간다 — 나머지는 앱이 아는 값과 같아야 한다.
+  Exact<AppCleaningBoardRefusal, Exclude<AssignFail["reason"], "error">>,
+] = [true, true, true, true, true, true, true, true];
 void CONTRACT_MATCHES_SERVER;
 
 function logFailure(what: string, error: unknown) {
@@ -64,12 +86,27 @@ function logFailure(what: string, error: unknown) {
 }
 
 /** 세션 + 회사 소속 + 청소 일을 하는 사람(`cleaning.work`). */
-async function allow(request: Request, level: "read" | "strict"): Promise<{ ok: true; value: AppRequestContext } | { ok: false; response: Response }> {
+async function allow(
+  request: Request,
+  level: "read" | "strict",
+  can: (session: AppSession) => boolean = canUseMyRooms,
+): Promise<{ ok: true; value: AppRequestContext } | { ok: false; response: Response }> {
   const context = await requireAppSession(request, level);
   if (!context.ok) return context;
   if (!hasOrganizationContext(context.value.session)) return { ok: false, response: appError("operator_only") };
-  if (!canUseMyRooms(context.value.session)) return { ok: false, response: appError("forbidden") };
+  if (!can(context.value.session)) return { ok: false, response: appError("forbidden") };
   return context;
+}
+
+/** 현황판(읽기 · 넣기 · 빼기)은 배정 권한이 있는 사람만. */
+const canUseBoard = (session: AppSession) => session.capabilities.includes("cleaning.assign");
+
+/** 웹 「오늘 내 방」(`/mobile/shift/today`)이 듣는 신호와 같다 — 배정 · 청소 시작 · 끝내기. */
+const MY_ROOMS_LIVE_KINDS = ["cleaning_assign"] as const;
+
+/** 실시간 주제는 서버가 준다(홈의 `liveOf` 와 같은 주제) — 회사는 세션에서만. */
+function liveOf(session: AppSession, kinds: readonly string[]): AppCleaningLive {
+  return { topic: beds24LiveTopic(session.organization.id), event: BEDS24_LIVE_EVENT, kinds: [...kinds] };
 }
 
 /** 배정 · 예약 · 운영일이 바뀐 거절은 앱에 하나(`state_changed` — 다시 읽기)로 준다. */
@@ -114,7 +151,8 @@ export async function handleMyRooms(request: Request): Promise<Response> {
         })
       : EMPTY;
   }
-  return appJson({ ok: true, serverNow, today, todayLabel: dayLabel(today, locale), day, stale } satisfies AppMyRoomsSuccess);
+  const live = liveOf(session, MY_ROOMS_LIVE_KINDS);
+  return appJson({ ok: true, serverNow, today, todayLabel: dayLabel(today, locale), day, stale, live } satisfies AppMyRoomsSuccess);
 }
 
 async function dayOf(session: AppSession, loaded: MyRoomsToday): Promise<AppMyRoomsDay> {
@@ -325,4 +363,171 @@ export function handleMyRoomStaleClose(request: Request): Promise<Response> {
     }
     return appJson({ ok: true, staleClose: refused(result.error) } satisfies AppMyRoomStaleCloseSuccess);
   });
+}
+
+// ── 청소 현황(현황판) — 읽기 · 방에 사람 넣기 · 빼기(docs/planning/23a §7-27) ────────────────────────────────
+
+/** 세션 + 회사 소속 + 배정하는 사람(`cleaning.assign`) — 웹 `assigner()` 와 같은 조건. */
+/**
+ * `GET /cleaning/board` — 웹 청소 현황판(`/mobile/cleaning` 의 배정하는 사람 화면)과 같은 조립(`loadCleaningBoardToday`).
+ * 방 · 사람 읽기가 실패하면 두 구역 모두 `error`, 청소 기록만 실패하면 방 구역만 `error`(상태를 믿을 수 없다 — 사람 목록은 그대로).
+ */
+export async function handleCleaningBoard(request: Request): Promise<Response> {
+  const allowed = await allow(request, "read", canUseBoard);
+  if (!allowed.ok) return allowed.response;
+  const { session } = allowed.value;
+  const locale = session.user.preferredLanguage;
+  const serverNow = new Date().toISOString();
+
+  let loaded: CleaningBoardToday | null = null;
+  let board: Section<AppCleaningBoard> = ERROR;
+  let people: Section<AppCleaningBoardPerson[]> = ERROR;
+  try {
+    loaded = await loadCleaningBoardToday(session);
+    const names = await getSessionBuildingNames(session, locale);
+    people = loaded.people.length > 0 ? ok(boardPeopleOf(loaded, names)) : EMPTY;
+    if (!loaded.sessionsFailed) board = loaded.rows.length > 0 ? ok(boardOf(loaded, names)) : EMPTY;
+  } catch (error) {
+    logFailure("board", error);
+    // 건물 이름을 못 읽었을 때도 반쯤 주지 않는다 — 읽기가 던진 것과 같게 둔다.
+    board = ERROR;
+    people = ERROR;
+  }
+  const today = loaded?.today ?? getCleaningOperatingDateKey();
+  const live = liveOf(session, CLEANING_BOARD_LIVE_KINDS);
+  return appJson({ ok: true, serverNow, today, todayLabel: dayLabel(today, locale), board, people, live } satisfies AppCleaningBoardSuccess);
+}
+
+function boardOf(loaded: CleaningBoardToday, names: BuildingNames): AppCleaningBoard {
+  // 웹 화면과 같은 순서 — 건물은 목록에 처음 나온 순서, 건물 안에서는 미배정 먼저.
+  const ordered = groupBoardRows(loaded.rows, "all").flatMap((group) => group.rows);
+  return {
+    summary: loaded.summary,
+    rows: ordered.map((row) => {
+      const buildingLabel = localizePropertyName(row.propertyName, names);
+      // 손님 이름이 든 글(`info`)은 싣지 않는다 — 목록 한 줄(`brief`)만.
+      return {
+        roomKey: row.roomKey,
+        buildingKey: row.propertyName,
+        buildingLabel,
+        roomName: row.roomLabel === row.propertyName ? buildingLabel : row.roomLabel,
+        kind: row.kind,
+        people: row.people.map((person) => ({ userId: person.userId, name: person.name, removable: person.removable })),
+        startedAt: row.startedAt,
+        startedTimeLabel: row.startedAt ? tokyoTime(row.startedAt) : null,
+        elapsedMinutes: row.elapsedMinutes,
+        partial: row.partial ? { done: row.partial.done, need: row.partial.need } : null,
+        completedAt: row.completedAt,
+        completedTimeLabel: row.completedAt ? tokyoTime(row.completedAt) : null,
+        checkInText: row.brief,
+        hasTurnover: row.hasTurnover,
+        arrivingGuests: row.arrivingGuests,
+        usualHeadcount: row.usualHeadcount,
+        canAdd: row.canAdd,
+        editable: row.editable,
+      };
+    }),
+  };
+}
+
+/** 넣을 수 있는 사람 — 웹 시트(`orderAssignCandidates`)와 같은 규칙으로 오늘 나오는 사람 먼저, 그다음 미신청. 전화 · 메모는 없다. */
+function boardPeopleOf(loaded: CleaningBoardToday, names: BuildingNames): AppCleaningBoardPerson[] {
+  const { today, others } = orderAssignCandidates(loaded.people, "", []);
+  const listed = new Set([...today, ...others].map((person) => person.userId));
+  const working = new Set(today.map((person) => person.userId));
+  return [...today, ...others, ...loaded.people.filter((person) => !listed.has(person.userId))].map((person) => ({
+    userId: person.userId,
+    name: person.name,
+    working: working.has(person.userId),
+    cancelled: person.cancelled,
+    notApplied: person.notApplied,
+    load: person.load,
+    // 웹 시트(`useBuildingName`)와 같은 도우미 — 이름표가 없으면 들어온 이름 그대로.
+    rooms: person.rooms.map((room) => ({ roomKey: room.roomKey, buildingKey: room.propertyName, buildingLabel: localizeBuildingName(room.propertyName, names) })),
+  }));
+}
+
+async function writeBoard(
+  request: Request,
+  what: string,
+  run: (session: AppSession, supabase: AssignClient, input: AppCleaningBoardAssignRequest) => Promise<AppCleaningBoardChange>,
+  respond: (change: AppCleaningBoardChange) => Response,
+): Promise<Response> {
+  const allowed = await allow(request, "strict", canUseBoard);
+  if (!allowed.ok) return allowed.response;
+  const body = await readJsonBody(request);
+  const input = body.ok ? parseBoardAssignRequest(body.value) : body;
+  if (!input.ok) return appError("invalid_request");
+  const { session } = allowed.value;
+  // 지원 보기(읽기 전용)에서는 쓰지 않는다. 앱 세션에는 지금 지원 보기가 없지만, 생겨도 여기서 막힌다.
+  if (session.supportMode) return respond({ kind: "refused", reason: "forbidden" });
+  // 앱 현황판은 오늘만 다룬다 — 어제 화면이 남아 있거나(운영일이 넘어감) 다른 날을 보낸 요청은 본체를 부르지 않고 「화면이 낡음」.
+  // 오늘 날짜는 요청마다 여기서 한 번만 읽는다.
+  if (input.value.date !== getCleaningOperatingDateKey()) return respond({ kind: "refused", reason: "stale" });
+  try {
+    // 쓰기는 웹 액션과 같이 service-role — 권한은 위에서 확인했고, 회사는 본체가 세션에서만 읽는다.
+    return respond(await run(session, getSupabaseServiceClient(), input.value));
+  } catch (error) {
+    logFailure(what, error);
+    return appError("failed");
+  }
+}
+
+/**
+ * 그 사람이 지금 그 방에 배정되어 있나 — 「이미 됨」을 가릴 때만 읽는다. 회사 조건이 늘 들어가서 다른 회사의 방 · 사람은 없는 것과 같다.
+ * 읽기 실패는 던진다(「있음」 · 「없음」으로 바꾸지 않는다).
+ */
+async function isAssigned(session: AppSession, supabase: AssignClient, input: AppCleaningBoardAssignRequest): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("cleaning_assignments")
+    .select("id")
+    .eq("organization_id", session.organization.id)
+    .eq("work_date", input.date)
+    .eq("room_key", input.roomKey)
+    .eq("user_id", input.userId)
+    .maybeSingle();
+  if (error) throw new Error("assignment_read_failed");
+  return data !== null;
+}
+
+/** 본체의 `error` 는 거절이 아니다 — 던져서 500 `failed` 로 보낸다(「이미 됨」 · 거절로 감추지 않는다). */
+function boardRefusal(reason: AssignFail["reason"]): AppCleaningBoardChange {
+  if (reason === "error") throw new Error("assign_failed");
+  return { kind: "refused", reason };
+}
+
+/**
+ * `POST /cleaning/board/assign` — 웹 `assignToRoom` 과 같은 본체. 같은 요청을 다시 보냈거나(유일 제약 `conflict`), 넣은 뒤 방이 청소 중으로
+ * 넘어갔으면(`stale`) 실제 배정을 다시 읽어 그 사람이 그 방에 있을 때만 `already_recorded`.
+ */
+export function handleCleaningBoardAssign(request: Request): Promise<Response> {
+  return writeBoard(
+    request,
+    "board-assign",
+    async (session, supabase, input) => {
+      const result = await assignToRoomCore(session, supabase, input);
+      if (result.ok) return { kind: "recorded" };
+      if ((result.reason === "conflict" || result.reason === "stale") && (await isAssigned(session, supabase, input))) return { kind: "already_recorded" };
+      return boardRefusal(result.reason);
+    },
+    (assign) => appJson({ ok: true, assign } satisfies AppCleaningBoardAssignSuccess),
+  );
+}
+
+/**
+ * `POST /cleaning/board/unassign` — 웹 `unassignFromRoom` 과 같은 본체. 배정 줄이 없어서 못 뺐으면(`conflict`) 다시 읽어 정말 없을 때만
+ * `already_recorded`. 기록이 있는 사람은 `has_record` 로 거절된다.
+ */
+export function handleCleaningBoardUnassign(request: Request): Promise<Response> {
+  return writeBoard(
+    request,
+    "board-unassign",
+    async (session, supabase, input) => {
+      const result = await unassignFromRoomCore(session, supabase, input);
+      if (result.ok) return { kind: "recorded" };
+      if (result.reason === "conflict" && !(await isAssigned(session, supabase, input))) return { kind: "already_recorded" };
+      return boardRefusal(result.reason);
+    },
+    (unassign) => appJson({ ok: true, unassign } satisfies AppCleaningBoardUnassignSuccess),
+  );
 }

@@ -189,3 +189,15 @@ export type {
   AppGuestTaskFormSuccess,
   AppGuestTaskKind,
 } from '../../../../src/lib/app-api/contract/guest-assist';
+export type {
+  AppCleaningRefusal,
+  AppMyRoom,
+  AppMyRoomCode,
+  AppMyRoomSession,
+  AppMyRoomSessionRequest,
+  AppMyRoomStaleCloseRequest,
+  AppMyRoomStartRequest,
+  AppMyRoomsDay,
+  AppMyRoomsStale,
+  AppMyRoomsSuccess,
+} from '../../../../src/lib/app-api/contract/cleaning';

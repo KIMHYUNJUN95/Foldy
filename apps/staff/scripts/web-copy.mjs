@@ -508,6 +508,19 @@ const HOME_PICKS = {
   'map.openCal': 'admin.console.dhMapOpenCal',
   'map.back': 'admin.console.dhMapBack',
 };
+/** 오늘 내 방 — 웹 화면(today-rooms-view.tsx)이 그리는 글만. 사전은 `cleaning-assign-i18n.ts`(웹 사전과 따로 있는 파일). 앱 키는 사전 키 그대로. */
+const CLEANING_KEYS = [
+  'todayTitle', 'staleHead', 'staleBody', 'staleHint', 'staleCleaned', 'staleNotCleaned', 'staleClosing', 'staleClosed',
+  'staleAlreadyClosed', 'emptyTitle', 'emptyBodyCancelled', 'emptyBodyNone', 'emptyBodyWaiting', 'emptyBodyFree', 'tomorrowLine', 'goMyShift',
+  'myOtherCleaning', 'changedLastNight', 'changedBody', 'allSkippedTitle', 'allSkippedBody', 'startAt', 'progressDone', 'stateProgressRoom',
+  'nowRoom', 'restRooms', 'doneRooms', 'skippedRooms', 'matesHead', 'roomsN', 'upWaiting', 'upNone',
+  'stateHeldRoom', 'stateResolvedRoom', 'stateChangedRoom', 'stateDoneRoom', 'stateWaitingRoom', 'taskLongStay', 'taskSimple', 'factCheckin',
+  'factTask', 'factWith', 'factNote', 'factDoor', 'alone', 'mateStateProgress', 'mateStateDone', 'myHeldNote',
+  'myResolvedNote', 'myChangedNote', 'startCleaning', 'startRoom', 'myStarting', 'myFinish', 'myFinishRoom', 'myFinishing',
+  'myMateCleaning', 'viewRecord', 'myTimerLabel', 'myStartedAt', 'myLost', 'myIssue', 'myNoClockIn', 'myClockInGo',
+  'myFinishedToast', 'myUndo', 'myErrProcessed', 'myErrActive', 'myErrFinish', 'myErrUndo', 'myErrClose', 'myErrChanged',
+  'myErrHeld', 'myErrResolved', 'myErrStart', 'bigRoom',
+];
 /** 근태 홈 — 웹 화면(attendance-home.tsx · clock-in-gate-panel.tsx)이 그리는 글만. 앱 키는 사전 키 그대로. */
 const ATTENDANCE_KEYS = [
   'ringIdleLabel', 'ringWorking', 'ringOnBreak', 'ringAccumLabel', 'ringScaleNote', 'ringWorkLabel',
@@ -591,7 +604,7 @@ function searchNames(navigation, legacyLabels, items) {
 
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }, { dashboardMapTerms }] = await Promise.all([
+  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }, { dashboardMapTerms }, cleaningAssign] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
@@ -602,6 +615,7 @@ export async function buildWebCopy() {
     import(pathToFileURL(`${webSrc}lib/guest-messages/task-link-model.ts`).href),
     import(pathToFileURL(`${webSrc}lib/greetings.ts`).href),
     import(pathToFileURL(`${webSrc}lib/dashboard-map-terms.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/cleaning-assign-i18n.ts`).href),
   ]);
   const items = new Map();
   for (const item of [...navigation.customizableBottomNavItems, navigation.mobileNavBugs, navigation.mobileNavComplaints]) {
@@ -652,7 +666,13 @@ export async function buildWebCopy() {
     // 로그인 제목 — 시간대에 따라 고르는 인사말(웹 GreetingLine 과 같은 묶음).
     const { loginAlways, loginMorning, loginDay, loginEvening } = GREETING_CATALOG[locale];
     const greetings = { always: loginAlways, morning: loginMorning, day: loginDay, evening: loginEvening };
-    out[locale] = { text, nav, groups, gm, home, attendance, greetings };
+    const cleaning = {};
+    const assign = cleaningAssign.getCleaningAssignCopy(locale);
+    for (const key of CLEANING_KEYS) {
+      if (typeof assign[key] !== 'string' || !assign[key]) throw new Error(`웹 청소 사전에 키가 없다: ${locale}.${key}`);
+      cleaning[key] = assign[key];
+    }
+    out[locale] = { text, nav, groups, gm, home, attendance, cleaning, greetings };
   }
   out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).

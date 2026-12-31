@@ -33,14 +33,15 @@ const KINDS = {
   locked: { fill: look.lockFill, ink: look.soft },
 } as const;
 
-type ButtonProps = { kind: keyof typeof KINDS; icon?: IconName; label: string; onPress?: () => void; disabled?: boolean; busy?: boolean; style?: StyleProp<ViewStyle> };
+type ButtonProps = { kind: keyof typeof KINDS; icon?: IconName; label: string; onPress?: () => void; disabled?: boolean; busy?: boolean; style?: StyleProp<ViewStyle>; testID?: string };
 
 /** 웹 `.clockbtn` · `.breakbtn`. `onPress` 가 없으면 눌리지 않는 단추로 읽힌다. */
-export function ActionButton({ kind, icon, label, onPress, disabled = false, busy = false, style }: ButtonProps) {
+export function ActionButton({ kind, icon, label, onPress, disabled = false, busy = false, style, testID }: ButtonProps) {
   const { fill, ink } = KINDS[kind];
   const off = disabled || !onPress;
   return (
     <Press
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy }}

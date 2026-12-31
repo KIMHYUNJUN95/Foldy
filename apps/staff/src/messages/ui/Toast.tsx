@@ -1,7 +1,7 @@
 // 대화 위에 잠깐 뜨는 알림 — 「보낼 차례에 넣었어요」 · 「처리 끝」(되돌리기). 읽던 것을 끊지 않고 차례가 오면 읽어 준다.
 import { useEffect } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
-import Reanimated, { FadeInUp, FadeOut, ReduceMotion } from 'react-native-reanimated';
+import Reanimated, { FadeInDown, FadeInUp, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
 import { AppText } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
@@ -12,7 +12,8 @@ const SHOW_MS = 4000;
 /** 누를 것이 있으면 조금 더 둔다(되돌리기). */
 const SHOW_WITH_ACTION_MS = 6500;
 
-export function Toast({ toast, onDone }: { toast: ToastData | null; onDone: () => void }) {
+/** `bottom` 을 주면 화면 아래쪽(그만큼 띄워)에 뜬다 — 안 주면 위쪽(메시지 화면). */
+export function Toast({ toast, onDone, bottom }: { toast: ToastData | null; onDone: () => void; bottom?: number }) {
   useEffect(() => {
     if (!toast) return;
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibilityWithOptions(toast.text, { queue: true });
@@ -23,10 +24,10 @@ export function Toast({ toast, onDone }: { toast: ToastData | null; onDone: () =
   if (!toast) return null;
   const action = toast.action;
   return (
-    <View pointerEvents="box-none" style={styles.layer}>
+    <View pointerEvents="box-none" style={[styles.layer, bottom !== undefined && { top: undefined, bottom }]}>
       <Reanimated.View
         key={toast.id}
-        entering={FadeInUp.duration(180).reduceMotion(ReduceMotion.System)}
+        entering={(bottom !== undefined ? FadeInDown : FadeInUp).duration(180).reduceMotion(ReduceMotion.System)}
         exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)}
         accessibilityLiveRegion="polite"
         style={styles.toast}

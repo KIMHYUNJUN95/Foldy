@@ -81,6 +81,26 @@ const appOnly = {
     punchGpsCoarseHint: '기기 설정에서 Foldy의 정확한 위치를 켠 뒤 다시 시도해 주세요.',
     punchGpsOff: '위치 서비스 꺼짐',
     punchGpsOffHint: '기기 설정에서 위치 서비스를 켠 뒤 다시 시도해 주세요.',
+    // 오늘 내 방 — 웹에 없는 글(출입 번호를 눌러서 보기 · 구역을 못 읽음 · 저장 여부 모름).
+    roomsCodeShow: '번호 보기',
+    roomsCodeShowFor: '{room} 출입 번호 보기',
+    roomsCodeHide: '번호 숨기기',
+    roomsCodeLoading: '번호를 읽는 중',
+    roomsCodeFailed: '번호를 못 읽었어요',
+    roomsCodeNone: '번호 없음',
+    roomsCodeNotAssigned: '내게 배정된 방이 아니라 번호를 볼 수 없어요',
+    roomsCodeSupport: '지원 접속 중에는 번호를 볼 수 없어요',
+    roomsDayError: '오늘 방을 읽지 못했어요',
+    roomsDayErrorBody: '배정이 없다는 뜻이 아니에요. 다시 읽어 주세요.',
+    roomsStaleError: '닫지 않은 지난 청소가 있는지 확인하지 못했어요',
+    roomsUnsureTitle: '저장됐는지 확인하지 못했어요',
+    roomsUnsureBody: '이미 저장됐을 수 있어요. 연결을 확인한 뒤 다시 읽어 주세요.',
+    roomsNotFresh: '새로 읽지 못했어요. 마지막으로 읽은 내용이에요.',
+    roomsChecking: '확인 중',
+    roomsErrSave: '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+    roomsDeniedTitle: '이 화면을 볼 수 없어요',
+    roomsDeniedBody: '청소 배정 대상이 아니거나 권한이 바뀌었어요. 관리자에게 확인해 주세요.',
+    roomsMapOpen: '{room} 지도 열기',
   },
   ja: {
     loading: '読み込み中',
@@ -145,6 +165,26 @@ const appOnly = {
     punchGpsCoarseHint: '端末の設定でFoldyの正確な位置情報をオンにしてから再試行してください。',
     punchGpsOff: '位置情報サービスがオフです',
     punchGpsOffHint: '端末の設定で位置情報サービスをオンにしてから再試行してください。',
+    // 오늘 내 방 — 웹에 없는 글(출입 번호를 눌러서 보기 · 구역을 못 읽음 · 저장 여부 모름).
+    roomsCodeShow: '番号を表示',
+    roomsCodeShowFor: '{room} の入室番号を表示',
+    roomsCodeHide: '番号を隠す',
+    roomsCodeLoading: '番号を読み込み中',
+    roomsCodeFailed: '番号を読み込めませんでした',
+    roomsCodeNone: '番号なし',
+    roomsCodeNotAssigned: '割り当てられた部屋ではないため、番号を表示できません',
+    roomsCodeSupport: 'サポート接続中は番号を表示できません',
+    roomsDayError: '今日の部屋を読み込めませんでした',
+    roomsDayErrorBody: '割り当てがないという意味ではありません。もう一度読み込んでください。',
+    roomsStaleError: '閉じていない過去の清掃があるか確認できませんでした',
+    roomsUnsureTitle: '保存されたか確認できませんでした',
+    roomsUnsureBody: 'すでに保存されている可能性があります。接続を確認して、もう一度読み込んでください。',
+    roomsNotFresh: '更新できませんでした。最後に読み込んだ内容です。',
+    roomsChecking: '確認中',
+    roomsErrSave: '保存できませんでした。しばらくしてからもう一度お試しください。',
+    roomsDeniedTitle: 'この画面は表示できません',
+    roomsDeniedBody: '清掃の割り当て対象ではないか、権限が変わりました。管理者に確認してください。',
+    roomsMapOpen: '{room}の地図を開く',
   },
   en: {
     loading: 'Loading',
@@ -210,6 +250,26 @@ const appOnly = {
     punchGpsCoarseHint: 'Turn on precise location for Foldy in your device settings, then try again.',
     punchGpsOff: 'Location services off',
     punchGpsOffHint: 'Turn on location services in your device settings, then try again.',
+    // 오늘 내 방 — 웹에 없는 글(출입 번호를 눌러서 보기 · 구역을 못 읽음 · 저장 여부 모름).
+    roomsCodeShow: 'Show code',
+    roomsCodeShowFor: 'Show door code for {room}',
+    roomsCodeHide: 'Hide code',
+    roomsCodeLoading: 'Loading code',
+    roomsCodeFailed: "Couldn't load the code",
+    roomsCodeNone: 'No code',
+    roomsCodeNotAssigned: "This room isn't assigned to you, so the code is hidden",
+    roomsCodeSupport: 'Codes are hidden during support access',
+    roomsDayError: "Couldn't load today's rooms",
+    roomsDayErrorBody: "This doesn't mean you have no rooms. Load again.",
+    roomsStaleError: "Couldn't check for an earlier cleaning left open",
+    roomsUnsureTitle: "We couldn't confirm it was saved",
+    roomsUnsureBody: 'It may already be saved. Check your connection, then load again.',
+    roomsNotFresh: "Couldn't refresh. This is the last loaded view.",
+    roomsChecking: 'Checking',
+    roomsErrSave: "Couldn't save. Try again in a moment.",
+    roomsDeniedTitle: "You can't open this screen",
+    roomsDeniedBody: "You're not on the cleaning roster, or your access changed. Check with a manager.",
+    roomsMapOpen: 'Open map for {room}',
   },
 } as const;
 
@@ -287,4 +347,11 @@ export type AttendanceCopy = Record<keyof (typeof webCopy)['ko']['attendance'], 
 
 export function attendanceCopyFor(locale: Locale): AttendanceCopy {
   return webCopy[locale].attendance;
+}
+
+/** 네이티브 「오늘 내 방」 문구 — 전부 웹 화면(today-rooms-view)이 쓰는 사전에서 뽑은 것이다. */
+export type CleaningCopy = Record<keyof (typeof webCopy)['ko']['cleaning'], string>;
+
+export function cleaningCopyFor(locale: Locale): CleaningCopy {
+  return webCopy[locale].cleaning;
 }

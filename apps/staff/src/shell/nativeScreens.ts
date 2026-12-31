@@ -1,13 +1,14 @@
 // 네이티브로 옮긴 화면의 등록표. 여기에 없거나 스위치가 꺼진 화면은 앱 안 웹 화면으로 연다.
 // 화면을 더할 때는 아래에 한 줄(id · 여는 주소 · 컴포넌트)을 더한다 — 메뉴 · 탭 · 링크는 모두 core/nativeRoutes.ts 로 이 표를 본다.
 //
-// 홈(`home`) · 근태 홈(`attendance`)은 **서버 스위치**로 켠다: `/me` 의 `nativeScreens` 에 있을 때만(`server`). 빌드에는 늘 들어 있다.
+// 홈(`home`) · 근태 홈(`attendance`) · 오늘 내 방(`my-rooms`)은 **서버 스위치**로 켠다: `/me` 의 `nativeScreens` 에 있을 때만(`server`). 빌드에는 늘 들어 있다.
 // 손님 메시지(`messages`)는 **시험용 스위치**로만 켠다: 빌드할 때 `EXPO_PUBLIC_NATIVE_MESSAGES=1`.
 // 스위치를 안 켠 번들(운영 기본)에서는 아래 가지가 통째로 빠져 웹 화면으로 열린다.
 // 번들 확인(`npm run check:bundle`)과 `messages/__tests__/switch.test.ts` 가 이 기본값을 고정한다.
 import type { ComponentType } from 'react';
 
 import { ATTENDANCE_SCREEN_ID, matchAttendance } from '../core/attendance';
+import { MY_ROOMS_SCREEN_ID, matchMyRooms } from '../core/cleaning';
 import type { AppMeSuccess } from '../core/contract';
 import { HOME_SCREEN_ID, matchHome } from '../core/home';
 import type { NavMode } from '../core/layout';
@@ -70,6 +71,15 @@ export const NATIVE_SCREENS: NativeScreen[] = [
     get component(): ComponentType<NativeScreenProps> {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       return require('../attendance/AttendanceScreen').AttendanceScreen;
+    },
+  },
+  {
+    id: MY_ROOMS_SCREEN_ID,
+    server: 'my-rooms',
+    match: matchMyRooms,
+    get component(): ComponentType<NativeScreenProps> {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      return require('../cleaning/MyRoomsScreen').MyRoomsScreen;
     },
   },
 ];

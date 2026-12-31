@@ -66,10 +66,8 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
 
   // 앱 틀이 주는 함수는 그릴 때마다 새것이라 ref 로 잡아 둔다.
   const retap = useRef(registerRetap);
-  const open = useRef(onOpenHref);
   useEffect(() => {
     retap.current = registerRetap;
-    open.current = onOpenHref;
   });
   useEffect(() => {
     retap.current(() => scroller.toTop(!reduced));
@@ -87,7 +85,7 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
   // 다른 방으로 넘어가면 앞 방의 번호를 지운다.
   useEffect(() => () => store.closeCode(), [store, shownKey]);
 
-  const say = (text: string, action?: ToastData['action']) => setToast({ id: Date.now(), text, action });
+  const say = (text: string, action?: ToastData['action']) => setToast({ id: nextToastId(), text, action });
 
   /** 쓰기의 끝 — 성공 진동 · 알림은 서버에 남은 것을 확인한 뒤에만. 모르는 채로 끝나면 화면의 안내가 말한다(안내가 없으면 토스트가). */
   const settle = (outcome: WriteOutcome) => {
@@ -108,7 +106,7 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
     haptic('success');
     if (outcome.write === 'start') {
       setPicked(null);
-      if (outcome.noClockIn) say(c.myNoClockIn, { label: c.myClockInGo, onPress: () => open.current(ATTENDANCE_HOME_HREF) });
+      if (outcome.noClockIn) say(c.myNoClockIn, { label: c.myClockInGo, onPress: () => onOpenHref(ATTENDANCE_HOME_HREF) });
     } else if (outcome.write === 'finish') {
       setPicked(null);
       const { sessionId, roomName } = outcome;
@@ -371,6 +369,10 @@ function Skeleton({ label }: { label: string }) {
     </View>
   );
 }
+
+/** 토스트 번호 — 같은 글을 다시 띄워도 새 토스트로 보이게 띄울 때마다(이벤트에서) 하나씩 센다. */
+let toastSeq = 0;
+const nextToastId = () => (toastSeq += 1);
 
 /** 폰의 위 · 좌우 여백 — 홈 · 근태 네이티브 화면과 같다(하단 단추 줄도 같은 좌우). */
 const PHONE_TOP = 20;

@@ -95,6 +95,8 @@ const run = () => runSlackQueue(h.db.client as never, { deadline: NOW + 30_000, 
 const posts = () => slack.requests.filter((r) => r.url.includes("chat.postMessage")).map((r) => Object.fromEntries(new URLSearchParams(r.body)));
 
 beforeEach(() => {
+  // 날짜 글은 올해가 아니면 연도를 붙인다 — 오늘 날짜도 NOW 로 고정해 해가 바뀌어도 같은 결과.
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   h.db = createFakeSlackDb();
   Object.assign(h.db.tables, {
     organizations: [],
@@ -134,6 +136,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const line of logged) for (const secret of [TOKEN, "PRIVATE GUEST", "HMBOOKING77"]) expect(line).not.toContain(secret);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

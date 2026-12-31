@@ -717,3 +717,35 @@ test('확인 못 한 것이 없으면 서버 오류로 스스로 다시 읽지 �
   await answer(1, failed('failed'));
   assert.equal(timers.size, 0);
 });
+
+test('「닫기」가 모름으로 끝나면 까닭과 상관없이 다시 읽는다 — 지난 기록 구역을 새로 읽을 때까지', async () => {
+  const { store, answer, timers, fire } = await ready(response({ stale: ok(stale) }));
+  const closing = store.closeStale(true);
+  await answer(1, lost);
+  await answer(2, failed('failed'));
+  assert.deepEqual(await closing, { kind: 'unsure', write: 'close' });
+  assert.equal(store.getState().unsettled, null);
+  assert.equal(timers.size, 1);
+  // 서버 오류.
+  fire();
+  await answer(3, failed('failed'));
+  assert.equal(timers.size, 1);
+  // 지난 기록 구역만 못 읽었다 — 아직 모른다.
+  fire();
+  await answer(4, good(response({ stale: { status: 'error' } })));
+  assert.equal(store.getState().unsure, 'close');
+  assert.equal(timers.size, 1);
+  fire();
+  await answer(5, good(response({ stale: EMPTY })));
+  assert.equal(store.getState().unsure, null);
+  assert.equal(timers.size, 0);
+});
+
+test('정상으로 끝난 쓰기 뒤에는 스스로 다시 읽을 타이머를 걸지 않는다', async () => {
+  const { store, answer, timers } = await ready();
+  const result = store.start('b');
+  await answer(1, good(started));
+  await answer(2, good(withRooms([room('a'), cleaning])));
+  assert.equal((await result).kind, 'done');
+  assert.equal(timers.size, 0);
+});

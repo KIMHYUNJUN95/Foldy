@@ -123,21 +123,32 @@ function Board({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToT
     setPicked(null);
   };
 
+  const undoOf = (end: Extract<SaveEnd, { kind: 'done' }>): ToastData['action'] => ({
+    label: c.myUndo,
+    testID: 'board-undo',
+    onPress: () => {
+      // 다른 방을 저장하는 중이다 — 말없이 버리지 않고, 끝난 뒤 다시 누를 수 있게 되돌리기를 다시 내놓는다.
+      if (store.writing()) {
+        say(t.boardSaving, undoOf(end));
+        return;
+      }
+      void store.save({ roomKey: end.roomKey, add: end.removed, remove: end.added }).then((back) => settle(back, true));
+    },
+  });
+
   const settle = (end: SaveEnd, undoing: boolean) => {
     if (end.kind === 'dropped') return;
     if (end.kind !== 'done') {
       haptic('error');
       say(endText(end, c, t));
       // 결과를 모른다 — 그 방은 다시 읽을 때까지 잠기니 시트도 닫는다. 거절은 시트를 열어 둔다(고쳐서 다시).
-      if (end.kind === 'unsure') close();
+      // 되돌리기의 결과면 닫지 않는다 — 그사이 연 다른 방일 수 있다(그 방이면 잠겨서 스스로 닫힌다).
+      if (end.kind === 'unsure' && !undoing) close();
       return;
     }
     if (undoing) haptic('light');
     else haptic('success');
-    const undo = () => {
-      void store.save({ roomKey: end.roomKey, add: end.removed, remove: end.added }).then((back) => settle(back, true));
-    };
-    say(endText(end, c, t), !undoing && end.canUndo ? { label: c.myUndo, testID: 'board-undo', onPress: undo } : undefined);
+    say(endText(end, c, t), !undoing && end.canUndo ? undoOf(end) : undefined);
     // 되돌리기가 끝났을 때는 닫지 않는다 — 그사이 연 다른 방의 시트일 수 있다.
     if (!tablet && !undoing) close();
   };

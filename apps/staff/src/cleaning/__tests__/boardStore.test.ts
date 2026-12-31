@@ -171,7 +171,7 @@ test('날짜가 바뀌면 옛 값을 버린다 — 새 날의 구역을 못 읽�
 });
 
 test('한 명 넣기: 서버가 받은 뒤 다시 읽어야 끝난다 — 그동안 잠겨 있다', async () => {
-  const { store, answer, routes, bodies, who } = await ready();
+  const { store, answer, routes, bodies, who, timers } = await ready();
   const saving = store.save({ roomKey: 'a', add: [U3], remove: [] });
   assert.equal(store.getState().saving, 'a');
   assert.equal(store.writing(), true);
@@ -185,6 +185,8 @@ test('한 명 넣기: 서버가 받은 뒤 다시 읽어야 끝난다 — 그동
   assert.deepEqual(bodies(), [{ date: '2027-03-04', roomKey: 'a', userId: 'u3' }]);
   assert.deepEqual(who('a'), ['u3']);
   assert.equal(store.getState().saving, null);
+  // 잠긴 방이 없다 — 스스로 다시 읽을 타이머를 걸지 않는다.
+  assert.equal(timers.size, 0);
   assert.equal(store.writing(), false);
 });
 

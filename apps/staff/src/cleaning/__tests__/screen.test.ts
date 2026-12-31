@@ -251,7 +251,11 @@ test('현황판: 성공 진동은 서버가 저장을 확인한 결과에서만 
   // 부품은 진동을 내지 않는다 — 결과를 아는 화면만 낸다.
   assert.doesNotMatch(boardParts, /haptic\(/);
   // 되돌리기 단추는 되돌릴 수 있는 결과에만, 되돌린 결과에는 다시 붙이지 않는다.
-  assert.match(board, /!undoing && end\.canUndo \? \{ label: c\.myUndo, testID: 'board-undo', onPress: undo \} : undefined/);
+  assert.match(board, /say\(endText\(end, c, t\), !undoing && end\.canUndo \? undoOf\(end\) : undefined\);/);
+  // 다른 방을 저장하는 중에 되돌리기를 눌렀다 — 말없이 버리지 않고, 안내와 함께 되돌리기를 다시 내놓는다.
+  assert.match(board, /if \(store\.writing\(\)\) \{\n\s+say\(t\.boardSaving, undoOf\(end\)\);\n\s+return;\n\s+\}\n\s+void store\.save\(\{ roomKey: end\.roomKey, add: end\.removed, remove: end\.added \}\)\.then\(\(back\) => settle\(back, true\)\);/);
+  // 되돌리기가 「모름」으로 끝나도 그사이 연 다른 방의 시트 · 칸은 닫지 않는다(그 방이면 잠겨서 스스로 닫힌다).
+  assert.match(board, /if \(end\.kind === 'unsure' && !undoing\) close\(\);/);
 });
 
 test('현황판: 두 번 누르기를 막고, 저장하는 동안 시트를 잠근다 · 화면을 떠나면 듣기를 멈춘다', () => {

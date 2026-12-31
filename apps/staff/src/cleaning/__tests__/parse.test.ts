@@ -70,3 +70,9 @@ test('쓰기의 답: 모르는 kind · 까닭은 unknown 이다', () => {
   // 다른 쓰기의 답을 내 답으로 읽지 않는다.
   assert.deepEqual(parseWrite({ start: { kind: 'recorded', sessionId: S1 } }, 'finish'), { kind: 'unknown' });
 });
+
+test('`live` 는 모양이 맞을 때만 읽는다 — 없거나 틀리면 null', () => {
+  assert.equal(parseMyRooms(response())?.live, null);
+  assert.equal(parseMyRooms(response({ live: { topic: 't' } }))?.live, null);
+  assert.deepEqual(parseMyRooms(response({ live: { topic: 't', event: 'e', kinds: ['a'] } }))?.live, { topic: 't', event: 'e', kinds: ['a'] });
+});

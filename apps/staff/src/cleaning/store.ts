@@ -16,8 +16,8 @@
 //  - **실시간**: 보이는 동안만 배정 신호(`cleaning_assign`)를 듣고 다시 읽는다. 몰려 온 신호는 하나로 묶고, 쓰는 동안 온 것은 버린다
 //    (쓰기가 끝나면 어차피 다시 읽는다). 화면을 떠나면 · 회사가 바뀌면 · 로그아웃하면 구독을 끊는다.
 import type { ApiRequest, ApiResult } from '../core/api';
-import { CLEANING_LIVE_EVENT, cleaningLiveTopic, isCleaningSignal } from '../core/cleaning';
-import { APP_API_ERROR_STATUS, type AppMyRoom, type AppMyRoomSessionRequest, type AppMyRoomStaleCloseRequest, type AppMyRoomStartRequest } from '../core/contract';
+import { CLEANING_LIVE_EVENT, cleaningLiveTopic, isCleaningSignal, isLiveSignal } from '../core/cleaning';
+import { APP_API_ERROR_STATUS, type AppCleaningLive, type AppMyRoom, type AppMyRoomSessionRequest, type AppMyRoomStaleCloseRequest, type AppMyRoomStartRequest } from '../core/contract';
 import type { SessionState } from '../core/session';
 import type { ServerClock } from '../home/serverClock';
 import { sessionOrganization } from '../messages/gate';
@@ -136,11 +136,31 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
     else queueSignal();
   }
 
-  /** 보이고 주인이 있을 때만 듣는다. 주제는 회사마다 하나다(`owner` = 회사:사람). */
-  function listen() {
+  /** 서버가 마지막 응답에 실어 준 주제(없으면 null — 앱이 이름을 만든다). */
+  let heard: AppCleaningLive | null = null;
+  /** 지금 듣고 있는 주제 · 사건. */
+  let tuned: string | null = null;
+
+  /** 들을 곳 — 응답의 `live` 가 있으면 그것, 없으면(옛 서버 · 첫 읽기 전) 회사 주제를 만든다(`owner` = 회사:사람). */
+  function liveTarget(): { topic: string; event: string } | null {
+    if (heard) return { topic: heard.topic, event: heard.event };
     const organizationId = state.owner?.split(':')[0];
-    if (hidden || !organizationId) return;
-    deps.live.start({ topic: cleaningLiveTopic(organizationId), event: CLEANING_LIVE_EVENT }, { onSignal: (payload) => isCleaningSignal(payload) && signal(), onCatchUp: signal });
+    return organizationId ? { topic: cleaningLiveTopic(organizationId), event: CLEANING_LIVE_EVENT } : null;
+  }
+
+  /** 보이고 주인이 있을 때만 듣는다. 어떤 신호에 다시 읽을지는 올 때의 `heard.kinds` 로 본다. */
+  function listen() {
+    const target = hidden || !state.owner ? null : liveTarget();
+    if (!target) return;
+    tuned = `${target.topic}#${target.event}`;
+    deps.live.start(target, { onSignal: (payload) => (heard ? isLiveSignal(payload, heard.kinds) : isCleaningSignal(payload)) && signal(), onCatchUp: signal });
+  }
+
+  /** 응답이 준 주제가 듣던 것과 다를 때만 다시 듣는다(같으면 구독을 건드리지 않는다). */
+  function retune(live: AppCleaningLive | null) {
+    heard = live;
+    const target = liveTarget();
+    if (tuned !== null && target && tuned !== `${target.topic}#${target.event}`) listen();
   }
 
   function stopCode() {
@@ -159,6 +179,8 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
     stopReads();
     stopSignals();
     deps.live.stop();
+    heard = null;
+    tuned = null;
     stopCode();
     write?.abort();
     write = null;
@@ -205,8 +227,8 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
     const data = result.kind === 'ok' ? parseMyRooms(result.data) : null;
     if (data) {
       doubted = false;
-      healAttempt = 0;
       deps.clock.sync(sentAt, Date.parse(data.serverNow));
+      retune(data.live);
       // 서버가 구역만 못 읽었다고 줬다 — 같은 날 앞서 읽은 값이 있으면 그것을 두고 「새로 읽지 못했어요」만 띄운다.
       const before = state.data?.today === data.today ? state.data : null;
       const keepDay = data.day.status === 'error' && before?.day.status === 'ok';
@@ -222,6 +244,9 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
         unsure: settled ? null : state.unsure,
         unsettled: fresh.day ? null : state.unsettled,
       });
+      // 구역을 못 읽어 확인 못 한 것이 남았다 — 간격을 처음으로 돌리지 않고 또 읽는다.
+      if (state.unsettled || state.unsure) heal();
+      else healAttempt = 0;
       return true;
     }
     if (refused(result)) return false;
@@ -233,7 +258,8 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
     }
     const failure: CleaningFailure = result.kind === 'network' ? 'offline' : result.kind === 'maintenance' ? 'maintenance' : 'error';
     set({ ...state, phase: state.data ? state.phase : failure, refreshing: false, stale: state.data ? failure : null });
-    if (failure === 'offline') heal();
+    // 확인 못 한 것이 남아 있으면 까닭(서버 오류 · 점검)과 상관없이 다시 읽는다 — 아니면 그 방이 잠긴 채 남는다.
+    if (failure === 'offline' || state.unsettled || state.unsure) heal();
     return false;
   }
 
@@ -295,11 +321,9 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
     // 새 상태를 못 읽었는데 저장됐거나 저장됐을 수 있다 — 마지막으로 읽은 목록은 두고, 그 방만 「확인 못 한 방」으로 둔다.
     const open = !read && outcome.kind !== 'failed';
     set({ ...state, sending: null, unsure: outcome.kind === 'unsure' ? kind : state.unsure, unsettled: open && plan.sending.write !== 'close' ? plan.sending.roomKey : state.unsettled });
-    if (!loaded) {
-      if (state.stale === 'offline') heal();
-      // 확인하는 읽기가 끊겼다(그 사이 화면을 떠났다 옴) — 실패가 아니라 못 한 것이니 지금 한다.
-      else if (!state.stale) void load(false);
-    }
+    // 확인하는 읽기가 끊겼다(그 사이 화면을 떠났다 옴) — 실패가 아니라 못 한 것이니 지금 한다. 확인 못 한 것이 남았으면 까닭과 상관없이 풀릴 때까지 다시 읽는다.
+    if (!loaded && !state.stale) void load(false);
+    else if (state.unsettled || state.unsure || (!loaded && state.stale === 'offline')) heal();
     return outcome;
   }
 
@@ -420,6 +444,7 @@ export function createCleaningStore(deps: CleaningStoreDeps) {
       stopReads();
       stopSignals();
       deps.live.stop();
+      tuned = null;
       stopCode();
       set({ ...state, refreshing: false, code: null });
     },

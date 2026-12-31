@@ -4,7 +4,8 @@ import { withoutQrToken } from './attendance';
 import { normalizePath } from './urls';
 
 /** 네이티브 화면이 아는 주소. `target` = 그 화면에서 바로 열 것(예: 대화 id), 첫 화면이면 null. 모르는 주소면 null 을 돌려준다. */
-export type NativeRoute = { id: string; match: (path: string) => { target: string | null } | null };
+/** `search` — 주소의 `?` 뒤(`?work=1`, 없으면 빈 글). 쿼리로 갈리는 화면(청소 현황)만 본다. */
+export type NativeRoute = { id: string; match: (path: string, search: string) => { target: string | null } | null };
 
 /** `search` — 주소의 `?` 뒤(`?mode=in`, 없으면 빈 글). 앱 틀의 상태에 남으므로 QR 토큰은 빼고 준다. */
 export type Destination = { kind: 'native'; screen: string; target: string | null; search: string } | { kind: 'web'; href: string };
@@ -23,8 +24,9 @@ export function openNatives<T extends NativeRoute>(routes: readonly T[], rows: r
 export function resolveHref(href: string, natives: readonly NativeRoute[]): Destination {
   const path = href.startsWith('/') && !href.startsWith('//') ? normalizePath(href.split(/[?#]/)[0]) : null;
   if (path) {
+    const query = /\?[^#]*/.exec(href.split('#')[0])?.[0] ?? '';
     for (const { id, match } of natives) {
-      const found = match(path);
+      const found = match(path, query);
       if (found) return { kind: 'native', screen: id, target: found.target, search: /\?[^#]*/.exec(withoutQrToken(href).split('#')[0])?.[0] ?? '' };
     }
   }

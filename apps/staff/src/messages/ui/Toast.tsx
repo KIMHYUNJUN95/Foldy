@@ -6,7 +6,7 @@ import Reanimated, { FadeInDown, FadeInUp, FadeOut, ReduceMotion } from 'react-n
 import { AppText } from '../../ui/AppText';
 import { Press } from '../../ui/Press';
 
-export type ToastData = { id: number; text: string; action?: { label: string; onPress: () => void } };
+export type ToastData = { id: number; text: string; action?: { label: string; onPress: () => void; testID?: string } };
 
 const SHOW_MS = 4000;
 /** 누를 것이 있으면 조금 더 둔다(되돌리기). */
@@ -35,6 +35,7 @@ export function Toast({ toast, onDone, bottom }: { toast: ToastData | null; onDo
         <AppText style={styles.text}>{toast.text}</AppText>
         {action ? (
           <Press
+            testID={action.testID}
             onPress={() => {
               onDone();
               action.onPress();

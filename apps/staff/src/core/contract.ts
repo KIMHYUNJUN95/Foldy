@@ -200,4 +200,12 @@ export type {
   AppMyRoomsDay,
   AppMyRoomsStale,
   AppMyRoomsSuccess,
+  AppCleaningBoard,
+  AppCleaningBoardKind,
+  AppCleaningBoardPerson,
+  AppCleaningBoardRefusal,
+  AppCleaningBoardRow,
+  AppCleaningBoardSuccess,
+  AppCleaningBoardSummary,
+  AppCleaningLive,
 } from '../../../../src/lib/app-api/contract/cleaning';

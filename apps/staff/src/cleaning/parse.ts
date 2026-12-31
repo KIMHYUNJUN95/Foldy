@@ -1,8 +1,10 @@
 // 「오늘 내 방」 응답 읽기 — 구역마다 따로 본다. 모양이 틀린 구역 · 모르는 `status` 는 `error` 다(「배정 없음」 · 「대기」로 바꾸지 않는다 — 계약의 약속).
-import type { AppCleaningRefusal, AppMyRoom, AppMyRoomSession, AppMyRoomsDay, AppMyRoomsStale, AppMyRoomsSuccess } from '../core/contract';
+import type { AppCleaningLive, AppCleaningRefusal, AppMyRoom, AppMyRoomSession, AppMyRoomsDay, AppMyRoomsStale, AppMyRoomsSuccess } from '../core/contract';
 import { all, isCount, record, section, text, timeOrNull } from '../home/parse';
+import { liveOf } from './boardParse';
 
-export type MyRoomsData = Omit<AppMyRoomsSuccess, 'ok'>;
+/** `live` — 서버가 준 실시간 주제. 없거나(옛 서버) 모양이 틀리면 null — 앱이 같은 이름을 만든다(`store.ts` 의 `listen`). */
+export type MyRoomsData = Omit<AppMyRoomsSuccess, 'ok' | 'live'> & { live: AppCleaningLive | null };
 export type DayState = AppMyRoomsDay['state'];
 
 const DAY_STATES = ['assigned', 'waiting', 'none', 'worked', 'free', 'past'] as const satisfies readonly DayState[];
@@ -132,6 +134,7 @@ export function parseMyRooms(body: unknown): MyRoomsData | null {
     // 계약: `day` 는 `empty` 를 쓰지 않는다 — 오면 모르는 답이다(「배정 없음」이 아니다).
     day: day.status === 'empty' ? { status: 'error' } : day,
     stale: section(source.stale, staleOf),
+    live: liveOf(source.live),
   };
 }
 

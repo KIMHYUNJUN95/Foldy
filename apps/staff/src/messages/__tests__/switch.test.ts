@@ -8,7 +8,7 @@ import { ID } from './fixtures';
 
 test('스위치 기본값 — 안 켠 번들에는 서버가 켜는 화면뿐이고, 서버가 안 켜면 하나도 없다(손님 메시지도 웹 화면으로 열린다)', () => {
   assert.equal(process.env.EXPO_PUBLIC_NATIVE_MESSAGES, undefined);
-  assert.deepEqual(NATIVE_SCREENS.map(({ id, server }) => [id, server]), [['home', 'home'], ['attendance', 'attendance'], ['my-rooms', 'my-rooms']]);
+  assert.deepEqual(NATIVE_SCREENS.map(({ id, server }) => [id, server]), [['home', 'home'], ['attendance', 'attendance'], ['my-rooms', 'my-rooms'], ['cleaning', 'cleaning']]);
   assert.deepEqual(servedRoutes(NATIVE_SCREENS, []), []);
   assert.deepEqual(servedRoutes(NATIVE_SCREENS, undefined), []);
 });

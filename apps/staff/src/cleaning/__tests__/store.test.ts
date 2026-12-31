@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ApiRequest, ApiResult } from '../../core/api.ts';
 import { deferred, meOf, tick } from '../../core/__tests__/helpers.ts';
 import { createServerClock } from '../../home/serverClock.ts';
-import { CLEANING_HEAL_BASE_MS, CLEANING_SIGNAL_MS, createCleaningGate, createCleaningStore } from '../store.ts';
+import { CLEANING_HEAL_BASE_MS, CLEANING_HEAL_MAX_MS, CLEANING_SIGNAL_MS, createCleaningGate, createCleaningStore } from '../store.ts';
 import { EMPTY, NOW, S1, S2, at, ok, response, room, session, stale, withRooms } from './fixtures.ts';
 
 type Answer = ApiResult<unknown>;
@@ -647,4 +647,73 @@ test('문지기: 원할 때만 들어가고, 원하지 않으면 자료를 남�
   assert.equal(seen.length, 1);
   gate.want(false);
   assert.deepEqual(seen.slice(1), ['leave']);
+});
+
+test('실시간: 응답이 준 주제로 바꿔 듣고, 그 응답의 종류만 다시 읽는다 — 없으면 앱이 만든 이름 그대로', async () => {
+  // 같은 주제를 주면 구독을 건드리지 않는다.
+  const same = await ready(response({ live: { topic: 'beds24-live:o1', event: 'changed', kinds: ['cleaning_assign', 'cleaning_session'] } }));
+  assert.deepEqual(same.live.topics, ['beds24-live:o1#changed']);
+  same.live.handlers?.onSignal({ kind: 'reservation' });
+  assert.equal(same.timers.size, 0);
+  same.live.handlers?.onSignal({ kind: 'cleaning_session' });
+  assert.equal(same.timers.size, 1);
+
+  // 다른 주제를 주면 그쪽으로 한 번 바꿔 듣는다.
+  const moved = await ready(response({ live: { topic: 'cleaning:o1', event: 'moved', kinds: ['board'] } }));
+  assert.deepEqual(moved.live.topics, ['beds24-live:o1#changed', 'cleaning:o1#moved']);
+  moved.live.handlers?.onSignal({ kind: 'cleaning_assign' });
+  assert.equal(moved.timers.size, 0);
+  moved.live.handlers?.onSignal({ kind: 'board' });
+  assert.equal(moved.timers.size, 1);
+  // 가렸다가 다시 보면 서버가 준 주제로 듣는다. 회사가 바뀌면 잊고 새 회사 이름을 만든다.
+  moved.store.shown(false);
+  moved.store.shown(true);
+  assert.equal(moved.live.topics.at(-1), 'cleaning:o1#moved');
+  moved.store.enter('o2:u1');
+  assert.equal(moved.live.topics.at(-1), 'beds24-live:o2#changed');
+
+  // 모양이 틀린 `live` 는 없는 것으로 본다.
+  const broken = await ready(response({ live: { topic: '', event: 'changed', kinds: [] } }));
+  assert.deepEqual(broken.live.topics, ['beds24-live:o1#changed']);
+  broken.live.handlers?.onSignal({ kind: 'cleaning_assign' });
+  assert.equal(broken.timers.size, 1);
+});
+
+test('확인 못 한 방이 남아 있으면 까닭과 상관없이 다시 읽는다 — 간격은 늘리되 30초까지, 화면을 떠나면 멈춘다', async () => {
+  const { store, calls, answer, timers, fire, rooms } = await ready();
+  const waits = () => [...timers.values()].map((timer) => timer.ms);
+  const result = store.start('b');
+  await answer(1, good(started));
+  await answer(2, failed('failed'));
+  await result;
+  assert.equal(store.getState().unsettled, 'b');
+  assert.deepEqual(waits(), [CLEANING_HEAL_BASE_MS]);
+  fire();
+  await answer(3, { kind: 'maintenance' } as Answer);
+  assert.deepEqual(waits(), [CLEANING_HEAL_BASE_MS * 2]);
+  // 방 구역만 못 읽었다 — 여전히 확인 못 했으니 간격을 처음으로 돌리지 않는다.
+  fire();
+  await answer(4, good(response({ day: { status: 'error' } })));
+  assert.equal(store.getState().unsettled, 'b');
+  assert.deepEqual(waits(), [CLEANING_HEAL_BASE_MS * 4]);
+  for (let index = 5; index < 9; index += 1) {
+    fire();
+    await answer(index, failed('failed'));
+  }
+  assert.deepEqual(waits(), [CLEANING_HEAL_MAX_MS]);
+  store.shown(false);
+  assert.equal(timers.size, 0);
+  store.shown(true);
+  assert.equal(calls.length, 10);
+  await answer(9, good(withRooms([room('a'), cleaning])));
+  assert.equal(store.getState().unsettled, null);
+  assert.equal(timers.size, 0);
+  assert.deepEqual(rooms(), ['a:pending', 'b:progress']);
+});
+
+test('확인 못 한 것이 없으면 서버 오류로 스스로 다시 읽지 않는다', async () => {
+  const { store, answer, timers } = await ready();
+  void store.reload();
+  await answer(1, failed('failed'));
+  assert.equal(timers.size, 0);
 });

@@ -4,21 +4,23 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { look } from '../../attendance/look.ts';
-import { MY_ROOMS_SCREEN_ID } from '../../core/cleaning.ts';
+import { CLEANING_BOARD_SCREEN_ID, MY_ROOMS_SCREEN_ID } from '../../core/cleaning.ts';
 import { servedRoutes } from '../../core/nativeRoutes.ts';
 import { NATIVE_SCREENS } from '../../shell/nativeScreens.ts';
 import { ui } from '../../ui/tokens.ts';
-import { shf } from '../look.ts';
+import { brd, shf } from '../look.ts';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const screen = read('MyRoomsScreen.tsx');
 const parts = read('ui/parts.tsx');
 const store = read('store.ts');
-const all = [screen, parts, store, read('parse.ts'), read('view.ts'), read('look.ts')];
+const board = read('BoardScreen.tsx');
+const boardParts = read('ui/boardParts.tsx');
+const all = [screen, parts, store, read('parse.ts'), read('view.ts'), read('look.ts'), board, boardParts, read('boardStore.ts'), read('boardParse.ts'), read('boardView.ts')];
 
 test('청소 폴더의 모든 파일을 본다', () => {
   const files = [...readdirSync(new URL('..', import.meta.url)), ...readdirSync(new URL('../ui', import.meta.url))].filter((name) => /\.tsx?$/.test(name));
-  assert.deepEqual(files.sort(), ['MyRoomsScreen.tsx', 'look.ts', 'parse.ts', 'parts.tsx', 'store.ts', 'view.ts']);
+  assert.deepEqual(files.sort(), ['BoardScreen.tsx', 'MyRoomsScreen.tsx', 'boardParse.ts', 'boardParts.tsx', 'boardStore.ts', 'boardView.ts', 'look.ts', 'parse.ts', 'parts.tsx', 'store.ts', 'view.ts']);
 });
 
 test('문 번호는 기기에 저장하지 않고 로그에 남기지 않는다', () => {
@@ -78,7 +80,7 @@ test('시뮬레이터에서 찾을 이름이 있다', () => {
 });
 
 test('도쿄 · 날짜 계산 · 박아 둔 문구가 없다', () => {
-  for (const source of [screen, parts]) {
+  for (const source of [screen, parts, board, boardParts]) {
     assert.doesNotMatch(source, /Asia\/Tokyo|toLocale|Intl\.|new Date\(/);
     // 보이는 글은 모두 문구 묶음에서 온다 — JSX 안에 한글 · 일본어 글자가 없다(주석 제외).
     const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
@@ -87,7 +89,7 @@ test('도쿄 · 날짜 계산 · 박아 둔 문구가 없다', () => {
 });
 
 test('선택 줄은 옅은 바탕만 — 왼쪽 막대가 없다', () => {
-  assert.doesNotMatch(parts + screen, /borderLeft/);
+  assert.doesNotMatch(parts + screen + board + boardParts, /borderLeft/);
 });
 
 const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
@@ -124,6 +126,12 @@ test('이 화면에서 쓰는 글자와 바탕은 대비 4.5:1 이상', () => {
     [shf.muted, ui.pressFill],
     [shf.primary, ui.pressFill],
     ['#ffffff', '#26232f'],
+    [brd.who, shf.white],
+    [brd.who, shf.picked],
+    [brd.offInk, brd.offFill],
+    [shf.live, shf.picked],
+    [shf.warnInk, shf.picked],
+    [shf.ink, shf.quick],
     ['#cdbcff', '#26232f'],
   ];
   for (const [text, fill] of pairs) assert.ok(contrast(text, fill) >= 4.5, `${text} on ${fill} = ${contrast(text, fill).toFixed(2)}`);
@@ -213,4 +221,65 @@ test('태블릿 오른쪽 상자는 내용 높이만큼 — 단추는 지도 줄
   assert.match(screen, /<View style=\{\[styles\.paneSlot, /);
   assert.match(screen, /pane: \{ flexGrow: 0, /);
   assert.doesNotMatch(screen, /paneContent: \{ flexGrow: 1/);
+});
+
+test('현황판: 등록표 — 서버가 `cleaning` 을 줄 때만 켜지고, 쿼리 없는 주소만 맡는다', () => {
+  const on = (served: string[] | undefined) => servedRoutes(NATIVE_SCREENS, served).some((route) => route.id === CLEANING_BOARD_SCREEN_ID);
+  assert.equal(on(undefined), false);
+  assert.equal(on(['home', 'my-rooms']), false);
+  assert.equal(on(['cleaning']), true);
+  const route = NATIVE_SCREENS.find((item) => item.id === CLEANING_BOARD_SCREEN_ID);
+  assert.equal(route?.server, 'cleaning');
+  assert.equal(Boolean(route?.match('/mobile/cleaning', '')), true);
+  assert.equal(Boolean(route?.match('/mobile/cleaning', '?date=2027-03-04')), false);
+  assert.equal(Boolean(route?.match('/mobile/cleaning/records', '')), false);
+});
+
+test('현황판: 시뮬레이터에서 찾을 이름이 있다 · 구역마다 못 읽음을 따로 그린다', () => {
+  for (const id of ['board-screen', 'board-denied', 'board-failed', 'board-live', 'board-loading', 'board-not-fresh', 'board-rooms-error', 'board-people-error', 'board-empty', 'board-empty-filter', 'board-list', 'board-records', 'board-work', 'board-pane-empty', 'board-undo'])
+    assert.ok(board.includes(id), id);
+  for (const id of ['board-summary', 'board-filters', 'board-filter-${filter}', 'board-row-${row.roomKey}', 'board-put-${row.roomKey}', 'board-group-${group.buildingKey}', 'board-person-${person.userId}', 'board-more', 'board-others', 'board-save', 'board-assign'])
+    assert.ok(boardParts.includes(id), id);
+});
+
+test('현황판: 성공 진동은 서버가 저장을 확인한 결과에서만 · 되돌리기는 가벼운 진동', () => {
+  const [before, after] = board.split("haptic('success')");
+  assert.equal(board.split("haptic('success')").length, 2);
+  assert.match(before, /end\.kind === 'dropped'\) return/);
+  assert.match(before, /if \(end\.kind !== 'done'\) \{\n\s+haptic\('error'\);[\s\S]{0,400}return;\n\s+\}\n\s+if \(undoing\) haptic\('light'\);\n\s+else $/);
+  assert.ok(after.length > 0);
+  // 부품은 진동을 내지 않는다 — 결과를 아는 화면만 낸다.
+  assert.doesNotMatch(boardParts, /haptic\(/);
+  // 되돌리기 단추는 되돌릴 수 있는 결과에만, 되돌린 결과에는 다시 붙이지 않는다.
+  assert.match(board, /!undoing && end\.canUndo \? \{ label: c\.myUndo, testID: 'board-undo', onPress: undo \} : undefined/);
+});
+
+test('현황판: 두 번 누르기를 막고, 저장하는 동안 시트를 잠근다 · 화면을 떠나면 듣기를 멈춘다', () => {
+  assert.match(board, /store\.writing\(\)/);
+  assert.match(board, /locked=\{state\.saving !== null\}/);
+  assert.match(board, /store\.shown\(visible\)/);
+  assert.match(board, /\(\) => \(\) => store\.shown\(false\)/);
+  // 바깥(웹) 화면은 셸의 길로만 연다.
+  assert.match(board, /onOpenHref\(CLEANING_RECORDS_HREF\)/);
+  assert.match(board, /onOpenHref\(OLD_WORK_LIST_HREF\)/);
+});
+
+test('현황판: 줄 · 사람 · 거르기는 화면 낭독기에 역할과 상태를 말한다', () => {
+  assert.match(boardParts, /accessibilityRole="checkbox"/);
+  assert.match(boardParts, /accessibilityState=\{\{[^}]*checked/);
+  assert.match(boardParts, /accessibilityRole="tab"/);
+  assert.match(boardParts, /accessibilityState=\{\{[^}]*selected/);
+  assert.match(boardParts, /t\.boardPutFor|c\.boardPutFor/);
+});
+
+test('현황판: 되돌리기가 끝나도 그사이 연 시트를 닫지 않고, 시트가 스스로 닫히면 고른 방을 비운다 · 저장 중에는 다른 방 단추도 잠근다', () => {
+  assert.match(board, /if \(!tablet && !undoing\) close\(\);/);
+  assert.match(board, /const closed = \(\) => \{\n\s+setSheetRow\(null\);\n\s+setPicked\(null\);\n\s+\};/);
+  assert.match(board, /onClosed=\{closed\}/);
+  // 다른 방을 저장하는 중이면 이 방의 저장 단추 · 사람 줄도 잠근다(말없이 버려지지 않게).
+  assert.equal(board.split('busy={state.saving !== null}').length - 1, 2);
+  assert.match(boardParts, /const locked = saving \|\| busy;/);
+  assert.match(boardParts, /disabled=\{!dirty \|\| locked\}/);
+  assert.match(boardParts, /accessibilityState=\{\{ disabled: !dirty \|\| locked, busy: locked \}\}/);
+  assert.match(boardParts, /locked \? t\.boardSaving : /);
 });

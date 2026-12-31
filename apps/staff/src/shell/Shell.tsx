@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { BackHandler, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MY_ROOMS_SCREEN_ID, myRoomsSwap } from '../core/cleaning';
+import { CLEANING_BOARD_SCREEN_ID, MY_ROOMS_SCREEN_ID, cleaningBoardSwap, myRoomsSwap } from '../core/cleaning';
 import { ATTENDANCE_SCREEN_ID, attendanceSwap, backFromMenu, canRevertTo, isCapture, leavesCapture, menuOpener, withoutQrToken } from '../core/attendance';
 import type { AppMeSuccess, StaffWebMessage } from '../core/contract';
 import { backAction } from '../core/back';
@@ -69,7 +69,7 @@ const withoutPanes =
 const isAccount = (path: string | undefined) => path === '/account' || !!path?.startsWith('/account/');
 
 export function Shell({ me }: { me: AppMeSuccess }) {
-  const { config, version, locale, t, epoch, webStage, switching, logout, webEvent, retryHandoff, saveBottomTabs, refreshMe, wantHome, home: homeStore, wantAttendance, attendance: attendanceStore, wantCleaning, cleaning: cleaningStore } = useSession();
+  const { config, version, locale, t, epoch, webStage, switching, logout, webEvent, retryHandoff, saveBottomTabs, refreshMe, wantHome, home: homeStore, wantAttendance, attendance: attendanceStore, wantCleaning, cleaning: cleaningStore, wantCleaningBoard, cleaningBoard: boardStore } = useSession();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const mode = navModeOf(width, height);
@@ -90,12 +90,15 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 「오늘 내 방」도 같다 — 보고 있거나 보내는 중이면 미룬다(`myRoomsSwap`).
   const wantsNativeRooms = servedRoutes(NATIVE_SCREENS, me.nativeScreens).some((screen) => screen.id === MY_ROOMS_SCREEN_ID);
   const [nativeRooms, setNativeRooms] = useState(wantsNativeRooms);
+  // 「청소 현황」도 같다(`cleaningBoardSwap`).
+  const wantsNativeBoard = servedRoutes(NATIVE_SCREENS, me.nativeScreens).some((screen) => screen.id === CLEANING_BOARD_SCREEN_ID);
+  const [nativeBoard, setNativeBoard] = useState(wantsNativeBoard);
   const natives = useMemo(() => {
-    const drawn: Record<string, boolean> = { [HOME_SCREEN_ID]: nativeHome, [ATTENDANCE_SCREEN_ID]: nativeAttendance, [MY_ROOMS_SCREEN_ID]: nativeRooms };
+    const drawn: Record<string, boolean> = { [HOME_SCREEN_ID]: nativeHome, [ATTENDANCE_SCREEN_ID]: nativeAttendance, [MY_ROOMS_SCREEN_ID]: nativeRooms, [CLEANING_BOARD_SCREEN_ID]: nativeBoard };
     const routes = NATIVE_SCREENS.filter((screen) => drawn[screen.id] ?? servedRoutes([screen], me.nativeScreens).length > 0);
     // 홈은 하단 탭 · 메뉴에 없는 사람도 있다.
     return openNatives(routes, [...known, { id: HOME_SCREEN_ID, href: HOME_HREF }]);
-  }, [known, me.nativeScreens, nativeAttendance, nativeHome, nativeRooms]);
+  }, [known, me.nativeScreens, nativeAttendance, nativeBoard, nativeHome, nativeRooms]);
   const nativeOf = useCallback((id: string) => natives.find((screen) => screen.id === id) ?? null, [natives]);
   /** 네이티브 근태가 이 사람에게 있다(메뉴에도 있을 때). */
   const attendanceOn = nativeOf(ATTENDANCE_SCREEN_ID) !== null;
@@ -103,6 +106,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   /** 네이티브 「오늘 내 방」이 이 사람에게 있다(메뉴에도 있을 때). */
   const roomsOn = nativeOf(MY_ROOMS_SCREEN_ID) !== null;
   const roomsWriting = useSyncExternalStore(cleaningStore?.subscribe ?? nothing, () => cleaningStore?.writing() ?? false);
+  /** 네이티브 「청소 현황」이 이 사람에게 있다(메뉴에 「청소」 줄이 있을 때 — 배정 권한). */
+  const boardOn = nativeOf(CLEANING_BOARD_SCREEN_ID) !== null;
+  const boardWriting = useSyncExternalStore(boardStore?.subscribe ?? nothing, () => boardStore?.writing() ?? false);
   const nativeTabs = useMemo(() => new Map(natives.map(({ id }) => [id, sectionTabsOf(me.menu, id)])), [me.menu, natives]);
   // 켤 때 · 로그인 직후 · 회사를 바꾼 뒤 모두 홈에서 시작한다(하단 탭의 첫 칸이 아니다).
   const home = useMemo(() => homeScreen(tabs, MENU_PANE, nativeHome), [nativeHome, tabs]);
@@ -165,6 +171,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setNativeHome(wantsNativeHome);
     setNativeAttendance(wantsNativeAttendance);
     setNativeRooms(wantsNativeRooms);
+    setNativeBoard(wantsNativeBoard);
     setCompanionSheet(NO_COMPANION_SHEET);
     setActive(start.id);
     setOpened([start.id]);
@@ -327,7 +334,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         });
         if (take) openNative(to.screen, to.target, to.search);
         // 되돌아갈 곳이 없는 웹 탭이 홈 · 근태 · 오늘 내 방으로 갔다 — 같은 화면의 웹 판이 남지 않게 닫는다. 다시 누르면 그 탭의 첫 화면부터 연다.
-        if ((to.screen === HOME_SCREEN_ID || to.screen === ATTENDANCE_SCREEN_ID || to.screen === MY_ROOMS_SCREEN_ID) && !revert && returning.current.get(id) !== key) {
+        if ((to.screen === HOME_SCREEN_ID || to.screen === ATTENDANCE_SCREEN_ID || to.screen === MY_ROOMS_SCREEN_ID || to.screen === CLEANING_BOARD_SCREEN_ID) && !revert && returning.current.get(id) !== key) {
           setOpened((list) => list.filter((item) => item !== id));
           forgetPane(id);
           if (id === MENU_PANE) setMenuHref('');
@@ -461,6 +468,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   useEffect(() => () => wantAttendance(false), [wantAttendance]);
   useEffect(() => wantCleaning(roomsOn), [roomsOn, wantCleaning]);
   useEffect(() => () => wantCleaning(false), [wantCleaning]);
+  useEffect(() => wantCleaningBoard(boardOn), [boardOn, wantCleaningBoard]);
+  useEffect(() => () => wantCleaningBoard(false), [wantCleaningBoard]);
   /** 네이티브 홈이 자리를 잡았다 — 실제로 그려질 두 프레임 뒤에 로고를 걷고 동반 화면을 띄운다. */
   const onHomeLayout = useCallback(() => {
     requestAnimationFrame(() =>
@@ -576,6 +585,22 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       forgetPane(MY_ROOMS_SCREEN_ID);
     }
   }
+  if (seenEpoch === epoch && nativeBoard !== wantsNativeBoard) {
+    const next = cleaningBoardSwap({
+      toNative: wantsNativeBoard,
+      active,
+      activePath: active === MENU_PANE ? menuAt : paths[active],
+      path: paths[CLEANING_BOARD_SCREEN_ID],
+      sheet: !!modal[CLEANING_BOARD_SCREEN_ID],
+      writing: boardWriting,
+      opened,
+    });
+    if (next) {
+      setNativeBoard(wantsNativeBoard);
+      setOpened(next);
+      forgetPane(CLEANING_BOARD_SCREEN_ID);
+    }
+  }
   /** 이 화면은 하단 탭 화면인가 — 네이티브 화면은 상세가 탭을 덮고 있으면 아니다. */
   const tabScreen = mode === 'tabs' && !hiddenBar[active];
   // 웹 시트는 화면 바닥까지 내려오므로 그동안 탭 바를 치운다. Android 는 창이 자판만큼 줄어 탭 바가 자판 위로 올라오므로 자판에서도 치운다.
@@ -681,7 +706,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         const presence = panePresence(id === active);
         // 자리는 늘 화면 끝까지 — 탭은 화면의 목록이 안고 함께 움직인다. 상세가 덮고 있는 동안은 자판이 떠도 탭을 치우지 않는다(돌아올 때 뒤늦게 올라오지 않게).
         // 하단 탭이 없는 홈 · 근태는 OS 이동 줄 뒤까지 스크롤이 지나간다(iOS 는 자리가 원래 끝까지다). 자리의 크기는 그대로 둔다 — 숨은 웹 화면이 다시 그려지지 않게.
-        const under = (id === HOME_SCREEN_ID || id === ATTENDANCE_SCREEN_ID || id === MY_ROOMS_SCREEN_ID) && mode !== 'tabs' ? { bottom: -bottomPad } : null;
+        const under = (id === HOME_SCREEN_ID || id === ATTENDANCE_SCREEN_ID || id === MY_ROOMS_SCREEN_ID || id === CLEANING_BOARD_SCREEN_ID) && mode !== 'tabs' ? { bottom: -bottomPad } : null;
         const typing = keyboard && Platform.OS === 'android' && id === active && !hiddenBar[id];
         return (
           <View key={`${epoch}:${id}`} onLayout={id === HOME_SCREEN_ID ? onHomeLayout : undefined} {...presence} style={[StyleSheet.absoluteFill, under, presence.style]}>

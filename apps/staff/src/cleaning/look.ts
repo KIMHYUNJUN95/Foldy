@@ -21,3 +21,18 @@ export const shf = {
   icon: '#c7c7cc',
   white: '#ffffff',
 } as const;
+
+/** 「청소 현황」만 쓰는 색 — 웹 src/components/mobile/cleaning-board/cleaning-board.css 의 값 그대로. 글자에 쓰는 것은 대비 시험에 있다. */
+export const brd = {
+  /** 담당 칸의 글. */
+  who: '#3c3a46',
+  /** 진행 막대 · 하루 몫 막대의 「청소 중」 조각. */
+  progressPiece: '#b9a3f2',
+  waitPiece: '#dcdce2',
+  /** 청소 중 고리의 바탕. */
+  ringTrack: '#e5ddfb',
+  liveDot: '#34c759',
+  /** 꺼진 저장 단추. */
+  offFill: '#e4e3e9',
+  offInk: '#55525f',
+} as const;

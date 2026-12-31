@@ -520,6 +520,13 @@ const CLEANING_KEYS = [
   'myMateCleaning', 'viewRecord', 'myTimerLabel', 'myStartedAt', 'myLost', 'myIssue', 'myNoClockIn', 'myClockInGo',
   'myFinishedToast', 'myUndo', 'myErrProcessed', 'myErrActive', 'myErrFinish', 'myErrUndo', 'myErrClose', 'myErrChanged',
   'myErrHeld', 'myErrResolved', 'myErrStart', 'bigRoom',
+  // 청소 현황(현황판) — 웹 화면(cleaning-board-view.tsx)이 그리는 글.
+  'boardTitle', 'boardLive', 'boardProgress', 'boardFilterLabel', 'boardFilterAll', 'boardFilterDone', 'boardFilterProgress', 'boardFilterWaiting',
+  'boardFilterOpen', 'boardNoIn', 'boardAdd', 'boardMinutes', 'boardWaiting', 'boardRecords', 'boardWork', 'boardEmpty',
+  'boardEmptyFilter', 'boardSheetQ', 'boardSheetEdit', 'boardPeopleHead', 'boardOthers', 'boardRoomsN', 'boardNoRooms', 'boardSaveOne',
+  'boardSaveMany', 'boardSavedOne', 'boardSavedMany', 'boardFailed', 'boardConflict', 'boardDayCancelled', 'boardPartlySaved', 'boardCancelledTag',
+  'boardWillShow', 'boardPaneEmpty', 'boardNoPeople', 'boardUnchanged', 'boardHasRecordTag', 'boardCantAdd', 'statusPartial', 'errHasRecord',
+  'errRoomChanged', 'capConfirm', 'capManyTitle', 'capManyBody', 'overManyBody', 'overTitle', 'overConfirm', 'overKeep',
 ];
 /** 근태 홈 — 웹 화면(attendance-home.tsx · clock-in-gate-panel.tsx)이 그리는 글만. 앱 키는 사전 키 그대로. */
 const ATTENDANCE_KEYS = [

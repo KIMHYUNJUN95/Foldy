@@ -66,7 +66,7 @@ export async function startCleaningSession(formData: FormData) {
     taskKey = fromList.taskKey;
   }
   const [result, workState] = await Promise.all([
-    startSessionCore(session, roomLabel, taskKey),
+    startSessionCore(session, await getSupabaseServerClient(), roomLabel, taskKey),
     organizationId ? getTodayWorkState(organizationId, session.user.id) : Promise.resolve("working" as const),
   ]);
   if (!result.ok) {
@@ -174,7 +174,7 @@ export async function completeCleaningSession(formData: FormData) {
     redirectWithError("not_allowed");
   }
 
-  const result = await completeSessionCore(session, cleanText(formData.get("sessionId")), cleanText(formData.get("notes")));
+  const result = await completeSessionCore(session, await getSupabaseServerClient(), cleanText(formData.get("sessionId")), cleanText(formData.get("notes")));
   if (!result.ok) {
     redirectWithError(result.error);
   }
@@ -197,7 +197,7 @@ export async function closeStaleCleaningSession(formData: FormData) {
   }
 
   const cleaned = cleanText(formData.get("cleaned")) === "1";
-  const result = await closeStaleSessionCore(session, cleanText(formData.get("sessionId")), cleaned);
+  const result = await closeStaleSessionCore(session, await getSupabaseServerClient(), cleanText(formData.get("sessionId")), cleaned);
   if (!result.ok) {
     redirectWithError(result.error);
   }

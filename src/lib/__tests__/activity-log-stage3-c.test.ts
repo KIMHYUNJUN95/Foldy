@@ -246,6 +246,7 @@ describe("청소 끝내기 — 메모는 있는지만", () => {
     }).client;
     const result = await completeSessionCore(
       { organization: { id: ORG }, user: { id: USER, name: "담당자", role: "field_staff" } } as unknown as Parameters<typeof completeSessionCore>[0],
+      state.cleaningDb as never,
       SESSION,
       "욕실 거울 깨짐",
     );

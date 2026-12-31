@@ -345,7 +345,8 @@ describe("GET /api/app/v1/me — 빠른 실행", () => {
     const { capabilities } = (await read(await me(api("/api/app/v1/me", { method: "GET", token: MY_APP })))).body;
     const canClean = capabilities.includes("cleaning.assign") || capabilities.includes("cleaning.work");
     expect(await ids()).toEqual([
-      ...(canClean ? [{ id: "cleaning", href: "/mobile/cleaning" }] : []),
+      // 배정 권한이 있으면 현황판, 청소 작업만이면 「오늘 내 방」(2026-12-31 결정 2) — 웹 시트와 같은 판정.
+      ...(canClean ? [{ id: "cleaning", href: capabilities.includes("cleaning.assign") ? "/mobile/cleaning" : "/mobile/shift/today" }] : []),
       { id: "maintenance", href: "/mobile/maintenance/new" },
       { id: "lostItem", href: "/mobile/lost-found/new" },
       { id: "order", href: "/mobile/orders/new" },

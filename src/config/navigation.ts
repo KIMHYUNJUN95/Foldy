@@ -427,19 +427,39 @@ export const customizableBottomNavItems = [
  * `anyCapability` 가 없으면 모두에게, 있으면 그중 하나라도 가진 사람에게만. UX 필터일 뿐이다(실제 차단은 페이지 · 서버 액션 · RLS).
  */
 export const mobileQuickActions = [
-  // /mobile/cleaning 은 배정 담당에게 현황판, 청소 작업자에게 작업 목록을 보여 준다.
-  { id: "cleaning", href: "/mobile/cleaning", anyCapability: ["cleaning.assign", "cleaning.work"] },
+  // 배정 담당(`cleaning.assign`)은 현황판(`/mobile/cleaning`), 청소 작업만 하는 사람(`cleaning.work` 는 있고 배정 권한은 없음)은
+  // 「오늘 내 방」으로 간다(2026-12-31 결정 2, planning/23a §7-25). 예전 작업 목록은 「오늘 내 방」 안의 링크(`/mobile/cleaning?work=1`)로 계속 열린다.
+  {
+    id: "cleaning",
+    href: "/mobile/cleaning",
+    anyCapability: ["cleaning.assign", "cleaning.work"],
+    alternate: { has: "cleaning.work", lacks: "cleaning.assign", href: mobileNavMyRooms.href },
+  },
   { id: "maintenance", href: "/mobile/maintenance/new" },
   { id: "lostItem", href: "/mobile/lost-found/new" },
   { id: "order", href: "/mobile/orders/new" },
-] as const satisfies readonly { id: string; href: string; anyCapability?: readonly Capability[] }[];
+] as const satisfies readonly {
+  id: string;
+  href: string;
+  anyCapability?: readonly Capability[];
+  /** `has` 는 있고 `lacks` 는 없는 사람에게는 `href` 대신 이 주소를 준다. */
+  alternate?: { has: Capability; lacks: Capability; href: string };
+}[];
 
-export type MobileQuickAction = (typeof mobileQuickActions)[number];
+export type MobileQuickAction = { id: (typeof mobileQuickActions)[number]["id"]; href: string };
 
+/** 이 사람이 그 빠른 실행을 눌렀을 때 열 주소 — **주소 판정은 여기 한 곳**(웹 홈 · 웹 시트 · 앱 `/me`). */
+export function mobileQuickActionHref(action: (typeof mobileQuickActions)[number], capabilities: readonly string[]): string {
+  if (!("alternate" in action)) return action.href;
+  const { has, lacks, href } = action.alternate;
+  return capabilities.includes(has) && !capabilities.includes(lacks) ? href : action.href;
+}
+
+/** 이 사람에게 보이는 빠른 실행과 그 사람이 열 주소 — 웹 시트와 앱 `/me` 가 이 함수 하나만 쓴다. */
 export function visibleMobileQuickActions(capabilities: readonly string[]): MobileQuickAction[] {
-  return mobileQuickActions.filter(
-    (action) => !("anyCapability" in action) || action.anyCapability.some((key) => capabilities.includes(key)),
-  );
+  return mobileQuickActions
+    .filter((action) => !("anyCapability" in action) || action.anyCapability.some((key) => capabilities.includes(key)))
+    .map((action) => ({ id: action.id, href: mobileQuickActionHref(action, capabilities) }));
 }
 
 /**

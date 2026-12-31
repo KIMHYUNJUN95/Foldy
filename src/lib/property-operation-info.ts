@@ -31,8 +31,10 @@ function untyped(client: SupabaseClient<Database>): SupabaseClient {
  */
 export async function loadPropertyMapMeta(
   session: AppSession,
+  /** 본인 권한 클라이언트 — 직원 앱 API 는 쿠키가 없어 토큰 클라이언트를 넘긴다(planning/23a §7-25). 없으면 웹 쿠키 클라이언트. */
+  client?: SupabaseClient<Database>,
 ): Promise<{ items: PropertyMapMeta[]; loadFailed: boolean }> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const [catalog, { data, error }] = await Promise.all([
     getSessionBuildingCatalog(session),
     untyped(supabase)

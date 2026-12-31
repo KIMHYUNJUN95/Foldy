@@ -15,8 +15,8 @@ import { loadAssignDayRooms } from "@/lib/cleaning-assign/rooms";
 import { buildSessionRoomLabel, physicalRoomKeyOfSessionLabel } from "@/lib/room-label-normalization";
 import { buildActiveRoomCatalog, fetchRoomCatalogRows } from "@/lib/rooms";
 import type { AppSession } from "@/lib/session";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
 /**
@@ -26,7 +26,14 @@ import type { Database } from "@/types/database";
  * redirect 하고, 오늘 내 방 액션(`/mobile/shift/today/actions.ts`)은 결과를 그대로 돌려줘 화면을 옮기지 않는다.
  * 같은 검사를 두 벌 두지 않으려고 여기 한 곳에 모았다. 시작 · 끝내기 · 되돌리기는 관리자 청소 현황판이
  * 새로고침 없이 바뀌도록 `cleaning_assign` 실시간 신호를 보낸다. docs/product/07-cleaning-workflow.md
+ *
+ * **사용자 권한 클라이언트는 부르는 쪽이 넘긴다**(2026-12-31, planning/23a §7-25) — 웹 액션은 쿠키 클라이언트
+ * (`getSupabaseServerClient()`), 직원 앱 API 는 토큰 클라이언트(`createAppUserClient()`). 본인 기록 넣기 · 고치기는 이 클라이언트로 해서
+ * RLS(본인 · `cleaning.work` · 진행 중만)가 그대로 지킨다. 남의 기록까지 봐야 하는 읽기와 되돌리기 쓰기만 서비스 키다.
  */
+
+/** 본인 권한으로 읽고 쓰는 클라이언트 — 쿠키(웹) 또는 토큰(앱). 서비스 키 클라이언트를 넘기지 않는다. */
+export type CleaningUserClient = SupabaseClient<Database>;
 
 export type SessionOpError =
   | "not_allowed"
@@ -65,6 +72,17 @@ function insertFailure(error: { code?: string; message?: string; details?: strin
 /** 끝낸 뒤 「되돌리기」를 받아 주는 시간 — 토스트가 떠 있는 동안(6초)보다 넉넉히. */
 const UNDO_WINDOW_MS = 2 * 60 * 1000;
 
+/**
+ * 첫 읽기가 DB 오류로 실패했을 때 — 웹 액션은 예전처럼 거절 이름으로 받고(넘기지 않음), 앱 API 는 `"throw"` 를 넘겨
+ * 「거절」과 「못 읽음」을 가른다(planning/23a §7-25). 이때는 아무것도 저장하지 않았다.
+ */
+export type SessionReadFailure = { readFailure?: "throw" };
+
+function readFailed(options: SessionReadFailure | undefined, error: SessionOpError) {
+  if (options?.readFailure === "throw") throw new Error("cleaning_session_read_failed");
+  return fail(error);
+}
+
 function fail(error: SessionOpError): { ok: false; error: SessionOpError } {
   console.warn(`[cleaning] blocked: ${error}`);
   return { ok: false, error };
@@ -76,6 +94,7 @@ async function signal(organizationId: string) {
 
 export async function startSessionCore(
   session: AppSession,
+  supabase: CleaningUserClient,
   roomLabel: string,
   taskKey: string,
   /** 부른 쪽이 확인에 쓴 운영일 — 새벽 날짜가 바뀌는 순간 확인(어제)과 기록(오늘)이 갈리지 않게 그대로 쓴다. 없으면 지금 운영일. */
@@ -83,8 +102,6 @@ export async function startSessionCore(
 ): Promise<SessionOpResult<{ sessionId: string; startedAt: string }>> {
   if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (roomLabel.length === 0 || roomLabel.length > 100 || !isCleaningTaskKey(taskKey)) return fail("invalid_selection");
-
-  const supabase = await getSupabaseServerClient();
 
   // **실제 방** 기준으로 받는다(2026-10-15). 아라키초는 한 방에 Beds24 계정이 둘이라(`401` 쉬는 계정 · `401_2_2` 판매 중)
   // 쉬는 계정으로 들어온 예약의 카드가 판매 중 계정 라벨만 있는 카탈로그와 글자로 안 맞아 시작이 늘 거절됐다.
@@ -201,13 +218,14 @@ export async function startSessionCore(
 
 export async function completeSessionCore(
   session: AppSession,
+  supabase: CleaningUserClient,
   sessionId: string,
   notes: string,
+  options?: SessionReadFailure,
 ): Promise<SessionOpResult<{ durationSeconds: number }>> {
   if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
 
-  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("cleaning_sessions")
     .select("*")
@@ -217,7 +235,8 @@ export async function completeSessionCore(
     .eq("status", "in_progress")
     .maybeSingle();
   const activeSession = data as CleaningSessionRow | null;
-  if (error || !activeSession) return fail("active_not_found");
+  if (error) return readFailed(options, "active_not_found");
+  if (!activeSession) return fail("active_not_found");
 
   // 지난 날 기록을 여기로 끝내도 소요는 0초 — 어떤 화면에서 와도 같은 규칙(문서 45 C12).
   const fields = sessionCloseFields({ cleaned: true, cleaningDate: activeSession.cleaning_date, now: new Date(), startedAt: activeSession.started_at, today: getCleaningOperatingDateKey() });
@@ -261,22 +280,25 @@ export async function completeSessionCore(
  */
 export async function reopenSessionCore(
   session: AppSession,
+  supabase: CleaningUserClient,
   sessionId: string,
+  options?: SessionReadFailure,
 ): Promise<SessionOpResult> {
   if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
-  const service = getSupabaseServiceClient();
-  const { data, error } = await service
+  // 먼저 본인 권한으로 읽는다 — 안 보이는 기록(다른 회사)은 여기서 끝난다. 쓰기만 서비스 키(위 설명).
+  const { data, error } = await supabase
     .from("cleaning_sessions")
     .select("id, status, staff_user_id, completed_at, cleaning_date, room_label")
     .eq("id", sessionId)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
-  if (error || !data || data.staff_user_id !== session.user.id || data.status !== "completed" || !data.completed_at) return fail("undo_failed");
+  if (error) return readFailed(options, "undo_failed");
+  if (!data || data.staff_user_id !== session.user.id || data.status !== "completed" || !data.completed_at) return fail("undo_failed");
   if (data.cleaning_date !== getCleaningOperatingDateKey() || Date.now() - new Date(data.completed_at).getTime() > UNDO_WINDOW_MS) {
     return fail("undo_failed");
   }
-  const { data: reopened, error: updateError } = await service
+  const { data: reopened, error: updateError } = await getSupabaseServiceClient()
     .from("cleaning_sessions")
     .update(sessionReopenFields())
     .eq("id", sessionId)
@@ -306,10 +328,15 @@ export async function reopenSessionCore(
  * - 「못 했어요」 → 취소 · 소요 0초. 방은 다음 날 「밀려 온 방」으로 다시 뜬다.
  * 오늘 기록은 여기서 닫지 않는다(오늘 것은 화면의 끝내기를 쓴다).
  */
-export async function closeStaleSessionCore(session: AppSession, sessionId: string, cleaned: boolean): Promise<SessionOpResult> {
+export async function closeStaleSessionCore(
+  session: AppSession,
+  supabase: CleaningUserClient,
+  sessionId: string,
+  cleaned: boolean,
+  options?: SessionReadFailure,
+): Promise<SessionOpResult> {
   if (!canAccessMobileCleaning(session.capabilities)) return fail("not_allowed");
   if (!sessionId) return fail("missing_session");
-  const supabase = await getSupabaseServerClient();
   const { data, error } = await supabase
     .from("cleaning_sessions")
     .select("id, cleaning_date, started_at, room_label")
@@ -319,7 +346,7 @@ export async function closeStaleSessionCore(session: AppSession, sessionId: stri
     .eq("status", "in_progress")
     .maybeSingle();
   // 읽기 오류는 「이미 닫힘」이 아니다 — 화면이 카드를 숨기지 않고 다시 시도하게 close_failed 로 돌려준다.
-  if (error) return fail("close_failed");
+  if (error) return readFailed(options, "close_failed");
   if (!data) return fail("active_not_found");
   if (data.cleaning_date >= getCleaningOperatingDateKey()) return fail("close_failed");
 

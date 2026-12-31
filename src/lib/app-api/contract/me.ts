@@ -3,7 +3,7 @@ import type { AppBuildingNames } from "./building-names";
 import type { AppApiError } from "./errors";
 
 /** 앱이 네이티브로 그릴 줄 아는 화면(서버가 켜고 끄는 것). */
-export const APP_NATIVE_SCREENS = ["home", "attendance"] as const;
+export const APP_NATIVE_SCREENS = ["home", "attendance", "my-rooms"] as const;
 export type AppNativeScreen = (typeof APP_NATIVE_SCREENS)[number];
 
 export type AppMenuItem = {

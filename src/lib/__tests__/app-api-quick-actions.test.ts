@@ -19,7 +19,23 @@ describe("visibleMobileQuickActions", () => {
     expect(ids(["guest_messages.view", "cleaning.other"])).toEqual(["maintenance", "lostItem", "order"]);
   });
 
+  it("청소 주소 — 배정 권한이 있으면 현황판, 청소 작업만이면 오늘 내 방(2026-12-31 결정 2)", () => {
+    const href = (capabilities: string[]) => visibleMobileQuickActions(capabilities).find((action) => action.id === "cleaning")?.href;
+    expect(href(["cleaning.assign"])).toBe("/mobile/cleaning");
+    expect(href(["cleaning.work", "cleaning.assign"])).toBe("/mobile/cleaning");
+    expect(href(["cleaning.work"])).toBe("/mobile/shift/today");
+    // 다른 칸의 주소는 권한과 상관없다.
+    for (const capabilities of [[], ["cleaning.work"], ["cleaning.assign"]]) {
+      expect(visibleMobileQuickActions(capabilities).filter((action) => action.id !== "cleaning").map((action) => action.href)).toEqual([
+        "/mobile/maintenance/new",
+        "/mobile/lost-found/new",
+        "/mobile/orders/new",
+      ]);
+    }
+  });
+
   it("주소는 모두 앱이 여는 /mobile 화면이다", () => {
+    for (const capabilities of [["cleaning.work"], ["cleaning.assign"]]) for (const action of visibleMobileQuickActions(capabilities)) expect(action.href).toMatch(/^\/mobile\//);
     for (const action of mobileQuickActions) expect(action.href).toMatch(/^\/mobile\//);
   });
 });

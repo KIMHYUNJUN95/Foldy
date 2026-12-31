@@ -35,7 +35,7 @@ describe("청소 — completeSessionCore", () => {
     const tables = { cleaning_sessions: [row(ORG_A), row(ORG_B)] as Array<Record<string, unknown>> };
     const fake = createFakeSupabase(tables);
     state.db = fake.client;
-    const out = await completeSessionCore(sessionOf(ORG_A), "sess-1", "");
+    const out = await completeSessionCore(sessionOf(ORG_A), fake.client as never, "sess-1", "");
     expect(out.ok).toBe(true);
     const update = fake.writes.find((w) => w.table === "cleaning_sessions" && w.op === "update");
     expect(update?.matched?.map((r) => r.organization_id)).toEqual([ORG_A]);

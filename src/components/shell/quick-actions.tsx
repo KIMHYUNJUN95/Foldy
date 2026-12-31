@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronRight, Package, Search, SlidersHorizontal, Sparkles, Wrench } from "lucide-react";
-import { mobileQuickActions, visibleMobileQuickActions, type MobileQuickAction } from "@/config/navigation";
+import { mobileQuickActionHref, mobileQuickActions, visibleMobileQuickActions, type MobileQuickAction } from "@/config/navigation";
 import { getDictionary, type Locale } from "@/lib/i18n";
 
 /** 그림만 여기 — 목록 · 주소 · 누가 보는지는 `config/navigation.ts` 한 곳(직원 앱과 공용). */
@@ -11,7 +11,10 @@ const QUICK_ACTION_LOOK = {
   order: { Icon: Package, colorClass: "d" },
 } as const satisfies Record<MobileQuickAction["id"], { Icon: typeof Sparkles; colorClass: string }>;
 
-export const homeQuickActions = mobileQuickActions.map(({ id, href }) => ({ id, href, ...QUICK_ACTION_LOOK[id] }));
+/** 홈의 빠른 실행 네 칸(지금처럼 모두에게 보인다) — 주소만 그 사람 것으로(`mobileQuickActionHref`, 청소 작업자는 「오늘 내 방」). */
+export function homeQuickActionsFor(capabilities: readonly string[]) {
+  return mobileQuickActions.map((action) => ({ id: action.id, href: mobileQuickActionHref(action, capabilities), ...QUICK_ACTION_LOOK[action.id] }));
+}
 
 type QuickActionsProps = {
   locale: Locale;

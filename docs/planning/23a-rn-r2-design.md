@@ -740,6 +740,62 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 
 **제품 영향**: 회사 값 · 시간대를 박지 않았다. 시각 · 날짜 · 근무지 이름은 서버 글자다. 근무지나 근무가 없는 새 회사는 서버의 거절 이유가 그대로 나온다.
 
+### 7-25. 청소 묶음 0 · 1 — 웹 정리 · 「오늘 내 방」 서버 (2026-12-31, 커밋 전)
+
+스위치 이름 `my-rooms` 는 서버가 아는 이름으로만 더했다(`STAFF_NATIVE_SCREENS` 에 넣기 전에는 `/me` 답에 없다). 앱 화면은 다음 묶음이다. DB 변경은 없다.
+
+**확정된 결정 5개(2026-12-31, 모두 추천대로)**
+1. 처음에 옮기는 화면은 「오늘 내 방」이다. 현황판(읽기 → 배정)은 바로 뒤 묶음이고 이번에는 주소 · 스위치를 만들지 않았다.
+2. 배정 권한(`cleaning.assign`)이 없고 청소 일(`cleaning.work`)만 하는 사람이 홈의 「청소」를 누르면 「오늘 내 방」(`/mobile/shift/today`)이 열린다. 배정 권한이 있으면 지금처럼 현황판(`/mobile/cleaning`)이다. 예전 목록은 「오늘 내 방」 안의 링크로 계속 열린다. **웹 · 앱 모두 바뀐다.**
+3. 예전 작업 목록 · 기록 · 분실물/고장 신고 · 시프트 신청은 당분간 웹 화면으로 둔다.
+4. 출입 번호는 방을 열 때 그 방 하나만 읽고, 앱에 저장하지 않는다.
+5. 새 앱 빌드에는 「오늘 내 방」과 현황판을 한 번에 싣고, 스위치는 「오늘 내 방」부터 따로 켠다(근태를 켜고 며칠 지켜본 뒤).
+
+**묶음 0 — 웹 정리(웹 동작은 그대로)**
+- `src/lib/cleaning-session-ops.ts` 의 본체 넷(시작 · 끝내기 · 지난 기록 닫기 · 되돌리기)이 본인 권한 클라이언트를 둘째 인자로 받는다. 웹 액션은 쿠키 클라이언트를, 앱 API 는 토큰 클라이언트를 넘긴다. 규칙은 본체 하나다.
+- 새 파일 `src/lib/cleaning-my-rooms.ts`(서버 전용): 「오늘 내 방」 읽기 조립(`loadMyRoomsToday`), 시작 전 확인(`checkMyRoomStart`), 시작(`startMyRoomFor`), 방 하나의 출입 번호(`loadMyRoomDoorCode`), 들어올 수 있는 사람(`canUseMyRooms` = `cleaning.work`). 웹 페이지 · 웹 액션 · API 가 같은 함수를 부른다. 웹 액션의 이름 · 인자 · 돌려주는 값은 그대로다.
+- `loadPropertyMapMeta(session, client?)`: 지도 링크를 읽을 클라이언트를 받을 수 있게 했다(앱 API 에는 쿠키가 없다). 넘기지 않으면 예전처럼 쿠키 클라이언트다.
+- 홈 「청소」의 주소는 `src/config/navigation.ts` 한 곳에서 정한다(`mobileQuickActionHref`, 빠른 실행 정의의 `alternate`). 웹 홈(`homeQuickActionsFor`)과 앱 `/me` 의 `quickActions` 가 같은 함수를 쓴다.
+
+**주소(`/api/app/v1/cleaning/my-rooms…`, 계약 `src/lib/app-api/contract/cleaning.ts`, 몸통 `src/lib/app-api/cleaning.ts`)**
+
+| 주소 | 수준 | 답 |
+| --- | --- | --- |
+| `GET /my-rooms` | read | `serverNow` · `today` · `todayLabel` · `day`(구역: 상태 · 시작 시각 글자 · 방들 · 같이 일하는 사람 · 어젯밤 바뀐 방 · 내일) · `stale`(구역: 지난 날 끝내지 못한 내 기록) |
+| `GET /my-rooms/codes?roomKey=` | strict | `code`: `ok {roomKey, doorCode}` · `none` · `refused {reason: not_assigned \| support_mode}` |
+| `POST /my-rooms/start` `{roomLabel, date}` | strict | `start`: `recorded`/`already_recorded {sessionId, startedAt, startedTimeLabel, noClockIn}` · `refused {reason}` |
+| `POST /my-rooms/finish` `{sessionId}` | strict | `finish`: `recorded`/`already_recorded {sessionId, durationSeconds}` · `refused` |
+| `POST /my-rooms/undo` `{sessionId}` | strict | `undo`: `recorded`/`already_recorded {sessionId, startedAt, startedTimeLabel}` · `refused` |
+| `POST /my-rooms/stale-close` `{sessionId, cleaned}` | strict | `staleClose`: `recorded`/`already_recorded {sessionId, cleaned}` · `refused` |
+
+**규칙**
+- 들어올 수 있는 사람: 토큰 → 회사 소속(없으면 403 `operator_only`) → `cleaning.work`(없으면 403 `forbidden`). 회사 · 사람은 서버 세션에서만 온다. 요청에는 회사가 없다.
+- 거절도 200 이다(`kind: "refused"` 와 까닭). 까닭은 웹 액션의 오류 이름과 같고, 배정이 풀림 · 방이 목록에서 빠짐 · 운영일이 넘어감 셋만 `state_changed` 하나로 묶었다(앱이 할 일이 같다: 다시 읽기).
+- **두 번 보내기**: 시작은 그 방에 내 진행 중 기록이 이미 있으면, 끝내기는 내가 끝낸 기록이면(관리자 「처리 끝」 기록은 아님), 되돌리기는 이미 진행 중으로 돌아가 있으면, 지난 기록 닫기는 지난 날의 내 기록이 이미 닫혀 있으면 `already_recorded` 와 **저장된** 값을 준다(닫기를 반대 값으로 다시 보내도 덮어쓰지 않는다). 다른 방을 청소 중일 때의 시작은 `already_active` 거절이다.
+  - 되돌리기의 `already_recorded` 는 「그 기록이 **지금 진행 중**이다」라는 뜻뿐이다. 앞선 요청이 되돌렸는지, 처음부터 끝낸 적이 없는지는 가리지 않는다(앱이 할 일이 같다: 진행 중으로 그린다).
+- **답을 잃었을 때**: `GET /my-rooms` 만으로 가린다(시작 = 그 방의 `session` 이 내 것 · 진행 중, 끝내기 = `completed`, 되돌리기 = 다시 `in_progress`, 닫기 = `stale` 이 `empty`). 앱은 자동으로 다시 보내지 않는다.
+- **읽기 실패를 「없음」으로 바꾸지 않는다**: 방 목록이나 오늘 기록을 못 읽으면 `day` 가 `error`, 지난 기록을 못 읽으면 `stale` 이 `error` 다(200). 쓰기에서 내 기록을 다시 읽다 실패하면 500 `failed` 다. 끝내기 · 되돌리기 · 지난 기록 닫기 본체의 **첫 읽기**가 DB 오류여도 앱 API 는 500 `failed` 다(저장된 것은 없다). 웹 액션은 예전 그대로 `active_not_found` · `undo_failed` · `close_failed` 를 받는다(본체에 `readFailure: "throw"` 를 넘긴 쪽만 던진다).
+- **출근 안내(`noClockIn`)**: 출근 기록을 읽어서 없을 때만 참이다. 못 읽었으면 거짓(틀린 안내를 띄우지 않는다)이고, 첫 시작 답과 다시 보낸 답이 같은 잣대(`readTodayWorkState`)를 쓴다. 웹 액션은 예전 그대로다(못 읽어도 안내를 띄운다 — `getTodayWorkState` 의 반환은 바꾸지 않았다).
+- **출입 번호**: 목록에 싣지 않는다(`doorCode` 칸도, 같이 하는 사람의 id 도 없다). 요청한 방 하나만, 지금 그 사람의 오늘 배정 방일 때만 읽는다. 지원 보기에서는 읽지 않는다. 읽은 기록은 예전 방식 그대로(`loadDutyRoomCodes`, 이유 `staff_duty`)라, 이제 「실제로 방을 연 때」에 한 줄씩 남는다. 값 · 오류 글자는 로그와 답에 싣지 않는다(오류 이름만). 건물 목록을 못 읽어 내 배정 방의 건물을 찾지 못하면 「번호 없음」이 아니라 500 `failed` 다(웹 화면이 번호를 같이 읽는 길은 예전 그대로).
+- 날짜 · 시각 글자(`todayLabel` · `startLabel` · `startedTimeLabel` · `dateLabel` · `checkInText`)와 건물 · 방 이름은 서버가 보는 사람 언어로 만든다. 경과 시간만 기기가 `startedAt` 과 `serverNow` 로 센다.
+- 계획의 `basis`(앱이 마지막으로 본 상태)는 `date` 하나로 했다. 운영일이 넘어갔는지만 보면 되고, 나머지는 DB 보호와 「거절 전에 내 기록 다시 읽기」가 가린다.
+- 「하루 방 목록을 못 읽으면 체크아웃 청소로 두고 시작」은 의도된 동작이다(`docs/product/37-cleaning-shift-assignment.md` 「4-3」, 커밋 7d0e99fa). 웹 · API 모두 그대로다.
+
+**웹에서 달라지는 점**: ① 홈 「청소」의 주소(결정 2) ② 되돌리기의 첫 읽기가 본인 권한 클라이언트로 간다(결과는 같다). 그 밖의 화면 · 문구 · 결과는 같다.
+
+**시험**: `src/lib/__tests__/app-api-cleaning.test.ts`(40개 — 들어올 수 있는 사람 · 모양이 틀린 요청 · 구역 ok/empty/error · 출입 번호 · 두 번 보내기 · 시작 전 확인 표를 웹 액션과 견줌 · 다른 회사와 다른 사람 기록 · 웹 액션과 같은 저장 내용), `app-api-native-screens`(스위치 이름), 빠른 실행 시험 3개(단계별 주소).
+
+**남은 것**
+- 실제 DB 로 돌려 보기: 토큰 클라이언트 + RLS 로 시작 → 끝내기 → 되돌리기, 지난 기록 닫기, 출입 번호 읽은 기록이 남는지. 이번 시험은 가짜 DB 다.
+- 앱의 건물 지도 카드(`apps/staff/src/home/map/ui/MapCard.tsx`)는 `/mobile/cleaning` 을 직접 연다. 웹의 끝난 방 줄 링크도 같다. 결정 2에 맞출지 정해야 한다.
+- `/mobile/cleaning` 을 직접 여는 곳이 더 있다: `src/app/mobile/lost-found/new/page.tsx:187,231` · `src/app/mobile/maintenance/new/page.tsx:187,230`(청소에서 넘어온 등록 화면의 돌아가기) · `src/config/activity-log-features.ts:52`(활동 로그의 모바일 주소). 같이 정한다.
+- 웹 「오늘 내 방」은 오늘 기록을 못 읽으면 여전히 방을 「대기」로 그린다(API 는 `error`). 웹 문구가 필요한 고침이라 손대지 않았다.
+- 방을 맞추는 키(`physicalRoomKeyOfSessionLabel`)가 코드에 든 건물 이름 목록에 기대고 있다. 목록에 없는 건물은 이름표 글자로 맞춘다(동작은 한다).
+- 문서 07 · 16 · 06 · 05 에 들어갈 문구는 그 문서를 잡고 있는 작업이 끝난 뒤 넣는다.
+- 다음 묶음: 앱 화면(「오늘 내 방」), 그다음 현황판.
+
+**제품 영향**: 회사 값 · 통화를 새로 박지 않았다. 시간대는 회사별이 아니다 — 시각 글자(`startedTimeLabel` · `startLabel` 등)는 웹과 같은 **도쿄 고정** 도우미(`tokyoTime` 등)로 만들고, 운영일도 웹과 같은 도우미를 쓴다(새 도쿄 글자를 더하지는 않았다). 회사 시간대가 생기면 웹과 함께 바꿀 곳이다. 배정을 안 쓰는 회사의 청소 직원은 홈 「청소」가 빈 「오늘 내 방」으로 가고, 안의 링크로 예전 목록을 연다. 회사는 세션에서만 오고, 배정 · 기록이 없는 새 회사는 `day` 가 `ok`(방 0개), `stale` 이 `empty` 로 나온다.
+
 ## 8. 사용자 결정 (2026-12-23 모두 추천대로 확정)
 
 | # | 결정 | 추천 |

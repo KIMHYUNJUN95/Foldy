@@ -12,7 +12,8 @@ import { haptic } from "@/lib/haptics";
 import type { SessionOpError } from "@/lib/cleaning-session-ops";
 import { checkInText, dayLabel, timeLabel, tokyoTime } from "@/components/admin/cleaning-assign/format";
 import { fill, type CleaningAssignCopy } from "@/lib/cleaning-assign-i18n";
-import type { AssignPlace, TodayRoom } from "@/lib/cleaning-assign/data";
+import type { AssignPlace } from "@/lib/cleaning-assign/data";
+import type { MyRoom, StaleSession, TodayRoomSession } from "@/lib/cleaning-my-rooms";
 import { useBuildingName } from "@/components/shared/building-names";
 import type { ShiftDayState } from "@/lib/cleaning-assign/day-state";
 import "./shift.css";
@@ -24,21 +25,10 @@ import "./shift.css";
  * docs/product/37-cleaning-shift-assignment.md 「4-3」
  */
 
-/** 오늘 그 방의 청소 기록(진행 중이거나 끝남) — 그 자리에서 끝내기 · 타이머 · 되돌리기용(2026-10-28). */
-export type TodayRoomSession = {
-  id: string;
-  status: "in_progress" | "completed";
-  startedAt: string;
-  completedAt: string | null;
-  durationSeconds: number | null;
-  /** 내가 시작한 기록인가 — 같이 하는 사람이 시작했으면 끝내기는 그 사람이 한다. */
-  mine: boolean;
-};
+// 형은 읽기 조립(`@/lib/cleaning-my-rooms`)이 주인이다 — 웹 화면과 직원 앱 API 가 같은 모양을 쓴다. 형만 가져온다(서버 코드는 안 딸려 온다).
+export type { StaleSession, TodayRoomSession };
 
-/** 지난 날 시작하고 끝내지 않은 내 청소(2026-11-02) — 남아 있으면 오늘 방을 시작할 수 없어 맨 위에 띄운다. */
-export type StaleSession = { id: string; roomName: string; cleaningDate: string; startedAt: string };
-
-type Room = TodayRoom & { buildingLabel: string; doorCode: string | null; mapsUrl: string | null; session: TodayRoomSession | null; skipReason: TodaySkipReason | null };
+type Room = MyRoom;
 
 /** `clockIn` — 출근 기록 없이 시작했을 때 「출근하기」 버튼(2026-10-29). */
 type Toast = { stamp: number; message: string; undoSessionId: string | null; clockIn?: boolean };

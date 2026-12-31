@@ -43,7 +43,7 @@ import { FoldyLoader } from "@/components/shared/foldy-loader";
 import { getSessionBuildingCatalog } from "@/lib/buildings/catalog";
 import { buildingNamesFor, buildingOrderOf, EMPTY_BUILDING_NAMES } from "@/lib/buildings/catalog-model";
 
-import { homeQuickActions } from "@/components/shell/quick-actions";
+import { homeQuickActionsFor } from "@/components/shell/quick-actions";
 
 function getActivityLogIcon(event: HomeActivityEvent) {
   if (event.type === "lost_item_reported") return <Search aria-hidden="true" />;
@@ -243,7 +243,7 @@ async function HomeBody({
           <span className="hm__sectt">{m.homeQuickActionsTitle}</span>
         </div>
         <nav className="hm__qa" aria-label={m.homeQuickActionsTitle}>
-          {homeQuickActions.map((action) => (
+          {homeQuickActionsFor(session.capabilities).map((action) => (
             <Link className="hm__qa-item" href={action.href} key={action.id}>
               <span className={`hm__qa-ic ${action.colorClass}`}>
                 <action.Icon aria-hidden="true" />

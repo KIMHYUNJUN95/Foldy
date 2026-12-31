@@ -31,5 +31,8 @@ describe("nativeScreens", () => {
     expect(screens(sessionOf("staff"))).toEqual(["home", "attendance"]);
     vi.stubEnv("STAFF_NATIVE_SCREENS", "attendance");
     expect(screens(sessionOf("staff"))).toEqual(["attendance"]);
+    // 「오늘 내 방」(청소) — 서버가 아는 이름이고, 켜기 전에는 답에 없다(planning/23a §7-25).
+    vi.stubEnv("STAFF_NATIVE_SCREENS", "my-rooms,home");
+    expect(screens(sessionOf("staff"))).toEqual(["home", "my-rooms"]);
   });
 });

@@ -234,6 +234,15 @@ export async function getTodayWorkState(
   organizationId: string,
   userId: string,
 ): Promise<"working" | "done" | "none"> {
+  const state = await readTodayWorkState(organizationId, userId);
+  return state === "unknown" ? "none" : state;
+}
+
+/** 위와 같은 읽기인데 **읽기 오류를 `unknown` 으로 구분**한다 — 「출근 안 함」이라고 단정하면 안 되는 곳(앱 청소 시작 답)용. */
+export async function readTodayWorkState(
+  organizationId: string,
+  userId: string,
+): Promise<"working" | "done" | "none" | "unknown"> {
   const service = getSupabaseServiceClient();
   const { data, error } = await service
     .from("attendance_sessions")
@@ -243,6 +252,7 @@ export async function getTodayWorkState(
     .gte("clock_in_at", tokyoDayStart(tokyoToday()))
     .in("status", ["open", "completed", "reopened"])
     .limit(5);
-  if (error || !data?.length) return "none";
+  if (error) return "unknown";
+  if (!data?.length) return "none";
   return data.some((r) => r.status === "open") ? "working" : "done";
 }

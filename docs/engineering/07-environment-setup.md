@@ -1921,3 +1921,11 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
   - `organization_exists`: 그 id 의 회사가 다시 있다. 아무것도 지우지 않고 작업만 남기며, 크론 응답에는 `blocked` 로 세고 실패로 치지 않는다. 다시 지우면 처음부터 새로 예약된다.
   - `unsafe_path`: 이름이 이상한 파일(예: `…/z.jpg//x.jpg`)만 남았다. 자동으로는 지우지 않으므로 사람이 확인하고 지운다. 그때까지 크론은 500 이다.
 - **되돌리기:** `ops_delete_empty_organization` 을 `202702110102` 본문으로 되돌린 뒤 `organization_file_purge_pending` 과 표를 지운다. 이미 지운 파일은 되살릴 수 없다.
+
+### 전화번호 중복 허용 — `202702200101_profiles_phone_not_unique` (2027-01-02, **운영 적용 끝 2027-01-02**)
+
+- **하는 일:** `profiles_phone_number_unique`(살아 있는 계정 전체에서 전화번호 하나만)를 지운다. 새 색인 · 환경 변수 없음. 여러 번 돌려도 같다.
+- **순서:** 마이그레이션 → 앱 배포(권장). 옛 앱은 그대로 돈다(「전화번호 중복」 분기를 더는 타지 않을 뿐). 앱이 먼저 나간 사이에는 중복 번호 저장이 이유 설명 없이 「프로필 저장 실패」(`profile_failed`)로 나온다 — 데이터는 안전하다.
+- **적용 뒤 확인(읽기만):** `select count(*) from pg_indexes where schemaname = 'public' and indexname = 'profiles_phone_number_unique';` → 0.
+- **되돌리기:** `create unique index profiles_phone_number_unique on public.profiles (phone_number) where deleted_at is null;` + 앱의 중복 안내 되살리기. 그사이 같은 번호를 쓰는 계정이 생겼으면 이 문장은 실패한다 — 먼저 `select phone_number, count(*) from public.profiles where deleted_at is null group by 1 having count(*) > 1;` 로 찾아 정리한다.
+- **시험:** `FOLDY_PGLITE_DIR=… npx vitest run src/lib/__tests__/profiles-phone-not-unique.test.ts`.

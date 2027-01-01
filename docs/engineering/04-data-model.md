@@ -125,7 +125,7 @@ name text not null
 birth_date date                                   -- added migration 202606180004; replaces age
 gender profile_gender                             -- added migration 202607030002; nullable for legacy accounts
 hire_date date                                    -- added migration 202607060001; self-entered, annual-leave accrual basis
-phone_number text                                 -- unique (partial index, excludes NULL/empty)
+phone_number text                                 -- contact info, not unique (202702200101)
 last_used_organization_id uuid references organizations(id) on delete set null  -- added 202606180004
 profile_photo_url text
 preferred_language text not null
@@ -147,7 +147,7 @@ Auth/onboarding notes (updated 2026-06-18):
 
 - `birth_date` is the active operational field. `age` is the legacy column from initial DB gen; kept for backward compat but not used in onboarding logic. Do not add new code that reads `age`.
 - `gender` is collected during onboarding for payroll/employment-facing exports and records. Current allowed values are `female` and `male`. It is intentionally nullable so already-onboarded accounts are not forced back through onboarding.
-- `phone_number` is stored in international format and enforced as account-level unique via the partial unique index `profiles_phone_number_unique` (excludes NULL and empty). Migration `202606180004`.
+- `phone_number` is stored in international format. **It is contact information only and is not unique** — two accounts, in the same company or in different ones, may hold the same number. Nothing uses `profiles.phone_number` as a key (no login, staff lookup or invite matching; no query filters on it, so there is no index). Recruiting links repeat applications by the phone number on the applications themselves, not by this column. The old partial unique index `profiles_phone_number_unique` (`202606180004`, rebuilt by `202606240006` as `where deleted_at is null`) is dropped by `202702200101_profiles_phone_not_unique.sql` (decided 2027-01-02, **운영 적용 끝 2027-01-02**): a cross-company rule let one mistyped number block another company's staff with no way for that company's admin to clear it, the duplicate error revealed which numbers were registered, and the text comparison was bypassed by a different hyphenation anyway.
 - `last_used_organization_id` tracks the last organization the user actively signed into — used for multi-org routing so login returns to the right org. Nullable (NULL = first login or single-org user).
 - Users may edit `name`, `birth_date`, `phone_number`, and `gender` later. The current `/account` UI surfaces `birth_date` and `gender` specifically so legacy accounts can fill missing profile fields without being forced back through onboarding.
 - `preferred_language` is chosen during onboarding and becomes the user's top-priority locale after join.

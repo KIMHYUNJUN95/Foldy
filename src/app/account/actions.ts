@@ -257,15 +257,7 @@ export async function updateAccountProfile(formData: FormData) {
     })
     .eq("id", user.id);
 
-  if (error) {
-    if (
-      error.code === "23505" ||
-      error.message.toLowerCase().includes("profiles_phone_number_unique")
-    ) {
-      toAccountRedirect(mode, "error=phone_duplicate");
-    }
-    toAccountRedirect(mode, "error=profile_failed");
-  }
+  if (error) toAccountRedirect(mode, "error=profile_failed");
 
   // 언어만 바꾼 저장은 남기지 않는다. 전화 · 성별 · 생년월일은 바뀌었다는 것만(값은 비움).
   const changes: ActivityChange[] = [];

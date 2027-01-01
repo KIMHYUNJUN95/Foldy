@@ -91,7 +91,6 @@ export type DesktopOnboardingCopy = {
   phoneLabel: string;
   phonePlaceholder: string;
   phoneHint: string;
-  phoneDuplicateHelp: string;
   countrySearch: string;
   countryEmpty: string;
   countries: Record<string, string>;
@@ -285,8 +284,8 @@ export function DesktopOnboarding({
         setDone({ dest: result.redirectTo, orgChanged: result.orgChanged === true });
       } else if (result.errorKey === "identity_invalid" && result.fieldErrors) {
         setServerIdentityErrors(result.fieldErrors);
-      } else if (result.errorKey === "phone_duplicate" || result.errorKey === "phone_invalid") {
-        setPhoneError(result.errorKey === "phone_duplicate" ? copy.phoneDuplicateHelp : copy.errors.phone_invalid ?? result.errorKey);
+      } else if (result.errorKey === "phone_invalid") {
+        setPhoneError(copy.errors.phone_invalid ?? result.errorKey);
         phoneRef.current?.focus();
       } else {
         setFormError(copy.errors[result.errorKey] ?? result.errorKey);

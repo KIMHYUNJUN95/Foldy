@@ -149,7 +149,6 @@ export default async function OnboardingPage({
           phoneLabel: o.steps.phoneNumLabel,
           phonePlaceholder: o.steps.phoneInputPlaceholder,
           phoneHint: o.steps.phoneHint,
-          phoneDuplicateHelp: o.phoneDuplicateHelp,
           countrySearch: d.countrySearch,
           countryEmpty: d.countryEmpty,
           countries: o.countries,
@@ -228,7 +227,6 @@ export default async function OnboardingPage({
           phoneInputPlaceholder: o.steps.phoneInputPlaceholder,
           phoneHint: o.steps.phoneHint,
           phoneCountrySheetTitle: o.steps.phoneCountrySheetTitle,
-          phoneDuplicateHelp: o.phoneDuplicateHelp,
           backCta: o.steps.backCta,
         }}
         countries={o.countries}
@@ -357,7 +355,6 @@ export default async function OnboardingPage({
           phoneInputPlaceholder: o.steps.phoneInputPlaceholder,
           phoneHint: o.steps.phoneHint,
           phoneCountrySheetTitle: o.steps.phoneCountrySheetTitle,
-          phoneDuplicateHelp: o.phoneDuplicateHelp,
           backCta: o.steps.backCta,
         }}
         countries={o.countries}

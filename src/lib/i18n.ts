@@ -11422,8 +11422,6 @@ const FALLBACK_DICTIONARY = {
     joinTitle: "Join your team",
     phonePlaceholder: "Phone number",
     phoneHint: "Enter your Japanese or international mobile number.",
-    phoneDuplicateHelp:
-      "Edit the number and try again. If this number already belongs to your existing account, go back to login and sign in with that account.",
     profileTitle: "Complete profile",
     profileSubtitle: "Enter your operational profile. This information is used by your team and must be accurate.",
     profileSaved: "Profile saved.",
@@ -11468,8 +11466,6 @@ const FALLBACK_DICTIONARY = {
       missing_birth_date: "Please enter your date of birth.",
       missing_gender: "Please select your gender.",
       phone_invalid: "Please enter a valid phone number (7–15 digits).",
-      phone_duplicate:
-        "This phone number is already registered. Use a different number or sign in with the existing account.",
       delete_failed:
         "Could not delete your account. Nothing was changed — please try again.",
       profile_failed: "Profile update failed. Please try again.",
@@ -25464,8 +25460,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       joinTitle: "팀 참여",
       phonePlaceholder: "전화번호",
       phoneHint: "일본 또는 해외 휴대폰 번호를 입력하세요.",
-      phoneDuplicateHelp:
-        "번호를 수정한 뒤 다시 시도해 주세요. 이 번호로 이미 가입한 계정이 있다면 로그인 화면으로 돌아가 그 계정으로 로그인하세요.",
       profileTitle: "프로필 설정",
       profileSubtitle: "팀에서 사용할 운영 정보를 입력하세요. 이 정보는 팀원에게 표시되므로 정확히 입력해 주세요.",
       profileSaved: "프로필이 저장되었습니다.",
@@ -25510,8 +25504,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         missing_birth_date: "생년월일을 입력해 주세요",
         missing_gender: "성별을 선택해 주세요",
         phone_invalid: "올바른 전화번호를 입력해 주세요 (7~15자리 숫자)",
-        phone_duplicate:
-          "이미 등록된 전화번호예요. 다른 번호를 쓰거나 기존 계정으로 로그인해 주세요",
         platform_admin_exists: "이미 플랫폼 관리자가 있습니다.",
         delete_failed:
           "계정을 삭제하지 못했습니다. 변경된 것은 없으니 다시 시도해 주세요.",
@@ -39425,8 +39417,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       joinTitle: "チームに参加",
       phonePlaceholder: "電話番号",
       phoneHint: "日本または海外の携帯電話番号を入力してください。",
-      phoneDuplicateHelp:
-        "番号を修正してもう一度お試しください。この番号が既存アカウントのものなら、ログイン画面に戻ってそのアカウントでログインしてください。",
       profileTitle: "プロフィール設定",
       profileSubtitle: "業務で使用する情報を入力してください。チームメンバーに表示されるため、正確に入力してください。",
       profileSaved: "プロフィールを保存しました。",
@@ -39471,8 +39461,6 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
         missing_birth_date: "生年月日を入力してください。",
         missing_gender: "性別を選択してください。",
         phone_invalid: "有効な電話番号を入力してください（7〜15桁）。",
-        phone_duplicate:
-          "この電話番号はすでに登録されています。別の番号を使うか、既存アカウントでログインしてください。",
         platform_admin_exists: "すでに管理者が存在します。",
         delete_failed:
           "アカウントを削除できませんでした。変更は行われていません。もう一度お試しください。",

@@ -43,9 +43,9 @@ Implementation note:
 
 - Initial profile completion is available at `/onboarding`.
 - The current onboarding flow captures name, date of birth, gender, phone number, preferred language, and an optional invite code.
-- Phone number stays an account-level unique field. If onboarding submission hits a duplicate number,
-  the wizard now returns the user to the phone step and explains that they must either enter a
-  different number or go back to login and use the existing account that already owns that number.
+- Phone number is contact information, **not a unique field** (2027-01-02; `202702200101_profiles_phone_not_unique.sql`,
+  운영 적용 끝 2027-01-02). Several accounts may save the same number, so neither onboarding nor `/account` reports a duplicate.
+  A badly formatted number (`phone_invalid`) still returns the wizard to the phone step.
 - Age and profile photo remain deferred to the later My Profile screen.
 
 Optional after signup:

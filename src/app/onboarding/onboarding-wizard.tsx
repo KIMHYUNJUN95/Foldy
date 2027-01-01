@@ -84,7 +84,6 @@ export type OnboardingStepsCopy = {
   phoneInputPlaceholder: string;
   phoneHint: string;
   phoneCountrySheetTitle: string;
-  phoneDuplicateHelp: string;
   backCta: string;
 };
 
@@ -1069,7 +1068,7 @@ export function OnboardingWizard({
       goTo(1);
       return;
     }
-    if (result.errorKey === "phone_duplicate" || result.errorKey === "phone_invalid") {
+    if (result.errorKey === "phone_invalid") {
       setPhoneErrorKey(result.errorKey);
       setSubmitting(false);
       goTo(4);
@@ -1617,15 +1616,7 @@ export function OnboardingWizard({
                 {steps.phoneHint}
               </p>
               {phoneErrorKey ? (
-                <>
-                  <FieldError>{join.errors[phoneErrorKey] ?? phoneErrorKey}</FieldError>
-                  {/* 이미 쓰는 번호일 때만 다음에 할 일을 한 줄 더(힌트는 위에 이미 있어 되풀이하지 않는다). */}
-                  {phoneErrorKey === "phone_duplicate" ? (
-                    <p className="mt-1 pl-5 text-[12px] font-medium leading-[1.5] text-muted-foreground">
-                      {steps.phoneDuplicateHelp}
-                    </p>
-                  ) : null}
-                </>
+                <FieldError>{join.errors[phoneErrorKey] ?? phoneErrorKey}</FieldError>
               ) : null}
             </div>
           </div>

@@ -232,15 +232,7 @@ export async function completeProfile(formData: FormData) {
 
   const { error } = await service.from("profiles").upsert(profile);
 
-  if (error) {
-    if (
-      error.code === "23505" ||
-      error.message.toLowerCase().includes("profiles_phone_number_unique")
-    ) {
-      onboardingError("phone_duplicate", next);
-    }
-    onboardingError("profile_failed", next);
-  }
+  if (error) onboardingError("profile_failed", next);
 
   // 가입 「전」 소속을 센다 — 다른 회사에서 넘어오면 회사 바꾸기와 같은 감사 한 줄(PMS 0-B).
   const hadActive = inviteCode ? await hasActiveMembership(user.id) : false;
@@ -380,15 +372,7 @@ export async function submitOnboardingProfile(input: {
   };
 
   const { error } = await service.from("profiles").upsert(profile);
-  if (error) {
-    if (
-      error.code === "23505" ||
-      error.message.toLowerCase().includes("profiles_phone_number_unique")
-    ) {
-      return { ok: false, errorKey: "phone_duplicate" };
-    }
-    return { ok: false, errorKey: "profile_failed" };
-  }
+  if (error) return { ok: false, errorKey: "profile_failed" };
 
   if (code) {
     const hadActive = await hasActiveMembership(user.id);

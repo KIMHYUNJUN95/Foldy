@@ -196,15 +196,16 @@ Rules:
 
 - Same email address should map to one Foldy account
 - Google login and email/password login should attach to the same account when the email matches
-- Phone number is an account-level unique value
+- Phone number is contact information only. Duplicates are allowed, across companies and inside one company (2027-01-02, `202702200101`).
 - If an account exists but onboarding is incomplete, re-signup should resume the same account instead of creating a duplicate
 
 Implementation note:
 
 - Same-email Google/email account attachment currently depends on **Supabase Auth automatic identity linking + confirmed email settings**. Foldy app code explicitly handles duplicate/incomplete-account resume on the email-signup path, but Google sign-in itself relies on the Supabase-side linking policy.
-- Phone number uniqueness remains account-level. If onboarding hits the unique `profiles.phone_number`
-  rule, the user is returned to the phone-number step and told to either enter a different number or
-  return to login and use the existing account that already owns that number.
+- Phone numbers are **not unique** (decided 2027-01-02; migration `202702200101_profiles_phone_not_unique.sql`,
+  운영 적용 끝 2027-01-02). The same number may be saved by several accounts, inside one company or across companies, and
+  onboarding no longer has a "number already registered" error. Only the format check (`phone_invalid`) returns
+  the user to the phone-number step; any other save failure is the general `profile_failed`.
 
 ## Team Invite Codes
 
@@ -578,7 +579,7 @@ Device-aware behavior:
   전화 예시 번호(`phoneHint`)는 하이픈 양옆에 줄바꿈 금지 문자(U+2060)를 넣어 한 줄로 유지한다.
 - **PC 초대 코드**: 고정폭 · 넓은 자간은 적은 값에만, 빈 칸 안내 글은 보통 글꼴. 확인된 팀은 상자 없이 아바타 + 두 줄(역할 줄 500).
 - **오류는 칸 아래 빨간 한 줄**(`FieldError` — `role="alert"`, 12.5px/500, `text-destructive` 토큰, 14px 경고 아이콘 — 이름 칸 오류와 같은 빨강). 분홍 상자 · 제목 줄은 없다.
-  틀린 초대 코드는 메시지 하나(ko 「코드가 맞지 않아요. 관리자에게 받은 코드를 다시 확인해 주세요」). 전화번호 중복일 때만 보조 안내 한 줄을 더 보인다.
+  틀린 초대 코드는 메시지 하나(ko 「코드가 맞지 않아요. 관리자에게 받은 코드를 다시 확인해 주세요」). 전화번호 칸 오류는 형식 오류(`phone_invalid`) 하나뿐이다 — 「전화번호 중복」 오류와 그 보조 안내 한 줄은 2027-01-02 에 없앴다(중복 허용, `202702200101`).
   PC 상단 배너(`.obd__banner`)는 분홍 바탕을 유지하고 글자만 12.5px/500.
 - **소개 화면**: 언어 항목을 뺐다(언어는 계정에서 바꾼다). 걸리는 시간 「1~2분」, 「초대 코드」 띄어쓰기 통일.
 - **검토 화면**: 언어 줄 삭제 · 전화번호는 `formatPhoneDisplay()`(+81-90-2345-6789) · 안내 상자는 테두리 없는 `#f4f4f7`.

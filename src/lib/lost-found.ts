@@ -142,14 +142,18 @@ export async function getLostItemById(
   session: AppSession,
   id: string,
   client?: RequestReadClient,
+  /** `throwOnError`: DB 오류를 「없음」과 구분해 던진다(앱 API — 다시 시도할 수 있는 500). 웹은 넘기지 않아 예전 그대로다. */
+  options?: { throwOnError?: boolean },
 ): Promise<LostItemWithReporter | null> {
   const supabase = client ?? (await getSessionSupabaseClient(session));
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("lost_items")
     .select("*")
     .eq("id", id)
     .eq("organization_id", session.organization.id)
     .maybeSingle();
+  // 22P02 = id 모양이 아님 → 없음.
+  if (error && options?.throwOnError && error.code !== "22P02") throw new Error("lost_items read failed");
   if (!data) return null;
   const item = data as LostItemRow;
   const ids = new Set<string>([item.reported_by_user_id]);

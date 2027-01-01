@@ -63,6 +63,33 @@ export function parseOrderItems(value: Json): OrderRequestItem[] {
   });
 }
 
+/**
+ * 화면에 그릴 품목 — 이름만 있어도 남기고 수량이 비면 "1" 로 본다(옛 주문의 품목이 목록 제목 · 상세에서 사라지지 않게).
+ * 읽기 함수(`getOrgOrderRequests` · `getOrderRequestById`)가 이 규칙으로 돌려주므로 웹과 앱 API 가 같은 품목을 본다.
+ * 저장 · 검증 · 관리자 집계에는 위의 `parseOrderItems`(이름 · 수량 모두 필요)를 쓴다.
+ */
+export function parseOrderItemsForDisplay(value: Json): OrderRequestItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const record = item as Record<string, unknown>;
+    const name = String(record.name ?? "").trim();
+    if (!name) return [];
+    const rawImageUrls = record.imageUrls;
+    const imageUrls = Array.isArray(rawImageUrls)
+      ? rawImageUrls.filter((u): u is string => typeof u === "string" && u.length > 0)
+      : undefined;
+    return [{
+      id: String(record.id ?? ""),
+      imageUrls: imageUrls && imageUrls.length > 0 ? imageUrls : undefined,
+      link: String(record.link ?? "").trim(),
+      memo: String(record.memo ?? "").trim(),
+      name,
+      quantity: String(record.quantity ?? "").trim() || "1",
+    }];
+  });
+}
+
 async function attachReporterNames(
   items: OrderRequestRow[],
   client?: RequestReadClient,
@@ -79,7 +106,7 @@ async function attachReporterNames(
   );
   return items.map((item) => ({
     ...item,
-    items: parseOrderItems(item.items) as unknown as Json,
+    items: parseOrderItemsForDisplay(item.items) as unknown as Json,
     reporter_name: names.get(item.reported_by_user_id) ?? "",
   }));
 }
@@ -147,7 +174,7 @@ export async function getOrderRequestById(
     .maybeSingle();
   return {
     ...row,
-    items: parseOrderItems(row.items) as unknown as Json,
+    items: parseOrderItemsForDisplay(row.items) as unknown as Json,
     reporter_name: (profile as ProfileName | null)?.name ?? "",
   };
 }

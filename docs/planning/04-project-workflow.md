@@ -240,6 +240,7 @@ Current Foldy handoff expectations:
 - Never revert user changes
 - Update related Markdown docs in the same work cycle
 - Run `npm run lint` and `npm run build` after feature/code changes; run `npm test` when touching i18n or shared logic (includes the hardcoded-string guard)
+- **빌드 메모리 한도 6GB (2027-01-02)**: 전체 타입 검사가 약 4.4GB 를 써서 Node 기본 한도(약 4GB)로는 로컬 빌드가 「heap out of memory」로 멈췄다. `npm run build` 와 CI 「Type check」가 `NODE_OPTIONS=--max-old-space-size=6144` 를 쓴다. Vercel 빌드 기계가 8GB 라 8GB 로는 올리지 않는다(기계 메모리를 다 쓰면 빌드가 강제로 꺼진다). `node --max-old-space-size=… next build` 는 타입 검사 작업자에 전달되지 않아 효과가 없다. 직접 `tsc` 를 돌릴 때도 같은 값을 붙인다.
 - When the user asks for the next planned slice, answer with:
   - `현재 이슈`
   - `다음 작업`

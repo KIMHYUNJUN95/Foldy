@@ -99,6 +99,16 @@ const appOnly = {
     roomsChecking: '확인 중',
     roomsErrSave: '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
     roomsDeniedTitle: '이 화면을 볼 수 없어요',
+    requestsHandle: '처리',
+    requestsMissingTitle: '요청을 찾을 수 없습니다',
+    requestsPick: '요청을 선택하세요',
+    requestsPhoto: '사진 {n}',
+    requestsTruncated: '최근 항목만 표시됩니다. 기간을 좁혀 주세요.',
+    requestsFailedTitle: '일부 요청을 불러오지 못했습니다',
+    requestsOpenWeb: '웹에서 열기',
+    requestsDeleteWebTitle: '웹에서 삭제',
+    requestsDeleteWebBody: '삭제는 웹 화면에서 진행합니다. 목록에서 해당 요청의 삭제 버튼을 눌러 주세요.',
+    requestsCancel: '취소',
     roomsDeniedBody: '청소 배정 대상이 아니거나 권한이 바뀌었어요. 관리자에게 확인해 주세요.',
     roomsMapOpen: '{room} 지도 열기',
     boardAlreadyGone: '이미 빠져 있었어요',
@@ -194,6 +204,16 @@ const appOnly = {
     roomsChecking: '確認中',
     roomsErrSave: '保存できませんでした。しばらくしてからもう一度お試しください。',
     roomsDeniedTitle: 'この画面は表示できません',
+    requestsHandle: '処理',
+    requestsMissingTitle: 'リクエストが見つかりません',
+    requestsPick: 'リクエストを選択してください',
+    requestsPhoto: '写真 {n}',
+    requestsTruncated: '最近の項目のみ表示しています。期間を絞ってください。',
+    requestsFailedTitle: '一部のリクエストを読み込めませんでした',
+    requestsOpenWeb: 'Webで開く',
+    requestsDeleteWebTitle: 'Webで削除',
+    requestsDeleteWebBody: '削除はWeb画面で行います。一覧で該当リクエストの削除ボタンを押してください。',
+    requestsCancel: 'キャンセル',
     roomsDeniedBody: '清掃の割り当て対象ではないか、権限が変わりました。管理者に確認してください。',
     roomsMapOpen: '{room}の地図を開く',
     boardAlreadyGone: 'すでに外れていました',
@@ -290,6 +310,16 @@ const appOnly = {
     roomsChecking: 'Checking',
     roomsErrSave: "Couldn't save. Try again in a moment.",
     roomsDeniedTitle: "You can't open this screen",
+    requestsHandle: 'Process',
+    requestsMissingTitle: 'Request not found',
+    requestsPick: 'Select a request',
+    requestsPhoto: 'Photo {n}',
+    requestsTruncated: 'Showing recent items only. Narrow the date range.',
+    requestsFailedTitle: "Couldn't load some requests",
+    requestsOpenWeb: 'Open on web',
+    requestsDeleteWebTitle: 'Delete on web',
+    requestsDeleteWebBody: 'Deleting is done on the web screen. Use the delete button on the request in the list.',
+    requestsCancel: 'Cancel',
     roomsDeniedBody: "You're not on the cleaning roster, or your access changed. Check with a manager.",
     roomsMapOpen: 'Open map for {room}',
     boardAlreadyGone: 'Already removed',
@@ -387,4 +417,11 @@ export type CleaningCopy = Record<keyof (typeof webCopy)['ko']['cleaning'], stri
 
 export function cleaningCopyFor(locale: Locale): CleaningCopy {
   return webCopy[locale].cleaning;
+}
+
+/** 네이티브 「업무 요청」 문구 — 전부 웹 화면(requests)이 쓰는 사전에서 뽑은 것이다. */
+export type RequestsCopy = Record<keyof (typeof webCopy)['ko']['requests'], string>;
+
+export function requestsCopyFor(locale: Locale): RequestsCopy {
+  return webCopy[locale].requests;
 }

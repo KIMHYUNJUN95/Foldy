@@ -1,6 +1,7 @@
 // 사진 크게 보기 — 화면 전체, 옆으로 넘기기. 두 손가락 · 두 번 두드려 확대, 아래로 밀어 닫기. 셈은 core/photoZoom.ts.
 // 넘기기는 OS 의 쪽 넘김(FlatList) 그대로다. 확대한 동안과 두 손가락이 닿은 동안만 멈춰 손짓이 섞이지 않게 한다.
 import { Image } from 'expo-image';
+import { StatusBar } from 'expo-status-bar';
 import { X } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FlatList, Modal, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
@@ -75,6 +76,8 @@ export function PhotoViewer({ images, at, copy, mediaEpoch, onImageFailed, onClo
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      {/* 어두운 바탕 위라 상태 줄 글자를 밝게 — 닫혀 이 화면이 사라지면 OS 가 앱 뿌리의 어두운 글자로 돌아간다. */}
+      <StatusBar style="light" />
       {/* Android 의 Modal 은 따로 뜨는 창이라 손짓의 뿌리를 안에 하나 더 둔다(없으면 손짓이 오지 않는다). */}
       <GestureHandlerRootView style={styles.fill}>
         <View style={styles.fill} accessibilityViewIsModal onAccessibilityEscape={onClose} onTouchStart={fingers} onTouchEnd={fingers} onTouchCancel={fingers}>

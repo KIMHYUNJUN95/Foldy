@@ -213,12 +213,19 @@ export const STAFF_APP_PANE_MODAL_ATTR = "data-staff-pane-modal";
 export const STAFF_APP_OVERLAY_SELECTOR =
   '[aria-modal="true"], [role="dialog"], [role="alertdialog"], [data-native-back-overlay], dialog[open], iframe[data-staff-pane-modal="open"]';
 
+/** 상태 줄 자리까지 어둡게 덮는 전체 화면 창(사진 크게 보기 · 촬영 · 통화)에 다는 표시 — `modal` 신호의 `dark` 가 된다. 앱은 그동안 상태 줄 글자를 밝게 한다. */
+export const STAFF_APP_DARK_ATTR = "data-staff-dark";
+
+/** 어두운 전체 화면 창 — 표시가 붙은 것과, 출퇴근 촬영의 어두운 화면(밝은 결과 화면 `capw--light` 은 아니다). */
+export const STAFF_APP_DARK_SELECTOR = `[${STAFF_APP_DARK_ATTR}], .att.capw:not(.capw--light)`;
+
 /** 닫힌 채 DOM 에 남은 것 · 지금 화면 것이 아닌 것 — 이 안에 있으면 열린 것으로 세지 않는다. */
 const CLOSED_ANCESTOR_SELECTOR = '[data-swipe-back-underlay], [inert], [hidden], [aria-hidden="true"]';
 
 type OverlayElement = {
   closest: (selector: string) => unknown;
   getBoundingClientRect: () => { bottom: number; height: number; left: number; right: number; top: number; width: number };
+  matches?: (selector: string) => boolean;
 };
 type OverlayStyle = { display?: string; opacity?: string; visibility?: string };
 export type StaffOverlayView = {
@@ -229,17 +236,26 @@ export type StaffOverlayView = {
 };
 
 /**
- * 열린 시트 · 창이 하나라도 있는가 — 판정은 여기 한 곳. 표식이 있어도 닫힌 것(숨김 · inert · 투명 · 화면 밖으로 밀어 둔 패널)은 세지 않는다.
+ * 열린 시트 · 창이 있는가, 그 가운데 어두운 전체 화면 창이 있는가 — 판정은 여기 한 곳. 표식이 있어도 닫힌 것(숨김 · inert · 투명 · 화면 밖으로
+ * 밀어 둔 패널)은 세지 않는다.
  */
-export function hasOpenStaffOverlay(view: StaffOverlayView): boolean {
+export function staffOverlayState(view: StaffOverlayView): { open: boolean; dark: boolean } {
+  let open = false;
   for (const element of view.elements) {
     if (element.closest(CLOSED_ANCESTOR_SELECTOR)) continue;
     const style = view.styleOf(element);
     if (style.display === "none" || style.visibility === "hidden" || Number.parseFloat(style.opacity ?? "1") === 0) continue;
     const r = element.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.width && r.top < view.height) return true;
+    if (!(r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < view.width && r.top < view.height)) continue;
+    open = true;
+    if (element.matches?.(STAFF_APP_DARK_SELECTOR)) return { open, dark: true };
   }
-  return false;
+  return { open, dark: false };
+}
+
+/** 열린 시트 · 창이 하나라도 있는가. */
+export function hasOpenStaffOverlay(view: StaffOverlayView): boolean {
+  return staffOverlayState(view).open;
 }
 
 type PaneWindow = BridgeWindow & {
@@ -323,9 +339,18 @@ export function staffPromptDismissSlot(
 
 let lastModal: string | null = null;
 
-/** 「웹 시트 · 창이 열려 있다 / 다 닫혔다」를 앱에 보낸다 — 바뀔 때만. `call` = 열린 것이 받은 통화다(닫혔으면 뜻이 없다). `force` 는 문서를 새로 읽었을 때처럼 앱이 가진 값을 믿을 수 없을 때. */
-export function sendStaffModal(open: boolean, options?: { call?: boolean; force?: boolean; win?: BridgeWindow }): boolean {
-  const message: StaffWebMessage = open && options?.call ? { v: 1, type: "modal", open, call: true } : { v: 1, type: "modal", open };
+/**
+ * 「웹 시트 · 창이 열려 있다 / 다 닫혔다」를 앱에 보낸다 — 바뀔 때만. `call` = 열린 것이 받은 통화다, `dark` = 열린 것이 어두운 전체 화면 창이다
+ * (둘 다 닫혔으면 뜻이 없다). `force` 는 문서를 새로 읽었을 때처럼 앱이 가진 값을 믿을 수 없을 때.
+ */
+export function sendStaffModal(open: boolean, options?: { call?: boolean; dark?: boolean; force?: boolean; win?: BridgeWindow }): boolean {
+  const message: StaffWebMessage = {
+    v: 1,
+    type: "modal",
+    open,
+    ...(open && options?.call ? { call: true } : null),
+    ...(open && options?.dark ? { dark: true } : null),
+  };
   const key = JSON.stringify(message);
   if (!options?.force && key === lastModal) return false;
   if (!postStaffWebMessage(message, options?.win)) return false;

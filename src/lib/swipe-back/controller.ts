@@ -26,6 +26,7 @@
  */
 
 import { clearNavDirection, setNavDirection } from "@/lib/nav-direction";
+import { isStaffAppClient } from "@/lib/staff-app";
 import { getBackTarget } from "./history-tracker";
 import {
   NAVIGATE_AT_PROGRESS,
@@ -141,7 +142,8 @@ function isIosSafariTab(): boolean {
   const standalone =
     window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
   const native = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
-  return !standalone && !native;
+  // 새 직원 앱(React Native)의 웹 창도 앱이다 — Capacitor 표시가 없어 Safari 탭으로 보면 화면 끝에서 시작한 밀기를 버린다.
+  return !standalone && !native && !isStaffAppClient();
 }
 
 /** `target` 부터 `stop` 까지 — 왼쪽으로 더 스크롤할 수 있는 가로 스크롤 영역이 있으면 그쪽이 먼저다. */

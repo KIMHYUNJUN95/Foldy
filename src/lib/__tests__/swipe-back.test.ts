@@ -259,3 +259,47 @@ it.each(["touchstart", "touchcancel", "pagehide", "visibilitychange", "reverse",
     vi.useRealTimers();
   }
 });
+
+// 화면 맨 끝(24px 안)에서 시작한 밀기 — Safari 탭만 비켜 주고, 앱(설치한 PWA · 기존 앱 · 새 직원 앱)은 우리가 받는다.
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+it.each([
+  ["Safari 탭", { userAgent: `${IPHONE} Version/26.0 Mobile/15E148 Safari/604.1` }, {}, false],
+  ["설치한 PWA", { userAgent: `${IPHONE} Mobile/15E148`, standalone: true }, {}, true],
+  ["기존 앱", { userAgent: `${IPHONE} Mobile/15E148 StayOpsApp` }, { Capacitor: { isNativePlatform: () => true } }, true],
+  ["새 직원 앱", { userAgent: `${IPHONE} Mobile/15E148 FoldyStaff/1.0.0` }, {}, true],
+])("starts from the very edge: %s", (_name, navigator, extra, starts) => {
+  const node = () => Object.assign(new EventTarget(), {
+    style: { transform: "translateY(0px)" }, hasAttribute: () => false, setAttribute: vi.fn(),
+    removeAttribute: vi.fn(), querySelectorAll: () => [], append: vi.fn(), appendChild: vi.fn(),
+    remove: vi.fn(), getBoundingClientRect: () => ({ width: 390, left: 0, right: 390, top: 0, bottom: 844 }),
+  });
+  const surface = node();
+  const doc = Object.assign(node(), {
+    body: node(), documentElement: node(), createElement: node, querySelector: () => null, visibilityState: "visible",
+  });
+  vi.useFakeTimers();
+  vi.stubGlobal("navigator", { maxTouchPoints: 5, ...navigator });
+  vi.stubGlobal("window", Object.assign(new EventTarget(), {
+    innerWidth: 390, setTimeout, clearTimeout, location: { pathname: "/mobile/cleaning/records" },
+    requestAnimationFrame: (fn: () => void) => setTimeout(fn, 16), cancelAnimationFrame: clearTimeout,
+    matchMedia: () => ({ matches: false }), ...extra,
+  }));
+  vi.stubGlobal("document", doc);
+  vi.stubGlobal("Element", class {});
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "28" }));
+  const detach = attachSwipeBack({ main: doc as unknown as HTMLElement, surface: surface as unknown as HTMLElement, replace: vi.fn(), isSwipeScreen: () => true });
+  const touch = (type: string, clientX: number) => surface.dispatchEvent(Object.assign(
+    Object.defineProperty(new Event(type), "timeStamp", { value: performance.now() }), { touches: [{ clientX, clientY: 30 }] }));
+  try {
+    touch("touchstart", 4);
+    vi.advanceTimersByTime(40);
+    touch("touchmove", 60);
+    vi.advanceTimersByTime(20);
+    touch("touchmove", 200);
+    expect((surface.style.transform ?? "").includes("translate3d")).toBe(starts);
+  } finally {
+    detach();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

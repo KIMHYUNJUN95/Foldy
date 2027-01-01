@@ -360,7 +360,7 @@ export function IdCardCamera({
   const settingsAvailable = state === "denied" && canOpenAppSettings();
 
   return (
-    <div className="idc-cam" role="dialog" aria-label={title} data-swipe-back="off">
+    <div className="idc-cam" role="dialog" aria-label={title} data-swipe-back="off" data-staff-dark="">
       <video ref={videoRef} playsInline muted className="idc-cam__video" aria-hidden="true" />
       <div className="idc-cam__main">
         <div className="idc-cam__top">

@@ -290,6 +290,18 @@ EXPO_PUBLIC_FOLDY_SERVER_URL=... EXPO_PUBLIC_SUPABASE_URL=... EXPO_PUBLIC_SUPABA
 - 닫은 Foldy 안내만 기기에 남는다(`foldy.noticesDismissed` — 안내 번호와 고친 때).
 - 홈 자료(손님 이름 포함)는 메모리에만 있다. 실시간 소켓은 메시지와 하나를 같이 쓰고, 토큰은 둘 다 끝났을 때만 지운다(`native/realtimeClient`).
 
+## 업무 요청 읽기 (서버 스위치 `requests`)
+
+- **켜는 법**: 서버 환경변수 `STAFF_NATIVE_SCREENS` 에 `requests`. 켜진 사람은 목록(`/mobile/requests`)과 상세 셋(수리 · 분실물 · 주문)을 네이티브로 본다. 꺼져 있으면 전부 웹이다. 설계는 `docs/planning/23a-rn-r2-design.md` §7-32.
+- **읽기만** 한다. 새로 쓰기 · 처리 · 삭제 · 리넨 · 배송 달력 · 반환/폐기 내역은 웹 화면으로 이어진다. 상세의 「처리」 · 삭제는 주소에 `?app=web` 을 붙여 웹 화면을 연다 — 이 표시가 있는 요청 주소는 네이티브가 받지 않는다(`core/requests` `matchRequests`).
+- 구성: `core/requests`(주소 · 필터 · 스위치 바뀜) · `requests/store`(읽기 · 실시간 · 사진 주소) · `parse`(응답 검증) · `view`(거르기 · 묶기 · 달 격자) · `stack`(목록 ↔ 상세) · `look`(색) · `webDelete`(삭제 알림) · `ui/`(`RequestsScreen` · `ListPane` · `Detail` · `FilterSheet` · `Photos`).
+- 상세 머리 줄 오른쪽의 「웹에서 열기」는 누구에게나 있다(따라가기 · 손님 메시지 링크는 웹 상세에 있다). 삭제(목록 줄 휴지통 · 상세)는 확인 창으로 알린 뒤 웹 목록을 연다(`requests/webDelete` — 창은 `ui/confirm` 으로만). `?created=1` 주소도 웹이 받는다.
+- 다시 읽기: 사진 주소 실패는 5초부터 60초까지 늘려 다시 묻는다. 상세도 끊김이면 스스로 다시 읽는다. 모르는 색 · 묶음 · 주문 상태는 그 줄만 기본 모양으로 그린다.
+- 종류 · 내 요청 · 상태 · 건물은 화면에서 거르고 기간만 서버에 묻는다. 글자 · 차례 · 권한은 서버 값 그대로다.
+- 사진 주소는 5분짜리다 — 메모리에만 두고 만료 전에 다시 받는다. 저장 · 기록하지 않는다.
+- 문구는 웹 사전에서 뽑는다(`requestsCopyFor`) — 웹 문구를 고치면 `npm run gen:copy`. 웹에 없는 것만 앱 사전(`appOnly`)에 세 언어로 있다.
+- 웹 화면이 알리는 주소에는 쿼리도 온다(`WebPane` `onPath(path, search)`) — 네이티브가 받을 주소인지는 쿼리까지 보고 정한다.
+
 ## 정식 앱 만들기 (스토어용)
 
 `FOLDY_APP_VARIANT=store` 를 주면 앱 id 가 `app.foldy.staff`, 이름이 「Foldy」인 정식 앱이 된다. 주지 않으면 개발용(`app.foldy.staff.pilot`)이다.

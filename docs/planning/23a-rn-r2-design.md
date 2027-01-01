@@ -1079,6 +1079,174 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 - 신고(새로 만들기) 본체는 아직 웹 액션 안에 있다(`submit-request.ts` 는 다른 작업이 잡고 있어 이 묶음에서 건드리지 않았다).
 - 올리기 자리 API(방식 가) · 스위치 이름 · 앱 화면은 묶음 1부터.
 
+### 7-31. 업무 요청 묶음 1 — 서버 읽기(목록 · 상세 API · 스위치 이름) (2027-01-02)
+
+직원 앱 「업무 요청」 목록 · 상세를 네이티브로 그릴 수 있게 **읽기 API 넷**과 계약 타입을 만들었다. 앱 화면 · 신고 · 처리 · 삭제 · 주문 API 는 다음 묶음이다.
+웹 화면 · 웹 동작 · DB 는 바뀌지 않았다. 스위치는 이름만 더했고 켜지 않았다.
+
+확정된 결정(2027-01-02 사용자): 배송 달력 · 분실물 보관 내역 · 리넨은 웹에 둔다 / 손님 이름 · 송장번호는 지금처럼 직원 모두가 보되 **상세에서만**
+(목록 응답에는 넣지 않는다) / 상점 바로가기 없음 / 스위치 이름 `requests` · `request-new` · `order-new`.
+
+#### 가. 파일
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `src/lib/app-api/contract/requests.ts` | 계약 타입 · 주소(`requestsListPath()` · `requestDetailPath()`). 앱이 그대로 가져다 쓴다(서버 모듈을 import 하지 않음) |
+| `src/lib/app-api/requests-read.ts` | 몸통 — `handleRequestsList` · `handleMaintenanceDetail` · `handleLostItemDetail` · `handleOrderDetail` |
+| `src/app/api/app/v1/requests/route.ts` · `requests/{maintenance,lost-found,orders}/[id]/route.ts` | 얇은 route(GET, `force-dynamic`) |
+| `src/lib/app-api/contract/me.ts` | `APP_NATIVE_SCREENS` 에 `requests` · `request-new` · `order-new` |
+| `src/lib/__tests__/app-api-requests-read.test.ts` | 시험 33개 — 웹 목록(`RequestsFilterView`)을 같은 자료로 실제로 그려 줄 순서 · 글자 · 묶음 · 탭 개수 · 삭제 버튼을 API 줄과 맞대는 시험 6개(스태프 · 관리자 × ko · ja · en, 네 탭) 포함 |
+| `src/lib/order-requests.ts` | `parseOrderItemsForDisplay` — 읽기 함수가 돌려주는 품목 규칙(이름만 있어도 수량 1). 웹 · 앱 공통 |
+| `src/lib/maintenance-reports.ts` · `lost-found.ts` | `get…ById` 에 선택 인자 `{ throwOnError }` — 앱 API 만 넘긴다(웹 동작 그대로) |
+
+읽기는 웹 화면과 **같은 함수**다: `getOrgMaintenanceReports` · `getOrgLostItems` · `getOrgOrderRequests` · `get…ById` 에 `createAppUserClient` 를 넘긴다.
+회사 조건은 이 함수들이 코드에서 직접 건다(`.eq("organization_id", session.organization.id)`) — 두 회사에 속한 사람도 지금 고른 회사 줄만 받는다.
+상태 이름 · 색 · 보관 시계 · 삭제 규칙 · 건물 이름 · 날짜 글자도 웹과 같은 함수 · 같은 사전 키에서 나온다(새 문구 없음, 보는 사람 언어).
+
+#### 나. 공통
+
+- 머리말: `authorization: Bearer <토큰>`. 응답은 항상 `cache-control: no-store`.
+- 오류: 로그인 없음 · 틀린 토큰 401, 회사가 없는 운영자 403 `operator_only`, 상세 읽기가 DB 오류로 실패하면 **세 종류 모두** 500 `failed`(다시 시도할 수 있다 — `not_found` 로 내보내지 않는다).
+  권한 계산(`can`)이 실패해도 목록 · 상세는 500 `failed` 다 — 권한을 짐작해 내보내지 않는다. 본문은 `{ ok: false, errorKey }`.
+- 기록에는 오류 이름만 남긴다(줄 내용 · DB 메시지 없음).
+
+#### 다. 목록 — `GET /api/app/v1/requests`
+
+쿼리(웹 주소와 같은 이름): `date` = `all`(기본) · `today` · `7d` · `30d`, `startDate` · `endDate` = `YYYY-MM-DD`. 범위가 하나라도 있으면 `date` 는 무시한다.
+날짜는 웹과 같이 **도쿄 날짜로 고정**해 서버가 거른다(분실물은 발견 시각, 나머지는 만든 시각) — 웹과 같은 도우미(`tokyo-date`)를 쓴다.
+다른 시간대 회사는 웹 · 앱이 함께 회사 시간대로 바뀌어야 하는 **제품 과제**다(이 묶음에서 바꾸지 않음). 종류 탭 · 건물 · 「내 것만」은 **앱이 받은 줄에서 거른다**(웹과 같다).
+
+| 필드 | 뜻 |
+| --- | --- |
+| `serverNow` · `today` | 서버 시각 · 회사 운영 날짜 |
+| `filter` | 서버가 실제로 쓴 `{ preset, startDate, endDate }` |
+| `can` | `{ handleMaintenance, handleLostFound, processOrders, deleteAny }` — 서버가 판정한 불리언 |
+| `buildings` | 건물 선택지 `[{ key, label }]`. `key` 는 줄의 `buildingKey` 와 같은 값, `label` 은 보는 사람 언어 |
+| `labels` | `tabs`(전체 · 고장 · 분실물 · 주문) · `groups`(묶음 머리글) |
+| `maintenance` · `lost` · `orders` | 구역마다 `{ status: "ok", data: { rows, truncated } }` · `{ status: "empty" }` · `{ status: "error" }` |
+| `live.sources` | 실시간으로 볼 표와 조건 `[{ table, filter }]`(회사 조건 포함) — 바뀌면 목록을 다시 읽는다 |
+
+줄(`AppRequestRow`):
+
+| 필드 | 뜻 |
+| --- | --- |
+| `id` · `kind` | `kind` = `maintenance` · `lost` · `order` |
+| `title` · `meta[]` · `tabMeta[]` | 제목과 아래 작은 글자. 「전체」 탭은 `meta`, 종류 탭은 `tabMeta`(주문은 도착 글자가 다르다) |
+| `status` · `statusLabel` · `tone` | 상태 값 · 글자 · 색(`open` · `prog` · `done` · `soon`) |
+| `done` · `active` | 끝난 것인지 · 진행 중인지 |
+| `urgentLabel` | 긴급일 때만 글자, 아니면 `null` |
+| `dateLabel` · `time` | 오른쪽 날짜 글자 · 정렬 기준 시각 |
+| `mine` · `canDelete` | 내가 올린 것 · 내가 지울 수 있는지(서버 판정) |
+| `buildingKey` | 건물 거르기용(없으면 `null`) |
+| `tabGroup` | 묶음: 전체 · 고장 = `open`/`done`, 분실물 = `active`/`closed`, 주문 = `active`/`deliv`/`past` |
+| `allOrder` · `tabOrder` | 「전체」 탭 차례 · 종류 탭 차례(작은 수부터). 앱은 다시 정렬 규칙을 만들지 않는다 |
+
+차례는 웹 목록과 같다: 「전체」 = 기준 시각이 최근인 것부터 / 분실물 = 보관 중(남은 날 적은 순) → 끝난 것 / 주문 = 처리 중(오래된 순) → 배송 예정(배송일 빠른 순) → 지난 요청.
+**손님 이름 · 송장번호는 목록 응답 어디에도 없다.** 웹처럼 쪽 나누기는 없고 구역마다 최대 1,000줄이다 — 상한에 닿으면 `truncated: true`.
+읽은 줄이 **정확히 1,000줄일 때도 참**이다(더 있는지는 서버가 알 수 없다 — 한 줄 더 읽는 방식은 PostgREST 줄 수 상한에 막혀 쓰지 않았다).
+
+#### 라. 상세 — `GET /api/app/v1/requests/{maintenance|lost-found|orders}/{id}`
+
+응답은 `{ ok, serverNow, detail }`. `detail` 은 `{ status: "ok", data }` 또는 `{ status: "not_found" }`(200).
+없는 id · uuid 가 아닌 id · 지워진 것 · **다른 회사 것**은 모두 `not_found` — 있는지 없는지를 구별해 주지 않는다.
+
+| 종류 | `data` 에 든 것 |
+| --- | --- |
+| 공통 | `id` · `kind` · `title` · `status` · `statusLabel` · `tone` · `reporterName` · `mine` · `can: { handle, delete }` · `basis: { status, updatedAt }` |
+| 고장 | `terminal` · `priority` · `priorityLabel` · `urgent` · `categoryLabel` · `fromCleaningLabel` · `roomLabel` · `buildingLabel` · `createdAt` · `createdLabel` · `guestName` · `description` · `photos` · `completed { at, label, byName }` · `adminNote` · `resolutionMemo` · `resolutionPhotos` |
+| 분실물 | `terminal` · `flagLabel` · `categoryLabel` · `fromCleaningLabel` · `roomLabel` · `buildingLabel` · `foundAt` · `foundLabel` · `photos` · `clock`(보관 기한 · 남은 날 · 보관 일수 · 막대 퍼센트) · `memo` · `guestName` · `holdReason` · `handled { byName, at, atLabel, methodLabel, trackingNo, memo }` · `handlingPhotos` · `editableMemo` · `nextStatuses [{ status, label }]` |
+| 주문 | `closed` · `urgentLabel` · `progress { steps, current }` · `delivery { start, end, label, daysLeft, relativeLabel }` · `placeLabel` · `createdAt` · `createdLabel` · `reason` · `adminMemo` · `itemCountLabel` · `items [{ id, name, quantity, memo, link { url, host }, photos }]` |
+
+- `can.handle` · `can.delete` 는 서버가 판정한다(앱은 단계 · 권한을 다시 계산하지 않는다). 처리 · 삭제 API 도 서버에서 다시 확인한다.
+- `basis` 는 다음 묶음의 처리 API 에 그대로 돌려보낼 값이다(그 사이 다른 사람이 바꿨는지 확인).
+- **사진은 저장소 경로만** 준다. 보기 주소는 §7-30 의 사진 주소 API 로 받는다. 우리 저장소가 아닌 주소는 뺀다.
+- 손님 이름 · 송장번호는 여기에만 있다.
+- 고장의 `resolutionMemo` 는 **진행 중에도 온다**(웹 처리 폼이 미리 채우는 값 — 다음 묶음의 처리 화면이 빈 값으로 덮어쓰지 않게). 상세 화면에는 웹처럼 **끝난 건에만 그린다.**
+- 주문 `delivery` 가 미정이면 `start` · `end` · `daysLeft` · `relativeLabel` 이 `null` 이다(`dayLabel` 이라는 칸은 없다 — 계약 주석을 고쳤다).
+
+#### 마. 웹과 다른 점
+
+| 항목 | 웹 | 앱 API |
+| --- | --- | --- |
+| 읽기 하나가 실패 | 주문만 빈 목록, 나머지는 화면 오류 | 실패한 구역만 `error`, 나머지는 그대로 |
+| 1,000줄 상한 | 표시 없음 | `truncated` 로 알림 |
+| 건물 선택지 값 | 숙소 원래 이름 | 줄의 `buildingKey` 와 같은 값으로 맞춤 |
+| 주문 품목 링크 글자 | 일부 상점은 경로까지 | 호스트 이름만(회사 값 박지 않음) |
+| 상세 읽기 실패(DB 오류) | 고장 · 분실물 = 없음 화면, 주문 = 오류 | 세 종류 모두 500 `failed` |
+
+**주문 품목(같음, 2027-01-02 고침):** 웹 상세 화면은 이름만 있는 품목을 수량 1 로 그리게 되어 있었지만 읽기 함수가 먼저 그 품목을 버려서 실제로는 웹 · 앱 모두에서 사라졌다.
+읽기 함수(`getOrgOrderRequests` · `getOrderRequestById`)가 `parseOrderItemsForDisplay` 를 쓰게 고쳐 **웹 목록 · 웹 상세 · 앱 API 가 같이** 이름만 있는 품목을 수량 1 로 본다.
+제목이 빈 주문은 목록에서 첫 품목 이름을 제목으로 쓴다(품목도 없으면 「-」) — 「전체」 탭 · 주문 탭 모두 웹과 같고, 비교 시험이 지킨다. 저장 · 검증 · 관리자 집계는 예전 규칙(이름 · 수량 필요) 그대로다.
+
+줄을 만드는 규칙(작은 글자 차례 · 주문 묶음 · 정렬 · 날짜 글자)은 웹에서는 화면 컴포넌트(`src/components/requests/**`) 안에 있어 이번에는 서버에 옮겨 적었다.
+어긋남은 시험이 잡는다: 같은 자료로 웹 목록을 그린 결과와 API 줄을 맞대므로 한쪽 규칙만 바뀌면 실패한다(차례 · 주문 묶음 · 날짜 글자를 일부러 바꿔 실패하는 것을 확인).
+**후속:** 웹 컴포넌트가 같은 모듈을 쓰게 합치면 옮겨 적은 코드 자체가 없어진다(그 폴더는 이 묶음의 담당이 아니었다).
+
+#### 바. 스위치
+
+`STAFF_NATIVE_SCREENS` 에 넣을 수 있는 이름에 `requests`(목록 · 상세) · `request-new`(신고) · `order-new`(주문)를 더했다. 기본은 꺼짐이고,
+이 이름을 모르는 옛 앱은 버리고 웹으로 연다. 화면이 든 앱이 나간 뒤에 켠다.
+
+### 7-32. 업무 요청 묶음 1 — 앱 읽기 화면(목록 · 상세 셋) (2027-01-02)
+
+서버 스위치 `requests` 가 켜진 사람은 「업무 요청」 목록과 상세 셋(수리 · 분실물 · 주문)을 네이티브로 본다. **읽기만** 한다 — 꺼져 있으면 전부 지금처럼 웹이다.
+
+| 무엇 | 어떻게 |
+| --- | --- |
+| 주소 판정 | `core/requests.ts` `matchRequests` — 목록 `/mobile/requests` 와 상세 `/mobile/requests/{maintenance\|lost-found\|orders}/{uuid}` 만 받는다. 새로 쓰기 · 반환/폐기 내역 · 모양이 틀린 id 는 웹. 메뉴 · 하단 탭 · 알림 · 홈의 링크가 모두 `resolveHref` 하나로 온다 |
+| 웹으로 여는 표시 | 주소에 `?app=web` 이 붙으면 네이티브가 받지 않는다. 상세의 「처리」(`requestWebHref`) · 삭제 · 배송 달력이 이 표시로 웹 화면을 연다. 웹은 이 쿼리를 모르므로 **웹 코드는 바꾸지 않았다** |
+| 웹 화면의 쿼리 | `WebPane` 이 `onPath(path, search)` 로 쿼리도 알린다. 앱 틀은 네이티브 판정에만 쿼리를 쓰고 `paths` 에는 경로만 둔다. 전에는 쿼리를 버려 웹 화면 안에서 `?work=1`(청소) 같은 주소로 가면 판정이 틀릴 수 있었다 — 같이 바로잡혔다 |
+| 스위치 바뀜 | `requestsSwap` — 요청 화면(네이티브 · 웹)을 보는 동안 · 시트가 열린 동안은 미루고, 웹 → 네이티브는 웹 자리가 목록일 때만(쓰던 양식을 갑자기 닫지 않는다) |
+| 자료 | `requests/store.ts` — `GET requests`(기간만 서버, 종류 · 내 요청 · 상태 · 건물은 화면에서 `view.ts` 로 거른다) · `GET requests/{kind}/{id}` · `POST requests/photo-urls`. 응답은 `parse.ts` 로 검증하고 글자 · 차례 · 권한(`can`)은 서버 값 그대로 |
+| 실시간 | 응답의 `live.sources` 를 기존 허브에 건다(모두 회사 필터일 때만). 신호가 오면 다시 읽는다 |
+| 사진 | 상세가 열리면 경로를 모아 주소를 받는다(한 번에 20개). 주소는 5분짜리라 만료 전에 다시 받고, 그림이 안 뜨면 한 번 더 받는다. 주소 · 경로는 메모리에만 있고 저장 · 기록하지 않는다 |
+| 끊김 | 읽기가 실패해도 마지막 자료를 남기고 「최신이 아님」을 알린다. 구역(수리 · 분실물 · 주문)마다 못 읽음을 따로 그리고 「없음」과 섞지 않는다. 500줄에서 잘리면 안내한다 |
+| 비우기 | 회사 바꾸기 · 로그아웃 때 스토어를 비우고, 화면은 `회사:사람` 키로 통째로 다시 만든다(필터 · 열린 상세가 넘어가지 않는다) |
+
+**화면** (`requests/ui/`) — 모양 · 순서 · 글자는 웹 목록 · 상세와 같다.
+
+- 목록(`ListPane`): 큰 제목 · 설명 · 바로가기 셋(분실물 · 수리 · 주문 — 웹 양식으로) → 종류 탭과 개수(+ 리넨 — 메뉴에 있는 사람만, 웹으로) → 전체/내 요청 · 배송 달력(주문 탭) · 필터 → 반환/폐기 내역(분실물 탭, 웹으로) → 묶음 머리와 줄. 당겨서 새로고침 · 상태 줄 눌러 맨 위로 · 탭 다시 눌러 맨 위로.
+- 필터(`FilterSheet`): 공용 시트에 상태 · 기간(전체 · 오늘 · 7일 · 30일 · 직접) · 건물. 직접 고르기는 달 격자(순수 계산 `view.ts` `monthGrid` · `pickDay`) — 새 네이티브 라이브러리는 없다.
+- 상세(`Detail`): 종류마다 웹 상세의 순서 · 글자 크기 · 색대로(웹 `.mdw` · `.lfd` · `.odw` 값). 「처리」 · 삭제가 되는 사람에게는 웹 화면으로 여는 단추를 둔다(기능이 사라지지 않는다). **머리 줄 오른쪽 끝(웹의 「따라가기」 자리)의 「웹에서 열기」는 권한과 상관없이 누구에게나 있다.** 「연결된 예약」은 웹처럼 노란 느낌표 동그라미 + 보통 글자이고 누르는 곳이 아니다. 사진은 눌러 크게 본다(`Photos`, 어두운 바탕이라 상태 줄 글자를 밝게).
+- 쌓기(`stack.ts`): 폰 · 폴드는 네이티브 스택(끌어서 뒤로), 태블릿(넓이 1000 · 높이 600 이상)은 목록 400 + 상세가 나란히 서고 고른 줄은 옅은 배경만 깐다.
+- 유라: 목록에서는 보이고(`yuraSpare` 만큼 목록 끝을 비운다) 상세에서는 숨는다(「처리」 단추를 가리지 않게).
+
+**웹과 다른 점**
+
+- 처리 · 삭제 · 새로 쓰기 · 리넨 · 배송 달력 · 반환/폐기 내역은 웹 화면으로 이어진다(다음 묶음). 삭제와 배송 달력은 웹 **목록**으로 간다(웹에 따로 주소가 없다) — 한 번 더 눌러야 한다.
+- **삭제**: 목록 줄의 휴지통(서버 `canDelete` 인 줄만)과 상세의 「삭제」는 공용 확인 창(`ui/confirm`)으로 「삭제는 웹 화면에서 진행합니다」를 먼저 알리고, 「웹에서 열기」를 고르면 그 종류의 웹 목록을 연다(`requests/webDelete`). 네이티브는 지우지 않는다.
+- 상세의 「따라가기」 · 손님 메시지로 돌아가는 링크 · 「방금 만들었어요」 알림줄은 계약에 없어 네이티브에 없다. 대신 **누구나 쓰는 「웹에서 열기」**(머리 줄 오른쪽 끝, `requests-detail-web`)로 웹 상세에 가서 쓴다. `?created=1` 로 오는 주소(방금 만든 글)는 네이티브가 받지 않고 웹 상세가 받는다.
+- **다시 읽기 간격**(2차): 사진 주소를 못 받으면 5초 → 10초 → … 최대 60초로 늘려 다시 묻고, 받거나 다른 글을 열면 처음으로 돌아간다(사람이 다시 읽으면 바로 묻는다). 상세도 끊김이면 목록처럼 스스로 다시 읽고, 화면이 안 보이거나 상세를 닫으면 멈춘다.
+- **모르는 값**(2차): 서버가 앱이 모르는 색(tone) · 탭 묶음 · 주문 상태를 주면 그 줄만 기본 모양(회색 · 진행 중)으로 그린다 — 구역이나 상세 전체를 「못 읽음」으로 만들지 않는다.
+- **웹과 다르게 둔 것**(2차): 날짜 · 끝난 상태 글자는 #8a8796 대신 #6b6878, 휴지통 · 아래 화살표는 #b4b1bf 대신 #8a8796(대비 기준). 탭 줄 끝 흐림은 SVG 덮개. 주문 품목의 바깥 링크는 웹과 같은 회색 작은 글자이고 누르는 자리만 44 로 넓힌다.
+- 옅은 상태 글자(웹 `#8a8796`)는 흰 바탕에서 대비가 4.5:1 에 못 미쳐 한 단 짙은 색을 쓴다(`look.ts`).
+- 사진 크게 보기는 넘겨 보기만 된다(두 손가락 확대 없음).
+
+**시험**: `core/__tests__/requests.test.ts`(주소 · 필터 · 쿼리 · 스위치 바뀜) · `requests/__tests__/` `parse` · `view` · `stack` · `store` · `screen`(소스 글자 — 저장/기록 금지 · 바깥 링크 · 웹으로 이어지는 길 · 확인용 이름). 실제 기기 · 시뮬레이터 확인은 아직이다.
+
+**제품 영향**: 회사 값이 코드에 없다 — 건물 · 상태 글자 · 묶음 이름 · 권한은 모두 서버 응답에서 오고, 요청이 하나도 없는 회사도 빈 상태로 그린다. 스위치는 서버가 사람마다 준다.
+
+### 7-33. 밀어서 뒤로 — 상태 줄 자리도 함께 움직이게 (2027-01-02)
+
+실제 iPhone(TestFlight 7) 신고: 웹 화면(활동 이력)에서 뒤로 밀면 상태 줄 자리는 흰색으로 멈춰 있고 그 아래만 둥근 모서리로 잘려 밀린다.
+
+- **까닭**: 앱 틀이 화면 칸 전체를 상태 줄 높이만큼 내렸다(`Shell.tsx` 의 `main` `paddingTop`). 웹의 밀어서 뒤로(`src/lib/swipe-back/controller.ts`)는 웹 화면 안만 움직이므로 상태 줄 자리는 앱 틀의 흰 바탕이 그대로 남았다. 기존 앱(Capacitor)은 웹 화면이 맨 위까지 차서 이 문제가 없다.
+- **고침 — 웹 화면(iOS)**: 웹 화면 칸만 위로 올려 y=0 부터 그린다(`WebPane` 의 `lift`, 판정 `core/layout.ts` `webTopLift`). 웹 셸은 이미 `pt-[env(safe-area-inset-top)]` 로 그 자리를 비우므로 **웹 코드는 바꾸지 않았다**. 머리 줄 · 본문의 화면 위 자리는 전과 같다(자리 표시 `PagePlaceholder` · 메뉴 끌기 손잡이 자리 · 유라 자리 계산은 그대로). 동반 화면(`Companion`)이 이미 같은 방식(iOS 는 끝까지, Android 는 앱이 비움)이라 `env` 값이 들어오는 것은 확인된 조합이다(`contentInsetAdjustmentBehavior="never"` + 웹 `viewportFit: cover`).
+- **웹 시트의 어두운 막**: 웹 화면이 상태 줄까지 찼으므로 웹의 막이 그 자리도 덮는다. 앱이 상태 줄 자리를 한 번 더 덮지 않는다(`statusStripDim`). 레일 · 사이드바 · 탭 바의 막은 그대로.
+- **고침 — 네이티브 화면(iOS)**: 같은 문제가 있었다 — 스택(`NativeStack`, 메시지 대화)이 상태 줄 아래에서 시작해 밀 때 그 자리만 멈춰 있었다. 스택을 상태 줄 자리까지 올리고 화면 안쪽을 그만큼 내린다(`stackTopBleed`). 내용의 자리 · 크기는 같다. 두 칸(태블릿)은 움직임이 없어 올리지 않는다. **스택은 화면 칸의 맨 위에서 시작해야 한다**(위에 다른 것을 두지 않는다). **나무 모양은 언제나 같다** — 올리지 않을 때(Android · 두 칸)도 같은 두 칸을 두고 숫자만 0 이다. 값에 따라 칸을 넣었다 뺐다 하면 가로 회전 · iPad 창 폭 바뀜(0 ↔ 양수)에서 화면이 다시 만들어져 쓰던 답장 · 스크롤 자리가 사라진다.
+- **Android 는 그대로**(앱 틀이 상태 줄을 비운다): WebView 의 `env(safe-area-inset-top)` 이 상태 줄 높이를 주는지가 WebView 버전 · 창 설정마다 달라, 올리면 글자가 상태 줄 뒤로 들어갈 수 있다. 동반 화면과 같은 판단이다. Android 에는 iOS 식 밀어서 뒤로(화면이 따라 움직이는 것)가 없어 신고된 모양도 나오지 않는다.
+- **바뀌는 모양(iOS 웹 화면)**: 웹의 전체 화면 창(사진 크게 보기 · 촬영 · 통화)이 상태 줄 자리까지 찬다 — 기존 앱과 같다.
+- **어두운 전체 화면 창 위의 상태 줄 글자**: 앱의 기본은 어두운 글자(`_layout.tsx` 의 `StatusBar style="dark"`)라 어두운 창 위에서는 시계 · 배터리가 보이지 않는다. 그래서 웹이 이미 보내는 `modal` 신호에 `dark: true` 를 하나 더 싣는다.
+  - 웹: 어두운 전체 화면 창의 뿌리에 표식 `data-staff-dark` 를 둔다(사진 크게 보기 `image-lightbox.tsx` · 할 일 사진 `photo-gallery.tsx` · 신분증 촬영 `id-card-camera.tsx` · 직원 통화 `staff-call-views.tsx`). 출퇴근 촬영은 파일을 고치지 않고 셀렉터(`.att.capw:not(.capw--light)`)로 찾는다. 판정은 `staffOverlayState()`(`src/lib/staff-app.ts`) 하나 — 열린 창 가운데 표식이 있는 것이 있으면 `dark`. 표식은 앱 밖(PWA · 기존 앱)에서는 아무 일도 하지 않는다.
+  - 앱: 지금 보이는 웹 화면에 그 창이 열린 동안만 밝은 글자를 얹는다(`core/layout.ts` `statusBarLight`, `Shell.tsx`). 얹은 것을 떼면 OS 가 어두운 글자로 돌아간다 — 닫기 · 뒤로(창이 사라져 `modal` 닫힘) · 탭 전환(그 화면이 보이지 않음) · 로그아웃 · 회사 바꾸기(덮는 동안 끔, 끝나면 앱 틀이 사라짐) · 화면 오류 · 새 문서(웹 화면이 `modal` 닫힘을 대신 보냄) 모두 같은 길이다.
+  - 섞여도 안전: 옛 앱은 모르는 칸(`dark`)을 무시하고, 옛 웹은 `dark` 를 보내지 않아 어두운 글자 그대로다. `dark` 가 `true` 가 아닌 값이면 그 칸만 버리고 `modal` 은 받는다.
+  - 2분할 오른쪽 칸(iframe) 안의 창은 `dark` 를 보내지 않는다(그 칸은 상태 줄까지 덮지 않는다).
+  - 네이티브 사진 크게 보기(`messages/ui/PhotoViewer.tsx`)도 같은 문제라 열려 있는 동안 밝은 글자를 얹는다.
+- **포털이 아닌 어두운 막(게시판 확인 창 `.bdw-cf` · 알림 설정 확인 창 `.ns-scrim`)**: `position: fixed` 의 기준 칸은 웹 셸의 화면 칸(`mobile-shell.tsx` 의 `data-swipe-surface`, 늘 `translate` 가 걸려 있다)이다. 이 칸은 y=0 에서 시작하고 상태 줄 자리는 그 칸의 안쪽 여백이라, `inset: 0` 인 막은 상태 줄 자리부터 덮는다. 안쪽 스크롤 칸은 기준 칸이 아니어서 막을 자르지 않는다. 두 확인 창의 조상에는 다른 기준 칸이 없다(`.bdw-d` 등은 투명도 움직임뿐, `container-type` 이 걸린 `.ns-pgroup` 안에는 확인 창이 없다, 화면 들어오기 움직임(`screen-push` 등)은 끝나면 클래스를 뗀다). **고치지 않았다.** 새 확인 창을 `container-type` · `transform` 이 걸린 칸 안에 두면 막이 그 칸에 갇히니 포털로 올린다.
+- 네이티브 화면의 상태 줄 여백 · 로그인 · 온보딩 · 촬영(네이티브)은 바꾸지 않았다.
+
+**제품 영향**: 회사 값과 무관한 화면 틀 변경이다. 웹은 표식 속성과 `modal` 신호의 `dark` 칸만 더했다 — 화면 모양 · 동작은 그대로라 기존 앱 · PWA 사용자에게 영향이 없다.
+
 ## 8. 사용자 결정 (2026-12-23 모두 추천대로 확정)
 
 | # | 결정 | 추천 |
@@ -1097,3 +1265,4 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 - 서버 주소는 빌드 설정으로 두어 새 도메인으로 옮길 수 있게 한다.
 - AI · 번역 한도는 지금 회사별 한도를 그대로 쓴다. 앱이라고 따로 세지 않는다.
 - 옛 앱이 남으므로 `v1` 의 뜻을 바꾸지 않고, `/me` 의 최소 버전으로 업데이트를 안내한다.
+- **화면 맨 끝에서 미는 뒤로 가기(2027-01-02)**: 새 앱의 웹 화면은 왼쪽 24px 안에서 시작한 밀기를 버렸다. 웹 엔진의 Safari 탭 판정(`controller.ts` `isIosSafariTab`)이 설치한 PWA · Capacitor 만 앱으로 알아봐 새 앱을 Safari 로 본 탓이다. 새 앱 표시(UA `FoldyStaff`)도 앱으로 본다. iOS 웹 창 자체의 손짓(`allowsBackForwardNavigationGestures`)은 기존 앱처럼 꺼서 둘이 겹치지 않게 했다. 그래서 글을 쓰던 화면은 실수로 밀어도 넘어가지 않는다(16번 「뒤로가기」 5번 규칙).

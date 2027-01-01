@@ -564,6 +564,64 @@ const ATTENDANCE_EXTRA = {
   retry: 'mobile.homeRetry',
   retrying: 'board.loadingMore',
 };
+/** 네이티브 「업무 요청」 — 웹 목록 · 상세(src/app/mobile/requests/** · src/components/requests/**)가 쓰는 문구 그대로: 앱 키 → 웹 사전 경로. */
+const REQUESTS_PICKS = {
+  sub: 'mobile.requestsHead.sub',
+  newLost: 'mobile.requestsHead.lost',
+  newMaintenance: 'mobile.requestsHead.maintenance',
+  newOrder: 'mobile.requestsHead.order',
+  scopeGroup: 'mobile.filterGroupScope',
+  all: 'mobile.filterAll',
+  mine: 'mobile.filterScopeMineRequest',
+  filter: 'mobile.filterButton',
+  statusGroup: 'mobile.filterGroupStatus',
+  statusActive: 'mobile.filterActive',
+  statusClosed: 'mobile.filterClosed',
+  dateGroup: 'mobile.filterGroupDate',
+  today: 'mobile.filterToday',
+  last7: 'mobile.filterLast7Days',
+  last30: 'mobile.filterLast30Days',
+  custom: 'mobile.filterCustomRange',
+  building: 'cleaning.manualBuildingLabel',
+  apply: 'mobile.calendarApply',
+  clear: 'mobile.calendarClear',
+  prevMonth: 'mobile.calendarPreviousMonth',
+  nextMonth: 'mobile.calendarNextMonth',
+  pickStart: 'mobile.calendarSelectStart',
+  pickEnd: 'mobile.calendarSelectEnd',
+  empty: 'mobile.noFilterResults',
+  returned: 'lostFound.returned.entry',
+  disposed: 'lostFound.disposed.entry',
+  deliveryCalendar: 'mobile.deliveryCalendar.openLabel',
+  remove: 'mobile.deleteAction',
+  close: 'common.close',
+  back: 'auth.email.back',
+  photos: 'requestImages.attachments',
+  linkedReservation: 'maintenance.linkedReservation',
+  category: 'maintenance.form.categoryLabel',
+  urgency: 'maintenance.form.urgencyLabel',
+  completedAt: 'maintenance.handling.completedAt',
+  handlingMemo: 'maintenance.handling.memoLabel',
+  handlingPhotos: 'maintenance.handling.photosLabel',
+  handle: 'maintenance.handling.title',
+  lostGuest: 'lostFound.console.guestShort',
+  lostExtendReason: 'lostFound.console.pExtReason',
+  lostMethod: 'lostFound.console.pMethod',
+  lostMemo: 'lostFound.console.memoShort',
+  lostHistory: 'lostFound.handling.historyTitle',
+  lostHandledBy: 'lostFound.handling.handledBy',
+  lostAdminNote: 'lostFound.handling.adminNote',
+  lostPhotos: 'lostFound.handling.photosLabel',
+  orderDelivery: 'mobile.orderDetail.wDelivPreview',
+  orderDeliveryTbd: 'mobile.orderDetail.wDelivTbd',
+  orderItems: 'mobile.orderDetail.itemsTitle',
+  orderLink: 'mobile.orderDetail.itemLinkLabel',
+  orderReason: 'mobile.orderDetail.wReason',
+  orderRejectReason: 'mobile.orderDetail.wRejectReason',
+  orderProgress: 'mobile.orderDetail.wProgress',
+  orderRequestedAt: 'mobile.orderDetail.wReqAt',
+  orderClosed: 'mobile.orderDetail.wClosedNote',
+};
 /** 사전에서 함수인 글 — 값 자리에 넣을 이름. */
 const ATTENDANCE_CALLS = { breakCountOrdinal: ['{n}'], resultRadiusDetail: ['{site}', '{radius}'], resultRadiusDistance: ['{distance}'] };
 
@@ -616,7 +674,7 @@ function searchNames(navigation, legacyLabels, items) {
 
 export async function buildWebCopy() {
   hookWebAlias();
-  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }, { dashboardMapTerms }, cleaningAssign] = await Promise.all([
+  const [{ dictionaries, localizedNavigationLabels }, navigation, { sidebarLabels, quickActionTabLabel }, assist, handoffs, maintenance, lostFound, taskLink, { GREETING_CATALOG }, { dashboardMapTerms }, cleaningAssign, { navTerms }] = await Promise.all([
     import(pathToFileURL(`${webSrc}lib/i18n.ts`).href),
     import(pathToFileURL(`${webSrc}config/navigation.ts`).href),
     import(pathToFileURL(`${webSrc}lib/sidebar-i18n.ts`).href),
@@ -628,6 +686,7 @@ export async function buildWebCopy() {
     import(pathToFileURL(`${webSrc}lib/greetings.ts`).href),
     import(pathToFileURL(`${webSrc}lib/dashboard-map-terms.ts`).href),
     import(pathToFileURL(`${webSrc}lib/cleaning-assign-i18n.ts`).href),
+    import(pathToFileURL(`${webSrc}lib/navigation-terms.ts`).href),
   ]);
   const items = new Map();
   for (const item of [...navigation.customizableBottomNavItems, navigation.mobileNavBugs, navigation.mobileNavComplaints]) {
@@ -684,7 +743,13 @@ export async function buildWebCopy() {
       if (typeof assign[key] !== 'string' || !assign[key]) throw new Error(`웹 청소 사전에 키가 없다: ${locale}.${key}`);
       cleaning[key] = assign[key];
     }
-    out[locale] = { text, nav, groups, gm, home, attendance, cleaning, greetings };
+    const requests = {};
+    for (const [key, path] of Object.entries(REQUESTS_PICKS)) requests[key] = at(dictionaries[locale], path);
+    // 「리넨」 탭 이름 — 웹 탭 줄(config/navigation.ts `mobileNavSections.requests`)과 같은 글.
+    requests.linen = at(localizedNavigationLabels.mobile.linen, locale);
+    // 큰 제목 — 웹 목록 머리(`src/app/mobile/requests/page.tsx`)와 같은 메뉴 이름.
+    requests.title = at(navTerms.mobile.requests, locale);
+    out[locale] = { text, nav, groups, gm, home, attendance, cleaning, requests, greetings };
   }
   out.search = searchNames(navigation, localizedNavigationLabels, items);
   // 문구가 아닌 값 — 계약에 없어 웹 소스에서 그대로 가져온다(손으로 베끼지 않는다).

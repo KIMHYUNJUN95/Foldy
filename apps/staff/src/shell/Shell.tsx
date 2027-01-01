@@ -2,6 +2,7 @@
 // 탭 · 메뉴 · 회사 이름은 `/me` 가 준 것만 그린다(앱은 권한을 계산하지 않는다). 화면 본문은 앱 안 웹 화면이고,
 // 네이티브로 옮긴 화면은 `nativeScreens.ts` 에 등록하면 그 자리에 대신 뜬다.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { StatusBar } from 'expo-status-bar';
 import { AppState, BackHandler, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,11 +18,12 @@ import { handleArea, inArea } from '../core/reveal';
 import { panePresence } from '../core/paneVisibility';
 import { isCalmScreen } from '../core/splash';
 import { openNatives, resolveHref, servedRoutes } from '../core/nativeRoutes';
+import { REQUESTS_SCREEN_ID, requestsSwap } from '../core/requests';
 import { awayAfterShow, bodyView, nativePathStep, nextTarget, shownWhile, tabPress, type NativeTarget, type PaneFlags } from '../core/paneState';
 import { screenScroll } from '../core/scrollTop';
 import { quickActionsOf, tabsToSave } from '../core/tabEdit';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
-import { RAIL_MIN_WIDTH, navModeOf, tabBarHeight } from '../core/layout';
+import { RAIL_MIN_WIDTH, navModeOf, statusBarLight, statusStripDim, tabBarHeight, webTopLift } from '../core/layout';
 import {
   NO_YURA,
   YURA_ASK_MS,
@@ -113,12 +115,15 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 「청소 현황」도 같다(`cleaningBoardSwap`).
   const wantsNativeBoard = servedRoutes(NATIVE_SCREENS, me.nativeScreens).some((screen) => screen.id === CLEANING_BOARD_SCREEN_ID);
   const [nativeBoard, setNativeBoard] = useState(wantsNativeBoard);
+  // 「업무 요청」도 같다(`requestsSwap`) — 웹에서 요청을 쓰거나 처리하는 중에 갑자기 바뀌지 않는다.
+  const wantsNativeRequests = servedRoutes(NATIVE_SCREENS, me.nativeScreens).some((screen) => screen.id === REQUESTS_SCREEN_ID);
+  const [nativeRequests, setNativeRequests] = useState(wantsNativeRequests);
   const natives = useMemo(() => {
-    const drawn: Record<string, boolean> = { [HOME_SCREEN_ID]: nativeHome, [ATTENDANCE_SCREEN_ID]: nativeAttendance, [MY_ROOMS_SCREEN_ID]: nativeRooms, [CLEANING_BOARD_SCREEN_ID]: nativeBoard };
+    const drawn: Record<string, boolean> = { [HOME_SCREEN_ID]: nativeHome, [ATTENDANCE_SCREEN_ID]: nativeAttendance, [MY_ROOMS_SCREEN_ID]: nativeRooms, [CLEANING_BOARD_SCREEN_ID]: nativeBoard, [REQUESTS_SCREEN_ID]: nativeRequests };
     const routes = NATIVE_SCREENS.filter((screen) => drawn[screen.id] ?? servedRoutes([screen], me.nativeScreens).length > 0);
     // 홈은 하단 탭 · 메뉴에 없는 사람도 있다.
     return openNatives(routes, [...known, { id: HOME_SCREEN_ID, href: HOME_HREF }]);
-  }, [known, me.nativeScreens, nativeAttendance, nativeBoard, nativeHome, nativeRooms]);
+  }, [known, me.nativeScreens, nativeAttendance, nativeBoard, nativeHome, nativeRequests, nativeRooms]);
   const nativeOf = useCallback((id: string) => natives.find((screen) => screen.id === id) ?? null, [natives]);
   /** 네이티브 근태가 이 사람에게 있다(메뉴에도 있을 때). */
   const attendanceOn = nativeOf(ATTENDANCE_SCREEN_ID) !== null;
@@ -143,6 +148,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [badges, setBadges] = useState<Badges>(NO_BADGES);
   // 웹 시트가 열린 화면 — 그 화면을 보는 동안 앱 틀을 같이 어둡게 한다. 'call' = 열린 것이 직원 통화다.
   const [modal, setModal] = useState<Record<string, boolean | 'call'>>({});
+  /** 열린 웹 창이 어두운 전체 화면인 화면 — `modal` 이 열려 있을 때만 뜻이 있다(읽는 곳은 `statusBarLight` 하나). */
+  const [darkModal, setDarkModal] = useState<Record<string, boolean>>({});
   // 웹이 탭 바를 잠깐 치워 달라고 한 화면(아래로 스크롤 · 웹 선택 막대). 화면마다 따로 두고, 새 문서가 열리거나 화면이 닫히면 푼다.
   const [away, setAway] = useState<PaneFlags>({});
   // 첫 문서가 그려진 웹 화면 — 그 전까지 자리 표시를 덮는다.
@@ -201,6 +208,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setNativeAttendance(wantsNativeAttendance);
     setNativeRooms(wantsNativeRooms);
     setNativeBoard(wantsNativeBoard);
+    setNativeRequests(wantsNativeRequests);
     setCompanionSheet(NO_COMPANION_SHEET);
     setActive(start.id);
     setOpened([start.id]);
@@ -341,6 +349,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     } else if (message.type === 'modal') {
       const next = message.open && message.call ? 'call' : message.open;
       setModal((current) => ((current[id] ?? false) === next ? current : { ...current, [id]: next }));
+      const dark = message.open && message.dark === true;
+      setDarkModal((current) => (!!current[id] === dark ? current : { ...current, [id]: dark }));
     }
   }, [active]);
 
@@ -350,14 +360,17 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   }, [paths]);
   /** 네이티브 화면의 주소에서 오던 자리로 되돌리는 중인 웹 화면 — 같은 주소 신호가 거듭 와도 한 번만 되돌린다. */
   const returning = useRef(new Map<string, string>());
+  /** 웹 화면이 마지막으로 알린 쿼리 — 네이티브가 받을 주소인지는 쿼리까지 봐야 안다(`?work=1` · `?app=web`). `paths` 에는 경로만 둔다. */
+  const searches = useRef(new Map<string, string>());
   const onPath = useCallback(
-    (id: string, path: string) => {
+    (id: string, path: string, search = '') => {
       // 웹 화면(알림 · 넘긴 일 · 링크 · 피드백의 「메시지」 탭)이 네이티브로 옮긴 화면의 주소로 가면 네이티브 화면이 받는다.
-      const to = resolveHref(path, natives);
+      const to = resolveHref(path + search, natives);
       if (to.kind === 'native') {
         const key = `${to.screen}:${to.target ?? ''}`;
         const pane = panes.current.get(id);
-        const last = pathsRef.current[id];
+        const lastPath = pathsRef.current[id];
+        const last = lastPath ? lastPath + (searches.current.get(id) ?? '') : lastPath;
         const before = last && resolveHref(last, natives).kind === 'web' ? last : null;
         const { take, revert } = nativePathStep({
           target: to.target ? 'detail' : 'root',
@@ -381,6 +394,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         return;
       }
       returning.current.delete(id);
+      searches.current.set(id, search);
       // 화면이 열렸으면 처음 연 주소의 QR 토큰은 더 필요 없다 — 이 자리를 다시 만들 때 지난 QR 로 또 열리지 않게 지운다(토큰만 있던 주소는 근태 홈이 된다).
       if (id === MENU_PANE) setMenuHref(withoutQrToken);
       // 웹 계정 화면에서도 하단 탭을 고칠 수 있다 — 그 화면을 떠날 때 앱의 탭을 다시 읽는다.
@@ -706,12 +720,32 @@ export function Shell({ me }: { me: AppMeSuccess }) {
       forgetPane(CLEANING_BOARD_SCREEN_ID);
     }
   }
+  if (seenEpoch === epoch && nativeRequests !== wantsNativeRequests) {
+    const next = requestsSwap({
+      toNative: wantsNativeRequests,
+      active,
+      activePath: active === MENU_PANE ? menuAt : paths[active],
+      path: paths[REQUESTS_SCREEN_ID],
+      sheet: !!modal[REQUESTS_SCREEN_ID],
+      writing: false,
+      opened,
+    });
+    if (next) {
+      setNativeRequests(wantsNativeRequests);
+      setOpened(next);
+      forgetPane(REQUESTS_SCREEN_ID);
+    }
+  }
   /** 이 화면은 하단 탭 화면인가 — 네이티브 화면은 상세가 탭을 덮고 있으면 아니다. */
   const tabScreen = mode === 'tabs' && !hiddenBar[active];
   // 웹 시트는 화면 바닥까지 내려오므로 그동안 탭 바를 치운다. Android 는 창이 자판만큼 줄어 탭 바가 자판 위로 올라오므로 자판에서도 치운다.
   const tabBarShown = tabScreen && !away[active] && !modal[active] && !(keyboard && Platform.OS === 'android');
   // 아래 안전 영역: iOS 는 웹이 env() 로 한 번 처리한다. Android 웹 화면은 그 값을 못 받는 판이 있어 앱이 늘 띄운다(탭 바가 숨고 나와도 크기는 그대로).
   const bottomPad = Platform.OS === 'ios' ? 0 : insets.bottom;
+  // iOS 는 웹 화면 칸을 상태 줄 자리까지 올린다 — 웹의 밀어서 뒤로 · 전체 화면 창이 그 자리까지 함께 움직인다(core/layout.ts).
+  const webLift = webTopLift(Platform.OS, insets.top);
+  // 웹의 어두운 전체 화면 창이 상태 줄 자리까지 덮는 동안만 글자를 밝게 — 닫힘 · 탭 전환 · 로그아웃이면 얹은 것을 떼어 원래대로(core/layout.ts).
+  const lightStatus = statusBarLight({ modal: !!modal[active], dark: !!darkModal[active], native: nativeActive, covered: drawer || raised || leaving || switching });
   const tabBarOver = tabBarHeight(insets.bottom) - bottomPad;
   // 네이티브 홈이 켜져 있으면 네이티브 화면은 웹 로그인을 기다리지 않는다(판정은 core/paneState.ts).
   const view = bodyView({ detached: nativeHome, webStage, nativeActive, shown: !!shown[active] });
@@ -878,9 +912,10 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           covered={covered}
           rail={mode !== 'tabs'}
           tabBar={mode === 'tabs' && !(keyboard && id === active) ? tabBarOver : null}
+          lift={webLift}
           t={t}
           onEvent={onEvent}
-          onPath={(path) => onPath(id, path)}
+          onPath={(path, search) => onPath(id, path, search)}
           onMessage={(message) => onMessage(id, message)}
           onShown={(next) => setShown((current) => (!!current[id] === next ? current : { ...current, [id]: next }))}
           onDocument={() => setAway((current) => (current[id] ? { ...current, [id]: false } : current))}
@@ -893,6 +928,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const busy = leaving || (switching && !orgSheet);
   return (
     <View style={styles.root}>
+      {/* 앱 뿌리의 어두운 글자 위에 얹는다 — 떼면 OS 가 아래 것(어두운 글자)으로 돌아간다. */}
+      {lightStatus ? <StatusBar style="light" /> : null}
       {/* 막이 덮는 동안 뒤는 읽히지 않는다(iOS 는 막의 `accessibilityViewIsModal`). */}
       <MenuShield importantForAccessibility={busy || raised ? 'no-hide-descendants' : 'auto'} style={styles.behind}>
         <Reveal
@@ -959,7 +996,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
                 />
               </View>
               <View style={[styles.statusStrip, { height: insets.top }]} pointerEvents="none">
-                <Dim on={dimmed} />
+                <Dim on={statusStripDim({ dimmed, lift: webLift, native: nativeActive })} />
               </View>
               {bottomPad > 0 ? (
                 <View style={[styles.bottomStrip, { height: bottomPad }]} pointerEvents="none">

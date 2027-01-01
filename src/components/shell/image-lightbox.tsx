@@ -340,6 +340,8 @@ export function ImageLightbox({
       className="fixed inset-0 z-[95] flex flex-col bg-slate-950/95 backdrop-blur-sm"
       // 앱(Android) 뒤로가기 버튼이 먼저 이 뷰어를 닫게 하는 표식 — NativeShellBridge.
       data-native-back-overlay=""
+      // 새 직원 앱이 그동안 상태 줄 글자를 밝게 한다(STAFF_APP_DARK_ATTR).
+      data-staff-dark=""
       role="dialog"
       style={{ animation: "modal-overlay-in 200ms ease-out both" }}
     >

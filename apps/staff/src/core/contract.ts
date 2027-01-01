@@ -211,3 +211,24 @@ export type {
   AppCleaningBoardSummary,
   AppCleaningLive,
 } from '../../../../src/lib/app-api/contract/cleaning';
+
+// 「업무 요청」 — 목록 · 상세 읽기, 사진 보기 주소(docs/planning/23a §7-30 · §7-31).
+export { REQUEST_DETAIL_KINDS, REQUEST_PHOTO_URLS_MAX, REQUEST_PHOTO_PATH_MAX_LENGTH, parseRequestId } from '../../../../src/lib/app-api/contract/requests';
+export type {
+  AppLostItemDetail,
+  AppMaintenanceDetail,
+  AppOrderDetail,
+  AppOrderDetailItem,
+  AppRequestBuilding,
+  AppRequestDatePreset,
+  AppRequestDetailCan,
+  AppRequestDetailKind,
+  AppRequestKind,
+  AppRequestRow,
+  AppRequestRows,
+  AppRequestTabGroup,
+  AppRequestTone,
+  AppRequestsLabels,
+  AppRequestsListQuery,
+  AppRequestsListSuccess,
+} from '../../../../src/lib/app-api/contract/requests';

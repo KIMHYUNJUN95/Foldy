@@ -15,7 +15,7 @@ const FORBIDDEN = {
   // 카메라 없이 QR 글을 넣어 보는 길 — 정식 앱에 있으면 현장에 가지 않고도 토큰을 넣을 수 있다.
   'src/attendance/capture/ui/DevScan.tsx': '[dev-scan]',
 };
-const REQUIRED = { 'src/native/tokenStore.ts': 'foldy.session', 'src/attendance/store.ts': 'attendance/punches', 'src/cleaning/store.ts': 'cleaning/my-rooms', 'src/cleaning/boardStore.ts': 'cleaning/board' };
+const REQUIRED = { 'src/native/tokenStore.ts': 'foldy.session', 'src/attendance/store.ts': 'attendance/punches', 'src/cleaning/store.ts': 'cleaning/my-rooms', 'src/cleaning/boardStore.ts': 'cleaning/board', 'src/requests/store.ts': 'requests/photo-urls' };
 
 const problems = [];
 for (const [path, text] of Object.entries({ ...FORBIDDEN, ...REQUIRED })) {

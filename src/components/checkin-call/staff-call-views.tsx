@@ -77,6 +77,8 @@ function FullScreenDialog({ label, inCall, children }: { label: string; inCall?:
       role="dialog"
       aria-modal="true"
       {...(inCall ? { [STAFF_APP_CALL_ATTR]: "" } : null)}
+      // 어두운 전체 화면 — 새 직원 앱이 그동안 상태 줄 글자를 밝게 한다(STAFF_APP_DARK_ATTR).
+      data-staff-dark=""
       aria-label={label}
       tabIndex={-1}
       className={`fixed inset-0 ${CALL_Z} overflow-hidden overscroll-none bg-[#0d0e10] text-[#f2f1ee] outline-none [word-break:keep-all]`}

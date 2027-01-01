@@ -4,15 +4,16 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from "re
 import { usePathname } from "next/navigation";
 import {
   STAFF_APP_CALL_ATTR,
+  STAFF_APP_DARK_ATTR,
   STAFF_APP_OVERLAY_SELECTOR,
   STAFF_APP_PANE_MODAL_ATTR,
-  hasOpenStaffOverlay,
   postStaffWebMessage,
   reportStaffPaneModal,
   sendStaffBadges,
   sendStaffModal,
   staffChromeMessage,
   staffModalRole,
+  staffOverlayState,
 } from "@/lib/staff-app";
 
 /**
@@ -70,12 +71,14 @@ export function StaffAppTabBarReset() {
 }
 
 /**
- * 웹 시트 · 확인 창 · 전체 화면 창이 열려 있는지를 앱에 알린다 — 화면마다 붙이지 않고 여기 한 곳에서 본다(판정: `hasOpenStaffOverlay`).
+ * 웹 시트 · 확인 창 · 전체 화면 창이 열려 있는지를 앱에 알린다 — 화면마다 붙이지 않고 여기 한 곳에서 본다(판정: `staffOverlayState` — 어두운 전체 화면 창인지도 함께).
  * 앱 모드이고 받을 앱이 있을 때만 붙는다. 문서를 새로 읽으면 지금 값을 한 번 꼭 보내고(앱에 남은 true 를 지운다), 화면이 바뀌거나
  * 문서를 떠날 때도 다시 본다.
  * 2분할 오른쪽 칸(같은 출처 iframe) 안 문서는 앱에 직접 보내지 않고 자기 `<iframe>` 요소에 표시만 단다 — 맨 위 창의 관찰이 그 표시를
  * 다른 시트와 똑같이 세어 합쳐 보낸다. 칸이 닫히면(요소가 사라짐) · 칸이 다른 화면으로 바뀌면(안쪽 문서가 떠나며 표시를 뗌) 풀린다.
  */
+const CLOSED = { open: false, dark: false } as const;
+
 function StaffModalWatcher() {
   const pathname = usePathname();
   const kickRef = useRef<(() => void) | null>(null);
@@ -83,20 +86,20 @@ function StaffModalWatcher() {
   useEffect(() => {
     const role = staffModalRole();
     if (!role) return;
-    const report = (open: boolean, force?: boolean) => {
-      if (role === "pane") reportStaffPaneModal(open);
-      else sendStaffModal(open, { call: open && document.querySelector(`[${STAFF_APP_CALL_ATTR}]`) !== null, force });
+    const report = (state: { open: boolean; dark: boolean }, force?: boolean) => {
+      if (role === "pane") reportStaffPaneModal(state.open);
+      else sendStaffModal(state.open, { call: state.open && document.querySelector(`[${STAFF_APP_CALL_ATTR}]`) !== null, dark: state.dark, force });
     };
     let raf: number | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const check = () => {
-      const open = hasOpenStaffOverlay({
+      const state = staffOverlayState({
         elements: document.querySelectorAll<HTMLElement>(STAFF_APP_OVERLAY_SELECTOR),
         height: window.innerHeight,
         styleOf: (element) => window.getComputedStyle(element as HTMLElement),
         width: window.innerWidth,
       });
-      report(open);
+      report(state);
     };
     const kick = () => {
       if (raf === null) {
@@ -127,6 +130,7 @@ function StaffModalWatcher() {
         "data-state",
         "data-open",
         STAFF_APP_CALL_ATTR,
+        STAFF_APP_DARK_ATTR,
         STAFF_APP_PANE_MODAL_ATTR,
       ],
       attributes: true,
@@ -137,15 +141,15 @@ function StaffModalWatcher() {
     document.addEventListener("animationend", kick, true);
     // 뒤로 가기로 되살아난 문서(bfcache) — 앱이 가진 값을 믿을 수 없다.
     const onShow = () => {
-      report(false, true);
+      report(CLOSED, true);
       kick();
     };
     // 문서를 떠난다 — 다음 문서가 신호를 못 보내도 true 로 굳지 않게.
-    const onHide = () => report(false);
+    const onHide = () => report(CLOSED);
     window.addEventListener("pageshow", onShow);
     window.addEventListener("pagehide", onHide);
     // 새 문서의 첫 값 — 같은 값이어도 꼭 보낸다.
-    report(false, true);
+    report(CLOSED, true);
     kick();
     return () => {
       kickRef.current = null;

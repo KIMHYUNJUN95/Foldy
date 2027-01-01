@@ -23,6 +23,39 @@ export function tabBarHeight(bottomInset: number): number {
   return 58 + Math.max(16, bottomInset);
 }
 
+const inset = (value: number) => (value > 0 ? value : 0);
+
+/**
+ * 웹 화면 칸을 위로 올리는 높이(px). iOS 는 상태 줄 자리(y=0)까지 올린다 — 웹 셸이 `env(safe-area-inset-top)` 으로 그 자리를 비우고,
+ * 웹의 밀어서 뒤로 · 전체 화면 창이 상태 줄까지 함께 움직인다(기존 앱과 같다). 동반 화면(Companion)도 같은 방식이다.
+ * Android 는 0 — WebView 의 `env()` 가 상태 줄 높이를 주는지 버전마다 달라, 앱 틀이 비운다(지금 그대로).
+ */
+export function webTopLift(platform: string, topInset: number): number {
+  return platform === 'ios' ? inset(topInset) : 0;
+}
+
+/** 웹 시트가 열린 동안 앱이 상태 줄 자리를 어둡게 덮을지. 웹 화면이 그 자리까지 찼으면 웹의 막이 이미 덮는다 — 두 번 덮지 않는다. */
+export function statusStripDim(input: { dimmed: boolean; lift: number; native: boolean }): boolean {
+  return input.dimmed && (input.native || !(input.lift > 0));
+}
+
+/**
+ * 상태 줄 글자를 밝게 할 때인가 — 지금 보이는 웹 화면에 어두운 전체 화면 창(사진 크게 보기 · 촬영 · 통화)이 열려 있을 때만.
+ * 창이 닫히면(닫기 · 뒤로 · 새 문서 · 화면 오류는 모두 `modal` 닫힘으로 온다) 남아 있는 `dark` 값과 상관없이 어두운 글자로 돌아간다.
+ * `covered` = 앱 메뉴 · 동반 화면 · 로그아웃 · 회사 바꾸기처럼 밝은 화면이 그 위를 덮고 있다.
+ */
+export function statusBarLight(input: { modal: boolean; dark: boolean; native: boolean; covered: boolean }): boolean {
+  return input.modal && input.dark && !input.native && !input.covered;
+}
+
+/**
+ * 네이티브 스택(밀려 들어오는 화면)을 위로 올리는 높이(px). iOS 의 밀어서 뒤로가 상태 줄 자리까지 함께 움직이게 한다 — 안 올리면
+ * 그 자리만 멈춰 있다. 올린 만큼 화면 안쪽을 다시 내리므로 내용의 자리는 같다. 두 칸(`still`)은 움직임이 없어 올리지 않는다.
+ */
+export function stackTopBleed(input: { platform: string; topInset: number; still: boolean }): number {
+  return input.platform === 'ios' && !input.still ? inset(input.topInset) : 0;
+}
+
 /** `<html>` 에 표시를 다는 스크립트. 문서가 막 시작돼 `documentElement` 가 아직 없으면 생길 때 단다. */
 function markerScript(state: string, apply: string): string {
   return (

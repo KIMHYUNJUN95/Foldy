@@ -43,7 +43,7 @@ export type StaffWebMessage =
    * 웹 시트 · 전체 화면 창이 열려 있는가. 열린 동안 앱은 탭 바 · 레일을 같이 어둡게 하고 누르지 못하게 한다(쓰던 입력 지키기).
    * `call` — 열린 것이 받은 직원 통화다. 앱은 뒤로 단추로 이 화면을 떠나지 않는다. 없으면(옛 웹) false 로 보고, 모르는 앱은 무시한다.
    */
-  | { v: 1; type: "modal"; open: boolean; call?: boolean }
+  | { v: 1; type: "modal"; open: boolean; call?: boolean; dark?: boolean }
   /**
    * 알림 · 메뉴 배지 숫자(건수만). 바뀔 때마다 전체를 다시 보낸다 — 앱은 합치지 말고 통째로 바꾼다(없는 키 = 0).
    * `items` 키는 `/me` 메뉴 id 와 같다.
@@ -103,8 +103,15 @@ export function parseStaffWebMessage(raw: unknown): StaffWebMessage | null {
       return typeof message.scrolled === "boolean" ? { v: 1, type: "chrome", tabBar: message.tabBar, scrolled: message.scrolled } : null;
     case "modal":
       if (typeof message.open !== "boolean") return null;
-      if (message.call === undefined) return { v: 1, type: "modal", open: message.open };
-      return typeof message.call === "boolean" ? { v: 1, type: "modal", open: message.open, call: message.call } : null;
+      if (message.call !== undefined && typeof message.call !== "boolean") return null;
+      return {
+        v: 1,
+        type: "modal",
+        open: message.open,
+        ...(message.call === undefined ? null : { call: message.call }),
+        // 어두운 전체 화면 창 — 열려 있고 true 일 때만 싣는다. 없거나(옛 웹) 다른 값이면 밝은 창으로 본다.
+        ...(message.open && message.dark === true ? { dark: true as const } : null),
+      };
     case "badges": {
       const items = parseBadgeItems(message.items);
       if (!items || !isCount(message.notifications)) return null;

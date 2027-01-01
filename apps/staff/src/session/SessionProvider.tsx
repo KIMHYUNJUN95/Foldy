@@ -8,6 +8,7 @@ import { AppState, Platform } from 'react-native';
 
 import { createPayMask, type PayMask } from '../attendance/payMask';
 import { createCleaningBoardGate, createCleaningBoardStore, type CleaningBoardGateKeeper, type CleaningBoardStore } from '../cleaning/boardStore';
+import { createRequestsGate, createRequestsStore, type RequestsGateKeeper, type RequestsStore } from '../requests/store';
 import { createCleaningGate, createCleaningStore, type CleaningGateKeeper, type CleaningStore } from '../cleaning/store';
 import { createAttendanceGate, createAttendanceStore, type AttendanceGateKeeper, type AttendanceStore } from '../attendance/store';
 import { createApi } from '../core/api';
@@ -82,10 +83,13 @@ type SessionValue = SessionState & {
   cleaning: CleaningStore | null;
   /** 「청소 현황」 — 배정 권한이 있고 스위치가 켜진 사람만 쓴다. */
   cleaningBoard: CleaningBoardStore | null;
+  /** 「업무 요청」 — 스위치가 켜진 사람만 쓴다. 읽기만 한다. */
+  requests: RequestsStore | null;
   /** 네이티브 근태가 켜져 있다 / 아니다 — 꺼지면 자료를 버린다. */
   wantAttendance: (on: boolean) => void;
   wantCleaning: (on: boolean) => void;
   wantCleaningBoard: (on: boolean) => void;
+  wantRequests: (on: boolean) => void;
   /** 급여 금액 가리기(기기에 남는 것은 가렸는지뿐). */
   payMask: PayMask;
   /** 알림 · 링크로 온 대화를 연다(문지기를 거친다). */
@@ -131,7 +135,7 @@ function createController(
   config: AppConfig,
   onChange: (state: SessionState) => void,
   onLanguage: (language: unknown) => void,
-): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos; home: HomeStore; homeGate: HomeGate; attendance: AttendanceStore; attendanceGate: AttendanceGateKeeper; cleaning: CleaningStore; cleaningGate: CleaningGateKeeper; cleaningBoard: CleaningBoardStore; cleaningBoardGate: CleaningBoardGateKeeper } {
+): { controller: SessionController; messages: MessagesStore; gate: MessagesGate; photos: Photos; home: HomeStore; homeGate: HomeGate; attendance: AttendanceStore; attendanceGate: AttendanceGateKeeper; cleaning: CleaningStore; cleaningGate: CleaningGateKeeper; cleaningBoard: CleaningBoardStore; cleaningBoardGate: CleaningBoardGateKeeper; requests: RequestsStore; requestsGate: RequestsGateKeeper } {
   const vault = createVault(sessionStorage);
   // 앱 API 는 Bearer 만 쓴다 — 웹 화면의 쿠키를 싣지도, 받은 쿠키를 남기지도 않는다.
   const api = createApi({
@@ -156,6 +160,7 @@ function createController(
           home.tokenChanged();
           cleaning.tokenChanged();
           cleaningBoard.tokenChanged();
+          requests.tokenChanged();
         }
         return saved;
       },
@@ -246,6 +251,16 @@ function createController(
     onSessionDoubt: () => void controller.refreshQuietly().finally(() => cleaningBoardGate.sync()),
   });
   const cleaningBoardGate = createCleaningBoardGate({ store: cleaningBoard, session: () => controller.state() });
+  const requests: RequestsStore = createRequestsStore({
+    clock: createServerClock({ mono: () => performance.now(), wall: () => Date.now(), monoCountsSleep: Platform.OS === 'ios' }),
+    call: api,
+    // 표 변경(수리 · 분실물 · 주문) — 무엇을 들을지는 목록 응답이 정한다.
+    live: liveOn(tablesClient(hub.lane())),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    onSessionDoubt: () => void controller.refreshQuietly().finally(() => requestsGate.sync()),
+  });
+  const requestsGate = createRequestsGate({ store: requests, session: () => controller.state() });
   const controller: SessionController = createSessionController({
     origin: config.origin,
     vault,
@@ -264,8 +279,12 @@ function createController(
             try {
               cleaning.leave();
             } finally {
-              cleaningBoard.leave();
-              payMask.reset();
+              try {
+                cleaningBoard.leave();
+              } finally {
+                requests.leave();
+                payMask.reset();
+              }
             }
           }
         }
@@ -290,9 +309,10 @@ function createController(
       attendanceGate.sync();
       cleaningGate.sync();
       cleaningBoardGate.sync();
+      requestsGate.sync();
     },
   });
-  return { controller, messages, gate, photos, home, homeGate, attendance, attendanceGate, cleaning, cleaningGate, cleaningBoard, cleaningBoardGate };
+  return { controller, messages, gate, photos, home, homeGate, attendance, attendanceGate, cleaning, cleaningGate, cleaningBoard, cleaningBoardGate, requests, requestsGate };
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -311,6 +331,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const cleaningGate = useRef<CleaningGateKeeper | null>(null);
   const [cleaningBoard, setCleaningBoard] = useState<CleaningBoardStore | null>(null);
   const cleaningBoardGate = useRef<CleaningBoardGateKeeper | null>(null);
+  const [requests, setRequests] = useState<RequestsStore | null>(null);
+  const requestsGate = useRef<RequestsGateKeeper | null>(null);
 
   // 앱을 켤 때: 설정 → 저장된 로그인 → `/me`.
   useEffect(() => {
@@ -341,6 +363,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setCleaning(created.cleaning);
     cleaningBoardGate.current = created.cleaningBoardGate;
     setCleaningBoard(created.cleaningBoard);
+    requestsGate.current = created.requestsGate;
+    setRequests(created.requests);
     setMessages(created.messages);
     setPhotos(created.photos);
     setConfig(read.config);
@@ -361,6 +385,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // 뒤로 가면 열어 둔 문 번호도 지운다.
         cleaning?.paused();
         cleaningBoard?.paused();
+        requests?.paused();
         return;
       }
       void controller.current?.resumed();
@@ -369,9 +394,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       attendance?.resumed();
       cleaning?.resumed();
       cleaningBoard?.resumed();
+      requests?.resumed();
     });
     return () => subscription.remove();
-  }, [attendance, cleaning, cleaningBoard, home, messages]);
+  }, [attendance, cleaning, cleaningBoard, home, messages, requests]);
 
   // 넘기기가 끝나지 않으면 빈 화면에 멈추지 않고 「다시 시도」로. 확인 · 넘기는 중을 통틀어 한 번만 잰다.
   const { phase, webStage, handoffAttempt, epoch } = state;
@@ -408,6 +434,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       wantAttendance: (on: boolean) => attendanceGate.current?.want(on),
       wantCleaning: (on: boolean) => cleaningGate.current?.want(on),
       wantCleaningBoard: (on: boolean) => cleaningBoardGate.current?.want(on),
+      wantRequests: (on: boolean) => requestsGate.current?.want(on),
       wantMessages: (on: boolean) => gate.current?.want(on),
       openMessage: (threadId: string) => gate.current?.open(threadId) ?? false,
     }),
@@ -415,8 +442,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<SessionValue>(
-    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos, home, attendance, cleaning, cleaningBoard, payMask }),
-    [actions, attendance, cleaning, cleaningBoard, config, home, locale, messages, photos, setLocale, state],
+    () => ({ ...state, ...actions, googleEnabled: GOOGLE !== null, config, version: VERSION, locale, t: copyFor(locale), setLocale, messages, photos, home, attendance, cleaning, cleaningBoard, requests, payMask }),
+    [actions, attendance, cleaning, cleaningBoard, config, home, locale, messages, photos, requests, setLocale, state],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

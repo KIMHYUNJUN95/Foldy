@@ -177,6 +177,8 @@ export function PhotoGallery({
               aria-modal="true"
               className="fixed inset-0 z-[95] flex flex-col bg-slate-950/95 backdrop-blur-sm"
               data-native-back-overlay=""
+              // 새 직원 앱이 그동안 상태 줄 글자를 밝게 한다(STAFF_APP_DARK_ATTR).
+              data-staff-dark=""
               data-swipe-back="off"
               role="dialog"
               style={{ animation: "modal-overlay-in 200ms ease-out both" }}

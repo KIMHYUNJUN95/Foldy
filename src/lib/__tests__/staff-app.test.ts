@@ -7,7 +7,10 @@ import { getDeviceSurface, isMobileUserAgent } from "@/lib/mobile-device";
 import {
   canPostStaffWebMessage,
   createStaffChromeSender,
+  STAFF_APP_DARK_ATTR,
+  STAFF_APP_DARK_SELECTOR,
   hasOpenStaffOverlay,
+  staffOverlayState,
   isStaffAppUserAgent,
   postStaffWebMessage,
   resetStaffSignalMemoryForTest,
@@ -359,6 +362,35 @@ describe("modal 신호", () => {
     expect(parseStaffWebMessage('{"v":1,"type":"modal"}')).toBeNull();
   });
 
+  it("어두운 전체 화면 창이면 함께 알린다 — 열려 있을 때만, 바뀌면 다시 보낸다", () => {
+    const { win, postMessage } = fakeWindow();
+    sendStaffModal(true, { win });
+    expect(sendStaffModal(true, { dark: true, win })).toBe(true);
+    expect(sendStaffModal(true, { dark: true, win })).toBe(false);
+    expect(sendStaffModal(true, { call: true, dark: true, win })).toBe(true);
+    expect(sendStaffModal(true, { win })).toBe(true);
+    // 닫혔으면 어두운 것도 아니다.
+    expect(sendStaffModal(false, { dark: true, win })).toBe(true);
+    expect(postMessage.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([
+      { v: 1, type: "modal", open: true },
+      { v: 1, type: "modal", open: true, dark: true },
+      { v: 1, type: "modal", open: true, call: true, dark: true },
+      { v: 1, type: "modal", open: true },
+      { v: 1, type: "modal", open: false },
+    ]);
+  });
+
+  it("파서 — dark 칸이 없으면(옛 웹) 전과 같고, true 가 아니면 싣지 않는다(열림은 그대로 받는다)", () => {
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"dark":true}')).toEqual({ v: 1, type: "modal", open: true, dark: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"call":true,"dark":true}')).toEqual({ v: 1, type: "modal", open: true, call: true, dark: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"dark":1}')).toEqual({ v: 1, type: "modal", open: true });
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"dark":false}')).toEqual({ v: 1, type: "modal", open: true });
+    // 닫힌 창에는 뜻이 없다.
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":false,"dark":true}')).toEqual({ v: 1, type: "modal", open: false });
+    // 모르는 칸이 더 있어도 받는다(새 웹 + 옛 앱).
+    expect(parseStaffWebMessage('{"v":1,"type":"modal","open":true,"later":"x"}')).toEqual({ v: 1, type: "modal", open: true });
+  });
+
   it("받을 앱이 없거나 칸(iframe) 안이면 관찰을 붙이지 않는다", () => {
     expect(canPostStaffWebMessage(fakeWindow().win)).toBe(true);
     expect(canPostStaffWebMessage({})).toBe(false);
@@ -390,6 +422,60 @@ describe("열린 시트 · 창 판정(한 곳)", () => {
     expect(judge(el({ style: { opacity: "0" } }))).toBe(false);
     expect(judge(el({ rect: rect(800) }))).toBe(false);
     expect(judge(el({ rect: { bottom: 0, height: 0, left: 0, right: 0, top: 0, width: 0 } }))).toBe(false);
+  });
+});
+
+describe("어두운 전체 화면 창 판정", () => {
+  const rect = (top: number, height = 800) => ({ bottom: top + height, height, left: 0, right: 390, top, width: 390 });
+  const el = (over: { closed?: boolean; dark?: boolean; rect?: ReturnType<typeof rect>; style?: Record<string, string> } = {}) => ({
+    closest: () => (over.closed ? {} : null),
+    getBoundingClientRect: () => over.rect ?? rect(0),
+    matches: (selector: string) => selector === STAFF_APP_DARK_SELECTOR && !!over.dark,
+    style: over.style ?? {},
+  });
+  const judge = (...elements: ReturnType<typeof el>[]) =>
+    staffOverlayState({ elements, height: 800, styleOf: (e) => (e as ReturnType<typeof el>).style, width: 390 });
+
+  it("열린 창 가운데 어두운 것이 있을 때만 dark", () => {
+    expect(judge()).toEqual({ open: false, dark: false });
+    expect(judge(el())).toEqual({ open: true, dark: false });
+    expect(judge(el(), el({ dark: true }))).toEqual({ open: true, dark: true });
+  });
+
+  it("닫힌 채 남은 어두운 창은 세지 않는다 — 숨김 · 투명 · 화면 밖", () => {
+    expect(judge(el({ closed: true, dark: true }))).toEqual({ open: false, dark: false });
+    expect(judge(el(), el({ dark: true, style: { display: "none" } }))).toEqual({ open: true, dark: false });
+    expect(judge(el(), el({ dark: true, style: { opacity: "0" } }))).toEqual({ open: true, dark: false });
+    expect(judge(el(), el({ dark: true, rect: rect(800) }))).toEqual({ open: true, dark: false });
+  });
+
+  it("표식을 모르는 요소(matches 없음)는 어둡지 않다 · 열림 판정은 예전 함수와 같다", () => {
+    const plain = { closest: () => null, getBoundingClientRect: () => rect(0) };
+    const view = { elements: [plain], height: 800, styleOf: () => ({}), width: 390 };
+    expect(staffOverlayState(view)).toEqual({ open: true, dark: false });
+    expect(hasOpenStaffOverlay(view)).toBe(true);
+  });
+
+  it("어두운 창마다 표식이 있다 — 사진 크게 보기 둘 · 신분증 촬영 · 직원 통화, 출퇴근 촬영은 셀렉터로", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    expect(STAFF_APP_DARK_SELECTOR).toContain(`[${STAFF_APP_DARK_ATTR}]`);
+    expect(STAFF_APP_DARK_SELECTOR).toContain(".att.capw:not(.capw--light)");
+    for (const path of [
+      "../../components/shell/image-lightbox.tsx",
+      "../../components/tasks/photo-gallery.tsx",
+      "../../components/identity/id-card-camera.tsx",
+      "../../components/checkin-call/staff-call-views.tsx",
+    ]) {
+      expect(read(path), path).toMatch(/data-staff-dark=""|\[STAFF_APP_DARK_ATTR\]: ""/);
+    }
+    // 출퇴근 촬영의 어두운 화면 · 밝은 결과 화면 이름이 셀렉터와 같다.
+    const capture = read("../../components/attendance/attendance-capture.tsx");
+    expect(capture).toContain('className="att capw" data-native-back-overlay=""');
+    expect(capture).toContain('className="att capw capw--light" data-native-back-overlay=""');
+    // 관찰이 표식이 붙고 떨어지는 것을 본다.
+    const bridge = read("../../components/native/staff-app-bridge.tsx");
+    expect(bridge).toMatch(/attributeFilter: \[[^\]]*STAFF_APP_DARK_ATTR/);
+    expect(bridge).toMatch(/sendStaffModal\(state\.open, \{[^\n]*dark: state\.dark/);
   });
 });
 

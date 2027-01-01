@@ -52,9 +52,12 @@ type Props = {
   rail?: boolean;
   /** 앱 탭 바가 이 웹 화면의 아래를 덮는 높이(px). 탭 바가 없으면(레일 · 사이드바 · 자판) null. */
   tabBar?: number | null;
+  /** 칸을 위로 올리는 높이(px) — 상태 줄 자리까지 웹이 그린다(`core/layout.ts` 의 `webTopLift`). */
+  lift?: number;
   t: Copy;
   onEvent: (event: HandoffEvent) => void;
-  onPath?: (path: string) => void;
+  /** `search` 는 `?` 를 포함한 쿼리(없으면 빈 글자). */
+  onPath?: (path: string, search: string) => void;
   onMessage?: (message: StaffWebMessage) => void;
   /** 새 문서가 시작됐다 — 앞 문서가 알린 잠깐 숨김은 더 이상 맞지 않는다. */
   onDocument?: () => void;
@@ -72,7 +75,7 @@ const SETTLED_PROBE = settledProbeScript();
 export const PROMPT_RESET = promptResetScript(String(Date.now()));
 
 export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
-  { origin, version, href, visible, covered = false, rail = false, tabBar = null, t, onEvent, onPath, onMessage, onDocument, onShown },
+  { origin, version, href, visible, covered = false, rail = false, tabBar = null, lift = 0, t, onEvent, onPath, onMessage, onDocument, onShown },
   ref,
 ) {
   const openOutside = useOpenOutside();
@@ -175,7 +178,7 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
       const nav = classifyNavigation(url, origin);
       if (nav.kind === 'app') {
         lastUrl.current = withoutQrToken(url);
-        onPath?.(nav.path);
+        onPath?.(nav.path, nav.search);
       }
       // 웹 안에서 주소만 바꿔 PC 화면으로 간 경우 — 이 자리의 첫 화면으로 되돌린다.
       if (nav.kind === 'desktop') web.current?.injectJavaScript(`location.replace(${JSON.stringify(withoutQrToken(href))});true;`);
@@ -190,9 +193,9 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
     <View
       ref={root}
       {...presence}
-      style={[styles.root, presence.style, keyboard > 0 && { paddingBottom: keyboard }]}>
+      style={[styles.root, presence.style, lift > 0 && { top: -lift }, keyboard > 0 && { paddingBottom: keyboard }]}>
       {failed ? (
-        <View style={styles.failed}>
+        <View style={[styles.failed, { marginTop: lift }]}>
           <AppText accessibilityRole="header" style={styles.failedTitle}>
             {t.networkTitle}
           </AppText>
@@ -210,7 +213,8 @@ export const WebPane = forwardRef<WebPaneHandle, Props>(function WebPane(
           source={{ uri }}
           applicationNameForUserAgent={userAgentTag(version)}
           style={styles.web}
-          allowsBackForwardNavigationGestures
+          // 밀어서 뒤로는 웹 셸의 엔진이 화면 끝까지 맡는다(기존 앱과 같다). iOS 손짓까지 켜면 끝에서 밀 때 둘이 겹친다.
+          allowsBackForwardNavigationGestures={false}
           hideKeyboardAccessoryView
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"

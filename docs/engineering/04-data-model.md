@@ -3672,7 +3672,7 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
 - 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.
 
-## 2026-12-30 유라 확인 카드 (`202702160101_yura_action_proposals` · `202702160102_audit_logs_via`, 51c §3, **운영 적용 전**)
+## 2026-12-30 유라 확인 카드 (`202702160101_yura_action_proposals` · `202702160102_audit_logs_via`, 51c §3, **운영 적용 끝 2027-01-02**)
 
 - 새 표 `yura_action_proposals` — 유라가 바꾸기 전에 만든 제안 하나가 한 줄. 회사 · 사람 · 대화 · 답(`message_id`) · 도구 · 위험 · 입력값과 지문 · 바꾸기 전 값 · 카드(키와 값) · 상태 10개 · 까닭 9개 · 만료 · 둘째 확인 지문 · 결과 · 되돌릴 자료와 마감 · 대신한 카드.
 - 대화마다 `pending` 1건(부분 유일 색인). 대화 · 계정 · 회사를 지우면 같이 지워진다.

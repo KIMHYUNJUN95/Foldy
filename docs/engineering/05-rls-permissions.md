@@ -3396,7 +3396,7 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 채널로 가는 글에는 손님 글 · 손님 이름 · 직원 개인 정보를 넣지 않는다(고정 문구 + 건물 · 방 코드 · 날짜). 그래서 채널에는 따로 「볼 권한」 검사가 없다 — 채널에 누가 있는지는 회사가 메신저에서 정한다. 링크는 대시보드(`/admin`)만이고 열 때 권한을 다시 본다.
 - 실제 DB 시험: `src/lib/__tests__/notification-channels-sql.test.ts`(PGlite — 권한 있는 구성원은 자기 회사만, 권한 없는 구성원 0줄, authenticated 쓰기 거부, anon 읽기 거부, 다시 채우기 함수 authenticated 거부). 서버 액션: `notification-channel-actions.test.ts`(권한 없음 forbidden · 다른 회사 채널 id not_found · env 웹훅만으로는 연결 아님). 역할 시험 SQL `scripts/dev/notif-slack-queue-role-sim.sql` 도 새 키 모양으로 고쳤다(로컬 Supabase 전용 · rollback).
 
-## 2026-12-30 유라 확인 카드 `yura_action_proposals` · `audit_logs.via` (`202702160101` · `202702160102`, Y6-0, **운영 적용 전**)
+## 2026-12-30 유라 확인 카드 `yura_action_proposals` · `audit_logs.via` (`202702160101` · `202702160102`, Y6-0, **운영 적용 끝 2027-01-02**)
 
 - `yura_action_proposals`: authenticated 는 본인 + 고른 회사 줄의 select 만(열 단위 — `input` · `before` · `undo_data` · `input_hash` · `reviewed_hash` 는 권한 없음). anon 없음.
 - service_role 은 select · insert + 정해진 칸 update(주인 · 회사 · 만료 · 삭제 · TRUNCATE 불가). 함수는 security invoker 이고 service_role 만, `yura_proposal_purge` 와 그 도우미 `yura_proposal_trim` 은 cron 만.

@@ -2,7 +2,7 @@
 // 탭 · 메뉴 · 회사 이름은 `/me` 가 준 것만 그린다(앱은 권한을 계산하지 않는다). 화면 본문은 앱 안 웹 화면이고,
 // 네이티브로 옮긴 화면은 `nativeScreens.ts` 에 등록하면 그 자리에 대신 뜬다.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { BackHandler, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CLEANING_BOARD_SCREEN_ID, MY_ROOMS_SCREEN_ID, cleaningBoardSwap, myRoomsSwap } from '../core/cleaning';
@@ -22,6 +22,24 @@ import { screenScroll } from '../core/scrollTop';
 import { quickActionsOf, tabsToSave } from '../core/tabEdit';
 import { activeIdForPath, classifyNavigation } from '../core/urls';
 import { RAIL_MIN_WIDTH, navModeOf, tabBarHeight } from '../core/layout';
+import {
+  NO_YURA,
+  YURA_ASK_MS,
+  YURA_HOME_LEFT,
+  YURA_LINK_START,
+  yuraBox,
+  yuraDrawn,
+  yuraHidUndo,
+  yuraKept,
+  yuraLinkStep,
+  yuraSceneKey,
+  yuraShown,
+  yuraSignal,
+  yuraSpare,
+  yuraSpotFlags,
+  type YuraHome,
+  type YuraLinkEvent,
+} from '../core/yura';
 import { matchMessages } from '../messages/switch';
 import { ScrollTopWatcher } from '../native/scrollTop';
 import { useSession } from '../session/SessionProvider';
@@ -47,6 +65,8 @@ import { Rail } from './Rail';
 import { Reveal } from './Reveal';
 import { TabBar } from './TabBar';
 import { Toast } from './Toast';
+import { YuraFloat } from '../yura/YuraFloat';
+import { YuraUndoToast } from '../yura/YuraUndoToast';
 import { haptic } from './haptic';
 import { NATIVE_SCREENS } from './nativeScreens';
 import { useScreenScrollsToTop, useScrollTopLayer } from './scrollTopLayers';
@@ -143,6 +163,15 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   const [group, setGroup] = useState<MenuGroupId | null>(null);
   const [sheet, setSheet] = useState<QuickSheetState | null>(null);
   const [toast, setToast] = useState(false);
+  // 떠 있는 유라(23a §7-29): 보일지는 동반 화면이 알려 준 값, 자리는 앱을 켜 둔 동안 네이티브 화면들이 함께 쓴다.
+  const [yura, setYura] = useState(NO_YURA);
+  const [yuraHome, setYuraHome] = useState<YuraHome | null>(null);
+  const [yuraUndo, setYuraUndo] = useState(false);
+  /** 유라를 눌렀는데 동반 화면이 끝내 붙지 못했다 — 연결 안내. */
+  const [yuraNotice, setYuraNotice] = useState(false);
+  const [front, setFront] = useState(() => AppState.currentState === 'active');
+  /** 화면마다 유라가 비킬 자리 — 아래에 붙은 단추 줄의 높이, null 이면 숨긴다. */
+  const [yuraRoom, setYuraRoom] = useState<Record<string, number | null>>({});
   const [orgSheet, setOrgSheet] = useState(false);
   const [leaving, setLeaving] = useState(false);
   /** 로그아웃하는데 웹 화면이 하나도 없다 — 웹 세션을 닫을 화면을 잠깐 띄운다. */
@@ -188,6 +217,11 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     setToast(false);
     setOrgSheet(false);
     setNativeTarget(null);
+    setYura(yuraKept(yura, { sameSession: false, companion: false }));
+    setYuraHome(null);
+    setYuraUndo(false);
+    setYuraNotice(false);
+    setYuraRoom({});
   }
   /** 이 자리의 주소 · 시트 · 탭 바 표시를 지운다(자리를 닫거나 새로 열 때). */
   const forgetPane = useCallback((id: string) => {
@@ -457,9 +491,73 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   useEffect(() => {
     if (raised) makeRoom.current();
   }, [raised]);
+  // 유라 창에서 「오늘은 숨기기」를 골랐는지 알려면 신호가 온 때 창이 앞에 있었는지(방금 내려갔는지) 본다 — 숨김 · 창 닫힘 신호의 순서는 정해져 있지 않다.
+  const yuraSeen = useRef({ signal: NO_YURA, raised: false, lowered: 0 });
+  useEffect(() => {
+    yuraSeen.current.signal = yura;
+  }, [yura]);
+  useEffect(() => {
+    const seen = yuraSeen.current;
+    seen.raised = raised;
+    if (!raised) return;
+    return () => {
+      seen.lowered = Date.now();
+    };
+  }, [raised]);
+  // 유라 누르기 — 동반 화면이 끊겨 있으면 요청 하나를 기억하고 바로 다시 붙여, 준비되면 연다(core/yura.ts yuraLinkStep).
+  const yuraLink = useRef(YURA_LINK_START);
+  const yuraAskTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const yuraEvent = useCallback((event: YuraLinkEvent) => {
+    const { link, act } = yuraLinkStep(yuraLink.current, event);
+    yuraLink.current = link;
+    if (!link.ask && yuraAskTimer.current !== null) {
+      clearTimeout(yuraAskTimer.current);
+      yuraAskTimer.current = null;
+    }
+    if (act?.type === 'open') companion.current?.openYura(act.spot);
+    else if (act?.type === 'reattach') {
+      companion.current?.reattach();
+      yuraAskTimer.current = setTimeout(() => {
+        yuraAskTimer.current = null;
+        const late = yuraLinkStep(yuraLink.current, { type: 'timeout' });
+        yuraLink.current = late.link;
+        if (late.act?.type === 'notice') setYuraNotice(true);
+      }, YURA_ASK_MS);
+    }
+  }, []);
+  const onCompanionDown = useCallback(() => yuraEvent({ type: 'down' }), [yuraEvent]);
+  useEffect(
+    () => () => {
+      if (yuraAskTimer.current !== null) clearTimeout(yuraAskTimer.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => setFront(next === 'active'));
+    return () => subscription.remove();
+  }, []);
+  const hideYuraNotice = useCallback(() => setYuraNotice(false), []);
   const onCompanionMessage = useCallback((message: StaffWebMessage) => {
     if (message.type === 'badges') setBadges({ notifications: message.notifications, items: message.items });
     else if (message.type === 'modal') setCompanionSheet((current) => sheetModal(current, message.open));
+    else if (message.type === 'yura') {
+      const seen = yuraSeen.current;
+      const next = yuraSignal(seen.signal, message);
+      // 같은 값이어도 「문서가 준비됐다」는 뜻이다 — 기다리던 열기 요청이 있으면 여기서 연다.
+      yuraEvent({ type: 'signal', openable: next.visible && !next.hidden });
+      if (next === seen.signal) return;
+      const undo = yuraHidUndo(seen.signal, next, seen.raised || Date.now() - seen.lowered < YURA_PANEL_GRACE_MS);
+      seen.signal = next;
+      setYura(next);
+      setYuraUndo(undo);
+    } else if (message.type === 'yura-spot') setYuraHome(message.spot === 'left' ? YURA_HOME_LEFT : null);
+  }, [yuraEvent]);
+  const hideYuraUndo = useCallback(() => setYuraUndo(false), []);
+  /** 오늘 숨긴 유라를 다시 보이게 — 동반 화면이 숨김을 풀고 새 값을 알려 준다(웹 화면의 유라도 같이 돌아온다). */
+  const showYura = useCallback(() => {
+    setYuraUndo(false);
+    setDrawer(false);
+    companion.current?.showYura();
   }, []);
   // 홈 자료는 네이티브 홈이 켜져 있는 동안만.
   useEffect(() => wantHome(nativeHome), [nativeHome, wantHome]);
@@ -529,6 +627,13 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     seenEpoch === epoch &&
     companionMounts({ nativeHome, homeOpen: opened.includes(HOME_SCREEN_ID), homeDrawn: drawnEpoch === epoch, webStage, up: companionEpoch === epoch });
   if (companionUp && companionEpoch !== epoch) setCompanionEpoch(epoch);
+  // 동반 화면이 내려가면(연결 끊김 · 홈이 웹으로) 유라도 바로 사라진다 — 다시 붙으면 새로 알려 준다.
+  // 셸이 동반 화면을 내렸으면 유라도 없다. 끊겨 다시 붙는 동안은 내린 것이 아니라 그대로 떠 있다(누르면 다시 붙여 연다).
+  const yuraNow = yuraKept(yura, { sameSession: seenEpoch === epoch, companion: companionUp });
+  if (yuraNow !== yura) {
+    setYura(yuraNow);
+    setYuraUndo(false);
+  }
   if (seenEpoch === epoch && nativeHome !== wantsNativeHome) {
     const webHome = homeScreen(tabs, MENU_PANE).id;
     const menuPath = opened.includes(MENU_PANE) ? (paths[MENU_PANE] ?? menuHref) : undefined;
@@ -611,6 +716,20 @@ export function Shell({ me }: { me: AppMeSuccess }) {
   // 네이티브 홈이 켜져 있으면 네이티브 화면은 웹 로그인을 기다리지 않는다(판정은 core/paneState.ts).
   const view = bodyView({ detached: nativeHome, webStage, nativeActive, shown: !!shown[active] });
   const onNative = nativeHome && nativeActive;
+  const yuraTaken = yuraRoom[active];
+  const yuraArea = yuraBox({
+    width,
+    height,
+    insets,
+    navWidth: mode === 'tabs' ? 0 : sidebar ? metrics.sidebarWidth : metrics.railWidth,
+    tabBar: tabScreen ? tabBarHeight(insets.bottom) : 0,
+    taken: yuraTaken ?? 0,
+  });
+  const yuraOn = yuraShown({ signal: yura, onNative: onNative && view.natives, companion: companionUp, covered: covered || switching, keyboard, detail: !!hiddenBar[active] || yuraTaken === null });
+  const listSpare = yuraSpare(yura, width, height);
+  // 기다리던 열기 요청은 화면이 달라지면 버린다 — 나중에 붙어서 갑자기 열리지 않게.
+  const yuraScene = yuraSceneKey({ screen: active, covered, keyboard, locked: leaving || switching, epoch, front });
+  useEffect(() => yuraEvent({ type: 'drop' }), [yuraScene, yuraEvent]);
   // iOS 상태 줄 누르기 — 메뉴 · 시트가 없을 때 이 화면의 무엇이 받는가. 웹 대화는 네이티브 스위치와 상관없이 읽던 자리를 지킨다.
   const scroller = screenScroll({ ready: (nativeActive ? view.natives : webReady) && !raised, native: nativeActive, webSheet: !!modal[active], keepsPlace: !!matchMessages(paths[active] ?? '')?.target });
   const screenScrolls = useScreenScrollsToTop(scroller);
@@ -669,6 +788,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
         setDrawer(false);
         void askLogout();
       }}
+      onShowYura={
+        yura.visible && yura.hidden ? showYura : undefined
+      }
     />
   );
 
@@ -718,6 +840,8 @@ export function Shell({ me }: { me: AppMeSuccess }) {
                 onMenu={() => setDrawer(true)}
                 target={nativeTarget?.screen === id ? nativeTarget : null}
                 onTabBar={(hide) => setHiddenBar((current) => (!!current[id] === hide ? current : { ...current, [id]: hide }))}
+                yuraSpare={listSpare}
+                onYuraRoom={(taken) => setYuraRoom((current) => ((id in current ? current[id] : 0) === taken ? current : { ...current, [id]: taken }))}
                 registerBack={(handler) => {
                   if (handler) nativeBack.current.set(id, handler);
                   else nativeBack.current.delete(id);
@@ -844,6 +968,23 @@ export function Shell({ me }: { me: AppMeSuccess }) {
               ) : null}
               {mode === 'tabs' && !screenHasTabBar ? tabBar(tabBarShown, 0) : null}
             </View>
+            {/* 떠 있는 유라 — 네이티브 화면 위에만. 화면과 함께 밀리도록 메뉴 끌기 안쪽에 둔다(웹 화면에서는 웹의 유라가 나온다). */}
+            {yuraDrawn(yura) ? (
+              <YuraFloat
+                key={`yura:${epoch}`}
+                box={yuraArea}
+                home={yuraHome}
+                shown={yuraOn}
+                alert={yura.alert}
+                label={t.yuraOpen}
+                onOpen={() => {
+                  haptic('light');
+                  setYuraNotice(false);
+                  yuraEvent({ type: 'tap', spot: yuraSpotFlags(yuraArea, yuraHome) });
+                }}
+                onMove={setYuraHome}
+              />
+            ) : null}
           </View>
         </Reveal>
 
@@ -864,6 +1005,16 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           />
         ) : null}
         {toast ? <Toast text={t.bottomNavSaveFailed} bottom={(mode === 'tabs' ? 96 : 24) + insets.bottom} onDone={hideToast} /> : null}
+        {yuraNotice && !toast ? <Toast text={t.errNetwork} bottom={(mode === 'tabs' ? 96 : 24) + insets.bottom} onDone={hideYuraNotice} /> : null}
+        {yuraUndo && !toast && !yuraNotice ? (
+          <YuraUndoToast
+            text={t.yuraHiddenToast}
+            undo={t.yuraUndo}
+            bottom={(mode === 'tabs' ? 96 : 24) + insets.bottom}
+            onUndo={showYura}
+            onDone={hideYuraUndo}
+          />
+        ) : null}
         <OrgSwitchSheet
           open={orgSheet}
           me={me}
@@ -888,6 +1039,7 @@ export function Shell({ me }: { me: AppMeSuccess }) {
           onMessage={onCompanionMessage}
           onOpenHref={openHref}
           onAstray={refreshMe}
+          onDown={onCompanionDown}
         />
       ) : null}
       {closingWeb ? <SignOutView origin={origin} version={version} onDone={() => signOutWaiter.current?.()} /> : null}
@@ -896,6 +1048,9 @@ export function Shell({ me }: { me: AppMeSuccess }) {
     </View>
   );
 }
+
+/** 유라 창이 내려간 직후에 온 숨김 신호도 그 창에서 고른 것으로 본다(ms). */
+const YURA_PANEL_GRACE_MS = 1500;
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ui.background },

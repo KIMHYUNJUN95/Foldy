@@ -38,7 +38,7 @@ function failureCopy(t: Copy, failure: HomeFailure): { title: string; body: stri
   return { title: t.errorTitle, body: t.errorBody };
 }
 
-function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount }: NativeScreenProps & { store: HomeStore }) {
+function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount, yuraSpare }: NativeScreenProps & { store: HomeStore }) {
   const { t, locale } = useSession();
   const home = homeCopyFor(locale);
   const { width, height } = useWindowDimensions();
@@ -100,7 +100,7 @@ function Home({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTo
             setTitleGone(titleEnd.current > 0 && contentOffset.y > titleEnd.current);
           }}
           scrollEventThrottle={32}
-          contentContainerStyle={[styles.content, layout === 'phone' ? styles.contentPhone : [styles.contentWide, { paddingRight: 28 + insets.right, paddingBottom: 40 + insets.bottom }]]}
+          contentContainerStyle={[styles.content, layout === 'phone' ? [styles.contentPhone, { paddingBottom: 32 + yuraSpare }] : [styles.contentWide, { paddingRight: 28 + insets.right, paddingBottom: 40 + insets.bottom + yuraSpare }]]}
           refreshControl={
             data ? <RefreshControl refreshing={pulling && state.refreshing} onRefresh={pull} tintColor={ui.primary} colors={[ui.primary]} /> : undefined
           }

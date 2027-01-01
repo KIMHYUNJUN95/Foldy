@@ -103,6 +103,18 @@ export function useYuraSnapshot(owner: string, enabled: boolean): YuraSnapshot |
 }
 
 /**
+ * 들고 있는 한 장이 서버가 제대로 답한 것인가 — 아직 못 받았거나 마지막 조회가 실패했으면(`retry`) 거짓.
+ * 직원 앱 동반 화면이 「안 보임」을 확정된 뒤에만 알리려고 본다(`staffYuraState`).
+ */
+export function useYuraSnapshotSettled(owner: string, enabled: boolean): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => enabled && entry?.owner === owner && !entry.retry,
+    () => false,
+  );
+}
+
+/**
  * 읽기만(묻지 않음) — 셸 메뉴 줄(「유라에게 묻기」 = `chat` · 「유라 다시 보이기」 = `visible`)이 진입(`YuraFloat`)이 이미 묻고 있는 한 장을 같이 볼 때.
  * 한 장 전체가 아니라 불리언 하나만 돌려준다 — 다시 읽을 때마다 새 한 장이 와도 값이 같으면 셸이 다시 그려지지 않는다.
  */

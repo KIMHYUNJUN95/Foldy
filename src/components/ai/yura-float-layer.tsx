@@ -992,7 +992,7 @@ export function YuraFloatLayer({
 
 
   const awaiting = snapshot.awaiting;
-  const sentence = awaiting && awaiting > 0 ? fill(f.headBusy, { n: awaiting }) : f.headQuiet;
+  const sentence = yuraPanelSentence(copy, awaiting);
   const bubbleMeasured = bubbleBox !== null && bubbleBox.key === bubbleKey;
   const bubbleAt = bubbleMeasured
     ? placeNearYura({ x, y, size: S }, bubbleBox, { vw: layout.vw, vh: layout.vh })
@@ -1108,45 +1108,37 @@ export function YuraFloatLayer({
     </div>
   );
 
-  const panelBody = (
-    <FloatPanelBody
-      copy={copy}
-      awaiting={awaiting}
-      manage={snapshot.manage && surface === "admin"}
-      sentence={sentence}
-      messagesHref={messagesHref}
-      atCorner={home === null || isSameYuraSpot(area, home, null)}
-      atLeftCorner={isSameYuraSpot(area, home, YURA_HOME_BOTTOM_LEFT)}
-      onResetHome={() => goHome(null)}
-      onLeftCorner={() => goHome(YURA_HOME_BOTTOM_LEFT)}
-      onAsk={
-        yuraChatEntryVisible(snapshot)
-          ? () => {
-              setPanelOpen(false);
-              yuraChatStore.open(owner, "yura");
-            }
-          : undefined
-      }
-      onHideToday={() => {
-        setPanelOpen(false);
-        hideToday();
-      }}
-    />
-  );
+  const panelProps: FloatPanelBodyProps = {
+    copy,
+    awaiting,
+    manage: snapshot.manage && surface === "admin",
+    sentence,
+    messagesHref,
+    atCorner: home === null || isSameYuraSpot(area, home, null),
+    atLeftCorner: isSameYuraSpot(area, home, YURA_HOME_BOTTOM_LEFT),
+    onResetHome: () => goHome(null),
+    onLeftCorner: () => goHome(YURA_HOME_BOTTOM_LEFT),
+    onAsk: yuraChatEntryVisible(snapshot)
+      ? () => {
+          setPanelOpen(false);
+          yuraChatStore.open(owner, "yura");
+        }
+      : undefined,
+    onHideToday: () => {
+      setPanelOpen(false);
+      hideToday();
+    },
+  };
 
   return (
     <>
       {createPortal(layer, document.body)}
       {panelOpen ? (
         surface === "mobile" ? (
-          <BottomSheet onClose={() => setPanelOpen(false)} ariaLabel={f.panelLabel} className="yf-sheet">
-            <div data-yura-own="" className="yfp yfp--sheet">
-              {panelBody}
-            </div>
-          </BottomSheet>
+          <YuraFloatPanelSheet label={f.panelLabel} onClose={() => setPanelOpen(false)} {...panelProps} />
         ) : (
           <FloatPopover anchor={{ x, y, size: S }} label={f.panelLabel} onClose={() => setPanelOpen(false)}>
-            {panelBody}
+            <FloatPanelBody {...panelProps} />
           </FloatPopover>
         )
       ) : null}
@@ -1281,19 +1273,7 @@ function Seg<T extends string>({
  * 유라 판 — 지금 있는 데이터 줄만: 답을 기다리는 손님 · (관리자) AI 설정 · 유라 설정.
  * 「유라가 넘긴 대화」(묶음 C `ai_handoffs`) · 「초안 준비됨」(자동 초안) · 「이번 달 사용량」(묶음 H)은 데이터가 생기면 이 자리에 더한다.
  */
-function FloatPanelBody({
-  copy,
-  awaiting,
-  manage,
-  sentence,
-  messagesHref,
-  atCorner,
-  atLeftCorner,
-  onResetHome,
-  onLeftCorner,
-  onAsk,
-  onHideToday,
-}: {
+type FloatPanelBodyProps = {
   copy: YuraCopy;
   awaiting: number | null;
   manage: boolean;
@@ -1308,7 +1288,45 @@ function FloatPanelBody({
   /** 「유라에게 묻기」 화면을 연다(이 판은 닫힌다). 물을 수 없는 사람(운영자 지원 보기 — 서버 한 장 `chat:false`)은 없음 = 줄도 없다. */
   onAsk?: () => void;
   onHideToday: () => void;
-}) {
+};
+
+/** 판 머리의 한 문장 — 기다리는 손님이 있으면 그 수, 없으면 조용하다는 말. */
+export function yuraPanelSentence(copy: YuraCopy, awaiting: number | null): string {
+  return awaiting && awaiting > 0 ? fill(copy.float.headBusy, { n: awaiting }) : copy.float.headQuiet;
+}
+
+/**
+ * 모바일의 유라 판(공용 바텀 시트) — 떠 있는 유라(웹 화면)와 직원 앱 동반 화면(`yura-float-companion` — 네이티브 화면 위의 유라를
+ * 눌렀을 때)이 같이 쓴다. 판 내용을 두 벌로 만들지 않는다.
+ */
+export function YuraFloatPanelSheet({
+  label,
+  onClose,
+  sentence,
+  ...body
+}: { label: string; onClose: () => void; sentence?: string } & Omit<FloatPanelBodyProps, "sentence">) {
+  return (
+    <BottomSheet onClose={onClose} ariaLabel={label} className="yf-sheet">
+      <div data-yura-own="" className="yfp yfp--sheet">
+        <FloatPanelBody {...body} sentence={sentence ?? yuraPanelSentence(body.copy, body.awaiting)} />
+      </div>
+    </BottomSheet>
+  );
+}
+
+function FloatPanelBody({
+  copy,
+  awaiting,
+  manage,
+  sentence,
+  messagesHref,
+  atCorner,
+  atLeftCorner,
+  onResetHome,
+  onLeftCorner,
+  onAsk,
+  onHideToday,
+}: FloatPanelBodyProps) {
   const f = copy.float;
   // 묻기 화면의 문구는 따로 둔 사전에 있다(yura-chat-i18n) — 화면 언어는 서버가 <html lang> 에 적어 둔다.
   const askLabel = yuraChatDictionary[yuraChatLocale(typeof document === "undefined" ? null : document.documentElement.lang)].entry;

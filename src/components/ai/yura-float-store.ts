@@ -50,9 +50,38 @@ function scheduleWake() {
     else scheduleWake();
   }, Math.min(Math.max(prefs.hiddenUntil - Date.now(), 0) + 50, 2 ** 31 - 1));
 }
+/**
+ * 저장된 값을 다시 읽는다 — 같은 기기의 다른 문서가 바꿨을 수 있다(브라우저의 다른 탭 · 직원 앱의 탭마다 따로인 웹 화면과 동반 화면).
+ * 다시 읽지 않으면 한쪽에서 「오늘은 숨기기」를 눌러도 이미 열려 있던 다른 화면에는 유라가 그대로 남는다. 값이 달라졌으면 true.
+ */
+function reread(): boolean {
+  if (!storageKey) return false;
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(storageKey);
+  } catch {
+    return false;
+  }
+  // 저장이 막힌 기기 · 아직 저장한 적 없는 사람 — 이 문서가 기억하는 값을 지우지 않는다.
+  if (raw === null) return refreshHidden();
+  const { hadPosition: _hadPosition, ...parsed } = parseYuraPrefs(raw);
+  void _hadPosition;
+  const next = withHidden(parsed);
+  if (next.freq === prefs.freq && next.hiddenUntil === prefs.hiddenUntil && next.hidden === prefs.hidden) return false;
+  prefs = next;
+  scheduleWake();
+  return true;
+}
 if (typeof document !== "undefined") {
+  // 화면으로 돌아올 때(직원 앱은 탭을 옮길 때 이 사건을 낸다 — apps/staff paneVisibility).
   document.addEventListener("visibilitychange", () => {
-    if (refreshHidden()) emit();
+    if (reread()) emit();
+  });
+}
+if (typeof window !== "undefined") {
+  // 다른 문서가 같은 키를 바꾼 순간(브라우저의 다른 탭).
+  window.addEventListener("storage", (event) => {
+    if (event.key === storageKey && reread()) emit();
   });
 }
 
@@ -114,6 +143,12 @@ function subscribe(fn: () => void) {
   return () => {
     listeners.delete(fn);
   };
+}
+
+/** 지금 값(React 밖 · 시험). */
+export function readYuraFloatPrefs(): YuraFloatPrefs {
+  refreshHidden();
+  return prefs;
 }
 
 export function useYuraFloatPrefs(): YuraFloatPrefs {

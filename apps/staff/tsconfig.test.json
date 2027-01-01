@@ -1,7 +1,8 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@/*": ["../../src/*"] }
   },
   "include": ["src/**/__tests__/**/*.ts"],
   "exclude": ["node_modules"]

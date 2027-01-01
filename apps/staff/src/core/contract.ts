@@ -74,6 +74,8 @@ export {
   STAFF_APP_CAPTCHA_PATH,
   STAFF_APP_COMPANION_PATH,
   STAFF_APP_UA_TAG,
+  STAFF_APP_YURA_OPEN_EVENT,
+  STAFF_APP_YURA_SHOW_EVENT,
   isStaffAppUserAgent,
   parseStaffWebMessage,
 } from '../../../../src/lib/app-api/contract/web-bridge';

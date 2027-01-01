@@ -1,7 +1,8 @@
-// 로고 화면의 그림 — 웹 app-splash.css 를 그대로 옮긴 것. 시계 두 개(모이기 · 걷기, ms)로 모든 요소를 움직인다.
+// 로고 화면의 그림 — 웹 app-splash.css 를 그대로 옮긴 것. 시계(모이기 또는 자리 잡기 · 걷기, ms)로 모든 요소를 움직인다.
+// 글자(「Foldy」 · 한 줄 소개)는 어느 쪽에나 있고 마지막 모양도 같다 — 막대가 모이는 긴 모션만 하루 한 번이다(core/splash.ts `SplashEntry`).
 // 웹의 흐림(blur)은 옮기지 않았다: 새 이미지 라이브러리 없이는 iOS 에서 안 된다. 움직임 · 투명도 · 시간은 같다.
 import { useEffect, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
@@ -11,11 +12,12 @@ import Animated, {
   withDelay,
   withRepeat,
   withTiming,
+  type AnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Defs, Ellipse, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { BARS, BAR_HEIGHT, OUT_MS, SPRING, SPRING_SOFT, TILE, TILE_LIFT, barPose, sample, type Bar, type SplashKind } from '../core/splash';
+import { BARS, BAR_HEIGHT, OUT_MS, SETTLE_MS, SPRING, SPRING_SOFT, TILE, TILE_LIFT, barPose, sample, settlePose, splashEntry, type Bar, type SplashKind } from '../core/splash';
 import { AppText } from '../ui/AppText';
 import { ui } from '../ui/tokens';
 import type { Spot } from './signals';
@@ -52,9 +54,14 @@ export function SplashLogo({ kind, cold, spot, tagline, leaving, onShown }: Prop
   const out = useSharedValue(0);
   const full = kind === 'full';
   const gathers = full && !spot;
+  const entry = splashEntry(kind, cold);
+  /** 짧은 쪽이 자리 잡는 시계 — 돌아올 때(`none`)는 처음부터 끝나 있다. */
+  const settle = useSharedValue(entry === 'lift' || entry === 'swap' ? 0 : SETTLE_MS);
 
   const onLayout = () => {
     if (full && clock.get() === 0) clock.set(withTiming(GATHER_MS, { duration: GATHER_MS, easing: Easing.linear }));
+    // 움직임 줄이기에서도 이 시계는 돈다 — 그쪽(`swap`)은 진하기만 바꾸고, 건너뛰면 가운데 로고가 뚝 자리를 옮긴다.
+    if (!full && settle.get() === 0) settle.set(withTiming(SETTLE_MS, { duration: SETTLE_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
     onShown();
   };
   useEffect(() => {
@@ -79,11 +86,21 @@ export function SplashLogo({ kind, cold, spot, tagline, leaving, onShown }: Prop
       const p = sample(SPRING_SOFT, part(clock.get(), 50, 540));
       return { opacity: 1, transform: [{ translateX: riseX * (1 - p) }, { translateY: riseY * (1 - p) }, { scale: 0.4727 + 0.5273 * p }] };
     }
-    const p = full ? sample(SPRING_SOFT, part(clock.get(), 40, 320)) : 1;
+    if (!full) {
+      // 켤 때 짧은 쪽도 시스템 시작 화면의 가운데 로고가 그대로 올라간다. 움직임 줄이기는 올라가지 않고 제자리에서 진해진다.
+      const pose = settlePose(entry, settle.get());
+      return { opacity: entry === 'swap' ? pose.words : 1, transform: [{ translateX: 0 }, { translateY: pose.lift }, { scale: 1 }] };
+    }
+    const p = sample(SPRING_SOFT, part(clock.get(), 40, 320));
     // 켤 때는 시스템 시작 화면의 로고 네모가 그대로 제자리로 올라간다(사라졌다 다시 나오지 않는다).
     if (cold) return { opacity: 1, transform: [{ translateX: 0 }, { translateY: TILE_LIFT * (1 - p) }, { scale: 1 }] };
     return { opacity: Math.min(1, p), transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 0.92 + 0.08 * p }] };
   });
+  const wordsStyle = useAnimatedStyle(() => {
+    const pose = settlePose(entry, settle.get());
+    return { opacity: pose.words, transform: [{ translateY: pose.wordsY }] };
+  });
+  const ghostStyle = useAnimatedStyle(() => ({ opacity: settlePose(entry, settle.get()).ghost }));
   const cornerStyle = useAnimatedStyle(() => ({
     borderRadius: spot ? 55 - 27 * EASE_OUT(part(clock.get(), 50, 310)) : 28,
   }));
@@ -101,7 +118,18 @@ export function SplashLogo({ kind, cold, spot, tagline, leaving, onShown }: Prop
       style={[StyleSheet.absoluteFill, styles.root, rootStyle]}
     >
       {gathers ? <Haze /> : null}
-      <Animated.View style={[full ? styles.group : styles.groupAlone, groupStyle]}>
+      {entry === 'swap' ? (
+        // 움직임 줄이기로 켤 때: 시스템 시작 화면의 로고 자리(화면 한가운데)에 같은 로고를 두고 옅어지게 한다.
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ghost, ghostStyle]}>
+          <View style={[styles.tile, styles.round]}>
+            <View style={[StyleSheet.absoluteFill, styles.clip, styles.round]}>
+              <TileFill />
+            </View>
+            <SettledBars />
+          </View>
+        </Animated.View>
+      ) : null}
+      <Animated.View style={[styles.group, groupStyle]}>
         {full ? (
           <Animated.View style={[styles.glow, glowStyle]}>
             <Radial size={260} reach={0.65} opacity={0.34} />
@@ -113,19 +141,24 @@ export function SplashLogo({ kind, cold, spot, tagline, leaving, onShown }: Prop
             <TileFill />
           </Animated.View>
           <Animated.View style={[StyleSheet.absoluteFill, settledStyle]}>
-            {BARS.map((bar) => (
-              <View key={bar.id} style={[styles.bar, barBox(bar)]}>
-                {bar.id === 1 ? <View style={styles.line} /> : null}
-              </View>
-            ))}
+            <SettledBars />
           </Animated.View>
           {gathers ? BARS.map((bar) => <FlyingBar key={bar.id} bar={bar} clock={clock} />) : null}
           {spot ? <Animated.View style={[StyleSheet.absoluteFill, styles.cover, cornerStyle, coverStyle]} /> : null}
         </Animated.View>
-        {full ? <Words clock={clock} tagline={tagline} /> : null}
+        {full ? <Words clock={clock} tagline={tagline} /> : <SettledWords tagline={tagline} style={wordsStyle} />}
       </Animated.View>
     </Animated.View>
   );
+}
+
+/** 제자리에 모여 있는 막대 셋. */
+function SettledBars() {
+  return BARS.map((bar) => (
+    <View key={bar.id} style={[styles.bar, barBox(bar)]}>
+      {bar.id === 1 ? <View style={styles.line} /> : null}
+    </View>
+  ));
 }
 
 const barBox = (bar: Bar) => ({ left: bar.left, top: bar.top, width: bar.width, backgroundColor: bar.color });
@@ -201,6 +234,22 @@ function Words({ clock, tagline }: { clock: SharedValue<number>; tagline: string
         <AppText style={styles.tag}>{tagline}</AppText>
       </Animated.View>
     </>
+  );
+}
+
+/** 짧은 쪽의 글자 — 전체 모션이 끝났을 때와 같은 자리 · 같은 모양. 빛 띠 없이 통째로 나온다. */
+function SettledWords({ tagline, style }: { tagline: string; style: AnimatedStyle<ViewStyle> }) {
+  return (
+    <Animated.View style={[styles.settledWords, style]}>
+      <View style={styles.wordBox}>
+        <AppText allowFontScaling={false} numberOfLines={1} style={styles.word}>
+          {WORD}
+        </AppText>
+      </View>
+      <View style={styles.tagBox}>
+        <AppText style={styles.tag}>{tagline}</AppText>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -287,7 +336,9 @@ const styles = StyleSheet.create({
   root: { backgroundColor: ui.background, alignItems: 'center', justifyContent: 'center' },
   /** 높이를 못박는다 — 한 줄 소개가 큰 글자로 커져도 로고 자리(TILE_LIFT)는 그대로다. 위로 30 올린 가운데(웹 `margin-top: -60px`). */
   group: { height: TILE + 28 + WORD_LINE + 8 + TAG_LINE, marginTop: -60, alignItems: 'center' },
-  groupAlone: { alignItems: 'center' },
+  ghost: { alignItems: 'center', justifyContent: 'center' },
+  round: { borderRadius: 28 },
+  settledWords: { alignItems: 'center' },
   glow: { position: 'absolute', top: -75, width: 260, height: 260, alignSelf: 'center' },
   breath: { position: 'absolute', top: -16, width: 142, height: 142, borderRadius: 44, overflow: 'hidden', alignSelf: 'center' },
   tile: { width: TILE, height: TILE, boxShadow: '0px 24px 48px -22px rgba(91, 43, 214, 0.45)' },

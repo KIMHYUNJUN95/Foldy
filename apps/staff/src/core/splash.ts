@@ -4,7 +4,7 @@
 import type { HandoffStage } from './handoff';
 import type { Phase } from './session';
 
-/** `full` 막대가 모이는 전체 모션 · `quick` 이미 모인 로고 · `still` 움직임 줄이기(모인 로고가 흐려지기만). */
+/** `full` 막대가 모이는 전체 모션 · `quick` 이미 모인 로고 · `still` 움직임 줄이기(모인 로고가 흐려지기만). 글자는 셋 다 그린다. */
 export type SplashKind = 'full' | 'quick' | 'still';
 
 /** 이만큼 넘게 떠났다 돌아오면 다시(웹 entry-replay.ts HIDDEN_MS). */
@@ -38,9 +38,37 @@ export function splashReady(state: { phase: Phase['kind']; webStage: HandoffStag
   return state.outdated || state.pageShown || state.webStage === 'unreachable' || state.webStage === 'rejected';
 }
 
-/** 걷기 시작까지 남은 시간. */
-export function leaveIn(kind: SplashKind, elapsedMs: number, ready: boolean): number {
-  return Math.max(0, (ready ? HOLD_MS[kind] : WAIT_MAX_MS) - elapsedMs);
+/**
+ * 로고 · 글자가 들어오는 모양. 마지막 모양(로고는 가운데보다 `TILE_LIFT` 위, 그 아래 「Foldy」와 한 줄 소개)은 넷이 같다.
+ * `gather` 전체 모션 · `lift` 켤 때 짧은 쪽 — 시스템 시작 화면의 가운데 로고가 그대로 올라가고 글자가 뒤따른다 ·
+ * `swap` 켤 때 움직임 줄이기 — 아무것도 움직이지 않고 가운데 로고가 옅어지며 제 모양이 진해진다 · `none` 돌아올 때 — 처음부터 제 모양.
+ */
+export type SplashEntry = 'gather' | 'lift' | 'swap' | 'none';
+
+export function splashEntry(kind: SplashKind, cold: boolean): SplashEntry {
+  if (kind === 'full') return 'gather';
+  if (!cold) return 'none';
+  return kind === 'still' ? 'swap' : 'lift';
+}
+
+/** `lift` · `swap` 이 끝나는 때. 전체 모션에서 로고가 올라가는 시간(320ms)과 비슷하다. */
+export const SETTLE_MS = 300;
+/**
+ * 글자가 나오는 쪽(`lift` · `swap`)이 머무는 시간 — 다 나온 뒤 0.22초. 250ms 그대로면 글자가 다 나오기도 전에 걷혀 깜빡임으로 보인다.
+ * 화면이 이보다 먼저 준비된 켜기에서만 0.27초 늘고, 전체 모션(680ms)보다는 짧다.
+ */
+const SETTLE_HOLD_MS = 520;
+const SWAP_MS = 200;
+
+/**
+ * 걷기 시작까지 남은 시간. `shownMs` = 로고가 배치돼 움직임이 실제로 시작한 뒤 흐른 시간(아직이면 null).
+ * 글자가 나오는 쪽(`lift` · `swap`)은 머무는 시간을 그때부터 센다 — 켠 때부터 세면 느린 기기에서 글자가 나오다 말고 걷힌다.
+ * 배치 신호가 끝내 안 와도 준비 안 된 화면과 같은 한도(3.5초)에서 걷는다.
+ */
+export function leaveIn(kind: SplashKind, elapsedMs: number, ready: boolean, entry: SplashEntry = 'none', shownMs: number | null = elapsedMs): number {
+  if (!ready) return Math.max(0, WAIT_MAX_MS - elapsedMs);
+  if (entry !== 'lift' && entry !== 'swap') return Math.max(0, HOLD_MS[kind] - elapsedMs);
+  return shownMs === null ? Math.max(0, WAIT_MAX_MS - elapsedMs) : Math.max(0, SETTLE_HOLD_MS - shownMs);
 }
 
 /** 로그인 화면에서 막 들어갔다. */
@@ -93,6 +121,22 @@ export const TILE = 110;
 export const BAR_HEIGHT = 18;
 /** 글자까지 있는 모양에서 로고 네모의 가운데는 화면 가운데보다 이만큼 위(웹의 `margin-top: -60px` + 글자 두 줄 몫). */
 export const TILE_LIFT = 80;
+
+// worklet 은 만들어질 때 바깥 값을 잡아 둔다 — `sample` · `SPRING_SOFT` · `TILE_LIFT` 보다 뒤에 있어야 한다(시험 `workletOrder.test.ts`).
+/** `ms` 일 때 — `lift` 로고가 제자리보다 아래에 있는 만큼 · `words` 글자(움직임 줄이기는 제자리 로고도)의 진하기 · `ghost` 가운데 남은 로고의 진하기. */
+export function settlePose(entry: SplashEntry, ms: number): { lift: number; words: number; wordsY: number; ghost: number } {
+  'worklet';
+  if (entry === 'lift') {
+    const t = Math.min(1, Math.max(0, (ms - 80) / (SETTLE_MS - 80)));
+    const words = 1 - (1 - t) * (1 - t) * (1 - t);
+    return { lift: TILE_LIFT * (1 - sample(SPRING_SOFT, ms / SETTLE_MS)) + 0, words, wordsY: 8 * (1 - words), ghost: 0 };
+  }
+  if (entry === 'swap') {
+    const words = Math.min(1, Math.max(0, ms / SWAP_MS));
+    return { lift: 0, words, wordsY: 0, ghost: 1 - words };
+  }
+  return { lift: 0, words: 1, wordsY: 0, ghost: 0 };
+}
 
 export type Bar = {
   id: 1 | 2 | 3;

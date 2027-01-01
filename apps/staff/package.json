@@ -55,7 +55,8 @@
     "test": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./scripts/test-resolve.mjs --test \"src/**/__tests__/*.test.ts\"",
     "lint": "eslint .",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "gen:copy": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gen-web-copy.mjs"
+    "gen:copy": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gen-web-copy.mjs",
+    "gen:yura": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gen-yura-art.mjs"
   },
   "private": true,
   "reanimated": {

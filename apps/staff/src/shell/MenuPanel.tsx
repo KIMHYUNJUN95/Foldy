@@ -42,6 +42,8 @@ type Props = {
   onOpen: (href: string) => void;
   onSwitchCompany: () => void;
   onLogout: () => void;
+  /** 오늘 숨긴 유라를 다시 보이게 — 숨겨 둔 동안에만 준다(웹 메뉴의 「유라 다시 보이기」와 같은 줄). */
+  onShowYura?: () => void;
 };
 
 function Chevron({ open }: { open: boolean }) {
@@ -59,7 +61,7 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 export function MenuPanel(props: Props) {
-  const { open, menu, me, activeId, locale, t, badges, initialGroup = null, insets, sidebar, onOpen, onSwitchCompany, onLogout } = props;
+  const { open, menu, me, activeId, locale, t, badges, initialGroup = null, insets, sidebar, onOpen, onSwitchCompany, onLogout, onShowYura } = props;
   const blockDrag = useBlockMenuDrag();
   const reduced = useReducedMotion();
   const { height: windowHeight } = useWindowDimensions();
@@ -136,6 +138,7 @@ export function MenuPanel(props: Props) {
     ...(me.switchableOrganizations.length >= 2
       ? [{ key: 'switch', label: t.switchCompany, note: sidebar ? undefined : fill(t.moreCount, { count: others }), opens: true, onPick: onSwitchCompany }]
       : []),
+    ...(onShowYura ? [{ key: 'yura', label: t.yuraShowAgain, opens: true, onPick: onShowYura }] : []),
     { key: 'logout', label: t.logout, danger: true, opens: true, onPick: onLogout },
   ];
 

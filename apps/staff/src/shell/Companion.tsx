@@ -11,6 +11,7 @@ import { pageGuardScript, parsePageGuardMessage, settledProbeScript, settledUrl 
 import { WEB_BLUR, paneVisibilityScript } from '../core/paneVisibility';
 import { SIGN_OUT } from '../core/signOut';
 import { appUrl, classifyNavigation, isOwnOrigin } from '../core/urls';
+import { yuraOpenScript, yuraShowScript } from '../core/yura';
 import { userAgentTag } from '../core/version';
 import type { HomeStore } from '../home/store';
 import { useOpenOutside } from '../native/openOutside';
@@ -26,10 +27,16 @@ export type CompanionHandle = {
   /** 열린 안내 시트를 닫는다(Esc). 통화 화면은 Esc 를 받지 않는다 — 통화는 화면의 단추로만 끝난다. */
   closeSheet: () => void;
   signOut: () => void;
+  /** 유라 창을 연다 — 웹과 같은 창이 이 화면에서 열리고, 열리면 화면이 앞으로 나온다. */
+  openYura: (spot: { moved: boolean; left: boolean }) => void;
+  /** 오늘 숨긴 유라를 다시 보이게 한다. */
+  showYura: () => void;
+  /** 끊겨서 다시 띄우기를 기다리는 중이면 지금 바로 다시 띄운다(유라를 눌렀다). 떠 있거나 여는 중이면 그대로 둔다. */
+  reattach: () => void;
 };
+type PaneHandle = Omit<CompanionHandle, 'reattach'>;
 
 type PaneProps = {
-  ref: Ref<CompanionHandle>;
   origin: string;
   version: string;
   insets: EdgeInsets;
@@ -42,9 +49,12 @@ type PaneProps = {
   onOpenHref: (href: string) => void;
   /** 서버가 이 사람을 다른 곳으로 보냈다 — `/me` 를 다시 읽을 일이다. */
   onAstray: () => void;
+  /** 웹 문서가 내려갔다(끊김 · 다시 만들기) · 새로 읽히기 시작했다 — 다음 유라 신호가 올 때까지 유라 창을 열 수 없다. */
+  onDown: () => void;
 };
 
 type Props = PaneProps & {
+  ref: Ref<CompanionHandle>;
   webStage: HandoffStage;
   /** 로그아웃 · 회사 바꾸는 중 — 다시 띄우지 않는다. */
   held: boolean;
@@ -54,7 +64,8 @@ type Props = PaneProps & {
   home: HomeStore | null;
 };
 
-export function Companion({ webStage, held, retryHandoff, home, ...pane }: Props) {
+export function Companion({ ref, webStage, held, retryHandoff, home, ...pane }: Props) {
+  const paneRef = useRef<PaneHandle>(null);
   const [keeper] = useState(() =>
     createCompanionKeeper({
       now: () => Date.now(),
@@ -93,16 +104,43 @@ export function Companion({ webStage, held, retryHandoff, home, ...pane }: Props
     };
   }, [keeper]);
 
+  // 웹 화면이 없을 때(끊김 · 로그인 넘기는 중)도 셸이 부를 수 있게 바깥에서 받는다.
+  useImperativeHandle(
+    ref,
+    () => ({
+      closeSheet: () => paneRef.current?.closeSheet(),
+      signOut: () => paneRef.current?.signOut(),
+      openYura: (spot) => paneRef.current?.openYura(spot),
+      showYura: () => paneRef.current?.showYura(),
+      reattach: () => keeper.wake(),
+    }),
+    [keeper],
+  );
+
   if (webStage === 'checking') return <HandoffView />;
   if ((webStage !== 'moving' && webStage !== 'entered') || run.state !== 'on') return null;
-  return <CompanionPane key={run.key} {...pane} onUp={keeper.up} onLost={keeper.failed} />;
+  return <CompanionPane key={run.key} ref={paneRef} {...pane} onUp={keeper.up} onLost={keeper.failed} />;
 }
 
 const GUARD = pageGuardScript();
 const SETTLED_PROBE = settledProbeScript();
 const URI_PATH = STAFF_APP_COMPANION_PATH;
 
-function CompanionPane({ ref, origin, version, insets, awake, raised, onEvent, onMessage, onOpenHref, onAstray, onUp, onLost }: PaneProps & { onUp: () => void; onLost: (cause: LossCause) => void }) {
+function CompanionPane({
+  ref,
+  origin,
+  version,
+  insets,
+  awake,
+  raised,
+  onEvent,
+  onMessage,
+  onOpenHref,
+  onAstray,
+  onDown,
+  onUp,
+  onLost,
+}: PaneProps & { ref: Ref<PaneHandle>; onUp: () => void; onLost: (cause: LossCause) => void }) {
   const openOutside = useOpenOutside();
   const web = useRef<AppWebViewRef>(null);
   const root = useRef<React.ComponentRef<typeof View>>(null);
@@ -123,6 +161,8 @@ function CompanionPane({ ref, origin, version, insets, awake, raised, onEvent, o
     () => ({
       closeSheet: () => web.current?.injectJavaScript(ESCAPE),
       signOut: () => web.current?.injectJavaScript(SIGN_OUT),
+      openYura: (spot) => web.current?.injectJavaScript(yuraOpenScript(spot)),
+      showYura: () => web.current?.injectJavaScript(yuraShowScript()),
     }),
     [],
   );
@@ -130,10 +170,18 @@ function CompanionPane({ ref, origin, version, insets, awake, raised, onEvent, o
   const closed = useCallback(() => onMessage({ v: 1, type: 'modal', open: false }), [onMessage]);
   // 사라질 때(다시 만들기 · 연결 끊김 · 홈이 웹으로 바뀜) 열린 시트도 사라진다 — 투명한 화면이 앱을 막지 않게.
   const closedRef = useRef(closed);
+  const downRef = useRef(onDown);
   useEffect(() => {
     closedRef.current = closed;
-  }, [closed]);
-  useEffect(() => () => closedRef.current(), []);
+    downRef.current = onDown;
+  }, [closed, onDown]);
+  useEffect(
+    () => () => {
+      closedRef.current();
+      downRef.current();
+    },
+    [],
+  );
 
   const seen = (url: string) => {
     waitingUrl.current = null;
@@ -231,7 +279,11 @@ function CompanionPane({ ref, origin, version, insets, awake, raised, onEvent, o
           const settled = settledUrl(raw, waitingUrl.current);
           if (settled) return seen(settled);
           const guard = parsePageGuardMessage(raw);
-          if (guard === 'document') return closed();
+          if (guard === 'document') {
+            // 문서를 새로 읽는다 — 열린 시트도, 유라 창을 열 준비도 사라졌다.
+            onDown();
+            return closed();
+          }
           if (guard) return;
           const message = parseStaffWebMessage(raw);
           if (message) onMessage(message);

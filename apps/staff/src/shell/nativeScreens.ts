@@ -30,6 +30,10 @@ export type NativeScreenProps = {
   target: { id: string | null; search: string; seq: number } | null;
   /** 폰에서 상세 화면이 하단 탭을 덮고 있는지 — 메뉴 끌어 열기 · 로고 다시 틀기 판정에 쓴다. */
   onTabBar: (hidden: boolean) => void;
+  /** 목록 끝에 더 둘 빈자리 — 떠 있는 유라가 마지막 줄의 단추를 가리지 않게(유라가 없으면 0). 스크롤 내용의 아래 여백에 더한다. */
+  yuraSpare: number;
+  /** 떠 있는 유라가 비킬 자리 — 화면 아래(하단 탭 위)에 붙은 단추 줄의 높이(없으면 0). null 이면 유라를 숨긴다(대화의 답장 칸). */
+  onYuraRoom: (taken: number | null) => void;
   /** Android 뒤로 — 화면이 처리했으면 true 를 돌려주는 함수를 맡긴다. */
   registerBack: (handler: (() => boolean) | null) => void;
   /** 하단 탭 다시 누르기 — 안쪽 화면이면 첫 화면으로, 첫 화면이면 맨 위로 가는 함수를 맡긴다. */

@@ -79,7 +79,12 @@ describe("닫은 뒤 초점(Y4b 리뷰 9)", () => {
   });
   it("유라 판의 「유라에게 묻기」 줄은 물을 수 있을 때만(운영자 지원 보기는 숨김)", () => {
     const src = read("src/components/ai/yura-float-layer.tsx");
-    expect(src).toMatch(/onAsk=\{\s*yuraChatEntryVisible\(snapshot\)/);
+    // 판을 떼어 낸 뒤(23a §7-29)에도 같다 — 웹 셸은 판에 넘길 값 묶음에서, 직원 앱의 동반 화면은 판에 바로 넘길 때 같은 판정으로 고른다.
+    expect(src).toMatch(/onAsk:\s*yuraChatEntryVisible\(snapshot\)\s*\?[\s\S]{0,200}?:\s*undefined/);
+    expect(read("src/components/ai/yura-float-companion.tsx")).toMatch(/onAsk=\{\s*yuraChatEntryVisible\(snapshot\)\s*\?[\s\S]{0,200}?:\s*undefined\s*\}/);
+    // 판은 하나(`YuraFloatPanelSheet`)이고, 받은 값이 없으면 줄을 그리지 않는다. 다른 곳에서 줄을 켜는 길이 없다.
+    expect(src.match(/onAsk=\{/g) ?? []).toEqual([]);
+    expect((read("src/components/ai/yura-float-companion.tsx").match(/onAsk=\{/g) ?? []).length).toBe(1);
     expect(src).toMatch(/\{onAsk \? \(/);
   });
 });

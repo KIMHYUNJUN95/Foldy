@@ -57,7 +57,7 @@ function failureCopy(t: Copy, why: Exclude<BoardState['phase'], 'idle' | 'loadin
   return { title: t.errorTitle, body: t.errorBody };
 }
 
-function Board({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount }: NativeScreenProps & { store: CleaningBoardStore }) {
+function Board({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount, yuraSpare }: NativeScreenProps & { store: CleaningBoardStore }) {
   const { t, locale } = useSession();
   const c = cleaningCopyFor(locale);
   const { width, height } = useWindowDimensions();
@@ -204,7 +204,7 @@ function Board({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToT
                 setTitleGone(titleEnd.current > 0 && contentOffset.y > titleEnd.current);
               }}
               scrollEventThrottle={32}
-              contentContainerStyle={[styles.content, phone ? styles.contentPhone : tablet ? styles.contentTablet : styles.contentFold, !phone && { paddingBottom: 32 + insets.bottom }]}
+              contentContainerStyle={[styles.content, phone ? styles.contentPhone : tablet ? styles.contentTablet : styles.contentFold, { paddingBottom: (phone ? 24 : 32 + insets.bottom) + yuraSpare }]}
               refreshControl={data ? <RefreshControl refreshing={pulling && state.refreshing} onRefresh={pull} tintColor={ui.primary} colors={[ui.primary]} /> : undefined}
             >
               <View style={[styles.column, layout === 'fold' && width < 720 && styles.fold]} onLayout={({ nativeEvent: { layout: box } }) => setListWidth(box.width)}>

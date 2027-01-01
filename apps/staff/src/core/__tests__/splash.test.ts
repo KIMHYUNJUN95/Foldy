@@ -13,7 +13,11 @@ import {
   dayKey,
   isCalmScreen,
   isLoginEntry,
+  SETTLE_MS,
+  TILE_LIFT,
   leaveIn,
+  settlePose,
+  splashEntry,
   playsOnReturn,
   sample,
   splashKind,
@@ -140,4 +144,77 @@ test('다시 틀어도 되는 화면 — 하나라도 하던 일이 있으면 �
   assert.equal(isCalmScreen(calm), true);
   assert.equal(isCalmScreen({ ...calm, entered: false }), false);
   for (const key of ['covered', 'webSheet', 'keyboard', 'native', 'tabBarHidden', 'tabBarAway', 'locked'] as const) assert.equal(isCalmScreen({ ...calm, [key]: true }), false, key);
+});
+
+test('들어오는 모양 — 전체는 모이기, 켤 때 짧은 쪽은 떠오르기, 움직임 줄이기는 자리 바꾸기, 돌아올 때는 처음부터 제 모양', () => {
+  assert.equal(splashEntry('full', true), 'gather');
+  assert.equal(splashEntry('full', false), 'gather');
+  assert.equal(splashEntry('quick', true), 'lift');
+  assert.equal(splashEntry('still', true), 'swap');
+  assert.equal(splashEntry('quick', false), 'none');
+  assert.equal(splashEntry('still', false), 'none');
+});
+
+test('켤 때 짧은 쪽 — 로고는 시스템 시작 화면 자리(가운데)에서 끊김 없이 올라가고 글자가 뒤따라 나온다', () => {
+  const start = settlePose('lift', 0);
+  assert.deepEqual([start.lift, start.words, start.ghost], [TILE_LIFT, 0, 0]);
+  // 첫 프레임(16ms)에 튀지 않는다 — 전체 모션에서 올라갈 때와 같은 곡선이다.
+  assert.ok(TILE_LIFT - settlePose('lift', 16).lift < 12);
+  let before = start.words;
+  for (let ms = 0; ms <= SETTLE_MS; ms += 10) {
+    const pose = settlePose('lift', ms);
+    assert.ok(pose.words >= before && pose.words <= 1);
+    before = pose.words;
+  }
+});
+
+test('움직임 줄이기 — 아무것도 움직이지 않는다: 가운데 로고가 옅어지는 동안 제자리 로고 · 글자가 진해진다', () => {
+  for (let ms = 0; ms <= SETTLE_MS; ms += 10) {
+    const pose = settlePose('swap', ms);
+    assert.equal(pose.lift, 0);
+    assert.equal(pose.wordsY, 0);
+    assert.ok(Math.abs(pose.ghost + pose.words - 1) < 1e-9);
+  }
+  assert.equal(settlePose('swap', 0).ghost, 1);
+});
+
+test('마지막 모양은 어느 쪽이든 같다 — 로고는 제자리, 글자는 다 보인다', () => {
+  const end = { lift: 0, words: 1, wordsY: 0, ghost: 0 };
+  for (const entry of ['lift', 'swap', 'none', 'gather'] as const) assert.deepEqual(settlePose(entry, SETTLE_MS), end);
+  // 돌아올 때는 처음부터 이 모양이다(나왔다 사라져 깜빡이지 않는다).
+  assert.deepEqual(settlePose('none', 0), end);
+});
+
+test('글자가 나오는 쪽은 읽을 틈을 둔다 — 다 나온 뒤에도 0.2초 넘게 머문다. 그 밖은 그대로다', () => {
+  for (const [kind, entry] of [['quick', 'lift'], ['still', 'swap']] as const) {
+    assert.ok(leaveIn(kind, 0, true, entry) >= SETTLE_MS + 200);
+    assert.ok(leaveIn(kind, 0, true, entry) < leaveIn('full', 0, true, 'gather'));
+  }
+  assert.equal(leaveIn('quick', 0, true, 'none'), 250);
+  assert.equal(leaveIn('still', 0, true, 'none'), 250);
+  assert.equal(leaveIn('full', 0, true, 'gather'), 680);
+});
+
+test('글자가 나오는 쪽의 머무는 시간은 움직임이 실제로 시작한(배치가 끝난) 때부터 센다', () => {
+  for (const [kind, entry] of [['quick', 'lift'], ['still', 'swap']] as const) {
+    const hold = leaveIn(kind, 0, true, entry, 0);
+    // 켜진 지 0.4초 뒤에야 배치가 끝났다 — 그때부터 다시 온전히 머문다(켠 때부터 세면 0.12초 만에 걷힌다).
+    assert.equal(leaveIn(kind, 400, true, entry, 0), hold);
+    assert.equal(leaveIn(kind, 700, true, entry, 300), hold - 300);
+    assert.equal(leaveIn(kind, 5000, true, entry, hold), 0);
+    // 배치가 아직 안 왔으면 준비됐어도 기다리되, 끝없이는 아니다 — 준비 안 된 화면과 같은 한도에서 걷고 4초 강제 종료 안쪽이다.
+    assert.equal(leaveIn(kind, 0, true, entry, null), leaveIn(kind, 0, false, entry, null));
+    assert.ok(leaveIn(kind, 0, true, entry, null) + OUT_MS <= HARD_STOP_MS);
+    assert.equal(leaveIn(kind, 60_000, true, entry, null), 0);
+  }
+  // 그 밖(전체 모션 · 돌아올 때)은 전과 같이 켠 때부터 센다.
+  assert.equal(leaveIn('full', 100, true, 'gather', null), 580);
+  assert.equal(leaveIn('quick', 100, true, 'none', 0), 150);
+});
+
+test('로고 화면 — 글자는 어느 쪽에나 그린다(전체 모션일 때만 그리면 날마다 첫 실행에만 보인다)', () => {
+  const source = readFileSync(new URL('../../splash/SplashLogo.tsx', import.meta.url), 'utf8');
+  assert.ok(!/<Words [^\n]*: null/.test(source));
+  assert.ok(!source.includes('groupAlone'));
+  assert.ok(source.includes('<SettledWords'));
 });

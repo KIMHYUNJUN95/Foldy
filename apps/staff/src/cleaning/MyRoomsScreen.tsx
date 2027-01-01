@@ -40,7 +40,7 @@ function failureCopy(t: Copy, why: 'denied' | 'offline' | 'maintenance' | 'error
   return { title: t.errorTitle, body: t.errorBody };
 }
 
-function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount }: NativeScreenProps & { store: CleaningStore }) {
+function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount, yuraSpare, onYuraRoom }: NativeScreenProps & { store: CleaningStore }) {
   const { t, locale } = useSession();
   const c = cleaningCopyFor(locale);
   const { width, height } = useWindowDimensions();
@@ -161,6 +161,16 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
   const busy = state.refreshing || sending !== null;
   // 폰만: 시작 · 끝내기 단추를 탭 바 바로 위에 붙인다(가운데 동그란 단추가 바 위로 솟은 만큼 띄운다).
   const cta = phone && ready && current && hands ? current : null;
+  // 아래에 붙은 단추 줄이 있으면 떠 있는 유라가 그 위로 비킨다(높이는 줄이 자리를 잡을 때 알린다).
+  const yuraRoom = useRef(onYuraRoom);
+  useEffect(() => {
+    yuraRoom.current = onYuraRoom;
+  });
+  const ctaOn = cta !== null;
+  useEffect(() => {
+    if (!ctaOn) yuraRoom.current(0);
+  }, [ctaOn]);
+  useEffect(() => () => yuraRoom.current(0), []);
   const underToast = cta ? 12 : tabBar ? PLUS_RISE + 8 : 16 + insets.bottom;
 
   let body = null;
@@ -286,7 +296,7 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
                 setTitleGone(titleEnd.current > 0 && contentOffset.y > titleEnd.current);
               }}
               scrollEventThrottle={32}
-              contentContainerStyle={[styles.content, phone ? styles.contentPhone : tablet ? styles.contentTablet : styles.contentFold, !phone && { paddingBottom: 32 + insets.bottom }]}
+              contentContainerStyle={[styles.content, phone ? styles.contentPhone : tablet ? styles.contentTablet : styles.contentFold, { paddingBottom: (phone ? 24 : 32 + insets.bottom) + yuraSpare }]}
               refreshControl={data ? <RefreshControl refreshing={pulling && state.refreshing} onRefresh={pull} tintColor={ui.primary} colors={[ui.primary]} /> : undefined}
             >
               <View style={[styles.column, layout === 'fold' && styles.fold]}>
@@ -344,7 +354,7 @@ function MyRooms({ store, visible, mode, tabBar, onMenu, registerRetap, scrollsT
           ) : null}
         </View>
         {cta && hands ? (
-          <View testID="rooms-cta" style={[styles.cta, { paddingBottom: tabBar ? PLUS_RISE + 8 : 12 + insets.bottom }]}>
+          <View testID="rooms-cta" onLayout={(event) => yuraRoom.current(event.nativeEvent.layout.height)} style={[styles.cta, { paddingBottom: tabBar ? PLUS_RISE + 8 : 12 + insets.bottom }]}>
             <RoomAction room={cta} wide withRoom c={c} sending={sending} locked={locked} onStart={hands.onStart} onFinish={hands.onFinish} onRecord={hands.onRecord} />
           </View>
         ) : null}

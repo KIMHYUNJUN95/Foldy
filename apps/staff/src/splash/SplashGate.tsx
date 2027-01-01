@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { HARD_STOP_MS, OUT_MS, dayKey, isLoginEntry, leaveIn, playsOnReturn, splashKind, splashReady, type SplashKind } from '../core/splash';
+import { HARD_STOP_MS, OUT_MS, dayKey, isLoginEntry, leaveIn, playsOnReturn, splashEntry, splashKind, splashReady, type SplashKind } from '../core/splash';
 import { isBelowMinimum } from '../core/version';
 import { splashDayStore } from '../native/tokenStore';
 import { useSession } from '../session/SessionProvider';
@@ -80,13 +80,16 @@ export function SplashGate() {
 function Splash({ play, ready, tagline, onDone }: { play: Play; ready: boolean; tagline: string; onDone: (id: number) => void }) {
   const { id, kind, from, spot } = play;
   const [startedAt] = useState(() => Date.now());
+  // 로고가 배치돼 움직임이 시작한 때 — 글자가 나오는 쪽은 머무는 시간을 여기서부터 센다.
+  const [shownAt, setShownAt] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (leaving) return;
-    const timer = setTimeout(() => setLeaving(true), leaveIn(kind, Date.now() - startedAt, ready));
+    const now = Date.now();
+    const timer = setTimeout(() => setLeaving(true), leaveIn(kind, now - startedAt, ready, splashEntry(kind, from === 'cold'), shownAt === null ? null : now - shownAt));
     return () => clearTimeout(timer);
-  }, [kind, leaving, ready, startedAt]);
+  }, [from, kind, leaving, ready, shownAt, startedAt]);
 
   useEffect(() => {
     const timer = setTimeout(() => onDone(id), leaving ? OUT_MS : HARD_STOP_MS);
@@ -96,5 +99,17 @@ function Splash({ play, ready, tagline, onDone }: { play: Play; ready: boolean; 
   // 그림이 올라갔다는 신호를 못 받아도 시스템 시작 화면이 남지 않게.
   useEffect(() => () => SplashScreen.hide(), []);
 
-  return <SplashLogo kind={kind} cold={from === 'cold'} spot={spot} tagline={tagline} leaving={leaving} onShown={() => SplashScreen.hide()} />;
+  return (
+    <SplashLogo
+      kind={kind}
+      cold={from === 'cold'}
+      spot={spot}
+      tagline={tagline}
+      leaving={leaving}
+      onShown={() => {
+        SplashScreen.hide();
+        setShownAt((current) => current ?? Date.now());
+      }}
+    />
+  );
 }

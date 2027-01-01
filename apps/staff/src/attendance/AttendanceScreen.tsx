@@ -43,7 +43,7 @@ function failureCopy(t: Copy, failure: 'offline' | 'maintenance' | 'error' | 'de
   return { title: t.errorTitle, body: t.errorBody };
 }
 
-function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount }: NativeScreenProps & { store: AttendanceStore; payMask: PayMask }) {
+function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRetap, scrollsToTop, notifications, initial, onOpenHref, onNotifications, onAccount, yuraSpare }: NativeScreenProps & { store: AttendanceStore; payMask: PayMask }) {
   const { t, locale, phase } = useSession();
   const copy = attendanceCopyFor(locale);
   const { width, height } = useWindowDimensions();
@@ -146,7 +146,7 @@ function Attendance({ store, payMask, visible, mode, tabBar, onMenu, registerRet
             setTitleGone(titleEnd.current > 0 && contentOffset.y > titleEnd.current);
           }}
           scrollEventThrottle={32}
-          contentContainerStyle={[styles.content, layout === 'phone' ? styles.contentPhone : [styles.contentWide, { paddingRight: 28 + insets.right, paddingBottom: 40 + insets.bottom }]]}
+          contentContainerStyle={[styles.content, layout === 'phone' ? [styles.contentPhone, { paddingBottom: 32 + yuraSpare }] : [styles.contentWide, { paddingRight: 28 + insets.right, paddingBottom: 40 + insets.bottom + yuraSpare }]]}
           refreshControl={data ? <RefreshControl refreshing={pulling && state.refreshing} onRefresh={pull} tintColor={ui.primary} colors={[ui.primary]} /> : undefined}
         >
           <View style={[styles.column, layout === 'fold' && styles.fold, layout === 'tablet' && styles.tablet]}>

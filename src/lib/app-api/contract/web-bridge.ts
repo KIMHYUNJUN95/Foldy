@@ -22,6 +22,14 @@ export const STAFF_APP_CAPTCHA_PATH = "/auth/app-captcha";
  */
 export const STAFF_APP_COMPANION_PATH = "/mobile/app-companion";
 
+/**
+ * 앱 → 동반 화면: 네이티브 유라를 눌렀다 — 동반 화면이 웹과 같은 유라 창을 연다(`window` 사건).
+ * `detail` = `{ moved, left }`(유라가 처음 자리를 떠났나 · 이미 왼쪽 아래인가 — 창의 「처음 자리로」 · 「왼쪽 아래로」 줄을 고르는 데만).
+ */
+export const STAFF_APP_YURA_OPEN_EVENT = "foldy:yura-open";
+/** 앱 → 동반 화면: 「오늘은 숨기기」를 되돌린다(앱의 알림 「되돌리기」). */
+export const STAFF_APP_YURA_SHOW_EVENT = "foldy:yura-show";
+
 export type StaffWebMessage =
   /** 웹 머리줄의 햄버거를 눌렀다 — 앱이 네이티브 메뉴를 연다. */
   | { v: 1; type: "open-menu" }
@@ -41,6 +49,14 @@ export type StaffWebMessage =
    * `items` 키는 `/me` 메뉴 id 와 같다.
    */
   | { v: 1; type: "badges"; notifications: number; items: Record<string, number> }
+  /**
+   * 네이티브 화면 위에 유라를 그려도 되는가 — 동반 화면만 보낸다(23a §7-29). 판정은 서버 한 장(`/api/yura/snapshot`) 그대로:
+   * `visible` = 손님 메시지 보기 단계 AND 회사 AI 켜짐, `hidden` = 이 기기에서 「오늘은 숨기기」, `alert` = 답을 기다리는 손님이 있다(표정만).
+   * 건수 · 손님 · 대화 정보는 싣지 않는다. 신호가 없으면(옛 웹) 앱은 유라를 그리지 않고, 모르는 앱은 무시한다.
+   */
+  | { v: 1; type: "yura"; visible: boolean; hidden: boolean; alert?: boolean }
+  /** 유라 창의 「처음 자리로」(`corner`) · 「왼쪽 아래로」(`left`)를 눌렀다 — 자리는 앱이 갖고 있다. */
+  | { v: 1; type: "yura-spot"; spot: "corner" | "left" }
   /** 보안 문자를 통과했다. `STAFF_APP_CAPTCHA_PATH` 화면에서 온 것만 받는다. */
   | { v: 1; type: "captcha"; token: string }
   /** 보안 문자를 불러오지 못했거나 시간이 지났다. */
@@ -94,6 +110,14 @@ export function parseStaffWebMessage(raw: unknown): StaffWebMessage | null {
       if (!items || !isCount(message.notifications)) return null;
       return { v: 1, type: "badges", notifications: message.notifications, items };
     }
+    case "yura": {
+      const { visible, hidden, alert } = message;
+      if (typeof visible !== "boolean" || typeof hidden !== "boolean") return null;
+      if (alert === undefined) return { v: 1, type: "yura", visible, hidden };
+      return typeof alert === "boolean" ? { v: 1, type: "yura", visible, hidden, alert } : null;
+    }
+    case "yura-spot":
+      return message.spot === "corner" || message.spot === "left" ? { v: 1, type: "yura-spot", spot: message.spot } : null;
     case "captcha": {
       const { token } = message;
       if (typeof token !== "string" || !token || token.length > MAX_CAPTCHA_TOKEN) return null;

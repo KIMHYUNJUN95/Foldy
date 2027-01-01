@@ -44,6 +44,7 @@ function Screen({
   onMenu,
   target,
   onTabBar,
+  onYuraRoom,
   registerBack,
   registerRetap,
   scrollsToTop,
@@ -128,9 +129,9 @@ function Screen({
   }, [now, visible, store]);
 
   // 앱 틀이 주는 함수는 그릴 때마다 새것이라 ref 로 잡아 둔다.
-  const shell = useRef({ onTabBar, registerBack, registerRetap });
+  const shell = useRef({ onTabBar, onYuraRoom, registerBack, registerRetap });
   useEffect(() => {
-    shell.current = { onTabBar, registerBack, registerRetap };
+    shell.current = { onTabBar, onYuraRoom, registerBack, registerRetap };
   });
 
   // 폰에서 대화가 목록(하단 탭 포함)을 덮고 있다고 앱 틀에 알린다.
@@ -138,6 +139,12 @@ function Screen({
     shell.current.onTabBar(covering);
   }, [covering]);
   useEffect(() => () => shell.current.onTabBar(false), []);
+  // 대화가 열려 있으면(넓은 화면의 오른쪽 칸 포함) 떠 있는 유라가 답장 칸 · 보내기 단추를 가리지 않게 숨는다.
+  const threadOpen = threadId !== null;
+  useEffect(() => {
+    shell.current.onYuraRoom(threadOpen ? null : 0);
+  }, [threadOpen]);
+  useEffect(() => () => shell.current.onYuraRoom(0), []);
 
   // 대화를 닫는 정리는 화면이 실제로 사라진 뒤에만 — 밀다가 취소하면 아무 일도 없다.
   const gone = shown.leaving === 'gone' ? shown.threadId : null;

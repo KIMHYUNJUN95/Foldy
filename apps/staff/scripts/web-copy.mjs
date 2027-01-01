@@ -124,6 +124,11 @@ const PICKS = {
   logout: 'common.logout',
   logoutConfirmTitle: 'common.logoutConfirmTitle',
   logoutConfirmBody: 'common.logoutConfirmBody',
+  // 떠 있는 유라(네이티브 화면 위) — 웹 유라와 같은 말
+  yuraOpen: 'guestMessages.assist.yura.float.open',
+  yuraShowAgain: 'guestMessages.assist.yura.float.showAgain',
+  yuraHiddenToast: 'guestMessages.assist.yura.float.hiddenToast',
+  yuraUndo: 'guestMessages.assist.yura.float.undo',
   // 회사 바꾸기
   myProfile: 'orgSwitch.myProfile',
   switchCompany: 'orgSwitch.switchCompany',

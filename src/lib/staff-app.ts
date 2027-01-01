@@ -333,8 +333,58 @@ export function sendStaffModal(open: boolean, options?: { call?: boolean; force?
   return true;
 }
 
+let lastYura: string | null = null;
+
+/**
+ * 「네이티브 화면 위에 유라를 그려도 되는가」를 앱에 보낸다(동반 화면만, 23a §7-29) — 바뀔 때만. 안 보이는 사람은 숨김 · 표정을 싣지 않는다.
+ * `force` 는 앱이 가진 값을 믿을 수 없을 때(쉬다 깨어난 동반 화면 — 그사이 앱 틀이 새로 붙었을 수 있다).
+ */
+export function sendStaffYura(
+  state: { visible: boolean; hidden: boolean; alert: boolean },
+  options?: { force?: boolean; win?: BridgeWindow },
+): boolean {
+  const message: StaffWebMessage = !state.visible
+    ? { v: 1, type: "yura", visible: false, hidden: false }
+    : { v: 1, type: "yura", visible: true, hidden: state.hidden, ...(state.alert ? { alert: true } : {}) };
+  const key = JSON.stringify(message);
+  if (!options?.force && key === lastYura) return false;
+  if (!postStaffWebMessage(message, options?.win)) return false;
+  lastYura = key;
+  return true;
+}
+
+/** 동반 화면에서 유라를 다뤄도 되는 사람인가 — 직원 앱 · 세션 거름(`canView`) · 서버 한 장의 `visible` 셋 다. */
+export function staffYuraVisible(input: { enabled: boolean; canView: boolean; snapshot: { visible: boolean } | null }): boolean {
+  return input.enabled && input.canView && input.snapshot?.visible === true;
+}
+
+/**
+ * 앱에 보낼 유라 상태. **null = 아직 모른다 — 보내지 않는다**(한 장을 못 받았다 · 마지막 조회가 실패했다). 문서가 새로 읽힐 때마다
+ * 「안 보임」부터 보내면 앱의 유라가 사라졌다 돌아온다. 「안 보임」은 확정됐을 때만 — 권한이 없거나, 서버가 제대로 답한 숨김.
+ * `settled` = 들고 있는 한 장이 서버가 제대로 답한 것이다(`useYuraSnapshotSettled`).
+ */
+export function staffYuraState(input: {
+  enabled: boolean;
+  canView: boolean;
+  settled: boolean;
+  snapshot: { visible: boolean; awaiting: number | null } | null;
+  hidden: boolean;
+}): { visible: boolean; hidden: boolean; alert: boolean } | null {
+  if (!input.enabled) return null;
+  if (!input.canView) return { visible: false, hidden: false, alert: false };
+  if (!input.snapshot || !input.settled) return null;
+  if (!staffYuraVisible(input)) return { visible: false, hidden: false, alert: false };
+  return { visible: true, hidden: input.hidden, alert: (input.snapshot.awaiting ?? 0) > 0 };
+}
+
+/** 열어 둘 유라 판 — 보이는 사람이 오늘 숨기지 않았을 때만. 아니면 비운다(다시 보이게 됐을 때 갑자기 열리지 않게). */
+export function staffYuraPanel<T>(panel: T | null, at: { visible: boolean; hidden: boolean }): T | null {
+  return at.visible && !at.hidden ? panel : null;
+}
+
 /** 시험 전용 — 모듈이 기억하는 「마지막으로 보낸 값」을 비운다. */
 export function resetStaffSignalMemoryForTest() {
   lastBadgesKey = null;
   lastModal = null;
+  lastYura = null;
 }

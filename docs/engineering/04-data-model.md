@@ -3691,3 +3691,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - 부분 색인 `ai_auto_replies_gap_idx`(회사 · 질문 시각) · `ai_auto_replies_gap_dismissed_by_idx`.
 - `ai_auto_replies.topic_key` 는 답이 없는 글에도 적힌다(답 · 판정과 무관한 기록). 승인된 건물 · 회사 공통 답의 글이 바뀌면 `knowledge_items.approved_at` 을 새로 적는다.
 - `knowledge_candidates.source = 'gap'`(기존 값)을 쓰기 시작한다. **적용 순서: 마이그레이션 → 앱.**
+
+## 2026-12-25 지운 회사의 파일 정리 작업 — `organization_file_purge_jobs` (`202702130101_organization_file_purge`, **운영 적용 끝 2027-01-02**)
+
+- 한 줄 = 지운 회사 하나. `organization_id`(PK, **외래 키 없음** — 회사가 이미 없다) · `requested_at` · `last_attempt_at` · `attempts` · `completed_at` · `last_error_code`(소문자 코드만, CHECK). 회사 이름 · 파일 경로는 넣지 않는다.
+- 줄은 `ops_delete_empty_organization` 이 삭제와 같은 거래에서만 만든다. 같은 id 를 다시 지우면 처음부터 다시 센다.
+- 끝남(`completed_at`) = 요청 뒤 24시간이 지나 다시 봤을 때 대상 버킷이 모두 처음부터 비어 있음. 삭제 직전에 발급된 올림 주소나 돌고 있던 사진 복사가 늦게 넣은 파일까지 지우기 위해서다.
+- 대상 버킷 목록은 `src/lib/organization-files/buckets.ts` 한 곳. **새 버킷은 첫 폴더를 회사 id 로 하고 이 목록에 넣는다** — 빠지면 `organization-files-purge.test.ts` 가 실패한다.
+- 함수 `organization_file_purge_pending(p_limit default 50)`: 끝나지 않은 작업의 `organization_id` 만, 손대지 않은 것 · 오래된 것부터. 상한은 DB 에서도 1~50 으로 자른다. 매일 크론이 이어서 할 회사를 고를 때 쓴다.
+- 한 번 시도할 때마다 시작 버킷을 돌린다(`attempts`) — 큰 버킷 하나가 시간을 다 써도 다른 버킷이 밀리지 않는다.
+- `checkin-documents` 는 대상이 아니다. 숙박자 명부의 여권 · 얼굴 파일이라 보관 기한이 있고, `checkin` 표는 `organizations` 외래 키가 없어 회사를 지워도 줄이 남는다.

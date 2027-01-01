@@ -3688,3 +3688,10 @@ Supabase advisor `anon_security_definer_function_executable` 정리. 운영 `pg_
 - 서버 액션 `src/actions/knowledge-gaps.ts`: 보기 · 번역 = `guest_messages.view`, 승인 · 제외 · 되돌리기 = `guest_messages.reply`, 알림 설정 = `guest_messages.manage`. 모두 세션 회사 것만. 지원 모드는 읽기만.
 - 답이 없는 글은 RLS 로 브라우저에서 읽히지 않는다(`mode` 가 auto · confirm 인 줄만). 화면에는 서버가 출입 번호 · 와이파이를 가린 글만 준다.
 - 알림 `guest_ai.kb_gap` 은 `guest_messages.reply` 가 있는 사람에게만 가고 고객 글을 싣지 않는다.
+
+## 2026-12-25 지운 회사의 파일 정리 (`202702130101`, **운영 적용 끝 2027-01-02**)
+
+- `organization_file_purge_jobs`: RLS 켬 · 정책 없음 · anon · authenticated 권한 없음. service_role 은 **SELECT · UPDATE 만** — 넣기는 definer 함수 `ops_delete_empty_organization` 뿐이라 서버 코드 실수로 살아 있는 회사가 예약되지 않는다.
+- `organization_file_purge_pending(integer)`: service_role 만 실행(public · anon · authenticated 회수) · security invoker · `search_path` 비움. 모든 회사를 도는 플랫폼 크론용이라 회사 조건이 없고 회사 id 만 돌려준다. 앱이 이 표를 직접 읽고 쓰는 나머지 쿼리는 모두 `organization_id` 조건이 있다.
+- `ops_delete_empty_organization`: 작업 한 줄 넣기만 더했다. 권한(authenticated 실행 · 본문에서 활성 운영자 확인) · `search_path` · 제한 120초는 그대로.
+- 파일 지우기는 service_role 로 하므로 `src/lib/organization-files/purge.ts` 가 직접 확인한다: 소문자 UUID 만 · 작업 줄이 있을 때만 · 지우기 묶음마다 `organizations` 에 그 회사가 없는지 다시 조회(조회 오류면 멈춤) · 모든 경로가 `{회사 id}/` 로 시작. 이름이 이상한 파일(빈 폴더 칸 · `.` · `..`)은 지우지 않고 건너뛴다.

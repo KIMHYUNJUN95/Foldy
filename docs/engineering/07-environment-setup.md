@@ -1911,3 +1911,13 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
 - **`0102` 적용 전 확인:** 겹친 기간이나 끝이 시작보다 앞선 줄이 있으면 `wage_history_overlap` 으로 멈추고 아무것도 바꾸지 않는다. 데이터는 사람이 확인해 고친다.
 - **적용 뒤 확인(읽기만):** `select conname, convalidated from pg_constraint where conname in ('hourly_rate_history_no_overlap', 'employment_type_history_no_overlap');` 두 줄 모두 true.
 - **되돌리기:** 앱을 `f9849cb3` 전으로 돌리려면 **먼저** 두 제약을 새 마이그레이션으로 뺀다. 함수와 `btree_gist` 는 남겨도 된다.
+
+### 지운 회사의 파일 정리 — `202702130101_organization_file_purge` (2026-12-25, **운영 적용 끝 2027-01-02**)
+
+- **순서:** 마이그레이션 → 앱 배포. 어느 쪽이 먼저여도 회사 삭제는 된다. 다만 앱만 먼저 나가면 크론이 500 을 돌려주고, 마이그레이션 전에 지운 회사의 파일은 작업 줄이 없어 자동으로 지워지지 않는다.
+- **크론:** `/api/cron/organization-files` — 매일 16:15 UTC(`vercel.json`), `CRON_SECRET` 으로만 열린다. 회사 삭제 직후에도 서버가 한 번 돌리고, 크론은 남은 것을 잇는다. 실패한 회사가 있으면 500. 요청마다 시간 제한이 있어(저장소 20초 · DB 10초) 응답 없는 요청에 묶이지 않는다.
+- **적용 뒤 확인(읽기만):** `select has_table_privilege('authenticated', 'public.organization_file_purge_jobs', 'select'), has_table_privilege('service_role', 'public.organization_file_purge_jobs', 'insert');` 둘 다 false.
+- **멈춘 작업 보기:** `select organization_id, attempts, last_attempt_at, last_error_code from public.organization_file_purge_jobs where completed_at is null;` — 오류 코드별로:
+  - `organization_exists`: 그 id 의 회사가 다시 있다. 아무것도 지우지 않고 작업만 남기며, 크론 응답에는 `blocked` 로 세고 실패로 치지 않는다. 다시 지우면 처음부터 새로 예약된다.
+  - `unsafe_path`: 이름이 이상한 파일(예: `…/z.jpg//x.jpg`)만 남았다. 자동으로는 지우지 않으므로 사람이 확인하고 지운다. 그때까지 크론은 500 이다.
+- **되돌리기:** `ops_delete_empty_organization` 을 `202702110102` 본문으로 되돌린 뒤 `organization_file_purge_pending` 과 표를 지운다. 이미 지운 파일은 되살릴 수 없다.

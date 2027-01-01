@@ -8959,6 +8959,33 @@ export type Database = {
           },
         ]
       }
+      organization_file_purge_jobs: {
+        Row: {
+          attempts: number
+          completed_at: string | null
+          last_attempt_at: string | null
+          last_error_code: string | null
+          organization_id: string
+          requested_at: string
+        }
+        Insert: {
+          attempts?: number
+          completed_at?: string | null
+          last_attempt_at?: string | null
+          last_error_code?: string | null
+          organization_id: string
+          requested_at?: string
+        }
+        Update: {
+          attempts?: number
+          completed_at?: string | null
+          last_attempt_at?: string | null
+          last_error_code?: string | null
+          organization_id?: string
+          requested_at?: string
+        }
+        Relationships: []
+      }
       organization_integrations: {
         Row: {
           id: string
@@ -13730,6 +13757,10 @@ export type Database = {
       ops_delete_empty_organization: {
         Args: { p_org: string }
         Returns: string
+      }
+      organization_file_purge_pending: {
+        Args: { p_limit?: number }
+        Returns: { organization_id: string }[]
       }
       ops_remove_operator: {
         Args: { p_user_id: string }

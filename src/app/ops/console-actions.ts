@@ -19,6 +19,7 @@ import { logActivity } from "@/lib/activity-log";
 import { getIdentityRows } from "@/lib/identity-rows";
 import { schedulePlatformAccessRequestedNotification } from "@/lib/notifications/sources/platform-access";
 import { OPS_ACCESS_HOURS_MAX, OPS_ACCESS_HOURS_MIN, OPS_ACCESS_REASON_MAX } from "@/lib/ops-console";
+import { scheduleOrganizationFilePurge } from "@/lib/organization-files/purge";
 import { buildSupportModeCookie, grantMatchesSupportMode, parseSupportModeCookie, SUPPORT_MODE_COOKIE } from "@/lib/support-mode";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
@@ -206,6 +207,8 @@ export async function deleteOpsOrganization(organizationId: string): Promise<Ops
     if (error) return { ok: false, error: rpcError(error) };
     if (data === "org_not_empty") return { ok: false, error: "org_not_empty" };
     if (data !== "deleted") return { ok: false, error: "not_found" };
+    // 저장소 파일은 응답 뒤에 바로 지운다. 못 지운 것은 삭제와 같은 거래로 남은 작업 줄을 매일 크론이 이어서 처리한다.
+    scheduleOrganizationFilePurge(organizationId);
     refresh();
     return { ok: true };
   }, "failed");

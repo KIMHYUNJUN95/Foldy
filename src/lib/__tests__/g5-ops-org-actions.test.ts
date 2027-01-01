@@ -14,7 +14,10 @@ const state = vi.hoisted(() => ({
   logged: [] as unknown[],
   rpcCalls: [] as [string, unknown][],
   rpcReply: { data: null, error: null } as Reply,
+  purged: [] as string[],
 }));
+
+vi.mock("@/lib/organization-files/purge", () => ({ scheduleOrganizationFilePurge: (id: string) => state.purged.push(id) }));
 
 vi.mock("@/lib/supabase/server", () => ({
   getSupabaseServerClient: async () => ({
@@ -61,6 +64,7 @@ beforeEach(() => {
   state.queries = [];
   state.logged = [];
   state.rpcCalls = [];
+  state.purged = [];
   state.rpcReply = { data: null, error: null };
   state.respond = () => ({ data: null, error: null });
 });
@@ -128,11 +132,13 @@ describe("회사 지우기", () => {
     expect(await deleteOpsOrganization(ORG)).toEqual({ ok: true });
     expect(state.rpcCalls).toEqual([["ops_delete_empty_organization", { p_org: ORG }]]);
     expect(state.queries).toEqual([]);
+    expect(state.purged).toEqual([ORG]);
   });
 
   it("멤버십이 있으면 org_not_empty", async () => {
     state.rpcReply = { data: "org_not_empty", error: null };
     expect(await deleteOpsOrganization(ORG)).toEqual({ ok: false, error: "org_not_empty" });
+    expect(state.purged).toEqual([]);
   });
 
   it("없는 회사면 not_found · 운영자 아니면 forbidden", async () => {
@@ -140,5 +146,6 @@ describe("회사 지우기", () => {
     expect(await deleteOpsOrganization(ORG)).toEqual({ ok: false, error: "not_found" });
     state.rpcReply = { data: null, error: { code: "42501" } };
     expect(await deleteOpsOrganization(ORG)).toEqual({ ok: false, error: "forbidden" });
+    expect(state.purged).toEqual([]);
   });
 });

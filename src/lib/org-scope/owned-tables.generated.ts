@@ -151,6 +151,7 @@ export const ORG_OWNED_TABLES = [
   "order_requests", // public
   "org_payroll_settings", // public
   "organization_features", // public
+  "organization_file_purge_jobs", // public
   "organization_integrations", // public
   "organization_secret_refs", // public
   "organization_settings", // public

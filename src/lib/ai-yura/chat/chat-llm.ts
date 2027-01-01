@@ -103,7 +103,8 @@ export const callYuraModel: YuraModel = async (request): Promise<YuraModelStep> 
         output_config: { effort: "low" },
         system: cachedSystem(request.system, request.cache),
         thinking: { type: "adaptive" },
-        tools: cachedTools(request.tools, request.cache),
+        // 회사가 모든 업무를 끄면 도구가 없다 — 빈 목록 대신 칸을 뺀다(선택 칸이다).
+        ...(request.tools.length > 0 ? { tools: cachedTools(request.tools, request.cache) } : {}),
       },
       { maxRetries: 1, signal: request.signal, timeout: CALL_TIMEOUT_MS },
     );

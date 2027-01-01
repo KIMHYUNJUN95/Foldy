@@ -1,6 +1,7 @@
 import { getAiSettingsPage } from "@/actions/ai-setup";
+import { getYuraBundleLevelsAction } from "@/actions/yura-actions";
 import { getYuraMemoryEnabledAction } from "@/actions/yura-chat";
-import { pickAiSettingsState } from "@/components/ai-settings/ai-settings-pick";
+import { pickAiSettingsState, pickYuraLevels } from "@/components/ai-settings/ai-settings-pick";
 import { AiSettingsScreen } from "@/components/ai-settings/ai-settings-screen";
 import { MobileShell } from "@/components/shell/mobile-shell";
 import { adminLocaleTag } from "@/lib/admin-export-meta";
@@ -12,6 +13,7 @@ import {
 import { getDictionary } from "@/lib/i18n";
 import { getMobileNavBadges } from "@/lib/nav-badges";
 import { getOrgLocale } from "@/lib/org-locale";
+import { getYuraLevelsCopy } from "@/lib/yura-levels-i18n";
 import { getYuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
 import "@/components/guest-messages/guest-messages.css";
@@ -31,12 +33,13 @@ export default async function MobileAiSettingsPage() {
   const dictionary = getDictionary(locale);
   const copy = dictionary.aiSettings;
   const setup = dictionary.aiSetup;
-  const [navBadges, page, orgLocale, memory] = await Promise.all([
+  const [navBadges, page, orgLocale, memory, levels] = await Promise.all([
     navBadgesPromise,
     getAiSettingsPage().catch(() => null),
     getOrgLocale(session.organization.id).catch(() => null),
     // 회사 설정 「유라 기억」(51b §11-2) — 못 읽으면 그 줄만 빠진다.
     getYuraMemoryEnabledAction().catch(() => null),
+    getYuraBundleLevelsAction().catch(() => null),
   ]);
   const now = new Date();
 
@@ -63,6 +66,7 @@ export default async function MobileAiSettingsPage() {
               },
               errors: setup.errors,
               yura: getYuraMemorySettingsCopy(locale),
+              levels: getYuraLevelsCopy(locale),
             }}
             state={pickAiSettingsState(page.state)}
             usage={page.usage}
@@ -75,6 +79,7 @@ export default async function MobileAiSettingsPage() {
                   }
                 : null
             }
+            yuraLevels={pickYuraLevels(levels)}
             variant="mobile"
             localeTag={adminLocaleTag(locale)}
             timeZone={orgLocale?.timezone ?? null}

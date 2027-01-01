@@ -1,14 +1,19 @@
 import type { ActivityLogRow } from "@/lib/activity-log-query";
 import {
   activityActorText,
+  activityDateText,
   activitySubjectText,
   activityTargetText,
   activityValueText,
+  activityViaText,
   type ActivityChange,
   type ActivityTextContext,
 } from "@/lib/activity-log-model";
 import { stayNeedsYear } from "@/lib/activity-log-detail-model";
 import type { Dictionary } from "@/lib/i18n";
+import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { isCalendarYmd } from "@/lib/tokyo-date";
+import { yuraLevelsFor } from "@/lib/yura-levels-i18n";
 import { zonedDateOf } from "@/lib/zoned-date";
 import { WEBHOOK_PROVIDER } from "@/lib/notification-channels/webhook-payload";
 
@@ -50,6 +55,7 @@ export function textContext(view: ActivityView): ActivityTextContext {
       targetTypes: view.d.targetTypes as Record<string, string>,
       redacted: view.d.redacted,
       foldySupport: { actor: view.d.foldySupportActor, team: view.d.foldySupportTeam },
+      yuraLevels: yuraLevelsFor(view.localeTag),
     };
     contexts.set(view, ctx);
   }
@@ -58,6 +64,11 @@ export function textContext(view: ActivityView): ActivityTextContext {
 
 export function actorText(row: ActivityLogRow, d: ActivityDict): string {
   return activityActorText(row, { ...d, sources: d.sources as Record<string, string> });
+}
+
+/** 이름 옆 「유라로」 · 「유라로 되돌림」, 아니면 null. */
+export function viaText(row: Pick<ActivityLogRow, "via">, d: ActivityDict): string | null {
+  return activityViaText(row.via, d.yura);
 }
 
 /** 웹훅 줄의 이름 열쇠 — `integration.channel_*` + `metadata.provider = "webhook"` 일 때만(56b · 「무엇을 했는지」 = `metadata.setting`). */
@@ -104,7 +115,7 @@ export type ChangeParts = { subject: string | null; field: string; before: strin
 export function changeParts(change: ActivityChange, view: ActivityView, feature?: string | null): ChangeParts {
   const ctx = textContext(view);
   return {
-    subject: activitySubjectText(change.subject, ctx),
+    subject: activitySubjectText(change.subject, ctx, change.field),
     field: (view.d.fields as Record<string, string>)[change.field] ?? change.field,
     before: activityValueText(change.field, change.before, ctx, feature),
     after: activityValueText(change.field, change.after, ctx, feature),
@@ -222,4 +233,57 @@ export function dateKeyIn(iso: string, timeZone: string): string {
 /** 날짜 키 → 「2026년 12월 7일 (일)」. 이미 회사 날짜라 UTC 정오로 찍어 하루가 밀리지 않게 한다. */
 export function dayLabel(dateKey: string, view: ActivityView): string {
   return formatter(view.localeTag, view.timeZone, "day").format(new Date(`${dateKey}T12:00:00Z`));
+}
+
+export type YuraCardSummary = { proposedAt: string; fields: Array<{ label: string; value: string }> };
+
+/** 카드 값 하나(`YuraCardValue`) → 보는 사람 언어의 글. 모르는 종류 · 문구 키 · 틀린 모양은 null(날 값으로 찍지 않는다). */
+function cardValueText(raw: unknown, view: ActivityView): string | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const value = raw as Record<string, unknown>;
+  const day = (ymd: unknown) => (typeof ymd === "string" && isCalendarYmd(ymd) ? activityDateText(ymd, view.localeTag) : null);
+  switch (value.t) {
+    case "text":
+      return typeof value.v === "string" && value.v ? value.v : null;
+    case "date":
+      return day(value.v);
+    case "dates": {
+      const [from, to] = [day(value.from), day(value.to)];
+      return from && to ? `${from} – ${to}` : null;
+    }
+    case "time":
+      return typeof value.v === "string" && !Number.isNaN(Date.parse(value.v)) ? longTime(value.v, view) : null;
+    case "number":
+      return typeof value.v === "number" ? new Intl.NumberFormat(view.localeTag).format(value.v) : null;
+    case "building":
+      return typeof value.v === "string" ? localizeRoomPlaceLabel(value.v, view.buildingLabels) : null;
+    case "room":
+      return typeof value.building === "string" && typeof value.room === "string" ? localizeRoomPlaceLabel(`${value.building} ${value.room}`, view.buildingLabels) : null;
+    case "list": {
+      const items = Array.isArray(value.v) ? value.v.map((item) => cardValueText(item, view)) : [];
+      return items.length > 0 && items.every((item) => item !== null) ? items.join(" · ") : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * 자세히의 「유라 확인 카드」 — 로그에 남은 요약(`metadata.yura_card`)만. 질문 글 · 카드 글은 로그에 없다.
+ * 칸 이름은 활동 이력의 칸 사전(`activityLog.fields`)에서 찾고, 사전이 모르는 칸은 뺀다(날 키를 찍지 않는다).
+ */
+export function yuraCardSummary(row: Pick<ActivityLogRow, "via" | "metadata" | "created_at">, view: ActivityView): YuraCardSummary | null {
+  const card = row.metadata.yura_card as { proposed_at?: unknown; fields?: unknown } | null | undefined;
+  if (!viaText(row, view.d) || typeof card !== "object" || card === null) return null;
+  const at = card.proposed_at;
+  if (typeof at !== "string" || Number.isNaN(Date.parse(at))) return null;
+  const names = view.d.fields as Record<string, string>;
+  return {
+    fields: (Array.isArray(card.fields) ? card.fields : []).flatMap((field: { label?: unknown; value?: unknown } | null) => {
+      const label = typeof field?.label === "string" && Object.hasOwn(names, field.label) ? names[field.label] : null;
+      const value = cardValueText(field?.value, view);
+      return label && value ? [{ label, value }] : [];
+    }),
+    proposedAt: dateKeyIn(at, view.timeZone) === dateKeyIn(row.created_at, view.timeZone) ? timeOfDay(at, view) : longTime(at, view),
+  };
 }

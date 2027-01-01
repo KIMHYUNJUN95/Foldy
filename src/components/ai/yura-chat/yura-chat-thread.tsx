@@ -1,7 +1,7 @@
 "use client";
 
 // 대화 한 건 — 메시지 · 흘러오는 답 · 근거 칩 · 막힘 문구 · 입력 칸.
-import { memo, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Yura } from "@/components/ai/yura";
 import type { YuraMessage } from "@/lib/ai-yura/chat/chat-model";
@@ -16,6 +16,12 @@ import {
   type YuraChatSurface,
 } from "@/components/ai/yura-chat/yura-chat-model";
 import { useYuraChatSession, yuraChatStore } from "@/components/ai/yura-chat/yura-chat-store";
+import type { YuraCards } from "@/components/ai/yura-chat/use-yura-cards";
+import { findYuraCardTitle, showYuraCardTitle, YuraActionCard, YuraWaitBar, type YuraCardHandlers } from "@/components/ai/yura-chat/yura-card";
+import { groupYuraCards, waitingYuraCard, type YuraHeldCard } from "@/components/ai/yura-chat/yura-card-model";
+import { yuraCardText } from "@/components/ai/yura-chat/yura-card-text";
+import { useBuildingName } from "@/components/shared/building-names";
+import type { Locale } from "@/lib/i18n";
 import { YcIcon } from "@/components/ai/yura-chat/yura-chat-bits";
 
 export type YuraThreadState = {
@@ -25,14 +31,19 @@ export type YuraThreadState = {
   loadingOlder: boolean;
 };
 
+/** 카드를 그리는 데 필요한 것 — 카드가 없는 메시지에는 주지 않는다(시계가 바뀌어도 다시 그리지 않게). */
+type MessageCards = { list: readonly YuraHeldCard[]; locale: Locale; now: number; on: YuraCardHandlers; timeZone: string };
+
 const Message = memo(function Message({
   message,
+  cards,
   surface,
   ungrounded,
   t,
   onNavigate,
 }: {
   message: YuraMessage;
+  cards: MessageCards | undefined;
   surface: YuraChatSurface;
   ungrounded: boolean;
   t: YuraChatDictionary;
@@ -79,6 +90,9 @@ const Message = memo(function Message({
           })}
         </ul>
       ) : null}
+      {cards?.list.map((held) => (
+        <YuraActionCard key={held.view.id} held={held} now={cards.now} locale={cards.locale} timeZone={cards.timeZone} surface={surface} on={cards.on} />
+      ))}
     </li>
   );
 });
@@ -87,7 +101,11 @@ export function YuraThread({
   surface,
   autoFocus,
   t,
+  locale,
+  timeZone,
   thread,
+  cards,
+  cardOn,
   ungrounded,
   block,
   blockAction,
@@ -103,7 +121,12 @@ export function YuraThread({
   /** 붙을 때 입력 칸에 초점을 줄까. */
   autoFocus: boolean;
   t: YuraChatDictionary;
+  locale: Locale;
+  timeZone: string;
   thread: YuraThreadState;
+  cards: Pick<YuraCards, "now" | "state">;
+  /** 늘 같은 참조여야 한다(카드마다 다시 그리지 않게). */
+  cardOn: YuraCardHandlers;
   ungrounded: ReadonlySet<string>;
   block: YuraChatBlockReason | null;
   /** 막힘 문구 옆의 갈 곳(AI 설정 등) — 없으면 null. */
@@ -177,7 +200,7 @@ export function YuraThread({
       return;
     }
     if (stickRef.current) node.scrollTop = node.scrollHeight;
-  }, [first, thread.messages.length, thread.loadingOlder, stream.text, stream.phase, stream.tool, pending, block, thread.status]);
+  }, [first, thread.messages.length, thread.loadingOlder, stream.text, stream.phase, stream.tool, pending, block, thread.status, cards.state]);
 
   // 내가 방금 물었으면, 위를 보고 있었더라도 맨 아래로 내려간다.
   useLayoutEffect(() => {
@@ -186,6 +209,33 @@ export function YuraThread({
     const node = scrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [pending]);
+
+  const byMessage = useMemo(() => {
+    const groups = new Map<string, MessageCards>();
+    for (const [id, list] of groupYuraCards(cards.state)) groups.set(id, { list, locale, now: cards.now, on: cardOn, timeZone });
+    return groups;
+  }, [cardOn, cards.now, cards.state, locale, timeZone]);
+
+  // 기다리는 카드가 화면 밖으로 나갔나 — 나갔으면 입력 칸 위에 한 줄로 알린다.
+  const building = useBuildingName();
+  const waiting = waitingYuraCard(cards.state, cards.now, (view) => yuraCardText(view, { building, locale, t: t.card, timeZone }).readable);
+  const waitingId = waiting && thread.messages.some((message) => message.id === waiting.view.messageId) ? waiting.view.id : null;
+  const [away, setAway] = useState<{ below: boolean; id: string } | null>(null);
+  useEffect(() => {
+    const root = scrollRef.current;
+    const card = waitingId ? findYuraCardTitle(root, waitingId)?.closest("[data-card]") : null;
+    if (!root || !card || !waitingId || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        setAway(entry.isIntersecting ? null : { below: entry.boundingClientRect.top > (entry.rootBounds?.top ?? 0), id: waitingId });
+      },
+      { root, rootMargin: "-24px 0px" },
+    );
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [waitingId]);
+  const showCard = () => showYuraCardTitle(waitingId ? findYuraCardTitle(scrollRef.current, waitingId) : null, true);
 
   const send = (text: string) => {
     const question = text.trim();
@@ -241,12 +291,21 @@ export function YuraThread({
               <Message
                 key={message.id}
                 message={message}
+                cards={byMessage.get(message.id)}
                 surface={surface}
                 ungrounded={ungrounded.has(message.id)}
                 t={t}
                 onNavigate={onNavigate}
               />
             ))}
+            {cards.state.unread ? (
+              <li className="yc-unread" role="status">
+                <p>{t.card.unread}</p>
+                <button type="button" className="yc-act__link" onClick={cardOn.refresh}>
+                  {t.card.unreadRetry}
+                </button>
+              </li>
+            ) : null}
             {pending !== null ? (
               <li className="yc-msg yc-msg--user" data-pending="">
                 <span className="sr-only">{t.you}</span>
@@ -276,6 +335,10 @@ export function YuraThread({
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announce}
       </p>
+
+      {waiting && waitingId && away?.id === waitingId ? (
+        <YuraWaitBar held={waiting} locale={locale} timeZone={timeZone} below={away.below} onOpen={showCard} />
+      ) : null}
 
       {block ? (
         <div className="yc-block" role="alert" data-deny={block === "forbidden" ? "" : undefined}>

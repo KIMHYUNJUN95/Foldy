@@ -29,6 +29,7 @@ import {
 } from "@/lib/ai/setup-types";
 import type { Dictionary } from "@/lib/i18n";
 import type { YuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
+import { YuraLevels, YuraLevelsLink, type YuraLevelsProps } from "./yura-levels";
 
 /**
  * 설정 › AI 한 화면(51a §12-1, 2026-12-18) — PC `/admin/settings/ai` · 모바일 `/mobile/settings/ai` 공용.
@@ -71,6 +72,8 @@ type Props = {
   saving: boolean;
   /** null = 설정을 읽지 못함 — 「유라 기억」 줄을 그리지 않는다. */
   yura: AiSettingsYura | null;
+  /** 「유라가 할 수 있는 일」(51b §11-5). 없으면 구역을 그리지 않는다. */
+  levels?: YuraLevelsProps | null;
   onMemory: (enabled: boolean) => void;
   onPause: (paused: boolean) => void;
   onRevoke: (kind: AiConsentKind) => void;
@@ -147,7 +150,9 @@ export function AiSettingsView(props: Props) {
           yura={props.yura}
           saving={props.saving}
           onMemory={props.onMemory}
+          levels={variant === "mobile" ? props.levels : null}
         />
+        {props.levels ? <YuraLevels {...props.levels} variant={variant} /> : null}
         <Consents
           copy={copy}
           state={state}
@@ -399,6 +404,7 @@ function Uses({
   yura,
   saving,
   onMemory,
+  levels,
 }: {
   copy: AiSettingsCopy;
   status: AiSettingsStatus;
@@ -407,6 +413,7 @@ function Uses({
   yura: AiSettingsYura | null;
   saving: boolean;
   onMemory: (enabled: boolean) => void;
+  levels?: YuraLevelsProps | null;
 }) {
   const s = copy.s;
   const label = aiUsageRowLabel(status);
@@ -460,6 +467,7 @@ function Uses({
           </div>
         </div>
       ) : null}
+      {levels ? <YuraLevelsLink copy={levels.copy} data={levels.data} href="/mobile/settings/ai/yura" /> : null}
     </section>
   );
 }

@@ -7,6 +7,8 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { toYuraCardView, type YuraCardView } from "@/lib/ai-yura/actions/proposal-model";
+import { listYuraCards, type YuraProposalDraft, type YuraTurnWithProposal } from "@/lib/ai-yura/actions/proposal-store";
 import { canManageYura } from "@/lib/ai-yura/yura-access";
 import {
   YURA_CHAT_LIMITS,
@@ -120,13 +122,14 @@ export async function listYuraConversations(
 /**
  * 대화 하나 + 글. 글은 최신 쪽부터 `limit` 개를 읽어 오래된 것 → 새것 순서로 돌려준다.
  * 더 옛 글은 `before`(지금 가진 가장 작은 seq)로 이어 읽는다.
+ * `cards` = 이 글들에 붙은 확인 카드(만든 순서, 지금 상태). null = 카드만 읽지 못했다 — 대화는 그대로 보인다.
  */
 export async function getYuraConversation(
   db: YuraChatDb,
   owner: YuraOwner,
   conversationId: unknown,
   options: { before?: number; limit?: number } = {},
-): Promise<YuraResult<{ conversation: YuraConversation; messages: YuraMessage[]; hasMore: boolean }>> {
+): Promise<YuraResult<{ conversation: YuraConversation; messages: YuraMessage[]; hasMore: boolean; cards: YuraCardView[] | null }>> {
   if (!isUuid(conversationId)) return fail("invalid");
   if (options.before !== undefined && !(Number.isSafeInteger(options.before) && options.before > 0)) return fail("invalid");
   const limit = clampLimit(options.limit, YURA_CHAT_LIMITS.messagesDefault, YURA_CHAT_LIMITS.messagesMax);
@@ -149,15 +152,18 @@ export async function getYuraConversation(
     .eq("user_id", owner.userId)
     .eq("conversation_id", conversationId);
   if (options.before !== undefined) query = query.lt("seq", options.before);
-  const messages = await query.order("seq", { ascending: false }).range(0, limit);
+  const [messages, cards] = await Promise.all([query.order("seq", { ascending: false }).range(0, limit), listYuraCards(db.read, owner, conversationId)]);
   if (messages.error || !messages.data) {
     logFailure("messages", messages.error);
     return fail("failed");
   }
+  const shown = messages.data.slice(0, limit).map(toMessage).reverse();
+  const shownIds = new Set(shown.map((message) => message.id));
   return done({
+    cards: cards?.filter((card) => shownIds.has(card.messageId)) ?? null,
     conversation: toConversation(conversation.data),
     hasMore: messages.data.length > limit,
-    messages: messages.data.slice(0, limit).map(toMessage).reverse(),
+    messages: shown,
   });
 }
 
@@ -226,12 +232,13 @@ export async function appendYuraMessage(
  * 질문 + 답을 **한 번의 쓰기**로 붙인다(Y2) — 둘 다 들어가거나 둘 다 안 들어간다. 답을 끝까지 만든 뒤에만 부른다.
  * 대화가 없으면(첫 질문) 여기서 만들고, 글 저장이 실패하면 방금 만든 대화를 다시 지운다 — 빈 대화가 남지 않는다.
  * `aiRunId` 는 서버가 만든 사용 기록만 — 화면 입력을 넘기지 않는다.
+ * `proposal`(확인 카드)이 있으면 질문 · 답 · 제안 · 앞 카드 닫기를 DB 함수 하나가 한 거래로 한다. 없으면 지금까지의 길 그대로다.
  */
 export async function appendYuraTurn(
   db: YuraChatDb,
   owner: YuraOwner,
-  input: { conversationId?: unknown; question: unknown; context?: unknown; answer: unknown; evidence?: unknown; aiRunId?: string | null },
-): Promise<YuraResult<{ conversationId: string; created: boolean; user: YuraMessage; assistant: YuraMessage }>> {
+  input: { conversationId?: unknown; question: unknown; context?: unknown; answer: unknown; evidence?: unknown; aiRunId?: string | null; proposal?: YuraProposalDraft },
+): Promise<YuraResult<{ conversationId: string; created: boolean; user: YuraMessage; assistant: YuraMessage; card?: YuraCardView; closedCardId?: string | null }>> {
   const question = normalizeYuraContent(input.question, "user");
   const answer = normalizeYuraContent(input.answer, "assistant");
   const context = normalizeYuraContext(input.context);
@@ -262,13 +269,29 @@ export async function appendYuraTurn(
 
   // 회사 값은 줄마다 그대로 적는다 — 조직 조건 검사(lint)가 눈으로 볼 수 있게.
   const base = { conversation_id: conversationId, user_id: owner.userId };
-  const { data, error } = await db.service
-    .from("yura_messages")
-    .insert([
-      { ...base, organization_id: owner.organizationId, ai_run_id: null, content: question, context: context as Json, evidence: [] as Json, role: "user" },
-      { ...base, organization_id: owner.organizationId, ai_run_id: input.aiRunId ?? null, content: answer, context: null, evidence: evidence as Json, role: "assistant" },
-    ])
-    .select(MESSAGE_COLUMNS);
+  const withCard = input.proposal
+    ? await db.service.rpc("yura_turn_with_proposal", {
+        p_ai_run: input.aiRunId ?? null,
+        p_answer: answer,
+        p_context: context as Json,
+        p_conversation: conversationId,
+        p_evidence: evidence as Json,
+        p_org: owner.organizationId,
+        p_proposal: input.proposal,
+        p_question: question,
+        p_user: owner.userId,
+      })
+    : null;
+  const turn = (withCard?.data ?? null) as YuraTurnWithProposal | null;
+  const { data, error } = withCard
+    ? { data: turn && [turn.user, turn.assistant], error: withCard.error }
+    : await db.service
+        .from("yura_messages")
+        .insert([
+          { ...base, organization_id: owner.organizationId, ai_run_id: null, content: question, context: context as Json, evidence: [] as Json, role: "user" },
+          { ...base, organization_id: owner.organizationId, ai_run_id: input.aiRunId ?? null, content: answer, context: null, evidence: evidence as Json, role: "assistant" },
+        ])
+        .select(MESSAGE_COLUMNS);
   const user = data?.find((row) => row.role === "user");
   const assistant = data?.find((row) => row.role === "assistant");
   if (error || !user || !assistant) {
@@ -284,7 +307,8 @@ export async function appendYuraTurn(
     const titled = await updateOwn(db, owner, conversationId, { title });
     if (!titled.ok && titled.error === "failed") logFailure("turn:title", null);
   }
-  return done({ assistant: toMessage(assistant), conversationId, created, user: toMessage(user) });
+  const card = turn ? { card: toYuraCardView(turn.proposal, new Date()), closedCardId: turn.closed_id } : {};
+  return done({ assistant: toMessage(assistant), ...card, conversationId, created, user: toMessage(user) });
 }
 
 type ConversationPatch = Partial<Pick<Database["public"]["Tables"]["yura_conversations"]["Update"], "title" | "archived_at" | "favorited_at">>;

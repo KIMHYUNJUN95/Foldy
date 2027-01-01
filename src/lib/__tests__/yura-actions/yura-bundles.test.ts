@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { resolveYuraBundleLevels, yuraLevelAllows } from "@/lib/ai-yura/tools/bundle-levels";
+import { planYuraLevelSave, resolveYuraBundleLevels, yuraLevelAllows } from "@/lib/ai-yura/tools/bundle-levels";
 import { YURA_LOAD_BUNDLE_DEFINITION, initialYuraBundles, loadableYuraBundles, pickYuraBundles, yuraBundleListLines, yuraLoadedTools } from "@/lib/ai-yura/tools/bundle-select";
 import { loadYuraBundleSettings } from "@/lib/ai-yura/tools/bundle-settings";
 import { YURA_BUNDLES } from "@/lib/ai-yura/tools/registry";
@@ -170,7 +170,7 @@ describe("실을 수 있는 묶음 — 거르기", () => {
     const fresh = keys(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: [], enabledFeatures: undefined }), surface: "admin" }));
     expect(fresh).toEqual(["linen", ...base.filter((key) => key !== "tasks"), "my_pay"]);
     expect(now([], { linen: "off", ...openOff })).toEqual([]);
-    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off" })).toEqual(["sales_reports", "linen", ...open, "attendance_roster", "my_pay", "automation", "building_guide"]);
+    expect(now(["ops_admin.access", "admin_web.access"], { sales_calendar: "off", sales_reports: "read" })).toEqual(["sales_reports", "linen", ...open, "attendance_roster", "my_pay", "automation", "building_guide"]);
     // 관리자 웹 접근이 없으면 화면에 못 들어간다 — 권한이 있어도 묶음 이름을 싣지 않는다(「모두 필요」 칸).
     expect(now(["ops_admin.access", "ops_calendar.view"])).toEqual(["linen", ...open, "my_pay"]);
     expect(yuraBundleListLines(loadableYuraBundles({ levels: resolveYuraBundleLevels(YURA_BUNDLES, { ok: false }), session: session({ capabilities: ["cleaning.work"] }), surface: "admin" })).filter((line) => line.startsWith("- "))).toEqual(["cleaning", "linen", ...base, "my_pay"].map((key) => `- ${key}: ${YURA_BUNDLES.find((bundle) => bundle.key === key)!.summary}`));
@@ -236,5 +236,55 @@ describe("실린 도구 · 지시문", () => {
   it("load_bundle 설명에는 묶음 이름이 없다(사람마다 같은 글)", () => {
     expect(JSON.stringify(YURA_LOAD_BUNDLE_DEFINITION)).not.toMatch(/payroll|tasks|enum/);
     expect(YURA_LOAD_BUNDLE_DEFINITION.input_schema.required).toEqual(["key"]);
+  });
+});
+
+describe("끈 줄은 꺼진 채로 있다", () => {
+  const real = (rows: Record<string, YuraBundleLevel>) => resolveYuraBundleLevels(YURA_BUNDLES, { levels: new Map(Object.entries(rows)), ok: true });
+  it("같은 줄에 저장된 묶음이 모두 off 면 저장값이 없는 묶음도 off — 다른 줄은 그대로다", () => {
+    const levels = real({ tasks: "off" });
+    expect([levels.get("tasks"), levels.get("work_report"), levels.get("suggestions"), levels.get("news")]).toEqual(["off", "off", "off", "read"]);
+  });
+  it("저장된 것 가운데 하나라도 열려 있으면 저장값이 없는 묶음은 기본값이다", () => {
+    expect(real({ suggestions: "read", tasks: "off" }).get("work_report")).toBe("read");
+  });
+  it("저장값이 하나도 없는 회사는 등록부 기본값 그대로다", () => {
+    for (const item of YURA_BUNDLES) expect(real({}).get(item.key), item.key).toBe(item.defaultLevel);
+  });
+  it("근태를 꺼도 「내 하루」는 남고 근무 조각의 묶음만 닫힌다 — 모을 묶음이 모두 닫히면 없다", () => {
+    const open = (rows: Record<string, YuraBundleLevel>) => keys(loadableYuraBundles({ levels: real(rows), session: session({ capabilities: [], enabledFeatures: ["tasks"] }), surface: "mobile" }));
+    const noAttendance = open({ my_work: "off" });
+    expect(noAttendance).toContain("my_day");
+    expect(noAttendance).not.toContain("my_work");
+    expect(open({ cleaning: "off", my_work: "off", news: "off", tasks: "off" })).not.toContain("my_day");
+  });
+
+  const bundlesOf = (...names: string[]) => YURA_BUNDLES.filter((item) => names.includes(item.key));
+  const plan = (stored: Record<string, YuraBundleLevel>, visible: string[], level: YuraBundleLevel) =>
+    planYuraLevelSave({ bundles: YURA_BUNDLES, chosen: bundlesOf(...visible), level, stored: new Map(Object.entries(stored)), visible: bundlesOf(...visible) });
+  it("저장 — 화면에 없는(기능이 꺼진) 묶음의 예전 값도 같이 끈다. 저장값이 없으면 줄의 판정이 맡는다", () => {
+    expect(plan({ suggestions: "read", tasks: "read" }, ["tasks"], "off")).toEqual({
+      changes: [{ after: "off", before: "read", key: "tasks" }, { after: "off", before: "read", key: "suggestions" }],
+      saves: [{ key: "tasks", level: "off" }, { key: "suggestions", level: "off" }],
+    });
+    expect(plan({}, ["tasks"], "off").saves).toEqual([{ key: "tasks", level: "off" }]);
+  });
+  it("저장 — 줄을 다시 켜면 화면에 없는 묶음에 남은 off 도 푼다. 나중에 그 기능을 켜도 그것만 꺼져 있지 않다", () => {
+    const reopened = plan({ suggestions: "off", tasks: "off" }, ["tasks"], "read");
+    expect(reopened.saves).toEqual([{ key: "tasks", level: "read" }, { key: "suggestions", level: "read" }]);
+    expect(reopened.changes).toEqual([{ after: "read", before: "off", key: "tasks" }, { after: "read", before: "off", key: "suggestions" }]);
+    // 이미 켜진 줄에 남아 있던 것도 다음 저장에서 풀린다. 다른 줄과 off 가 아닌 값은 건드리지 않는다.
+    expect(plan({ news: "off", suggestions: "off", tasks: "read", work_report: "write" }, ["tasks"], "read").saves).toEqual([{ key: "suggestions", level: "read" }]);
+  });
+  it("저장 — 화면에 없는 묶음은 고른 단계가 높아도 등록부 기본값까지만 연다. 줄의 일부만 켜면 그대로 둔다", () => {
+    const [tasks, report, hidden] = [bundle("tasks"), bundle("work_report"), bundle("suggestions")];
+    const save = (chosen: YuraBundle[]) =>
+      planYuraLevelSave({ bundles: [tasks, report, hidden], chosen, level: "high", stored: new Map([tasks, report, hidden].map((item) => [item.key, "off" as const])), visible: [tasks, report] }).saves;
+    expect(save([tasks, report])).toEqual([{ key: "tasks", level: "high" }, { key: "work_report", level: "high" }, { key: "suggestions", level: "read" }]);
+    expect(save([tasks])).toEqual([{ key: "tasks", level: "high" }]);
+  });
+  it("저장 — 이미 꺼져 보이는 묶음은 표시만 적고 활동 이력에는 남기지 않는다. 같은 값이면 아무것도 안 쓴다", () => {
+    expect(plan({ tasks: "off" }, ["tasks", "suggestions"], "off")).toEqual({ changes: [], saves: [{ key: "suggestions", level: "off" }] });
+    expect(plan({ tasks: "read" }, ["tasks"], "read")).toEqual({ changes: [], saves: [] });
   });
 });

@@ -20,6 +20,10 @@ import type { YuraConversation } from "@/lib/ai-yura/chat/chat-model";
 import { haptic } from "@/lib/haptics";
 import type { Locale } from "@/lib/i18n";
 import { yuraChatDictionary, type YuraChatBlockReason } from "@/lib/yura-chat-i18n";
+import { useYuraCards } from "@/components/ai/yura-chat/use-yura-cards";
+import type { YuraCardHandlers } from "@/components/ai/yura-chat/yura-card";
+import { fillYuraText, yuraCardPlain, yuraCardText } from "@/components/ai/yura-chat/yura-card-text";
+import { useBuildingName } from "@/components/shared/building-names";
 import { YcConfirm, YcIcon, YcMenu, YcToast, useYcToast, type YcMenuItem } from "@/components/ai/yura-chat/yura-chat-bits";
 import { YuraList, type YuraListLoad, type YuraRowAction, type YuraSearchState } from "@/components/ai/yura-chat/yura-chat-list";
 import { YuraMemoryView } from "@/components/ai/yura-chat/yura-chat-memory";
@@ -42,7 +46,7 @@ import {
   type YuraChatAsk,
   type YuraChatSurface,
 } from "@/components/ai/yura-chat/yura-chat-model";
-import { useYuraChatSession, yuraChatStore } from "@/components/ai/yura-chat/yura-chat-store";
+import { useYuraChatSession, yuraCardTexts, yuraChatStore } from "@/components/ai/yura-chat/yura-chat-store";
 import { YuraThread, type YuraThreadState } from "@/components/ai/yura-chat/yura-chat-thread";
 
 const LIST_IDLE: YuraListLoad = { items: [], more: false, nextCursor: null, status: "idle" };
@@ -139,6 +143,30 @@ export function YuraChat({
   const [thread, setThread] = useState<YuraThreadState>(() =>
     seed.thread ? { ...seed.thread.thread, loadingOlder: false } : yuraChatStore.get().currentId ? THREAD_LOADING : THREAD_NEW,
   );
+  const aliveRef = useRef(true);
+  // 확인 카드 — 이 대화 것만. 실행 중이거나 답을 못 받은 카드가 있으면 스스로 다시 읽는다(100줄 — 위로 넘겨 본 카드까지).
+  const cards = useYuraCards({
+    reread: async (messageIds) => {
+      const id = yuraChatStore.get().currentId;
+      if (!id) return undefined;
+      const result = await yuraSafe(() => getYuraConversationAction({ id, limit: 100 }));
+      if (!aliveRef.current || yuraChatStore.get().currentId !== id) return undefined;
+      if (!result.ok || !result.data.cards) return null;
+      const found = [...result.data.cards];
+      // 100줄보다 앞의 카드는 그 답만 따로 읽는다 — 아니면 답을 못 받은 카드가 끝내 맞춰지지 않는다.
+      const read = new Set(result.data.messages.map((message) => message.id));
+      for (const { seq } of thread.messages.filter((message) => messageIds.includes(message.id) && !read.has(message.id))) {
+        const one = await yuraSafe(() => getYuraConversationAction({ before: seq + 1, id, limit: 1 }));
+        if (!aliveRef.current || yuraChatStore.get().currentId !== id) return undefined;
+        if (!one.ok || !one.data.cards) return null;
+        found.push(...one.data.cards);
+      }
+      return found;
+    },
+    seed: seed.thread?.cards ?? null,
+  });
+  const { load: loadCards, reset: resetCards } = cards;
+  const building = useBuildingName();
   const [threadKey, setThreadKey] = useState(0);
   const [ungrounded, setUngrounded] = useState<ReadonlySet<string>>(seed.thread?.ungrounded ?? NO_IDS);
   const [block, setBlock] = useState<YuraChatBlockReason | null>(null);
@@ -151,7 +179,6 @@ export function YuraChat({
   // 대화를 바꾸거나 다시 읽으면 번호가 올라간다 — 늦게 온 응답이 다른 대화에 섞이지 않게.
   const tokenRef = useRef(0);
   const searchSeq = useRef(0);
-  const aliveRef = useRef(true);
   /** 지금 들고 있는 목록 줄 수 — 다시 읽을 때 그만큼 한 번에 읽는다(아래 보관 효과가 맞춘다). */
   const heldRef = useRef(seed.active?.items.length ?? 0);
   // 목록 응답 순서 번호 — 늦게 온 옛 응답이 새 목록을 덮지 않게(이 화면이 붙어 있는 동안 하나).
@@ -304,10 +331,11 @@ export function YuraChat({
     setBlock(null);
     setAnnounce("");
     setUngrounded(NO_IDS);
+    resetCards();
     setThreadKey((key) => key + 1);
     setMain("chat");
     setPane("chat");
-  }, [refreshActive]);
+  }, [refreshActive, resetCards]);
 
   const newChat = useCallback(() => {
     reset();
@@ -338,6 +366,7 @@ export function YuraChat({
     }
     const { conversation, hasMore, messages } = result.data;
     setCurrent(conversation);
+    loadCards(result.data.cards);
     setThread((state) => {
       const keep = merge && state.status === "ready";
       return {
@@ -377,6 +406,7 @@ export function YuraChat({
       show(t.toastFailed, { tone: "error" });
       return;
     }
+    loadCards(result.data.cards);
     setThread((state) => ({
       ...state,
       hasMore: result.data.hasMore,
@@ -421,6 +451,7 @@ export function YuraChat({
     tokenRef.current += 1;
     yuraChatStore.setCurrent(found.id);
     setCurrent(result.data.conversation);
+    loadCards(result.data.cards);
     setThread({ hasMore: result.data.hasMore, loadingOlder: false, messages: result.data.messages, status: "ready" });
     saved();
   };
@@ -438,7 +469,14 @@ export function YuraChat({
     const { done } = outcome;
     yuraChatStore.setCurrent(done.conversationId);
     if (!done.grounded) setUngrounded((ids) => new Set(ids).add(done.assistantMessage.id));
-    setAnnounce(`${t.answerDone} ${done.assistantMessage.content}`);
+    // 카드는 답 뒤에 한 번만 알린다. 초점은 입력 칸에 그대로 둔다.
+    let spoken = `${t.answerDone} ${done.assistantMessage.content}`;
+    if (done.card) {
+      const text = yuraCardText(done.card, { building, locale, t: t.card, timeZone });
+      spoken += ` ${yuraCardPlain(fillYuraText(t.card.announce, { title: text.title, until: text.until }) ?? "")}`;
+      cards.arrive(done.card, done.closedCardId ?? null);
+    } else if (done.card === null) void cards.refresh().then((ok) => (ok ? undefined : loadCards(null)));
+    setAnnounce(spoken);
     if (thread.status === "ready") {
       setThread((state) => ({ ...state, messages: mergeYuraMessages(state.messages, [done.userMessage, done.assistantMessage]) }));
     } else {
@@ -489,8 +527,8 @@ export function YuraChat({
   // 보이는 것을 저장소에 보관해 둔다 — 페이지를 옮겨 다시 붙을 때 이것부터 보인다.
   useEffect(() => {
     heldRef.current = active.items.length;
-    yuraChatStore.keep({ active, current, thread, threadId: currentId, ungrounded });
-  }, [active, current, thread, currentId, ungrounded]);
+    yuraChatStore.keep({ active, cards: cards.state, current, thread, threadId: currentId, ungrounded });
+  }, [active, cards.state, current, thread, currentId, ungrounded]);
 
   // ── 줄 메뉴 ─────────────────────────────────────────────────────────────
 
@@ -561,6 +599,7 @@ export function YuraChat({
     setConfirm(null);
     haptic("success");
     drop(confirm.id);
+    yuraCardTexts.forget(confirm.id);
     if (yuraChatStore.get().currentId === confirm.id) newChat();
     show(t.toastDeleted);
   };
@@ -572,6 +611,17 @@ export function YuraChat({
   const onNavigate = useCallback(() => {
     if (surface === "mobile") onClose();
   }, [onClose, surface]);
+
+  const refreshCards = useLatest(() => {
+    void cards.refresh().then((ok) => {
+      if (!ok && aliveRef.current) show(t.toastFailed, { tone: "error" });
+    });
+  });
+  const { act, back, reopen } = cards;
+  const cardOn = useMemo<YuraCardHandlers>(
+    () => ({ act, back, navigate: onNavigate, refresh: refreshCards, reopen, say: setAnnounce }),
+    [act, back, onNavigate, refreshCards, reopen],
+  );
 
   const menu = useMemo<YcMenuItem[]>(() => {
     const items: YcMenuItem[] = [{ key: "memory", label: t.menuMemory, onSelect: () => (setMain("memory"), setPane("chat")) }];
@@ -692,7 +742,11 @@ export function YuraChat({
             surface={surface}
             autoFocus={surface === "admin" && (seed.fresh || threadKey > 0)}
             t={t}
+            locale={locale}
+            timeZone={timeZone}
             thread={thread}
+            cards={cards}
+            cardOn={cardOn}
             ungrounded={ungrounded}
             block={block}
             blockAction={blockAction}

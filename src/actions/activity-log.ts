@@ -40,6 +40,7 @@ function cleanFilters(input: unknown): ActivityFilters {
     actorUserId: text(raw.actorUserId, 36),
     feature: text(raw.feature, 40),
     result: text(raw.result, 12),
+    via: raw.via === "yura" ? "yura" : null,
     search: text(raw.search, 80),
   };
 }

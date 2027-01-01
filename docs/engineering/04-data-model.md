@@ -3672,6 +3672,13 @@ INSERT · UPDATE 신호만, DELETE 는 오지 않는다. 대신 `task_occurrence
 - `ai_consent_revoke(org, 'auto_send_terms')`: 자동 발송 정책 → `confirm`, 기다리던 자동 답 → 직원 확인. 자료 · 회사 AI · 가져오기는 그대로.
 - 잠금 순서: `ai_consent:<회사>`(보내는 쪽 shared · 거두기 exclusive) → `ai_auto:<회사>` → 줄.
 
+## 2026-12-30 유라 확인 카드 (`202702160101_yura_action_proposals` · `202702160102_audit_logs_via`, 51c §3, **운영 적용 전**)
+
+- 새 표 `yura_action_proposals` — 유라가 바꾸기 전에 만든 제안 하나가 한 줄. 회사 · 사람 · 대화 · 답(`message_id`) · 도구 · 위험 · 입력값과 지문 · 바꾸기 전 값 · 카드(키와 값) · 상태 10개 · 까닭 9개 · 만료 · 둘째 확인 지문 · 결과 · 되돌릴 자료와 마감 · 대신한 카드.
+- 대화마다 `pending` 1건(부분 유일 색인). 대화 · 계정 · 회사를 지우면 같이 지워진다.
+- **보관**: 입력값 · 바꾸기 전 값 · 되돌릴 자료 · 카드와 결과 안의 이름 · 글은 24시간 뒤 비우고(`card.trimmed = true` — 제목 키 · 상태 · 시각 · 건수만 남음), 줄은 30일 뒤 지운다(cron `yura-proposal-purge`, 매시 27분).
+- `audit_logs` 에 칸 둘: `via`(null = 화면에서 · `yura` · `yura_undo`) · `via_ref`(제안 번호, 외래 키 아님). 옛 줄은 그대로 null.
+
 ## 2026-12-30 AI 성과 집계 (`202702180101_ai_performance`, 51e, **운영 적용 끝 2026-12-30**)
 
 - 집계 함수 3개: `ai_performance_outcomes`(기간의 상태 · 직원이 눌렀나 · 본문 유무 · 주제 · 이유 묶음 수, jsonb) · `ai_performance_reply_times`(주별 첫 답변 중간값) · `ai_performance_facts`(다른 점 수 · 첫 자동 발송 · 기록 유무).

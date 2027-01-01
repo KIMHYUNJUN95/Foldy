@@ -289,3 +289,17 @@ describe("callYuraModel — 가짜 모드(로컬 시험)", () => {
     expect(sdk.state.calls).toHaveLength(0);
   });
 });
+
+describe("도구가 하나도 없을 때(회사가 모든 줄을 껐다)", () => {
+  it("빈 목록을 보내지 않고 tools 를 뺀다 — 답은 정상으로 끝난다", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "test");
+    vi.stubEnv("GUEST_AI_FAKE", "");
+    sdk.state.calls.length = 0;
+    sdk.state.next = () => ({ content: [{ text: "회사 설정에서 꺼져 있어요.", type: "text" }], stop_reason: "end_turn", usage });
+    const step = await callYuraModel({ ...request(), cache: { priorMessages: 0, systemFixedChars: 3 }, tools: [] });
+    expect(step).toMatchObject({ ok: true, stop: "end", text: "회사 설정에서 꺼져 있어요." });
+    expect(sdk.state.calls).toHaveLength(1);
+    expect(sdk.state.calls[0].body).not.toHaveProperty("tools");
+    expect(sdk.state.calls[0].body).not.toHaveProperty("tool_choice");
+  });
+});

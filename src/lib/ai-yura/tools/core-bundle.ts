@@ -9,7 +9,7 @@ import { occupiedRoomsOn, splitVacantRooms } from "@/lib/vacant-rooms";
 import type { YuraBundle, YuraRoomRef, YuraSurface, YuraTool, YuraToolError, YuraToolResult } from "./types";
 
 /**
- * 핵심 묶음 — 늘 실리는 읽기 도구(문서 51b §5-3 · 51c §2-3).
+ * 핵심 묶음 — 묶음을 고르지 않아도 실리는 읽기 도구(문서 51b §5-3 · 51c §2-3). 회사가 그 업무를 끄면 빠진다(`followsBundle` — 51c §6-2).
  *
  * - 도구는 **읽기만** 한다. 권한은 여기서 **먼저** 본다(묻는 사람의 세션 권한). 없으면 읽지도 않고 `no_permission` 만 돌려준다 — 모델에게 데이터가 가지 않는다.
  * - 숫자는 이미 있는 서버 계산(`loaders`)을 그대로 쓴다. 여기서 업무 계산을 다시 만들지 않는다.
@@ -380,6 +380,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
   {
     description: "Count of guest check-ins (arrivals) and check-outs (departures) for today, on the company's calendar. Use for questions like how many arrivals or departures there are today.",
     input_schema: { additionalProperties: false, properties: {}, type: "object" },
+    followsBundle: "sales_calendar",
     name: "today_arrivals_departures",
     action: "src/lib/home.ts#getHomeCheckInOutCounts",
     capability: "member",
@@ -401,6 +402,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       },
       type: "object",
     },
+    followsBundle: "sales_reports",
     name: "sales_summary",
     action: "src/lib/ops-sales-summary-server.ts#getOpsSalesSummary",
     capability: ["ops_admin.access"],
@@ -420,6 +422,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       required: ["query"],
       type: "object",
     },
+    followsBundle: "sales_calendar",
     name: "find_reservations",
     action: "src/actions/ops-calendar-search.ts#searchOpsReservations",
     capability: ["ops_calendar.view", "ops_admin.access"],
@@ -438,6 +441,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       properties: { reservationId: { description: "Reservation id from find_reservations.", type: "string" } },
       type: "object",
     },
+    followsBundle: "sales_calendar",
     name: "reservation_detail",
     action: "src/actions/ops-calendar.ts#loadReservationDetail",
     capability: ["ops_calendar.view", "ops_admin.access"],
@@ -455,6 +459,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       properties: { date: { description: "Day as YYYY-MM-DD. Defaults to today.", type: "string" } },
       type: "object",
     },
+    followsBundle: "cleaning",
     name: "cleaning_status",
     action: "src/lib/admin-cleaning.ts#getAdminCleaningToday",
     capability: ["cleaning.read_all"],
@@ -468,6 +473,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
   {
     description: "How many guest conversations handed over to staff are still open: unclaimed, claimed by this person, claimed by others, and how many are overdue.",
     input_schema: { additionalProperties: false, properties: {}, type: "object" },
+    followsBundle: "handoffs",
     name: "open_handoffs",
     action: "src/lib/ai-handoffs/server.ts#loadHandoffQueue",
     capability: ["guest_messages.view", "guest_messages.reply"],
@@ -490,6 +496,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       },
       type: "object",
     },
+    followsBundle: "sales_calendar",
     name: "vacant_rooms",
     action: "src/lib/admin-calendar-dashboard.ts#getAdminCalendarDashboardData",
     capability: ["ops_calendar.view", "ops_admin.access"],
@@ -511,6 +518,7 @@ const CORE_TOOLS: readonly YuraTool[] = [
       },
       type: "object",
     },
+    followsBundle: "sales_calendar",
     name: "vacant_gaps",
     action: "src/lib/ops-calendar.ts#getOpsCalendarData",
     // 미리 거르는 칸은 「하나라도」 또는 「모두」뿐이라 (둘 중 하나) + 관리자 웹 접근을 적을 수 없다 — 그 조건은 run 이 본다.

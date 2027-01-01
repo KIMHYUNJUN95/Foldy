@@ -1,6 +1,6 @@
 # 51b. 「유라에게 묻기」 채팅 — 상세 설계
 
-> 상태: **Y1(기반) 운영 반영 끝(7f32c110) · Y2(답 만들기) main 반영(c9dcdfbd) · Y3(기억) main 반영(2355fdad) · 운영 DB 적용 끝**. Y4(화면 · 서버 액션) 운영 반영 끝(d45254e1) · **Y4b(후속 정리 6건 — 아래 §11-4 · §12-7) main 반영(968bfc82)**. 도구를 넓히는 Y5 이후의 상태는 51c.
+> 상태: **Y1(기반) 운영 반영 끝(7f32c110) · Y2(답 만들기) main 반영(c9dcdfbd) · Y3(기억) main 반영(2355fdad) · 운영 DB 적용 끝**. Y4(화면 · 서버 액션) 운영 반영 끝(d45254e1) · **Y4b(후속 정리 6건 — 아래 §11-4 · §12-7) main 반영(968bfc82)**. 도구를 넓히는 Y5 이후의 상태는 51c(확인 카드의 서버 틀 Y6-0 ① 은 2026-12-30 구현 끝, 커밋 전 — 계약은 §11-5).
 > 기준: 문서 51 §6-3(무엇을 왜 하는지 · 2026-12-15 확정). 이 문서는 「어떻게 · 어떤 순서로 짓나」만 적는다.
 > 시안: 「유라에게 묻기」 캔버스(8장, 결정 표 추천안대로 확정 2026-12-15).
 > 제품 기준: 모든 표 · 함수는 **빈 회사가 오늘 가입해도 동작**해야 한다(CLAUDE.md 규칙 11). 회사 이름 · 건물 · 지시문은 코드에 없다.
@@ -100,6 +100,7 @@
 | `chat-server.ts` | `getYuraChatAccess()` — 세션에서 대화 주인(회사 · 사람)과 DB 클라이언트를 만든다. 세션이 없거나 운영자 지원 보기면 null → 부르는 쪽은 `forbidden` |
 | `chat-store.ts` | 새 대화 · 목록(보통/보관함) · 하나 읽기(글 나눠 읽기) · 글 붙이기 · 이름 바꾸기 · 보관/풀기 · 즐겨찾기/풀기 · 지우기 · 찾기 · 내 기억 목록 · 기억 하나 지우기 · 회사 설정 「유라 기억」 읽기/쓰기 |
 | `chat-gate.ts` | `checkYuraChatGate()` — 모델을 부르기 전 문 하나(아래) |
+| `../actions/` | 확인 카드(Y6-0 — 51c §3): `proposal-model.ts`(모양 · 시계 판정, 화면 공용) · `proposal-store.ts`(제안 표) · `propose.ts`(제안 준비) · `run-action.ts`(누르기) · `action-context.ts`(「유라로」 맥락) |
 | `chat-memory.ts` | 기억(Y3 — §10): 요약 만들기(`refreshYuraMemory`) · 요약할 글 읽기 · 저장(`yura_memory_upsert`) · 질문 앞 기억 찾기(`recallYuraMemories`) |
 
 - 결과는 모두 `{ ok: true, data }` 또는 `{ ok: false, error }` — `forbidden` · `not_found` · `invalid` · `failed`. 화면 이동(redirect)은 하지 않는다.
@@ -142,7 +143,7 @@
 | 때 | 모양 |
 | --- | --- |
 | 시작 전에 막힘 | JSON `{ ok: false, error }` + 상태 코드 — `invalid` 400 · `forbidden` 403 · `not_found` 404 · `consent_required` · `ai_off` · `cap_zero` 409 · `cap_reached` · `yura_guard_reached` · `yura_daily_reached` 429 · `failed` 500 · `unavailable` 503 |
-| 시작한 뒤 | `application/x-ndjson` 한 줄에 하나: `{type:"start"}` → `{type:"tool", name}` · `{type:"delta", text}` · `{type:"discard"}`(도구를 부르기 전에 쓴 글은 버린다 — 화면도 지운다) … → 끝줄 `{type:"done", conversationId, created, userMessage, assistantMessage, grounded}` 또는 `{type:"error", error}` |
+| 시작한 뒤 | `application/x-ndjson` 한 줄에 하나: `{type:"start"}` → `{type:"tool", name}` · `{type:"delta", text}` · `{type:"discard"}`(도구를 부르기 전에 쓴 글은 버린다 — 화면도 지운다) … → 끝줄 `{type:"done", conversationId, created, userMessage, assistantMessage, grounded, card?, closedCardId?}`(`card` = 이 답 아래에 뜬 확인 카드, `closedCardId` = 그 때문에 닫힌 앞 카드 — §11-5) 또는 `{type:"error", error}` |
 
 막는 이유를 화면 문구로 바꾸는 것은 Y4 다(ko · ja · en). Y2 는 이유 코드만 준다.
 
@@ -151,7 +152,7 @@
 - 답을 끝까지 만들지 못하면(모델 실패 · 시간 초과 · 연결 끊김 · 빈 답 · 도구만 6번 부르고 끝) 질문도 답도 저장하지 않는다. 새 대화였다면 대화 줄도 생기지 않는다.
 - **시간**: 마감은 **요청이 들어온 때부터 45초**다(지난 글 읽기 · 문 · 예약 · 모델 · 도구 실행을 모두 포함. 도구가 멈춰 있어도 끊는다). 라우트 한도는 60초라 남는 15초가 저장 · 정산 · 끝줄 몫이다 — 저장과 정산은 마감에 끊기지 않는다. 시간이 넘으면 끝줄은 `timeout`.
 - 화면이 읽기를 그만두거나 응답이 먼저 닫혀도 정산이 끝까지 돌도록 라우트가 `after()` 에 맡긴다.
-- 저장은 질문 · 답을 한 번에 넣는다. 실패하면 방금 만든 대화 줄을 되돌린다.
+- 저장은 질문 · 답을 한 번에 넣는다. 실패하면 방금 만든 대화 줄을 되돌린다. 확인 카드가 있으면 질문 · 답 · 제안을 DB 함수 `yura_turn_with_proposal` 이 한 거래로 넣는다 — 저장되지 않은 답의 카드는 없다.
 - 예약한 실행은 **어느 길로 끝나든 한 번 정산**된다(성공 · 실패 · 끊김 · 예상 못 한 오류). 적는 금액:
   - 모델 호출이 끝나 실제 쓴 양을 알면 **실제 금액 그대로**(예약 금액으로 올리지 않는다).
   - 호출이 중간에 끊겼는데 그때까지 본 사용량이 있으면 그 금액. 없으면(실제 쓴 양을 모름) 그 호출 몫으로 **예약 금액(8센트)** 을 앞선 호출의 실제 금액에 더한다 — 0 으로 적어 한도가 새지 않게. 모델이 요청을 받지 않고 거절한 경우(HTTP 오류)는 0.
@@ -175,7 +176,7 @@
 | `vacant_rooms` (Y5-1) | 그 밤의 빈방 — 팔 수 있는 빈방 · 판매를 막아 둔 빈방, 건물별 수와 방 이름. 예약 캘린더와 같은 숫자 | 판매 캘린더 보기 권한(`canViewOpsCalendar`) — 예약 캘린더 화면보다 좁다 | 예약 캘린더(그 달 · 고른 건물) |
 | `vacant_gaps` (Y5-1) | 오늘부터 30일의 임박 빈방(3일) · 빈 구간(시작 · 체크아웃 · 밤 수 · 평균 가격 · 최소 숙박). 임박에서 뺀 건물(`urgent.excludedProperties`) · 요금이 없어 판단할 수 없는 방 수(`roomsWithoutRates`)도 알린다. 판매 캘린더와 같은 숫자 | 판매 캘린더 화면과 같은 문 — `canViewOpsCalendar` + 관리자 웹 접근(`hasAdminWebAccess`) | 판매 캘린더(같은 시작일 · 고른 건물) |
 
-**Y5-2(2026-12-22 구현) — 핵심 밖의 묶음 2개.** 질문의 낱말 · 열린 화면으로 고르거나 모델이 `load_bundle` 로 실을 때만 도구가 나간다. 회사가 꺼 둔 묶음 · 권한 밖 묶음은 이름도 나가지 않는다.
+**Y5-2(2026-12-22 구현) — 핵심 밖의 묶음 2개.** 질문의 낱말 · 열린 화면으로 고르거나 모델이 `load_bundle` 로 실을 때만 도구가 나간다. 권한 밖 묶음은 이름도 나가지 않는다. 회사가 끈 업무는 도구 없이 「꺼져 있다」는 사실과 업무 이름만 나간다(2026-12-30 — `51c` §6-2).
 
 | 도구 (묶음) | 답하는 것 | 권한(화면과 같은 판정) | 근거가 여는 화면 |
 | --- | --- | --- | --- |
@@ -383,7 +384,7 @@
 
 ## 6. 지우기
 
-- 대화 지우기 = **바로 지움(되돌릴 수 없음)**. 글 · 기억이 같이 지워진다. 화면(Y4)에서 확인을 받는다.
+- 대화 지우기 = **바로 지움(되돌릴 수 없음)**. 글 · 기억 · 확인 카드가 같이 지워진다(활동 로그는 남음). 화면(Y4)에서 확인을 받는다.
 - 보관 = 지우기가 아니다. 「보관함」에서 되돌린다.
 - 계정을 지우면 그 사람의 대화 · 글 · 기억이 모두 지워진다. 회사를 지워도 같다.
 - 회사에서 빠졌지만 계정은 남은 사람의 줄은 DB 에 남되, RLS 가 「지금 고른 회사」로 막아 아무도 읽지 못한다. → 아래 「열린 것」 3번.
@@ -517,7 +518,7 @@
 | 액션 | 입력 | `data` |
 | --- | --- | --- |
 | `listYuraConversationsAction` | `{ archived?, cursor?, limit? }`(없어도 됨) | `{ items: YuraConversation[], nextCursor: string \| null, owner: string }` — `owner` = 「사람id:회사id」(서버 세션의 주인, §12-1 「주인은 서버 답으로도 확인한다」) |
-| `getYuraConversationAction` | `{ id, before?, limit? }` | `{ conversation, messages: YuraMessage[], hasMore }` |
+| `getYuraConversationAction` | `{ id, before?, limit? }` | `{ conversation, messages: YuraMessage[], hasMore, cards: YuraCardView[] \| null }` — `cards` 는 이 글들에 붙은 확인 카드(만든 순서), `null` = 카드만 읽지 못함 |
 | `renameYuraConversationAction` | `{ id, title }` | `YuraConversation` |
 | `setYuraConversationArchivedAction` | `{ id, archived }` | `YuraConversation` |
 | `setYuraConversationFavoriteAction` | `{ id, favorite }` | `YuraConversation` |
@@ -568,6 +569,33 @@ DB 는 바뀌지 않았다(마이그레이션 없음).
 - **「유라 기억」 끄기 = 보관(§8 의 4 · §11-2).** 코드를 확인했다: 끄기는 설정 줄만 바꾸고 기억을 지우지 않는다 · 답은 꺼 둔 동안 기억을 찾지 않는다 · 요약은 꺼 둔 동안 만들지 않는다. 바뀐 것은 전체 로그 한 줄과 문구(설정 설명 · 채팅의 기억 보기 안내 — 세 언어 모두 「지워지지 않고, 꺼 둔 동안 쓰지 않는다」)다. `YuraChatAccess` 에 로그에 적을 이름 `actorName` 이 더해졌다.
 - **서버 한 장에 `chat` 칸(§12-1 「들어가는 길」).** `readYuraSnapshot()` 이 `visible`(떠 있는 유라 — 그대로 `guest_messages.view` AND 회사 AI 켜짐)과 따로 `chat`(「유라에게 묻기」 입구 — 그 회사 사람 = `yuraOwnerFromSession` 이 주인을 만들 수 있음 AND **질문 문 `checkYuraChatGate` 와 같은 회사 조건**: 답을 만드는 모델 키 · 회사 AI 켜기 문(켜짐 + 멈추지 않음) · 국외 처리 동의(거두지 않음) · 회사 한도 0 아님)을 준다. 판정 함수는 `canAskYura`(`src/lib/ai-yura/yura-access.ts`), 읽기는 `readYuraDoors`(`yura-server.ts` — 두 문을 한 번에, 읽기 실패는 닫힌 쪽). 모델 키 판정은 질문 문과 입구가 **같은 함수 하나**(`hasYuraModelKey` — `chat-gate.ts`, 플랫폼 키 또는 로컬 가짜 모드)를 쓴다. **입구가 보지 않는 것**: 이번 달 한도를 다 씀(`cap_reached`) · 사람별 하루 한도 — 달마다 · 날마다 풀리는 상태라 줄은 두고 질문할 때 이유를 말해 준다. 떠 있는 유라(`visible`)는 예전대로 임베딩 키 기준(`isOrgGuestAiEnabled`)이라, 임베딩 키만 없는 환경에서는 유라 없이 메뉴 줄만 보일 수 있다(2026-12-22 리뷰 10). 스태프는 `{ visible:false, chat:true }` 를 받고 손님 숫자(기다리는 손님 등)는 읽지도 싣지도 않는다. 운영자 지원 보기는 `chat:false`. 유라를 볼 수도 물을 수도 없는 사람은 회사 설정도 읽지 않는다.
 - 시험: `yura-chat-actions.test.ts`(끄기 · 켜기마다 로그 한 줄과 그 모양 · 끌 때 기억 줄이 그대로 · 거절 · 틀린 입력은 로그 없음 · 쓰기 실패는 `failed` + 로그 없음 · 이미 같은 값이면 로그 없음) · `ai-settings-yura.test.tsx`(설명 문구가 세 언어 모두 보관 · 안 씀을 말함) · `src/lib/__tests__/yura-chat/yura-snapshot-chat.test.ts`(스태프 + AI 켜짐 = 물을 수 있음 · AI 꺼짐 세 경우 = 없음 · 매니저 = 둘 다 · 지원 보기 = 없음, 설정 안 읽음 · 로그인 안 함 · 회사 없음 · 동의 거둠 = 없음 · 모델 키 없음 = 없음(유라는 그대로) · 임베딩 키만 없음 = 줄만 · 회사 한도 0 = 없음).
+
+### 11-5. 확인 카드 · 회사 스위치 액션 (Y6-0 ① — `src/actions/yura-actions.ts`, 2026-12-30 구현 · 커밋 전)
+
+결과는 `{ ok: true, data }` 또는 `{ ok: false, error, card?, next?, why? }`. **`ok: true` 는 「누르기를 처리했다」** — 됐는지는 `data.card.status` 를 본다. `ok: false` 면 이번 누르기로 실행된 것이 없다. `card` 가 오면 화면의 카드를 그것으로 바꾼다. 화면이 보내는 것은 제안 번호뿐이다.
+
+| 액션 | 입력 | `data` |
+| --- | --- | --- |
+| `runYuraCardAction` | `{ id, reviewToken? }`(높음은 필수) | `{ card }` |
+| `cancelYuraCardAction` · `undoYuraCardAction` | `{ id }` | `{ card }` |
+| `recheckYuraCardAction` | `{ id, text? }` | `{ card(새 카드), closedCardId }` |
+| `reviewYuraCardAction`(높음 첫 단계) | `{ id, text? }` | `{ card, reviewToken }` |
+| `getYuraBundleLevelsAction` | 없음 | `{ canManage, bundles: [{ key, level, levels, changes: [{ tool, risk, outside }] }] }` |
+| `setYuraBundleLevelAction` | `{ keys, level }` | 위와 같음 |
+
+- 카드 액션의 `error`: `forbidden` · `invalid` · `not_found` · `other_company` · `already` · `expired` · `undo_expired` · `review_required` · `changed`(`next` = 새 카드 — `runYuraCardAction` 뿐 아니라 `reviewYuraCardAction` 도 준다) · `no_permission` · `bundle_off` · `ai_off` · `consent_required` · `unavailable` · `failed`.
+- 카드(`YuraCardView`)에서 화면이 볼 것:
+  - `serverNow` — 이 답을 만든 때의 서버 시각. 남은 시간은 `expiresAt`(되돌리기는 `undoUntil`) − `serverNow` 로 구해 받은 때부터 센다. 기기 시계로 견주지 않는다.
+  - `reason` 에 `company_changed` — `failed` 면 「회사를 바꿔 실행하지 않았어요」, `executed` · `partial` 과 같이 오면 되돌리기를 하지 않은 것(한 일은 그대로). `no_permission` 도 같다: `failed` 면 권한이 없어 실행하지 않음, `executed` · `partial` 이면 로그인이 풀려 **되돌리지 않음(한 일은 그대로)**.
+  - `result.failedCount` 가 못 한 전체 수다. `result.failed` 는 처음 200건뿐이라 세지 않는다. 되돌린 결과 `result.undo` 도 같다.
+  - `result.why` · `result.failed[].why` · 거절의 `why` — 도구만의 까닭(문구 키). 있으면 `reason` 의 일반 문구 대신 쓴다. 모르는 키면 일반 문구로.
+  - `canRecheck` 만 보고 「다시 확인하기」를 그린다(다시 해도 같은 까닭이면 서버가 끈다).
+  - `card.notify` 의 `everyone` 에도 `count` 가 있다. 값 종류 `dates`(`from` ~ `to`, 양 끝 포함)는 이어진 날짜, `list` 는 나열이다.
+  - `card.table.columns` 는 셋(대상 · 전 · 후) 또는 둘(대상 · 지금 값). 둘이면 `after` 는 null 이고 화살표를 그리지 않는다.
+  - `card.body.edited` — 사람이 고쳐 저장한 글(「고친 글」 이름표). 아직 저장하지 않고 고치던 글은 화면이 들고 있다가 `recheck` 의 `text` 로 보낸다.
+  - `card.trimmed` — 하루가 지나 이름 · 글을 비운 카드. `fields` 는 비고 `table` · `body` · `outside` · `subtitle` 이 없으며 `params` 에는 숫자만 남는다. 제목 · 상태 · 시각 · 건수만 그리고, 이름이 들어가는 문구는 이름 없는 문구로 바꾼다. 링크(`card.link` · `result.link`)는 **값 없이 그대로 열리는 것만** 남는다 — `params` 가 있었거나 주소에 `?` · `#` · 영문 · 숫자가 아닌 글이 있으면 링크 자체가 없다. 있으면 그리고 없으면 그리지 않는다.
+  - `fields[].log` 는 활동 로그용 표시라 화면은 무시한다.
+- 스위치 저장은 `guest_messages.manage` 만. 줄이 없는 묶음(핵심 · `my_day`)과 꺼진 기능의 묶음은 목록에 없고 저장도 `invalid`. 핵심 도구는 자기 업무의 줄을 따라 꺼진다(2026-12-30 — `51c` §6-2).
 
 ## 12. Y4 — 채팅 화면 (2026-12-22 구현 · d45254e1)
 
@@ -663,3 +691,35 @@ DB 는 바뀌지 않았다(마이그레이션 없음).
 - 제품 영향: 모두 회사 설정 · 세션에서 읽는다(시간대 · AI 켜짐 · 기억 스위치). 빈 회사(설정 줄 없음 · AI 세팅 전)는 메뉴 줄이 안 보이고, 시간대가 없으면 UTC 로 적는다 — 특정 회사 · 도시 값이 코드에 없다.
 - 독립 검사 뒤 고친 것(2026-12-22): 「더 보기」 위치 = 창 끝 + 받은 쪽이 자리를 덮기(§12-1) · 태블릿 접힌 레일의 입구 버튼 · 유라가 안 보이는 사람은 주기 읽기 없음 · 셸 줄 훅은 불리언만 · 기억 스위치 로그는 **값이 실제로 바뀐 때만**(쓰기 전 값을 읽어 같으면 안 남김 — 전 값을 못 읽었으면 남긴다) · 목록 읽기 세 자리를 `readYuraListInOrder` 하나로 · 유라 판의 줄은 `chat` 일 때만 · 닫은 뒤 초점은 연 곳으로 · 입구 조건을 질문 문과 맞춤(§11-4) · 저장소 받기 실패 삼키기 · 시각 서식(`Intl.DateTimeFormat`)을 언어 · 시간대별로 캐시.
 - 남긴 것(판정 필요): ① ~~스태프도 60초마다 서버 한 장을 묻는다~~ → **유라가 안 보이는 사람(`visible:false` — 스태프 · 회사 AI 꺼짐)은 첫 읽기와 창으로 돌아올 때(`visibilitychange` · `focus`, 30초 넘게 지났을 때)만 읽는다**(`yuraSnapshotPolls`). 60초 주기 읽기는 유라가 보이는 사람만(기다리는 손님 숫자) — 단, 마지막 읽기가 실패했으면 누구든 다음 주기에 다시 읽는다(`retry`). 그래서 스태프 화면에서 회사가 AI 를 켜고 끈 것은 창으로 돌아오거나 화면을 새로 열 때 반영된다 — 그 사이의 질문은 서버 문이 막는다. ② ~~남긴 뒤쪽 줄의 다른 기기 삭제는 새로 열 때까지 남는다~~ → 「더 보기」로 받은 쪽이 덮는다(빈 마지막 쪽도 꼬리를 자른다 — §12-1) ③ 메뉴 줄 아이콘은 말풍선(lucide `MessageCircle`) — 유라 그림을 쓰려면 셸 묶음에 그림을 싣게 된다.
+
+### 12-8. 확인 카드 화면 (Y6-0 ②, 2026-12-30 구현 · 커밋 전)
+
+계약은 §11-5, 확정 시안은 캔버스 Xer5xZBY…. PC 패널과 모바일 시트가 같은 부품을 쓴다. 지금은 등록된 쓰기 도구가 없어 실제로 카드가 뜨지 않는다.
+
+| 파일(`src/components/ai/yura-chat/`) | 하는 일 |
+| --- | --- |
+| `yura-card-model.ts` | 순수 판정 — 서버 답 합치기 · 시계 · 끊김 · 무엇을 그리나(`yuraCardPhase`) |
+| `yura-card-text.ts` | 순수 문구 — 값의 종류와 키를 사람 말로 |
+| `use-yura-cards.ts` | 액션 부르기 · 두 번 누르기 막기 · 다시 읽기 |
+| `yura-card.tsx` · `yura-card.css` | 기다리는 카드 · 끝난 카드 · 「보기」 한 줄 |
+
+**상태**
+- 서버 답만 믿는다. 나중 상태가 이기고, 늦게 온 옛 읽기는 끝난 카드를 기다림으로 되돌리지 못한다.
+- 시각은 `serverNow` 와 기기 시계의 차이로 센다. 만료 · 되돌리기 마감 때만 다시 그린다. 누르는 중에는 만료로 바꾸지 않는다.
+- **시간이 지나면** 그 순간 서버를 한 번 읽는다. 다른 기기에서 실행했을 수 있어, 서버가 만료라고 답하기 전에는 「바뀐 것은 없어요」라고 하지 않는다. 읽는 동안은 「시간이 지났어요 … 확인하고 있어요」, 못 읽으면 「실행됐는지는 확인하지 못했어요」 + 「지금 상태 보기」.
+- **실행 · 되돌리기의 답을 못 받으면** 바로 한 번, 이어 3 · 5 · 10 · 20 · 30초 간격으로 다시 읽는다. 서버는 카드를 잡기 전에 여러 가지를 읽으므로 「아직 기다림」이라는 답으로 바로 단정하지 않고, 누른 뒤 15초가 지난 답도 그대로일 때 「아직 실행된 기록이 없어요. 다시 눌러도 두 번 되지 않아요」로 풀어 준다. 그 뒤에도 누른 때부터 2분까지는 더 읽는다. 누르던 중에 화면이 다시 붙은 것도 같은 길이고, 이때는 「연결이 끊겨」라고 하지 않는다.
+- 최근 100줄 밖의 카드는 그 답만 따로 읽는다. 서버에 없으면 「확인하지 못했어요」로 끝내고 그만 읽는다.
+- 이미 처리된 카드는 「이미 처리된 카드예요」(같은 기기에서 다시 누른 경우도 있다). 일부만 됐으면 `partial` 이 먼저다 — 되지 않은 건수 · 이름 · 까닭을 보인다.
+- `executed` · `partial` 에 `company_changed` · `no_permission` 이 붙으면 「되돌리지 않았고 한 일은 그대로」다. 시간이 남았으면 되돌리기 버튼도 남는다.
+- 누르는 순간의 거절(회사 AI 멈춤 · 회사 설정 · 동의 · 권한 · 다른 회사)은 접어서 까닭을 보이고 「카드 다시 보기」를 둔다. 카드는 서버에서 아직 기다리는 채라서다. 잠깐의 실패는 카드 안 한 줄로 알린다.
+- 비운(`trimmed`) 카드는 제목 · 시각 · 「하루가 지나 자세한 내용은 지웠어요」만. 알림 이야기는 하지 않는다. 자기 화면에서 열 수 없는 링크도 그리지 않는다.
+- `cards: null` 이면 대화는 그대로 두고 아래에 「카드 다시 불러오기」 한 줄. 서버 답으로는 「카드가 원래 없는 대화」인지 알 수 없어, 표(202702160101)를 적용하기 전에 앱을 먼저 배포하면 모든 대화에 이 줄이 뜬다 — **DB 를 먼저 적용한다.**
+- 고치던 글은 보냈거나 · 취소했거나 · 대화를 지웠거나 · 사람이나 회사가 바뀌면 비운다.
+
+**알림 줄** — 알림을 받는 직원이 있으면 밖으로 나가는 카드에도, 높음의 둘째 단계에도 보인다. 받는 직원이 없는 바깥 카드는 알림 이야기를 하지 않는다.
+
+**쓰기 도구를 더할 때** — `src/lib/yura-chat-i18n.ts` 의 `YURA_CARD_COPIES` 에 `card.copy` 이름으로 ko · ja · en 을 함께 넣는다(`YuraCardCopy`: title · button · busy · done · place 필수). 문구 묶음의 이름은 도구 이름과 같게 쓴다 — `yura-card-copies.test.ts` 가 등록된 쓰기 도구마다 세 언어를 확인한다. `undoable` 의 분은 `{minutes}` 로 쓰고, `undone` 에는 간 알림 이야기를 쓰지 않는다(틀이 붙인다). 칸 이름 · 표 머리 · `key` 값 · 까닭(`why`)은 `words`. 하나라도 모르는 키가 있으면 기다리는 카드는 누르게 하지 않는다. 이름 뒤에 받침에 따라 바뀌는 조사가 오지 않는 문장으로 쓴다.
+
+**접근성 · 움직임** — 새 카드는 답 뒤에 한 번만 읽고 초점은 입력 칸에 둔다. 누른 사람의 초점만 새 제목으로 옮긴다. 꾹 누르기는 공용 `AdminHoldButton`(Enter · Space 도 0.6초, 누른 채 떠나면 멈춤). 짧게 누르면 「버튼을 꾹 눌러 주세요」가 보이고, 낭독기처럼 꾹 누를 수 없는 누름은 「확정하려면 한 번 더 눌러 주세요」를 거쳐 실행한다. 처리 중에도 초점은 버튼에 남는다. 0.3초 넘게 걸리는 실행은 낭독기에도 알린다. 손가락 누름 반응은 공용 규칙, 마우스에서만 0.97.
+
+시험(`src/lib/__tests__/yura-chat/`): `yura-card-model.test.ts`(판정 · 문구) · `yura-card-view.test.tsx`(실제로 그려 누르기) · `yura-card-copies.test.ts`(도구 문구 전수).

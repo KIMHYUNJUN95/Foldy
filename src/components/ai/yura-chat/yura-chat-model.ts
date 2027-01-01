@@ -1,5 +1,7 @@
 // 「유라에게 묻기」 화면의 순수 판정 (Y4). React · DOM · 서버를 모른다 — 시험은 src/components/ai/__tests__/yura-chat-model.test.ts.
 import { YURA_CHAT_LIMITS, normalizeYuraContent, type YuraConversation, type YuraEvidenceRef, type YuraMessage } from "@/lib/ai-yura/chat/chat-model";
+import type { YuraCardView } from "@/lib/ai-yura/actions/proposal-model";
+import { isYuraCardView } from "@/components/ai/yura-chat/yura-card-model";
 import {
   YURA_CHAT_BLOCK_REASONS,
   YURA_CHAT_EVIDENCE_KINDS,
@@ -247,6 +249,10 @@ export type YuraStreamEvent =
       userMessage: YuraMessage;
       assistantMessage: YuraMessage;
       grounded: boolean;
+      /** 이 답 아래에 뜬 확인 카드. null = 카드가 왔는데 읽을 수 없는 모양(다시 읽어야 한다). */
+      card?: YuraCardView | null;
+      /** 그 때문에 닫힌 앞 카드. */
+      closedCardId?: string | null;
     }
   | { type: "error"; error: string };
 
@@ -284,6 +290,7 @@ export function parseYuraStreamLine(line: string): YuraStreamEvent | null {
       const assistant = event.assistantMessage;
       return {
         assistantMessage: { ...assistant, evidence: Array.isArray(assistant.evidence) ? assistant.evidence : [] },
+        ...(event.card ? { card: isYuraCardView(event.card) ? event.card : null, closedCardId: typeof event.closedCardId === "string" ? event.closedCardId : null } : {}),
         conversationId: event.conversationId,
         created: event.created === true,
         grounded: event.grounded !== false,
@@ -346,13 +353,13 @@ export function reduceYuraStream(view: YuraStreamView, event: YuraStreamEvent): 
 // ── 표시 ───────────────────────────────────────────────────────────────────
 
 const DAY_KEY: Intl.DateTimeFormatOptions = { day: "2-digit", month: "2-digit", year: "numeric" };
-const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", hourCycle: "h23", minute: "2-digit" };
+export const YURA_CHAT_CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", hourCycle: "h23", minute: "2-digit" };
 const MONTH_DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric" };
 const FULL_DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric", year: "numeric" };
 const zoneFormats = new Map<string, Intl.DateTimeFormat>();
 
 /** 날짜 틀 — (언어 · 시간대 · 모양)마다 한 번만 만든다(목록 줄마다 새로 만들면 느리다). */
-const yuraZoneFormat = (locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
+export const yuraZoneFormat = (locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat => {
   const key = `${locale}|${timeZone}|${JSON.stringify(options)}`;
   let format = zoneFormats.get(key);
   if (!format) {
@@ -377,7 +384,7 @@ export function formatYuraWhen(iso: string, locale: string, timeZone: string, no
   // "2026-12-22" — 그 시간대의 날짜.
   const day = yuraZoneFormat("en-CA", timeZone, DAY_KEY);
   const [dateKey, nowKey] = [day.format(date), day.format(now)];
-  if (dateKey === nowKey) return yuraZoneFormat(locale, timeZone, CLOCK).format(date);
+  if (dateKey === nowKey) return yuraZoneFormat(locale, timeZone, YURA_CHAT_CLOCK).format(date);
   if (dateKey.slice(0, 4) === nowKey.slice(0, 4)) return yuraZoneFormat(locale, timeZone, MONTH_DAY).format(date);
   return yuraZoneFormat(locale, timeZone, FULL_DAY).format(date);
 }

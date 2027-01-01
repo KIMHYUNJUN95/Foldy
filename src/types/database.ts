@@ -2983,6 +2983,8 @@ export type Database = {
           target_label: string | null
           target_type: string | null
           user_agent: string | null
+          via: string | null
+          via_ref: string | null
         }
         Insert: {
           action: string
@@ -3008,6 +3010,8 @@ export type Database = {
           target_label?: string | null
           target_type?: string | null
           user_agent?: string | null
+          via?: string | null
+          via_ref?: string | null
         }
         Update: {
           action?: string
@@ -3033,6 +3037,8 @@ export type Database = {
           target_label?: string | null
           target_type?: string | null
           user_agent?: string | null
+          via?: string | null
+          via_ref?: string | null
         }
         Relationships: [
           {
@@ -12013,6 +12019,113 @@ export type Database = {
           },
         ]
       }
+      /** 유라 Y6-0 — 확인 카드의 제안. 사람은 본인 줄의 화면용 칸만 읽고 쓰기는 서비스 키로만(51c §3-3). */
+      yura_action_proposals: {
+        Row: {
+          before: Json | null
+          bundle_key: string
+          card: Json
+          claimed_at: string | null
+          conversation_id: string
+          created_at: string
+          expires_at: string
+          finished_at: string | null
+          id: string
+          input: Json
+          input_hash: string
+          message_id: string
+          organization_id: string
+          reason: string | null
+          replaced_by: string | null
+          result: Json | null
+          reviewed_hash: string | null
+          risk: "low" | "medium" | "high"
+          status: "pending" | "executing" | "executed" | "partial" | "failed" | "unknown" | "expired" | "cancelled" | "undoing" | "undone"
+          surface: "admin" | "mobile"
+          tool_name: string
+          undo_data: Json | null
+          undo_until: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          before?: Json | null
+          bundle_key: string
+          card: Json
+          claimed_at?: string | null
+          conversation_id: string
+          created_at?: string
+          expires_at: string
+          finished_at?: string | null
+          id?: string
+          input: Json
+          input_hash: string
+          message_id: string
+          organization_id: string
+          reason?: string | null
+          replaced_by?: string | null
+          result?: Json | null
+          reviewed_hash?: string | null
+          risk: "low" | "medium" | "high"
+          status?: "pending" | "executing" | "executed" | "partial" | "failed" | "unknown" | "expired" | "cancelled" | "undoing" | "undone"
+          surface: "admin" | "mobile"
+          tool_name: string
+          undo_data?: Json | null
+          undo_until?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          before?: Json | null
+          bundle_key?: string
+          card?: Json
+          claimed_at?: string | null
+          conversation_id?: string
+          created_at?: string
+          expires_at?: string
+          finished_at?: string | null
+          id?: string
+          input?: Json
+          input_hash?: string
+          message_id?: string
+          organization_id?: string
+          reason?: string | null
+          replaced_by?: string | null
+          result?: Json | null
+          reviewed_hash?: string | null
+          risk?: "low" | "medium" | "high"
+          status?: "pending" | "executing" | "executed" | "partial" | "failed" | "unknown" | "expired" | "cancelled" | "undoing" | "undone"
+          surface?: "admin" | "mobile"
+          tool_name?: string
+          undo_data?: Json | null
+          undo_until?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "yura_action_proposals_conversation_fkey"
+            columns: ["conversation_id", "organization_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "yura_conversations"
+            referencedColumns: ["id", "organization_id", "user_id"]
+          },
+          {
+            foreignKeyName: "yura_action_proposals_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "yura_messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "yura_action_proposals_replaced_by_fkey"
+            columns: ["replaced_by"]
+            isOneToOne: false
+            referencedRelation: "yura_action_proposals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       /** 유라 Y5-0 — 회사별 도구 묶음 스위치. 줄이 없으면 등록부 기본값. 서비스 키로만 읽고 쓴다(51c §6-2). */
       yura_bundle_settings: {
         Row: {
@@ -13955,6 +14068,22 @@ export type Database = {
         }
         Returns: boolean
       }
+      yura_proposal_claim: {
+        Args: { p_action: string; p_hash: string; p_id: string; p_org: string; p_user: string }
+        Returns: Json
+      }
+      yura_proposal_elsewhere: {
+        Args: { p_id: string; p_org: string; p_user: string }
+        Returns: boolean
+      }
+      yura_proposal_finish: {
+        Args: { p_id: string; p_org: string; p_reason: string | null; p_result: Json; p_status: string; p_undo: Json; p_user: string }
+        Returns: Json
+      }
+      yura_proposal_replace: {
+        Args: { p_id: string; p_kind: string; p_org: string; p_proposal: Json; p_user: string }
+        Returns: Json
+      }
       yura_run_reserve: {
         Args: {
           p_day_start: string
@@ -13965,6 +14094,20 @@ export type Database = {
           p_reserve_micro_usd: number
           p_since: string
           p_user_id: string
+        }
+        Returns: Json
+      }
+      yura_turn_with_proposal: {
+        Args: {
+          p_ai_run: string | null
+          p_answer: string
+          p_context: Json
+          p_conversation: string
+          p_evidence: Json
+          p_org: string
+          p_proposal: Json
+          p_question: string
+          p_user: string
         }
         Returns: Json
       }

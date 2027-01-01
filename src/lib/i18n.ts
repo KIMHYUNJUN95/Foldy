@@ -3802,6 +3802,7 @@ const FALLBACK_DICTIONARY = {
       "guest_ai.resume": "AI replies resumed",
       "guest_ai.yura_memory_on": "Yura memory turned on",
       "guest_ai.yura_memory_off": "Yura memory turned off",
+      "guest_ai.yura_bundle_level": "Yura permissions changed",
       "guest_ai.past_import_start": "Past conversation import started",
       "guest_ai.past_import_cancel": "Past conversation import stopped",
       "guest_ai.auto_start": "Auto-reply started",
@@ -4052,6 +4053,7 @@ const FALLBACK_DICTIONARY = {
       enabled: "On",
       open_minutes: "Opens before start (min)",
       late_grace_minutes: "Grace period (min)",
+      yura_level: "What Yura can do",
       extra_room: "Added room",
       assignee: "Assignee",
       link: "Link",
@@ -4207,6 +4209,17 @@ const FALLBACK_DICTIONARY = {
       hiring: { pending: "Received", screening: "Screening", interview: "Interview" },
     },
     priorityValues: { normal: "Normal", medium: "Normal", important: "Important", urgent: "Urgent", high: "High", low: "Low" },
+    /** 유라 확인 카드로 한 일(`audit_logs.via`) — 사람 이름 옆 표시 · 「방법」 필터 · 내보내기 칸 · 자세히의 카드 요약(57 §9). */
+    yura: {
+      via: "via Yura",
+      viaOption: "Via Yura",
+      viaUndone: "undone via Yura",
+      method: "Method",
+      methodAll: "All methods",
+      card: "Yura confirmation card",
+      cardShown: "Card shown at",
+      cardNote: "Chats with Yura are only visible to the person who had them, so they aren’t shown here",
+    },
     /** 자세히 패널 덧붙임(2026-12-08) — 예약 묶음 · 기록 칸 · 묶인 기록. */
     detail: {
       record: "Record",
@@ -17806,7 +17819,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       result: "결과",
       resultAll: "모든 결과",
       search: "찾기",
-      searchPlaceholder: "대상 · 행동 · 사람",
+      searchPlaceholder: "기록 검색",
       reset: "초기화",
     },
     results: {
@@ -17956,6 +17969,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "guest_ai.resume": "AI 답장 다시 켬",
       "guest_ai.yura_memory_on": "유라 기억 켬",
       "guest_ai.yura_memory_off": "유라 기억 끔",
+      "guest_ai.yura_bundle_level": "유라가 할 수 있는 일 변경",
       "guest_ai.past_import_start": "지난 대화 가져오기 시작",
       "guest_ai.past_import_cancel": "지난 대화 가져오기 멈춤",
       "guest_ai.auto_start": "자동 응답 시작",
@@ -18205,6 +18219,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       enabled: "켜짐",
       open_minutes: "몇 분 전부터",
       late_grace_minutes: "봐주는 시간(분)",
+      yura_level: "유라가 할 수 있는 일",
       extra_room: "추가한 방",
       assignee: "담당",
       link: "링크",
@@ -18359,6 +18374,16 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       hiring: { pending: "접수", screening: "서류 검토", interview: "면접" },
     },
     priorityValues: { normal: "보통", medium: "보통", important: "중요", urgent: "긴급", high: "높음", low: "낮음" },
+    yura: {
+      via: "유라로",
+      viaOption: "유라로",
+      viaUndone: "유라로 되돌림",
+      method: "방법",
+      methodAll: "모든 방법",
+      card: "유라 확인 카드",
+      cardShown: "카드가 나온 때",
+      cardNote: "유라와 나눈 대화는 본인만 볼 수 있어 여기에 나오지 않아요",
+    },
     /** 자세히 패널 덧붙임(2026-12-08) — 예약 묶음 · 기록 칸 · 묶인 기록. */
     detail: {
       record: "기록",
@@ -31753,7 +31778,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       result: "結果",
       resultAll: "すべての結果",
       search: "検索",
-      searchPlaceholder: "対象・操作・人",
+      searchPlaceholder: "履歴検索",
       reset: "リセット",
     },
     results: {
@@ -31903,6 +31928,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       "guest_ai.resume": "AI返信を再開",
       "guest_ai.yura_memory_on": "ユラの記憶をオン",
       "guest_ai.yura_memory_off": "ユラの記憶をオフ",
+      "guest_ai.yura_bundle_level": "ユラができることを変更",
       "guest_ai.past_import_start": "過去の会話の取り込みを開始",
       "guest_ai.past_import_cancel": "過去の会話の取り込みを停止",
       "guest_ai.auto_start": "自動応答を開始",
@@ -32152,6 +32178,7 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       enabled: "オン",
       open_minutes: "何分前から",
       late_grace_minutes: "猶予時間（分）",
+      yura_level: "ユラができること",
       extra_room: "追加した部屋",
       assignee: "担当",
       link: "リンク",
@@ -32306,6 +32333,16 @@ const localeOverrides: Record<Locale, DeepPartial<typeof FALLBACK_DICTIONARY>> =
       hiring: { pending: "受付", screening: "書類選考", interview: "面接" },
     },
     priorityValues: { normal: "通常", medium: "通常", important: "重要", urgent: "緊急", high: "高", low: "低" },
+    yura: {
+      via: "ユラ経由",
+      viaOption: "ユラ経由",
+      viaUndone: "ユラで取り消し",
+      method: "方法",
+      methodAll: "すべての方法",
+      card: "ユラの確認カード",
+      cardShown: "カードの表示日時",
+      cardNote: "ユラとの会話は本人だけが見られるため、ここには表示されません",
+    },
     /** 자세히 패널 덧붙임(2026-12-08) — 예약 묶음 · 기록 칸 · 묶인 기록. */
     detail: {
       record: "記録",

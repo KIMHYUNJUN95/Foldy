@@ -101,3 +101,32 @@ describe("ActivityLogTable rows", () => {
     expect(html).not.toContain('data-col="feature"');
   });
 });
+
+describe("「유라로」 표시(57 §9)", () => {
+  const yuraRow = { ...makeRow("y1", "2026-12-29T12:56:12Z", "status"), group_key: null, via: "yura" as const };
+  const draw = (row: ActivityLogRow, embedded = false) =>
+    renderToStaticMarkup(
+      <ActivityLogTable
+        activeId={null}
+        displayRows={buildActivityDisplayRows(groupActivityRows([row]), new Set(), (iso) => iso.slice(0, 10))}
+        embedded={embedded}
+        expanded={new Set()}
+        groups={groupActivityRows([row])}
+        onNav={() => {}}
+        onToggle={() => {}}
+        open={false}
+        userId="u1"
+        view={viewFor("ko")}
+      />,
+    );
+
+  it("PC 는 이름 옆, 폴드는 이름 아래 — 사람은 그대로다", () => {
+    expect(draw(yuraRow)).toContain('Kim<span class="alg-via"> · 유라로</span>');
+    expect(draw(yuraRow, true)).toContain('<span class="alg-sub">유라로</span>');
+  });
+
+  it("되돌리기는 「유라로 되돌림」, 화면에서 한 일에는 표시가 없다", () => {
+    expect(draw({ ...yuraRow, via: "yura_undo" })).toContain("유라로 되돌림");
+    expect(draw({ ...yuraRow, via: null })).not.toContain("유라");
+  });
+});

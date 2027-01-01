@@ -4,7 +4,7 @@ import { FoldyLoader } from "@/components/shared/foldy-loader";
 
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { loadActivityDetailExtrasAction } from "@/actions/activity-log";
 import { ACTIVITY_FEATURES, activityRowHref } from "@/config/activity-log-features";
@@ -42,6 +42,8 @@ import {
   systemSourceText,
   targetText,
   timeSpanText,
+  viaText,
+  yuraCardSummary,
   type ActivityView,
 } from "./activity-log-format";
 
@@ -97,6 +99,8 @@ export function ActivityLogDetail({
   const severalDays = grouped ? spansSeveralDays(groupRows, view.timeZone) : false;
   const actorRole = extras && extras !== "failed" ? extras.actorRole : null;
   const actorName = actorText(row, d);
+  const via = viaText(row, d);
+  const yuraCard = yuraCardSummary(row, view);
   const salesLink = isReservation && view.salesCalendar && href;
   const shownHref = mixedReservations ? null : href;
 
@@ -138,6 +142,7 @@ export function ActivityLogDetail({
       <p className="alg-d__sub">
         <span className="alg-d__num">{span ? timeSpanText(span, view) : longTime(row.created_at, view)}</span> ·{" "}
         {actorRole ? tpl(d.detail.actorWithRole, { name: actorName, role: actorRole }) : actorName}
+        {via ? ` · ${via}` : null}
         {failed ? <span className="alg-d__fail"> · {d.results.failed}</span> : null}
         {backfilled ? <span className="alg-d__bf"> · {d.ui.backfilled}</span> : null}
       </p>
@@ -242,6 +247,23 @@ export function ActivityLogDetail({
           </button>
         ) : null}
       </section>
+
+      {yuraCard ? (
+        <section className="alg-d__sec">
+          <h3>{d.yura.card}</h3>
+          <dl className="alg-d__kv">
+            {yuraCard.fields.map((field, index) => (
+              <Fragment key={index}>
+                <dt>{field.label}</dt>
+                <dd>{field.value}</dd>
+              </Fragment>
+            ))}
+            <dt>{d.yura.cardShown}</dt>
+            <dd className="alg-d__num">{yuraCard.proposedAt}</dd>
+          </dl>
+          <p className="alg-d__note">{d.yura.cardNote}</p>
+        </section>
+      ) : null}
 
       {shownHref ? (
         <section className="alg-d__sec">

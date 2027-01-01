@@ -242,6 +242,8 @@ export const ACTIVITY_ACTIONS = [
   // 설정 › AI 의 「유라 기억」 스위치(51b §11-2)
   "guest_ai.yura_memory_on",
   "guest_ai.yura_memory_off",
+  // 설정 › AI 의 「유라가 할 수 있는 일」(51c §6-2)
+  "guest_ai.yura_bundle_level",
   "guest_ai.past_import_start",
   "guest_ai.past_import_cancel",
   "guest_ai.auto_start",
@@ -531,5 +533,7 @@ export const ACTIVITY_CHANGE_FIELDS = [
   // 이른 출근 막기(24)
   "open_minutes",
   "late_grace_minutes",
+  // 유라 묶음의 허용 단계(51c §6-2)
+  "yura_level",
 ] as const;
 export type ActivityChangeField = (typeof ACTIVITY_CHANGE_FIELDS)[number];

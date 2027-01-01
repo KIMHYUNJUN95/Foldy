@@ -29,6 +29,7 @@ import {
   featureText,
   targetText,
   timeOfDay,
+  viaText,
   type ActivityView,
 } from "./activity-log-format";
 
@@ -191,8 +192,11 @@ export function ActivityLogTable({
     const measured: number[] = [];
     cells.forEach((cell) => {
       const inner = cell.firstElementChild as HTMLElement | null;
+      // 행동 칸은 이름만 줄어들어(건수 · 실패 표시는 그대로) 잘린 만큼이 이름 안에 숨는다.
+      const name = inner?.querySelector<HTMLElement>("b");
+      const hidden = name ? name.scrollWidth - name.clientWidth : 0;
       // 칸 안 글은 한 줄로 잘려 있어 scrollWidth 가 실제 글 너비(+ 칸 여백)다.
-      measured.push(Math.max(cell.scrollWidth, inner ? inner.scrollWidth + 24 : 0));
+      measured.push(Math.max(cell.scrollWidth, inner ? inner.scrollWidth + 24 : 0) + hidden);
     });
     save({ ...stored, [col]: autofitWidth(col, measured, 2) });
   }
@@ -311,6 +315,7 @@ export const ActivityRow = memo(function ActivityRow({
   const { row } = item;
   const isHead = !item.child && item.groupSize > 1;
   const summary = changeSummary(changes ?? [], view, row.feature);
+  const via = viaText(row, d);
   return (
     <tr
       aria-selected={selected}
@@ -323,7 +328,11 @@ export const ActivityRow = memo(function ActivityRow({
         <span>{timeOfDay(row.created_at, view)}</span>
       </td>
       <td className={row.actor_kind === "system" ? "alg-c-actor--system" : undefined} data-col="actor">
-        <span>{actorText(row, d)}</span>
+        <span>
+          {actorText(row, d)}
+          {via && !embedded ? <span className="alg-via"> · {via}</span> : null}
+        </span>
+        {via && embedded ? <span className="alg-sub">{via}</span> : null}
       </td>
       {columns.includes("feature") ? (
         <td data-col="feature">

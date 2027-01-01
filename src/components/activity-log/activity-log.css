@@ -22,12 +22,17 @@
 }
 
 /* ── 위 도구 줄 ─────────────────────────────────────────── */
-.alg-sp { flex: 1; }
+/* 보이는 수 + 내보내기 — 자리가 모자라면(en 1280) 둘이 함께 다음 줄로, 오른쪽 맞춤 그대로. */
+.alg-end { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.alg-end .alg-meta { margin-bottom: 0; }
 .alg-search {
   position: relative;
   display: inline-flex;
   align-items: center;
 }
+/* 도구 줄에서는 남는 자리를 쓴다 — 안내 글이 잘리지 않게. */
+.alg-viewbar .alg-search { flex: 1 1 140px; max-width: 220px; }
+.alg-viewbar .alg-search input { width: 100%; }
 .alg-search svg {
   position: absolute;
   left: 10px;
@@ -164,7 +169,12 @@
 .alg-row--child td.alg-c-action { padding-left: 34px; }
 .alg-c-time { color: var(--alg-muted); }
 .alg-c-actor--system { color: var(--alg-muted); }
-.alg-c-action b { font-weight: 600; }
+/* 이름 옆 「유라로」 — 흐린 글자만(칩 · 색 없음). */
+.alg-via { color: var(--alg-muted); }
+/* 자리가 모자라면 이름이 먼저 줄어든다 — 펼치기 · 실패 · 건수 표시는 늘 다 보인다. */
+.alg-grid .alg-c-action > span:first-child { display: flex; align-items: center; }
+.alg-c-action > span:first-child > :not(b) { flex: none; }
+.alg-c-action b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .alg-c-changes { color: var(--alg-muted); }
 .alg-arrow { color: var(--alg-faint); padding: 0 3px; }
 .alg-more { color: var(--alg-muted); margin-left: 6px; }
@@ -378,7 +388,7 @@
   padding: 4px var(--alg-row-pad) 10px;
 }
 .algm-bar .alg-search { flex: 1; }
-.algm-bar .alg-search input { width: 100%; height: 40px; font-size: 16px; border-radius: 12px; background: #f4f4f7; border-color: transparent; }
+.algm-bar .alg-search input { width: 100%; height: 40px; padding-right: 4px; font-size: 16px; border-radius: 12px; background: #f4f4f7; border-color: transparent; }
 .algm-btn {
   display: inline-flex;
   align-items: center;
@@ -434,7 +444,9 @@
 .algm-row[aria-current="true"] { background: var(--alg-sel); }
 .algm-row:focus-visible { outline: 2px solid var(--alg-primary); outline-offset: -2px; }
 .algm-row__l1 { display: flex; align-items: baseline; gap: 8px; }
-.algm-row__act { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.algm-row__act { display: flex; align-items: baseline; flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.algm-row__act > * { flex: none; }
+.algm-row__act > .algm-row__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .algm-row__time { font-size: 12.5px; color: var(--alg-muted); }
 .algm-row__l2 { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--alg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .algm-row__l3 { display: block; margin-top: 2px; font-size: 12.5px; line-height: 17px; color: var(--alg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

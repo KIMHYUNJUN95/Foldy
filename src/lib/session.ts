@@ -7,6 +7,7 @@ import type { AppMode } from "@/config/routes";
 import type { Role } from "@/config/roles";
 import { legacyRoleForTier } from "@/lib/legacy-role-names";
 import { assembleAppSession } from "@/lib/app-api/session-core";
+import { currentYuraAction, yuraScopedSession } from "@/lib/ai-yura/actions/action-context";
 import { computeCapabilities } from "@/lib/capabilities-server";
 import type { Locale } from "@/lib/i18n";
 import type { SwitchableOrganization } from "@/lib/active-organization";
@@ -184,7 +185,7 @@ function isAuthError(error: unknown) {
 // 요청 범위 메모이제이션: 세션은 레이아웃과 페이지, 그리고
 // 모든 모바일 렌더의 getMobileNavBadges 안에서 읽히며 쿼리가 폭포처럼 이어진다. `cache()` 는
 // 한 서버 렌더 패스 안의 모든 호출을 한 번의 실행으로 합친다(요청 간 캐시는 하지 않음).
-export const getCurrentAppSession = cache(
+const readAppSession = cache(
   async (): Promise<AppSession | null> => {
   try {
     const supabase = await getSupabaseServerClient();
@@ -247,6 +248,9 @@ export const getCurrentAppSession = cache(
   }
   },
 );
+
+/** 유라 확인 카드로 도는 중이면 카드를 누른 회사 · 사람의 세션만 준다(51c §3-3). 그 밖에는 위 함수 그대로다. */
+export const getCurrentAppSession = (): Promise<AppSession | null> => (currentYuraAction() ? readAppSession().then(yuraScopedSession) : readAppSession());
 
 type IdentityProfile = NonNullable<Awaited<ReturnType<typeof getIdentityRows>>["profile"]>;
 

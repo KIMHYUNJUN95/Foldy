@@ -237,6 +237,15 @@ export const YURA_EXCLUDED_ACTIONS: Readonly<Record<string, YuraExcludedAction>>
   "src/actions/users.ts#deleteMember": { note: "로그인 막기 · 계정까지 지워짐", reason: "forbidden" },
   "src/actions/users.ts#setMemberStatus": { note: "로그인 막기 · 계정까지 지워짐", reason: "forbidden" },
 
+  // src/actions/yura-actions.ts
+  "src/actions/yura-actions.ts#cancelYuraCardAction": { note: "확인 카드의 버튼 — 사람만 누른다. 모델이 스스로 확인할 수 없다", reason: "forbidden" },
+  "src/actions/yura-actions.ts#getYuraBundleLevelsAction": { note: "유라의 회사 스위치 — 설정 화면에서", reason: "forbidden" },
+  "src/actions/yura-actions.ts#recheckYuraCardAction": { note: "확인 카드의 버튼 — 사람만 누른다. 모델이 스스로 확인할 수 없다", reason: "forbidden" },
+  "src/actions/yura-actions.ts#reviewYuraCardAction": { note: "확인 카드의 버튼 — 사람만 누른다. 모델이 스스로 확인할 수 없다", reason: "forbidden" },
+  "src/actions/yura-actions.ts#runYuraCardAction": { note: "확인 카드의 버튼 — 사람만 누른다. 모델이 스스로 확인할 수 없다", reason: "forbidden" },
+  "src/actions/yura-actions.ts#setYuraBundleLevelAction": { note: "유라가 자기 설정을 바꾸지 않는다", reason: "forbidden" },
+  "src/actions/yura-actions.ts#undoYuraCardAction": { note: "확인 카드의 버튼 — 사람만 누른다. 모델이 스스로 확인할 수 없다", reason: "forbidden" },
+
   // src/actions/yura-chat.ts
   "src/actions/yura-chat.ts#deleteYuraConversationAction": { note: "유라가 자기 기록을 스스로 지우지 않는다 — 화면에서", reason: "forbidden" },
   "src/actions/yura-chat.ts#deleteYuraMemoryAction": { note: "유라가 자기 기록을 스스로 지우지 않는다 — 화면에서", reason: "forbidden" },

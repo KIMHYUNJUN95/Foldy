@@ -3,6 +3,8 @@ import type { FeatureKey } from "@/config/features";
 import type { OpsCountriesData } from "@/lib/ops-countries-view";
 import type { OpsRevenueCompareData, OpsRevenueData } from "@/lib/ops-revenue-server";
 import type { AppSession } from "@/lib/session";
+import type { Json } from "@/types/database";
+import type { YuraCardContent, YuraCardLink, YuraCardValue, YuraItemFailure } from "../actions/proposal-model";
 import type { YuraEvidenceRef, YuraMessageContext } from "../chat/chat-model";
 import type { YuraAttendanceAdminLoaders } from "./attendance-admin-types";
 import type { YuraGuestMessageLoaders } from "./guest-messages-types";
@@ -358,8 +360,40 @@ export type YuraOutside = "guest" | "beds24" | "channel" | "staff_notify" | "mon
 /** 이 값이 바깥이면 위험은 반드시 `high` 다. */
 export const YURA_HIGH_ONLY_OUTSIDE: readonly YuraOutside[] = ["guest", "beds24", "money"];
 
-/** 확인 카드에 보일 것(Y6 부터 쓴다) — 문구는 사전 키로만. */
-export type YuraToolCard = { titleKey: string; lines: readonly string[] };
+/** 확인 카드를 거치는 도구가 받는 것 — 화면 문맥은 없다(누를 때는 질문이 없으므로). */
+export type YuraWriteContext = Pick<YuraToolContext, "session" | "surface" | "today">;
+/** 검사를 마친 입력값 — 이 모양 그대로 저장되고, 누르면 저장된 것으로만 실행한다. */
+export type YuraWriteInput = { [key: string]: Json };
+export type YuraPrepared = { ok: true; before: Json; card: YuraCardContent } | { ok: false; error: YuraToolError; /** 도구만의 까닭 — 문구 키(소문자 · 밑줄). 모델에게도 간다. */ why?: string };
+/**
+ * 실행 · 되돌리기의 결과. 여러 건이면 `done` · `failed`(없으면 한 건을 다 한 것).
+ * `why` = 도구만의 까닭(문구 키). `final` = 다시 해도 같은 까닭이라 「다시 확인하기」를 보이지 않는다.
+ * ok: false = **바뀐 것이 없다**가 분명할 때만. 됐는지 모르면 `unknown` 을 돌려주거나 던진다 — 틀은 다시 실행하지 않는다.
+ */
+export type YuraWriteOutcome =
+  | { ok: true; done?: number; failed?: YuraItemFailure[]; params?: Record<string, YuraCardValue>; link?: YuraCardLink; /** 되돌리기에 넘길 값(된 것만). */ undo?: Json; final?: true }
+  | { ok: false; error: "no_permission" | "not_found" | "failed" | "send_failed" | "unknown"; why?: string; final?: true };
+
+/**
+ * 쓰기 도구의 틀(Y6-0) — 문서 51c §3. 모델이 부르면 `parse` → `prepare` 까지만 돌고 제안이 저장된다. 실행은 사람이 카드에서 누를 때만.
+ * 카드 문구는 키와 값으로만 만든다. 모델이 쓴 글은 `input` 에 있는 값(제목 · 본문)으로만 들어온다.
+ */
+export type YuraToolWrite = {
+  /** hold = 꾹 눌러 확정 — 화면에서도 그렇게 하는 조작만(연차 승인). */
+  press: "tap" | "hold";
+  /** 모델이 준 값의 검사 · 정리. null = 틀림. */
+  parse: (input: Record<string, unknown>) => YuraWriteInput | null;
+  /**
+   * 지금 값을 읽어 카드를 만든다(바꾸지 않는다). 다시 확인하기 · 중간/높음의 누르는 순간에도 부른다.
+   * `before` = 누르는 순간 달라졌으면 실행하지 않을 값. 시각처럼 읽을 때마다 바뀌는 값은 넣지 않는다.
+   */
+  prepare: (input: YuraWriteInput, ctx: YuraWriteContext, loaders: YuraToolLoaders) => Promise<YuraPrepared>;
+  /** `proposalId` = 원래 액션이 중복 막기 키를 받으면 넘길 값. */
+  execute: (input: YuraWriteInput, ctx: YuraWriteContext & { proposalId: string }, loaders: YuraToolLoaders) => Promise<YuraWriteOutcome>;
+  undo?: (data: Json, ctx: YuraWriteContext & { proposalId: string }, loaders: YuraToolLoaders) => Promise<YuraWriteOutcome>;
+  /** 높음: 카드에서 고친 글을 입력값에 넣는다. 카드의 `body.editable` 과 같이 둔다. */
+  editText?: (input: YuraWriteInput, text: string) => YuraWriteInput | null;
+};
 
 export type YuraTool = YuraToolDefinition & {
   /** 부르는 서버 액션 또는 lib 본체 — `파일 경로#함수 이름`. 등록 테스트가 이 값으로 맞춘다. */
@@ -376,17 +410,27 @@ export type YuraTool = YuraToolDefinition & {
   outside: YuraOutside;
   /** 결과에 비밀값이 들어갈 수 있다 — 로더가 그 칸을 빼고 넘긴다. */
   secretOutput: boolean;
-  /** 되돌리는 도구 이름. `low` 는 이것 또는 `noUndoReason` 이 반드시 있다. */
-  undo?: string;
+  /** 쓰는 도구(low · medium · high)는 반드시 있다. `low` 는 `write.undo` 또는 `noUndoReason` 이 있어야 한다. */
+  write?: YuraToolWrite;
   noUndoReason?: string;
-  card?: YuraToolCard;
   /** `action-limits.ts` 에 제한이 있는 액션이면 그 제한을 어떻게 지키는지 한 줄(등록 테스트가 요구한다). */
   limitHandled?: string;
-  /** 실행. 권한 → 입력 → 읽기 순서로 본다. 던져도 된다 — `runYuraTool` 이 `failed` 로 바꾼다. */
+  /**
+   * 핵심 묶음의 도구에만 — 이 도구가 다루는 업무의 묶음. 핵심 묶음은 스위치가 없으므로, 회사가 그 업무를 끄면(「사용 안 함」) 이 도구도 싣지 않는다.
+   * 그 묶음의 **단계만** 본다 — 권한 · 기능 스위치 · 화면은 보지 않는다(도구가 스스로 보거나 상관없다). 등록 테스트가 빠진 것을 잡는다.
+   */
+  followsBundle?: string;
+  /** 읽기 실행. 권한 → 입력 → 읽기 순서로 본다. 던져도 된다 — `runYuraTool` 이 `failed` 로 바꾼다. 쓰는 도구는 `yuraWriteTool` 이 거절 함수로 채운다. */
   run: (input: Record<string, unknown>, ctx: YuraToolContext, loaders: YuraToolLoaders) => Promise<YuraToolResult>;
 };
 
-/** 회사 스위치의 값(51c §6-1): 끔 · 보기만 · 보기 + 바꾸기 · 중요한 일까지. */
+/** 쓰는 도구 만들기 — 모델의 호출로는 실행되지 않으므로 `run` 은 늘 거절이다. */
+export const yuraWriteTool = (tool: Omit<YuraTool, "run" | "write" | "risk"> & { risk: Exclude<YuraRisk, "read">; write: YuraToolWrite }): YuraTool => ({
+  ...tool,
+  run: async () => ({ error: "invalid_input", ok: false }),
+});
+
+/** 회사 스위치의 값(51c §6-1): 사용 안 함 · 조회 · 조회 및 변경 · 중요 작업 포함. */
 export type YuraBundleLevel = "off" | "read" | "write" | "high";
 
 export type YuraBundle = {

@@ -17,6 +17,7 @@ import {
   featureText,
   targetText,
   timeOfDay,
+  viaText,
   type ActivityView,
 } from "@/components/activity-log/activity-log-format";
 import { ActivityLogTable, type ActivityTableNav } from "@/components/activity-log/activity-log-table";
@@ -345,6 +346,7 @@ function ActivityMobileList({
               const group = item.groupSize > 1 ? groupChangesOf(row.id) : undefined;
               const changes = group ? group.rows.flatMap((r) => r.changes ?? []) : (row.changes ?? []);
               const summary = changeSummary(changes, view, row.feature);
+              const via = viaText(row, d);
               return (
                 <Fragment key={item.key}>
                   {index > 0 ? <div aria-hidden="true" className="algm-sep" /> : null}
@@ -353,13 +355,14 @@ function ActivityMobileList({
                       <span className="algm-row__l1">
                         <span className="algm-row__act">
                           {row.result === "failed" ? <span className="alg-fail">{d.results.failed}</span> : null}
-                          {actionText(row, d)}
+                          <span className="algm-row__name">{actionText(row, d)}</span>
                           {item.groupSize > 1 ? <span className="alg-count">{tpl(d.groupCount, { count: item.groupSize })}</span> : null}
                         </span>
                         <span className="algm-row__time">{timeOfDay(row.created_at, view)}</span>
                       </span>
                       <span className="algm-row__l2">
                         <span className={row.actor_kind === "system" ? "alg-c-actor--system" : undefined}>{actorText(row, d)}</span>
+                        {via ? ` · ${via}` : null}
                         {" · "}
                         {featureText(row.feature, d)} · {targetText(row, view)}
                       </span>
@@ -460,6 +463,22 @@ function ActivityFilterSheet({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="algm-sheet__sec">
+            <span>{d.yura.method}</span>
+            <div className="algm-seg">
+              {(
+                [
+                  [null, d.yura.methodAll],
+                  ["yura", d.yura.viaOption],
+                ] as const
+              ).map(([value, label]) => (
+                <button aria-pressed={(draft.via ?? null) === value} key={label} onClick={() => setDraft((prev) => ({ ...prev, via: value }))} type="button">
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="algm-sheet__sec">

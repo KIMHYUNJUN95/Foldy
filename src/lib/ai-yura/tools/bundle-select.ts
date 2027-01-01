@@ -8,7 +8,7 @@ import type { YuraBundle, YuraBundleLevel, YuraSurface, YuraTool, YuraToolDefini
 /**
  * 질문마다 어떤 묶음을 싣는가(Y5-0) — 문서 51c §2-3. 순수하다(DB · 네트워크 없음).
  *
- * 1. 핵심 묶음은 늘 싣는다.
+ * 1. 핵심 묶음은 늘 싣는다 — 단, 회사가 「사용 안 함」으로 끈 업무의 핵심 도구는 뺀다(`followsBundle`).
  * 2. 첫 고르기는 공짜로: 질문의 낱말 + 보고 있는 화면. 질문 하나에 최대 2개.
  * 3. 모자라면 모델이 `load_bundle(key)` 로 더 싣는다 — 지시문에 「이 사람이 쓸 수 있는 묶음」이 한 줄씩 있다.
  * 4. 대화 안에서는 **더하기만** 한다. 순서는 등록부 순서로 고정(캐시가 깨지지 않게).
@@ -24,6 +24,9 @@ const SCREEN_SCORE = 2;
 /** 빼는 낱말에 걸린 묶음(`excludeKeywordsWeakenScreen`)의 화면 점수 — 낱말 한 개(1)보다 낮다. */
 const WEAK_SCREEN_SCORE = 0.5;
 
+/** 회사의 기능 스위치(D11)가 이 묶음을 허락하는가. */
+export const yuraBundleFeatureOn = (session: AppSession, bundle: YuraBundle): boolean => !bundle.featureKey || sessionHasFeature(session, bundle.featureKey);
+
 /** 이 사람 · 이 화면 쪽에서 실을 수 있는 묶음(핵심 묶음 제외, 등록부 순서). */
 export function loadableYuraBundles(
   input: { session: AppSession; surface: YuraSurface; levels: ReadonlyMap<string, YuraBundleLevel> },
@@ -35,7 +38,7 @@ export function loadableYuraBundles(
   const open = bundles.filter((bundle) => {
     if (bundle.key === YURA_CORE_BUNDLE_KEY) return false;
     if ((input.levels.get(bundle.key) ?? "off") === "off") return false;
-    if (bundle.featureKey && !sessionHasFeature(input.session, bundle.featureKey)) return false;
+    if (!yuraBundleFeatureOn(input.session, bundle)) return false;
     if (bundle.anyCapability.length > 0 && !bundle.anyCapability.some((key) => capabilities.includes(key))) return false;
     if (bundle.allCapability && !bundle.allCapability.every((key) => capabilities.includes(key))) return false;
     return bundle.surfaces.includes(input.surface);
@@ -115,11 +118,15 @@ export function initialYuraBundles(
   return loaded;
 }
 
-/** 모델에 실을 도구: 핵심 → 실은 묶음(등록부 순서). 회사 스위치 값이 허락하는 위험까지만. */
+/** 모델에 실을 도구: 핵심 → 실은 묶음(등록부 순서). 회사 스위치 값이 허락하는 위험까지만 — 핵심 도구는 자기가 따르는 묶음의 값도 본다(등록부에 없는 묶음이면 막지 않는다). */
 export function yuraLoadedTools(loaded: ReadonlySet<string>, levels: ReadonlyMap<string, YuraBundleLevel>, bundles: readonly YuraBundle[] = YURA_BUNDLES): YuraTool[] {
   return bundles
     .filter((bundle) => bundle.key === YURA_CORE_BUNDLE_KEY || loaded.has(bundle.key))
-    .flatMap((bundle) => bundle.tools.filter((tool) => yuraLevelAllows(levels.get(bundle.key) ?? "off", tool.risk)));
+    .flatMap((bundle) =>
+      bundle.tools.filter(
+        (tool) => yuraLevelAllows(levels.get(bundle.key) ?? "off", tool.risk) && (!tool.followsBundle || yuraLevelAllows(levels.get(tool.followsBundle) ?? "read", tool.risk)),
+      ),
+    );
 }
 
 /** 「묶음 더 싣기」 도구 — 실을 수 있는 묶음이 하나라도 있을 때만 모델에 보낸다. 이름 목록(enum)을 넣지 않아 사람마다 같은 글이다. */

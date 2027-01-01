@@ -169,7 +169,6 @@ export function checkYuraActionCoverage(input: {
   // §7-3 — 묶음 · 도구의 모양
   const bundleKeys = new Set<string>();
   const toolNames = new Set<string>();
-  const allToolNames = new Set(tools.map(({ tool }) => tool.name));
   const seenActions = new Set<string>();
   for (const bundle of input.bundles) {
     if (!KEY_PATTERN.test(bundle.key)) problems.push(`묶음 이름 \`${bundle.key}\` 이 틀렸습니다(영문 소문자 · 숫자 · 밑줄).`);
@@ -197,10 +196,10 @@ export function checkYuraActionCoverage(input: {
     const capabilityOk = tool.capability === "member" || tool.capability === "own" || (Array.isArray(tool.capability) && tool.capability.length > 0);
     if (!capabilityOk) problems.push(`${at}에 capability(또는 own · member)가 없습니다.`);
     if (typeof tool.secretOutput !== "boolean" || !tool.outside) problems.push(`${at}에 outside · secretOutput 이 없습니다.`);
-    if (tool.risk === "low" && !tool.undo && !tool.noUndoReason?.trim()) problems.push(`${at}는 낮음인데 되돌리기(undo)도, 없는 이유도 없습니다.`);
-    if (tool.undo && !allToolNames.has(tool.undo)) problems.push(`${at}의 undo \`${tool.undo}\` 는 없는 도구입니다.`);
+    if (tool.risk === "low" && !tool.write?.undo && !tool.noUndoReason?.trim()) problems.push(`${at}는 낮음인데 되돌리기(undo)도, 없는 이유도 없습니다.`);
     if (YURA_HIGH_ONLY_OUTSIDE.includes(tool.outside) && tool.risk !== "high") problems.push(`${at}는 바깥(${tool.outside})으로 나가는데 risk 가 high 가 아닙니다.`);
-    if (["low", "medium", "high"].includes(tool.risk) && !tool.card) problems.push(`${at}는 쓰는 도구인데 확인 카드(card)가 없습니다.`);
+    if (["low", "medium", "high"].includes(tool.risk) && !tool.write) problems.push(`${at}는 쓰는 도구인데 확인 카드의 틀(write)이 없습니다.`);
+    if (tool.risk === "read" && tool.write) problems.push(`${at}는 읽기인데 확인 카드의 틀(write)이 있습니다.`);
   }
   return problems;
 }

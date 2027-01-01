@@ -22,14 +22,14 @@ export const ACTIVITY_FOLD_COLUMN_WIDTHS: Record<(typeof ACTIVITY_FOLD_COLUMNS)[
 };
 export type ActivityColumnWidths = Record<ActivityColumn, number>;
 
-/** 기본 · 최소 · 최대(px). 「바뀐 내용」이 남는 자리를 먹는 마지막 열이라 넓게 둔다. */
+/** 기본 · 최소 · 최대(px). 사람 열은 「이름 · 유라로 되돌림」이 들어가는 너비. 「바뀐 내용」이 남는 자리를 먹는 마지막 열이라 넓게 둔다. */
 export const ACTIVITY_COLUMN_LIMITS: Record<ActivityColumn, { initial: number; min: number; max: number }> = {
-  time: { initial: 128, min: 96, max: 220 },
-  actor: { initial: 132, min: 88, max: 280 },
+  time: { initial: 112, min: 96, max: 220 },
+  actor: { initial: 176, min: 88, max: 280 },
   feature: { initial: 136, min: 72, max: 220 },
   action: { initial: 196, min: 90, max: 320 },
   target: { initial: 190, min: 96, max: 420 },
-  changes: { initial: 340, min: 160, max: 900 },
+  changes: { initial: 312, min: 160, max: 900 },
 };
 
 export function defaultColumnWidths(): ActivityColumnWidths {
@@ -86,7 +86,7 @@ function readParam(source: ParamSource, name: string): string | null {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
 }
 
-/** 주소(`?from=&to=&who=&person=&feature=&result=&q=`) → 거르기. 모양이 틀린 값은 버린다. */
+/** 주소(`?from=&to=&who=&person=&feature=&result=&via=&q=`) → 거르기. 모양이 틀린 값은 버린다. */
 export function filtersFromSearchParams(source: ParamSource): ActivityFilters {
   const from = readParam(source, "from");
   const to = readParam(source, "to");
@@ -94,6 +94,7 @@ export function filtersFromSearchParams(source: ParamSource): ActivityFilters {
   const person = readParam(source, "person");
   const feature = readParam(source, "feature");
   const result = readParam(source, "result");
+  const via = readParam(source, "via");
   const q = readParam(source, "q");
   return {
     from: from && DATE_RE.test(from) ? from : null,
@@ -102,6 +103,7 @@ export function filtersFromSearchParams(source: ParamSource): ActivityFilters {
     actorUserId: person && UUID_RE.test(person) ? person : null,
     feature: feature && KEY_RE.test(feature) ? feature : null,
     result: result === "succeeded" || result === "failed" ? result : null,
+    via: via === "yura" ? via : null,
     search: q && q.trim() ? q.trim().slice(0, 80) : null,
   };
 }
@@ -115,6 +117,7 @@ export function filtersToSearchParams(filters: ActivityFilters): string {
   else if (filters.who && filters.who !== "all") params.set("who", filters.who);
   if (filters.feature) params.set("feature", filters.feature);
   if (filters.result) params.set("result", filters.result);
+  if (filters.via) params.set("via", filters.via);
   if (filters.search) params.set("q", filters.search);
   return params.toString();
 }
@@ -154,6 +157,7 @@ export function activeFilterCount(filters: ActivityFilters): number {
   if (filters.actorUserId || (filters.who && filters.who !== "all")) count += 1;
   if (filters.feature) count += 1;
   if (filters.result) count += 1;
+  if (filters.via) count += 1;
   if (filters.search) count += 1;
   return count;
 }

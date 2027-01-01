@@ -1,0 +1,126 @@
+/* 유라 확인 카드 — 기다리는 카드는 흰 면 + 부드러운 그림자, 끝난 카드는 옅은 회색 면. 테두리 없음.
+   글자 · 그림 · 간격은 글자 크기를 따라 함께 커진다(em). 좁거나 글자가 크면 표가 두 줄 목록으로 바뀐다. */
+.yc-act { container-type: inline-size; width: 100%; max-width: 480px; margin-top: 12px; padding: 16px; border-radius: 18px; background: var(--surface); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 10px 28px -8px rgba(15, 23, 42, 0.2); color: var(--foreground); font-size: 14px; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.yc-act:lang(ja) { word-break: normal; word-break: auto-phrase; line-break: strict; }
+.yc-act + .yc-act { margin-top: 10px; }
+.yc-act svg { flex: none; width: 1.15em; height: 1.15em; }
+.yc-act__name { display: inline-block; max-width: 100%; }
+.yc-act__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.yc-act__title { flex: 1 1 auto; min-width: 0; font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+.yc-act__until { flex: none; color: var(--muted-foreground); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.yc-act__ctx { margin-top: 2px; color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+.yc-act__kv { margin-top: 8px; }
+.yc-act__kv > div { display: flex; gap: 16px; padding: 9px 0; }
+.yc-act__kv > div + div { border-top: 0.5px solid var(--separator); }
+.yc-act__kv dt { flex: 0 0 6.6em; color: var(--muted-foreground); }
+.yc-act__kv dd { flex: 1 1 auto; min-width: 0; font-weight: 550; font-variant-numeric: tabular-nums; }
+.yc-act__tb { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.yc-act__tb th { padding: 6px 10px 6px 0; color: var(--muted-foreground); font-size: 12.5px; font-weight: 500; text-align: left; }
+.yc-act__tb td { padding: 9px 10px 9px 0; border-top: 0.5px solid var(--separator); vertical-align: top; }
+.yc-act__tb td + td { white-space: nowrap; }
+.yc-act__tb td:nth-child(2) { color: var(--muted-foreground); }
+.yc-act__tb td:last-child { padding-right: 0; }
+.yc-act__tb td:nth-child(3) { font-weight: 650; }
+.yc-act__tb td:nth-child(3) span { display: inline-flex; align-items: center; gap: 6px; }
+.yc-act__tb svg { width: 1em; height: 1em; color: var(--muted-foreground); }
+.yc-act__tb em { display: block; color: #8a5300; font-size: 12.5px; font-style: normal; font-weight: 600; }
+@container (max-width: 22.4em) {
+  .yc-act__tb, .yc-act__tb tbody { display: block; }
+  .yc-act__tb thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .yc-act__tb tr { display: flex; flex-wrap: wrap; gap: 1px 6px; padding: 9px 0; border-top: 0.5px solid var(--separator); }
+  .yc-act__tb tbody tr:first-child { border-top: 0; }
+  .yc-act__tb td { padding: 0; border: 0; }
+  .yc-act__tb td:first-child { flex: 0 0 100%; font-weight: 550; }
+  .yc-act__tb em { display: inline; margin-left: 5px; }
+}
+.yc-act__kv em { display: inline-block; margin-left: 6px; color: #8a5300; font-size: 12.5px; font-style: normal; font-weight: 600; }
+.yc-act__field textarea[aria-invalid] { border-color: #c4364b; }
+/* 누르지 못한 까닭 · 되돌리지 못한 까닭 — 카드는 그대로 두고 한 줄 */
+.yc-act__note { margin-bottom: 10px; color: #b52b40; font-size: 13.5px; font-weight: 550; text-wrap: pretty; }
+.yc-act__hint { margin-bottom: 10px; color: #5a30cf; font-size: 13.5px; font-weight: 600; text-wrap: pretty; }
+.yc-act--end .yc-act__note { margin: 8px 0 0 calc(1.6em + 10px); }
+/* 제목은 누르는 것이 아니다 — 초점은 낭독기를 데려오려고만 옮긴다(공용 초점 테두리를 띄우지 않는다). */
+.yc-act [data-card-title]:focus-visible { outline: none !important; }
+.yc-unread { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; color: var(--muted-foreground); font-size: 13.5px; }
+/* 방금 온 카드 한 번 · 높음의 단계가 바뀔 때 */
+.yc-act[data-arrived] { animation: yc-act-in 220ms cubic-bezier(0.23, 1, 0.32, 1) backwards; }
+@keyframes yc-act-in { from { opacity: 0; transform: translateY(8px); } }
+.yc-act__in[data-second] { animation: yc-act-fade 180ms cubic-bezier(0.23, 1, 0.32, 1) backwards; }
+@keyframes yc-act-fade { from { opacity: 0; } }
+/* 폰에서 보낼 글을 고치는 동안(키보드가 올라온 동안) 대화 입력 줄은 비켜 준다 */
+.yc[data-surface="mobile"]:has(.yc-act textarea:focus) .yc-composer { display: none; }
+.yc-act__more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; border: 0; border-top: 0.5px solid var(--separator); background: none; color: #5a30cf; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+/* 알림 · 되돌리기 — 본문과 같은 크기와 색 */
+.yc-act__fx { display: grid; gap: 6px; margin-top: 10px; font-size: 14px; }
+.yc-act__fx li { display: flex; gap: 8px; text-wrap: pretty; }
+.yc-act__fx svg { margin-top: 0.15em; color: var(--muted-foreground); }
+.yc-act__fx--top li { font-size: 14.5px; font-weight: 650; }
+.yc-act__fx--top svg { color: var(--foreground); }
+.yc-act__no { display: flex; gap: 8px; margin-bottom: 10px; font-size: 14px; font-weight: 650; }
+.yc-act__no svg { margin-top: 0.15em; color: #c4364b; }
+/* 버튼 줄 — 카드가 화면보다 길면 아래에 붙어 늘 보인다. 대화 영역의 아래 여백만큼 더 내려 붙인다 */
+.yc-act__foot::before { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: 6px; background: linear-gradient(to top, #fff, rgba(255, 255, 255, 0)); pointer-events: none; }
+.yc-act__foot { position: sticky; bottom: calc(0px - var(--yc-scroll-pad, 0px)); z-index: 1; margin: 6px -16px -16px; padding: 10px 16px 16px; border-radius: 0 0 18px 18px; background: var(--surface); }
+.yc-act__acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.yc-act__btn { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px; background: #f1f0f4; color: var(--foreground); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease; }
+.yc-act__btn--go { flex-grow: 3; background: var(--primary); color: #fff; }
+.yc-act__btn--next { flex-grow: 3; background: var(--primary-tint); color: #5a30cf; }
+.yc-act__btn:focus-visible, .yc-act__more:focus-visible, .yc-act__link:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.yc-act__btn:disabled, .yc-act__btn[aria-disabled="true"] { cursor: default; }
+/* 손가락 누름은 공용 규칙(globals.css)이 맡는다. 마우스에서만 살짝 눌린다. */
+@media (hover: hover) and (pointer: fine) {
+  .yc-act__btn:not([aria-disabled="true"]):active { transform: scale(0.97); }
+  .yc-act__btn:not(.yc-act__btn--go, .yc-act__btn--next, [aria-disabled="true"]):hover { background: #e9e7ee; }
+  .yc-act__link:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+/* 꾹 누르기 — 공용 AdminHoldButton. 그 모양은 대시보드 틀(.adm) 안에서만 살아 있어 카드에서 다시 입힌다. */
+.yc-act .ahold { position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.yc-act .ahold__lab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.yc-act .ahold__fill { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px 14px; background: #4f2bb8; clip-path: inset(0 100% 0 0); transition: clip-path 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.yc-act .ahold.is-holding .ahold__fill { clip-path: inset(0); transition: clip-path var(--ahold-ms, 600ms) linear; }
+.yc-act__acts[aria-busy="true"] .yc-act__btn:not(.yc-act__btn--go) { color: #6b6878; }
+.yc-act__spin { flex: none; width: 1.1em; height: 1.1em; border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; border-radius: 50%; animation: yc-act-spin 700ms linear infinite; }
+@keyframes yc-act-spin { to { transform: rotate(360deg); } }
+/* 끝난 카드 — 같은 자리에서 접힌다 */
+.yc-act--end { padding: 14px 16px; background: #f7f7f9; box-shadow: none; }
+.yc-act__end { display: flex; gap: 10px; }
+.yc-act__mark { display: grid; flex: none; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: #e7e6ed; color: #4b4858; }
+.yc-act__mark svg { width: 1.05em; height: 1.05em; }
+.yc-act__mark[data-tone="ok"] { background: var(--primary); color: #fff; }
+.yc-act__mark[data-tone="warn"] { background: #ffe9bf; color: #7a4900; }
+.yc-act__mark[data-tone="bad"] { background: #fbdcdc; color: #b52b40; }
+.yc-act__mark .yc-act__spin { border-color: rgba(75, 72, 88, 0.25); border-top-color: #4b4858; }
+.yc-act__mark[data-tone="ok"] path { stroke-dasharray: 24; animation: yc-act-draw 260ms 60ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+@keyframes yc-act-draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.yc-act__endtext { flex: 1 1 auto; min-width: 0; }
+.yc-act__endtext strong { display: block; font-size: 14.5px; font-weight: 650; text-wrap: pretty; }
+.yc-act__endtext p { margin-top: 2px; color: var(--muted-foreground); font-size: 13px; text-wrap: pretty; font-variant-numeric: tabular-nums; }
+.yc-act__fails { margin: 8px 0 0 calc(1.6em + 10px); font-size: 13px; }
+.yc-act__fails li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 0; border-top: 0.5px solid var(--separator); }
+.yc-act__fails span { color: var(--muted-foreground); }
+.yc-act__links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin: 4px 0 -8px calc(1.6em + 10px); }
+.yc-act__link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0; border: 0; background: none; color: #5a30cf; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.yc-act__when { font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* 보낼 글 — 입력 칸 규칙(흰 바탕 · 1px · 이름표가 테두리에 걸침). 높이는 글을 따라 늘어난다 */
+.yc-act__field { position: relative; margin-top: 18px; }
+.yc-act__field label { position: absolute; top: -0.75em; left: 10px; padding: 0 5px; background: var(--surface); color: #6b6878; font-size: 12px; font-weight: 600; }
+.yc-act__field textarea { display: block; box-sizing: border-box; width: 100%; min-height: 96px; field-sizing: content; padding: 14px; border: 1px solid #e0e0e6; border-radius: 12px; background: #fff; color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: none; overflow: hidden; }
+.yc-act__field textarea:focus { border-color: #7a52e6; outline: 2px solid rgba(122, 82, 230, 0.22); }
+.yc-act__quote { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: #f7f7f9; font-size: 14.5px; line-height: 1.5; white-space: pre-wrap; }
+.yc-act--end .yc-act__quote { margin: 10px 0 0 calc(1.6em + 10px); padding: 0; background: none; }
+.yc-act__quote b { display: block; color: #6b6878; font-size: 12.5px; font-weight: 600; }
+/* 화면 밖에서 기다리는 카드 — 입력 칸 바로 위 한 줄 */
+.yc-wait { display: flex; flex: none; align-items: center; gap: 8px; width: auto; min-height: 44px; margin: 0 12px 6px; padding: 0 6px 0 14px; border: 0; border-radius: 14px; background: var(--primary-tint); color: var(--foreground); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.yc-wait > span:first-child { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.yc-wait svg { width: 1.15em; height: 1.15em; }
+.yc-wait b[data-below] svg { transform: rotate(180deg); }
+.yc-wait:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.yc-wait b { display: inline-flex; align-items: center; gap: 2px; padding: 0 8px; color: #5a30cf; font-weight: 650; }
+@media (prefers-reduced-motion: reduce) {
+  .yc-act__btn { transition: background-color 150ms ease; }
+  .yc-act__btn:not([aria-disabled="true"]):active { transform: none; }
+  .yc-act[data-arrived] { animation: yc-act-fade 150ms ease backwards; }
+  .yc-act__spin { animation-duration: 1600ms; }
+  .yc-act__mark[data-tone="ok"] path { animation: none; }
+}
+.yc-scroll { --yc-scroll-pad: 16px; }

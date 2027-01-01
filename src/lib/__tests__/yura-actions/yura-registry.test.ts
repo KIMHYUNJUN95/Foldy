@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { YURA_TOOL_DEFINITIONS as FROM_OLD_PATH } from "@/lib/ai-yura/chat/chat-tools";
 import { YURA_BUNDLES, YURA_CORE_BUNDLE_KEY, YURA_TOOL_DEFINITIONS, runYuraTool, yuraToolDefinitions } from "@/lib/ai-yura/tools/registry";
+import { yuraLevelRowOf } from "@/lib/ai-yura/tools/bundle-rows";
 import type { YuraTool, YuraToolContext, YuraToolLoaders } from "@/lib/ai-yura/tools/types";
 
 /** 유라 묶음 등록부(Y5-0) — 문서 51c §2-2. 핵심 묶음 = 옮기기 전의 6개 도구 그대로. */
@@ -18,6 +19,27 @@ describe("등록부", () => {
     expect(YURA_BUNDLES[0].key).toBe(YURA_CORE_BUNDLE_KEY);
     expect(YURA_TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual(["today_arrivals_departures", "sales_summary", "find_reservations", "reservation_detail", "cleaning_status", "open_handoffs", "vacant_rooms", "vacant_gaps"]);
     expect(FROM_OLD_PATH).toBe(YURA_TOOL_DEFINITIONS);
+  });
+
+  it("핵심 도구는 모두 「따를 묶음」이 있고, 그 묶음은 설정에 줄이 있다 — 없으면 회사가 끌 수 없는 도구가 된다", () => {
+    const [core, ...rest] = YURA_BUNDLES;
+    for (const tool of core.tools) {
+      expect(rest.map((bundle) => bundle.key), tool.name).toContain(tool.followsBundle);
+      expect(yuraLevelRowOf(tool.followsBundle!), tool.name).not.toBeNull();
+      expect(tool.risk, "핵심에 쓰는 도구를 넣으면 run-action.ts 도 따를 묶음을 봐야 한다").toBe("read");
+    }
+    expect(Object.fromEntries(core.tools.map((tool) => [tool.name, tool.followsBundle]))).toEqual({
+      cleaning_status: "cleaning",
+      find_reservations: "sales_calendar",
+      open_handoffs: "handoffs",
+      reservation_detail: "sales_calendar",
+      sales_summary: "sales_reports",
+      today_arrivals_departures: "sales_calendar",
+      vacant_gaps: "sales_calendar",
+      vacant_rooms: "sales_calendar",
+    });
+    // 다른 묶음의 도구는 자기 묶음의 단계를 본다.
+    expect(rest.flatMap((bundle) => bundle.tools).filter((tool) => tool.followsBundle)).toEqual([]);
   });
 
   it("모델에는 이름 · 설명 · 입력만 나간다(판정 칸 · 실행 함수는 나가지 않는다)", () => {

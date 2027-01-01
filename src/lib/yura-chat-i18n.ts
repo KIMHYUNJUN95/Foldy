@@ -145,6 +145,131 @@ export const YURA_CHAT_TOOL_NAMES = [
 ] as const;
 export type YuraChatToolName = (typeof YURA_CHAT_TOOL_NAMES)[number];
 
+// ── 확인 카드(Y6-0 — docs/product/51c-yura-actions-plan.md §3) ─────────────────
+
+/**
+ * 카드 문구 한 개. `{이름}` 자리는 카드의 params 로 채운다. `{count}` 가 1 이면 `one`.
+ * `plain` = 채울 값이 없을 때 쓰는 말(하루가 지나 이름을 비운 카드). 없으면 도구와 상관없는 공통 문구로 바뀐다.
+ */
+export type YuraCardText = string | { one?: string; other: string; plain?: string };
+
+/** 끝난 카드 · 누르지 못한 카드의 경우 — 그림 · 색은 화면(`yura-card-model.ts`)이 정한다. */
+export const YURA_CARD_CASES = [
+  "done", "partial", "undone", "undone_partial", "undoing", "undo_failed", "undo_company", "undo_permission", "undo_unknown", "elsewhere",
+  "cancelled", "new_card", "changed", "expired", "failed", "send_failed", "company_changed", "no_permission", "not_found", "unknown",
+  "ai_off", "bundle_off", "consent_required", "other_company", "forbidden", "gone", "lost", "checking", "checking_undo", "late", "late_unknown", "unreadable",
+] as const;
+export type YuraCardCase = (typeof YURA_CARD_CASES)[number];
+
+/** 카드는 그대로 두고 한 줄로 알리는 것. */
+export const YURA_CARD_NOTES = ["failed", "unavailable", "network", "network_undo", "network_retry", "undo_failed", "undo_expired", "recheck_expired", "review_required", "invalid_text", "empty_text", "long_text"] as const;
+export type YuraCardNote = (typeof YURA_CARD_NOTES)[number];
+
+/**
+ * 도구마다 다른 문구 — `card.copy` 가 이 묶음의 이름이다. 쓰기 도구를 더할 때 `YURA_CARD_COPIES` 에 세 언어를 함께 넣는다.
+ * 꼭 있어야 하는 것은 title · button · busy · done · place 이고, 나머지는 없으면 공통 문구를 쓴다. 빠진 것은 시험이 잡는다(yura-card-copies.test.ts).
+ */
+export type YuraCardCopy = {
+  title: YuraCardText;
+  /** 하는 일 이름 그대로(「만들기」) — 「실행」이라고 적지 않는다. */
+  button: YuraCardText;
+  busy: string;
+  /** 끝난 카드의 제목. `{count}` 는 따로 주지 않으면 된 건수. */
+  done: YuraCardText;
+  doneSub?: YuraCardText;
+  /** `{total}` · `{done}` · `{failed}`. */
+  partial?: YuraCardText;
+  /** 「만들지 못했어요」 — 뒤에 「바뀐 것은 없어요」가 붙는다. 마침표 없이. */
+  failed?: string;
+  late?: string;
+  /** 되돌린 뒤 둘째 줄(「만든 할 일을 지웠어요」, 마침표 없이) — 「이미 간 알림은 남아 있어요」는 틀이 붙인다. */
+  undone?: YuraCardText;
+  /** 되돌리지 못했을 때 지금 상태(「할 일은 그대로 있어요」). */
+  kept?: string;
+  /** 끝난 카드 둘째 줄에서 이 일을 가리키는 말. 없으면 「제목 · 첫 값」. */
+  short?: YuraCardText;
+  /** 높음의 둘째 단계 제목(「{to} 님에게 보낼까요?」). */
+  confirm?: YuraCardText;
+  /** 「보낸 뒤에는 되돌릴 수 없어요」. */
+  noUndo?: string;
+  /** 몇 분인지는 `{minutes}` 로 — 틀이 채운다. */
+  undoable?: YuraCardText;
+  /** 맨 위 「밖으로 나가는 것」 줄 — `{channel}` · `{to}`. */
+  outside?: YuraCardText;
+  /** 여는 화면의 이름(`navigation-terms.ts` 의 용어) — 없으면 「화면에서 먼저 확인해 주세요」라고 하면서 갈 곳이 없게 된다. */
+  place: string;
+  /** 칸 이름 · 표 머리 · `key` 값 · 도구만의 까닭(why)의 문구. */
+  words?: Record<string, YuraCardText>;
+};
+
+/** 지금은 등록된 쓰기 도구가 없다 — 첫 묶음(Y6-1)부터 여기에 더한다. */
+export const YURA_CARD_COPIES: Record<string, Record<Locale, YuraCardCopy>> = {};
+
+export type YuraCardDictionary = {
+  /** 문구 묶음을 모를 때(끝난 카드에만 쓴다 — 무슨 일인지 말할 수 없는 카드는 누르게 하지 않는다). */
+  generic: { title: string; done: string; partial: string; failed: string; kept: string };
+  until: string;
+  untilUndo: string;
+  announce: string;
+  cancel: string;
+  back: string;
+  nextRecipient: string;
+  next: string;
+  /** 꾹 누르는 버튼의 설명 — 짧게 누르면 눈에도 보인다. */
+  holdHint: string;
+  /** 꾹 누를 수 없는 누름(낭독기 · 음성 조작) 뒤의 한 번 더 확인. */
+  holdAgain: string;
+  recheck: string;
+  reopen: string;
+  checkStatus: string;
+  undo: string;
+  undoCount: string;
+  showAll: string;
+  showLess: string;
+  changed: string;
+  bodyLabel: string;
+  bodyEdited: string;
+  bodyKept: string;
+  bodyWritten: string;
+  itemReason: Record<"no_permission" | "not_found" | "failed", string>;
+  moreFailed: string;
+  notifyNone: string;
+  notifyEveryone: YuraCardText;
+  notifyOne: string;
+  notifyMany: string;
+  notifyMore: string;
+  notifyCount: YuraCardText;
+  undoable: string;
+  undoNotifies: YuraCardText;
+  noUndo: string;
+  outside: string;
+  /** 일부만 됐던 일을 되돌린 뒤. */
+  undoneCount: string;
+  undoneRest: string;
+  notifiedStays: string;
+  trimmed: string;
+  linkView: string;
+  linkCheck: string;
+  linkDo: string;
+  waitView: string;
+  unread: string;
+  unreadRetry: string;
+  room: string;
+  dates: string;
+  /** 값 사이 · 이어진 이름 사이. */
+  sep: string;
+  listSep: string;
+  /** 이름 하나의 모양 · 둘을 잇는 말 · 셋부터 사이 · 문장 사이. */
+  nameTag: string;
+  namePair: string;
+  nameSep: string;
+  /** 셋부터 마지막 앞. */
+  nameLast: string;
+  stop: string;
+  end: Record<YuraCardCase, { title: string; sub?: string }>;
+  note: Record<YuraCardNote, string>;
+};
+
 export type YuraChatDictionary = {
   // 들어가는 곳 · 판
   entry: string;
@@ -235,6 +360,8 @@ export type YuraChatDictionary = {
   memoryDeleteTitle: string;
   memoryDeleteBody: string;
   toastMemoryDeleted: string;
+  /** 확인 카드. */
+  card: YuraCardDictionary;
 };
 
 export const yuraChatDictionary = {
@@ -503,6 +630,109 @@ export const yuraChatDictionary = {
     memoryDeleteTitle: "이 기억을 지울까요?",
     memoryDeleteBody: "지우면 되돌릴 수 없어요. 대화 내용은 그대로 남아요.",
     toastMemoryDeleted: "기억을 지웠어요",
+    card: {
+      generic: { title: "유라가 준비한 일", done: "요청한 일을 마쳤어요", partial: "{total}건 중 {done}건은 됐고 {failed}건은 되지 않았어요", failed: "처리하지 못했어요", kept: "한 일은 그대로 있어요" },
+      until: "{time}까지 확인",
+      untilUndo: "({time}까지 가능)",
+      announce: "확인할 카드. {title}. {until}.",
+      cancel: "취소",
+      back: "뒤로",
+      nextRecipient: "받는 사람 확인",
+      next: "내용 확인",
+      holdHint: "버튼을 꾹 눌러 주세요",
+      holdAgain: "확정하려면 한 번 더 눌러 주세요",
+      recheck: "다시 확인하기",
+      reopen: "카드 다시 보기",
+      checkStatus: "지금 상태 보기",
+      undo: "되돌리기",
+      undoCount: "{count}건 되돌리기",
+      showAll: "{count}건 모두 보기",
+      showLess: "접기",
+      changed: "새로 바뀜",
+      bodyLabel: "보낼 글",
+      bodyEdited: "고친 글",
+      bodyKept: "고친 글은 그대로 남아 있어요",
+      bodyWritten: "쓴 글은 남아 있어요",
+      itemReason: { no_permission: "권한이 없어요", not_found: "찾을 수 없어요", failed: "하지 못했어요" },
+      moreFailed: "그 밖에 {count}건",
+      notifyNone: "알림은 가지 않아요",
+      notifyEveryone: { one: "직원 1명에게 알림이 가요", other: "직원 {count}명 모두에게 알림이 가요" },
+      notifyOne: "{names} 님에게 알림이 가요",
+      notifyMany: "{names} 님, {count}명에게 알림이 가요",
+      notifyMore: "{names} 님 외 {more}명에게 알림이 가요",
+      notifyCount: { one: "1명에게 알림이 가요", other: "{count}명에게 알림이 가요" },
+      undoable: "{minutes}분 동안 되돌릴 수 있어요",
+      undoNotifies: { one: "되돌리면 알림이 다시 가요", other: "되돌리면 {count}명에게 알림이 다시 가요" },
+      noUndo: "실행한 뒤에는 되돌릴 수 없어요",
+      outside: "{channel} · {to} 님에게 바로 나가요",
+      undoneCount: "{done}건을 되돌렸어요",
+      undoneRest: "{title}. 나머지 {rest}건은 처음부터 되지 않았어요",
+      notifiedStays: "이미 간 알림은 남아 있어요",
+      trimmed: "하루가 지나 자세한 내용은 지웠어요",
+      linkView: "{place} 보기",
+      linkCheck: "{place}에서 확인",
+      linkDo: "{place}에서 하기",
+      waitView: "보기",
+      unread: "확인 카드를 불러오지 못했어요. 대화는 그대로예요.",
+      unreadRetry: "카드 다시 불러오기",
+      room: "{building} {room}호",
+      dates: "{from} ~ {to}",
+      sep: " · ",
+      listSep: " · ",
+      nameTag: "{name}",
+      namePair: " · ",
+      nameSep: " · ",
+      nameLast: " · ",
+      stop: ". ",
+      end: {
+        done: { title: "{done}" },
+        partial: { title: "{partial}", sub: "{title}" },
+        undone: { title: "되돌렸어요", sub: "{what}" },
+        undone_partial: { title: "{total}건 중 {done}건을 되돌렸고 {failed}건은 되돌리지 못했어요", sub: "{title}" },
+        undoing: { title: "되돌리는 중이에요", sub: "{what}" },
+        undo_failed: { title: "되돌리지 못했어요. {kept}", sub: "{what}" },
+        undo_company: { title: "회사를 바꿔 되돌리지 않았어요. {kept}", sub: "{what}. 카드를 만든 회사에서 되돌려 주세요" },
+        undo_permission: { title: "권한이 바뀌어 되돌리지 않았어요. {kept}", sub: "{what}. 필요한 일이면 어드민에게 말해 주세요" },
+        undo_unknown: { title: "되돌렸는지 확인하지 못했어요", sub: "{what}. 유라가 다시 하지 않아요. 화면에서 먼저 확인해 주세요" },
+        elsewhere: { title: "이미 처리된 카드예요", sub: "{what}. 두 번 실행하지 않았어요" },
+        cancelled: { title: "취소했어요", sub: "{what}. 바뀐 것은 없어요" },
+        new_card: { title: "새 카드가 나와 이 카드는 취소됐어요", sub: "{what}. 바뀐 것은 없어요" },
+        changed: { title: "그 사이 값이 바뀌어 실행하지 않았어요", sub: "{what}. 지금 값으로 카드를 다시 만들었어요" },
+        expired: { title: "시간이 지나 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요" },
+        failed: { title: "{failed}. 바뀐 것은 없어요", sub: "{what}" },
+        send_failed: { title: "보내지 못했어요. 바뀐 것은 없어요", sub: "{what}" },
+        company_changed: { title: "회사를 바꿔 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요. 카드를 만든 회사에서 다시 확인해 주세요" },
+        no_permission: { title: "권한이 바뀌어 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요. 필요한 일이면 어드민에게 말해 주세요" },
+        not_found: { title: "대상을 찾을 수 없어요", sub: "{what}. 그 사이 지워졌을 수 있어요. 바뀐 것은 없어요" },
+        unknown: { title: "됐는지 확인하지 못했어요", sub: "{what}. 두 번 되지 않게 유라가 다시 하지 않아요. 화면에서 먼저 확인해 주세요" },
+        ai_off: { title: "회사 AI가 멈춰 있어 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요" },
+        bundle_off: { title: "이 회사에서는 지금 유라로 할 수 없어요", sub: "{what}. 카드가 나온 뒤 회사 설정이 바뀌었어요. 바뀐 것은 없어요" },
+        consent_required: { title: "AI 사용 동의가 없어 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요" },
+        other_company: { title: "다른 회사에서 만든 카드예요", sub: "카드를 만든 회사로 돌아가야 쓸 수 있어요. 바뀐 것은 없어요" },
+        forbidden: { title: "지금은 유라를 쓸 수 없어 실행하지 않았어요", sub: "{what}. 바뀐 것은 없어요. 다시 로그인한 뒤 눌러 주세요" },
+        gone: { title: "이 카드는 더 이상 쓸 수 없어요", sub: "바뀐 것은 없어요. 필요하면 유라에게 다시 말해 주세요" },
+        lost: { title: "연결이 끊겨 됐는지 확인하고 있어요", sub: "{what}. 두 번 실행되지 않아요" },
+        checking: { title: "됐는지 확인하고 있어요", sub: "{what}. 두 번 실행되지 않아요" },
+        checking_undo: { title: "되돌렸는지 확인하고 있어요", sub: "{what}. 두 번 되돌리지 않아요" },
+        late: { title: "시간이 지났어요", sub: "{what}. 그 사이 실행됐는지 확인하고 있어요" },
+        late_unknown: { title: "시간이 지났어요", sub: "{what}. 실행됐는지는 확인하지 못했어요. 화면에서 먼저 확인해 주세요" },
+        unreadable: { title: "이 카드의 내용을 보여 드릴 수 없어요", sub: "바뀐 것은 없어요. 화면을 새로 고친 뒤 다시 열어 주세요" },
+      },
+      note: {
+        failed: "지금 처리하지 못했어요. 바뀐 것은 없어요. 잠시 뒤 다시 눌러 주세요",
+        unavailable: "지금은 AI를 쓸 수 없어요. 바뀐 것은 없어요. 잠시 뒤 다시 눌러 주세요",
+        network: "아직 실행된 기록이 없어요. 다시 눌러도 두 번 되지 않아요",
+        network_undo: "아직 되돌린 기록이 없어요. 다시 눌러도 두 번 되지 않아요",
+        network_retry: "답을 받지 못했어요. 다시 눌러 주세요",
+        undo_failed: "지금 되돌리지 못했어요. 한 일은 그대로예요. 잠시 뒤 다시 눌러 주세요",
+        undo_expired: "되돌릴 수 있는 시간이 지났어요. 한 일은 그대로예요",
+        recheck_expired: "하루가 지나 다시 만들 수 없어요. 유라에게 다시 말해 주세요",
+        review_required: "내용이 바뀌어 보내지 않았어요. 한 번 더 확인해 주세요",
+        invalid_text: "보낼 글을 확인해 주세요",
+        empty_text: "보낼 글을 적어 주세요",
+        long_text: "글이 너무 길어요. {max}자까지 보낼 수 있어요",
+      },
+    },
   },
   ja: {
     entry: "AIアシスタント ユラ",
@@ -769,6 +999,109 @@ export const yuraChatDictionary = {
     memoryDeleteTitle: "この記憶を消しますか？",
     memoryDeleteBody: "消すと元に戻せません。会話の内容はそのまま残ります。",
     toastMemoryDeleted: "記憶を消しました",
+    card: {
+      generic: { title: "ユラが用意した作業", done: "依頼された作業が完了しました", partial: "{total}件中{done}件は完了、{failed}件はできませんでした", failed: "処理できませんでした", kept: "実行した内容はそのままです" },
+      until: "{time}までに確認",
+      untilUndo: "({time}まで可能)",
+      announce: "確認するカード。{title}。{until}。",
+      cancel: "キャンセル",
+      back: "戻る",
+      nextRecipient: "宛先を確認",
+      next: "内容を確認",
+      holdHint: "ボタンを長押ししてください",
+      holdAgain: "確定するにはもう一度押してください",
+      recheck: "もう一度確認",
+      reopen: "カードに戻る",
+      checkStatus: "今の状態を見る",
+      undo: "元に戻す",
+      undoCount: "{count}件を元に戻す",
+      showAll: "{count}件をすべて見る",
+      showLess: "閉じる",
+      changed: "変更あり",
+      bodyLabel: "送信する文章",
+      bodyEdited: "編集した文章",
+      bodyKept: "編集した文章は残っています",
+      bodyWritten: "書いた文章は残っています",
+      itemReason: { no_permission: "権限がありません", not_found: "見つかりません", failed: "できませんでした" },
+      moreFailed: "ほか{count}件",
+      notifyNone: "通知は届きません",
+      notifyEveryone: { one: "スタッフ1名に通知が届きます", other: "スタッフ{count}名全員に通知が届きます" },
+      notifyOne: "{names}に通知が届きます",
+      notifyMany: "{names}の{count}名に通知が届きます",
+      notifyMore: "{names}ほか{more}名に通知が届きます",
+      notifyCount: { one: "1名に通知が届きます", other: "{count}名に通知が届きます" },
+      undoable: "{minutes}分以内なら元に戻せます",
+      undoNotifies: { one: "戻すともう一度通知が届きます", other: "戻すと{count}名にもう一度通知が届きます" },
+      noUndo: "実行後は元に戻せません",
+      outside: "{channel}で{to}様にすぐ送信されます",
+      undoneCount: "{done}件を元に戻しました",
+      undoneRest: "{title}。残りの{rest}件は最初から実行されていません",
+      notifiedStays: "届いた通知は残ります",
+      trimmed: "1日が経過したため、詳細は削除しました",
+      linkView: "{place}を見る",
+      linkCheck: "{place}で確認",
+      linkDo: "{place}で操作する",
+      waitView: "見る",
+      unread: "確認カードを読み込めませんでした。会話はそのままです。",
+      unreadRetry: "カードを再読み込み",
+      room: "{building} {room}号室",
+      dates: "{from}〜{to}",
+      sep: "・",
+      listSep: "、",
+      nameTag: "{name}さん",
+      namePair: "と",
+      nameSep: "、",
+      nameLast: "、",
+      stop: "。",
+      end: {
+        done: { title: "{done}" },
+        partial: { title: "{partial}", sub: "{title}" },
+        undone: { title: "元に戻しました", sub: "{what}" },
+        undone_partial: { title: "{total}件中{done}件を元に戻し、{failed}件は戻せませんでした", sub: "{title}" },
+        undoing: { title: "元に戻しています", sub: "{what}" },
+        undo_failed: { title: "元に戻せませんでした。{kept}", sub: "{what}" },
+        undo_company: { title: "会社が切り替わったため元に戻しませんでした。{kept}", sub: "{what}。カードを作った会社で元に戻してください" },
+        undo_permission: { title: "権限が変わったため元に戻しませんでした。{kept}", sub: "{what}。必要な場合は管理者に伝えてください" },
+        undo_unknown: { title: "元に戻せたか確認できませんでした", sub: "{what}。ユラは再実行しません。先に画面で確認してください" },
+        elsewhere: { title: "すでに処理済みのカードです", sub: "{what}。二重には実行していません" },
+        cancelled: { title: "キャンセルしました", sub: "{what}。何も変わっていません" },
+        new_card: { title: "新しいカードが出たため、このカードはキャンセルされました", sub: "{what}。何も変わっていません" },
+        changed: { title: "その間に値が変わったため実行しませんでした", sub: "{what}。今の値でカードを作り直しました" },
+        expired: { title: "時間が過ぎたため実行しませんでした", sub: "{what}。何も変わっていません" },
+        failed: { title: "{failed}。何も変わっていません", sub: "{what}" },
+        send_failed: { title: "送信できませんでした。何も変わっていません", sub: "{what}" },
+        company_changed: { title: "会社が切り替わったため実行しませんでした", sub: "{what}。何も変わっていません。カードを作った会社でもう一度確認してください" },
+        no_permission: { title: "権限が変わったため実行しませんでした", sub: "{what}。何も変わっていません。必要な場合は管理者に伝えてください" },
+        not_found: { title: "対象が見つかりません", sub: "{what}。その間に削除された可能性があります。何も変わっていません" },
+        unknown: { title: "完了したか確認できませんでした", sub: "{what}。二重にならないよう、ユラは再実行しません。先に画面で確認してください" },
+        ai_off: { title: "会社のAIが停止中のため実行しませんでした", sub: "{what}。何も変わっていません" },
+        bundle_off: { title: "現在、この会社ではユラからこの操作を行えません", sub: "{what}。カードが出た後に会社の設定が変わりました。何も変わっていません" },
+        consent_required: { title: "AI利用への同意がないため実行しませんでした", sub: "{what}。何も変わっていません" },
+        other_company: { title: "別の会社で作ったカードです", sub: "カードを作った会社に戻ると使えます。何も変わっていません" },
+        forbidden: { title: "今はユラを使えないため実行しませんでした", sub: "{what}。何も変わっていません。ログインし直してから押してください" },
+        gone: { title: "このカードはもう使えません", sub: "何も変わっていません。必要な場合はユラにもう一度伝えてください" },
+        lost: { title: "接続が切れたため、完了したか確認しています", sub: "{what}。二重には実行されません" },
+        checking: { title: "完了したか確認しています", sub: "{what}。二重には実行されません" },
+        checking_undo: { title: "元に戻せたか確認しています", sub: "{what}。二重には戻しません" },
+        late: { title: "時間が過ぎました", sub: "{what}。その間に実行されたか確認しています" },
+        late_unknown: { title: "時間が過ぎました", sub: "{what}。実行されたかは確認できませんでした。先に画面で確認してください" },
+        unreadable: { title: "このカードの内容を表示できません", sub: "何も変わっていません。画面を更新してからもう一度開いてください" },
+      },
+      note: {
+        failed: "今は処理できませんでした。何も変わっていません。少し待ってからもう一度押してください",
+        unavailable: "今はAIを使えません。何も変わっていません。少し待ってからもう一度押してください",
+        network: "まだ実行された記録がありません。もう一度押しても二重には実行されません",
+        network_undo: "まだ元に戻した記録がありません。もう一度押しても二重には戻しません",
+        network_retry: "応答を受け取れませんでした。もう一度押してください",
+        undo_failed: "今は元に戻せませんでした。実行した内容はそのままです。少し待ってからもう一度押してください",
+        undo_expired: "元に戻せる時間が過ぎました。実行した内容はそのままです",
+        recheck_expired: "1日が過ぎたため作り直せません。ユラにもう一度伝えてください",
+        review_required: "内容が変わったため送信しませんでした。もう一度確認してください",
+        invalid_text: "送信する文章を確認してください",
+        empty_text: "送信する文章を入力してください",
+        long_text: "文章が長すぎます。{max}文字まで送信できます",
+      },
+    },
   },
   en: {
     entry: "Yura AI Assistant",
@@ -1035,6 +1368,109 @@ export const yuraChatDictionary = {
     memoryDeleteTitle: "Delete this memory?",
     memoryDeleteBody: "This can't be undone. The chat itself stays.",
     toastMemoryDeleted: "Memory deleted",
+    card: {
+      generic: { title: "Prepared by Yura", done: "Your request is done", partial: "{done} of {total} done, {failed} not done", failed: "Couldn’t do this", kept: "What was done stays as is" },
+      until: "Confirm by {time}",
+      untilUndo: "(available until {time})",
+      announce: "Card to confirm. {title}. {until}.",
+      cancel: "Cancel",
+      back: "Back",
+      nextRecipient: "Check recipient",
+      next: "Check details",
+      holdHint: "Press and hold the button",
+      holdAgain: "Press once more to confirm",
+      recheck: "Review again",
+      reopen: "Back to card",
+      checkStatus: "Check status",
+      undo: "Undo",
+      undoCount: "Undo {count}",
+      showAll: "Show all {count}",
+      showLess: "Show less",
+      changed: "Just changed",
+      bodyLabel: "Message",
+      bodyEdited: "Your edited message",
+      bodyKept: "Your edited message is still here",
+      bodyWritten: "Your message is still here",
+      itemReason: { no_permission: "No permission", not_found: "Not found", failed: "Didn’t go through" },
+      moreFailed: "{count} more",
+      notifyNone: "No one will be notified",
+      notifyEveryone: { one: "1 staff member will be notified", other: "All {count} staff members will be notified" },
+      notifyOne: "{names} will be notified",
+      notifyMany: "{names} will be notified",
+      notifyMore: "{names} and {more} more will be notified",
+      notifyCount: { one: "1 person will be notified", other: "{count} people will be notified" },
+      undoable: "You can undo this for {minutes} minutes",
+      undoNotifies: { one: "They will be notified again", other: "{count} people will be notified again" },
+      noUndo: "You can’t undo this afterwards",
+      outside: "Goes straight to {to} on {channel}",
+      undoneCount: "Undid {done}",
+      undoneRest: "{title}. The other {rest} never went through",
+      notifiedStays: "Notifications already sent stay sent",
+      trimmed: "Details were removed after a day",
+      linkView: "View {place}",
+      linkCheck: "Check in {place}",
+      linkDo: "Do it in {place}",
+      waitView: "View",
+      unread: "Couldn’t load the confirmation cards. The chat is unchanged.",
+      unreadRetry: "Reload cards",
+      room: "{building} {room}",
+      dates: "{from} – {to}",
+      sep: " · ",
+      listSep: ", ",
+      nameTag: "{name}",
+      namePair: " and ",
+      nameSep: ", ",
+      nameLast: ", and ",
+      stop: ". ",
+      end: {
+        done: { title: "{done}" },
+        partial: { title: "{partial}", sub: "{title}" },
+        undone: { title: "Undone", sub: "{what}" },
+        undone_partial: { title: "Undid {done} of {total}. {failed} couldn’t be undone", sub: "{title}" },
+        undoing: { title: "Undoing", sub: "{what}" },
+        undo_failed: { title: "Couldn’t undo this. {kept}", sub: "{what}" },
+        undo_company: { title: "Not undone because the company changed. {kept}", sub: "{what}. Undo it from the company where the card was made" },
+        undo_permission: { title: "Not undone because your access changed. {kept}", sub: "{what}. Ask an admin if you need this" },
+        undo_unknown: { title: "Couldn’t confirm whether it was undone", sub: "{what}. Yura won’t try again. Check the screen first" },
+        elsewhere: { title: "This card was already handled", sub: "{what}. It didn’t run twice" },
+        cancelled: { title: "Canceled", sub: "{what}. Nothing changed" },
+        new_card: { title: "Canceled because a newer card appeared", sub: "{what}. Nothing changed" },
+        changed: { title: "Not done because something changed in the meantime", sub: "{what}. A new card shows the current details" },
+        expired: { title: "Time ran out, so nothing was changed", sub: "{what}" },
+        failed: { title: "{failed}. Nothing changed", sub: "{what}" },
+        send_failed: { title: "Couldn’t send. Nothing changed", sub: "{what}" },
+        company_changed: { title: "Not done because the company changed", sub: "{what}. Nothing changed. Review it again from the company where the card was made" },
+        no_permission: { title: "Not done because your access changed", sub: "{what}. Nothing changed. Ask an admin if you need this" },
+        not_found: { title: "Couldn’t find the item", sub: "{what}. It may have been deleted. Nothing changed" },
+        unknown: { title: "Couldn’t confirm whether it went through", sub: "{what}. Yura won’t try again, so it can’t happen twice. Check the screen first" },
+        ai_off: { title: "Not done because company AI is paused", sub: "{what}. Nothing changed" },
+        bundle_off: { title: "Yura can’t do this for your company right now", sub: "{what}. Company settings changed after this card appeared. Nothing changed" },
+        consent_required: { title: "Not done because your company hasn’t agreed to AI use", sub: "{what}. Nothing changed" },
+        other_company: { title: "This card was made in another company", sub: "Switch back to that company to use it. Nothing changed" },
+        forbidden: { title: "Not done because Yura isn’t available to you now", sub: "{what}. Nothing changed. Sign in again, then retry" },
+        gone: { title: "This card can’t be used anymore", sub: "Nothing changed. Ask Yura again if you need it" },
+        lost: { title: "Connection lost. Checking whether it went through", sub: "{what}. It won’t run twice" },
+        checking: { title: "Checking whether it went through", sub: "{what}. It won’t run twice" },
+        checking_undo: { title: "Checking whether it was undone", sub: "{what}. It won’t be undone twice" },
+        late: { title: "Time ran out", sub: "{what}. Checking whether it went through before that" },
+        late_unknown: { title: "Time ran out", sub: "{what}. Couldn’t confirm whether it went through before that. Check the screen first" },
+        unreadable: { title: "This card can’t be shown", sub: "Nothing changed. Refresh the page and open it again" },
+      },
+      note: {
+        failed: "That didn’t go through. Nothing changed. Try again in a moment",
+        unavailable: "AI isn’t available right now. Nothing changed. Try again in a moment",
+        network: "There’s no record of it running yet. Pressing again won’t run it twice",
+        network_undo: "There’s no record of the undo yet. Pressing again won’t undo it twice",
+        network_retry: "No response came back. Try again",
+        undo_failed: "Couldn’t undo it just now. What was done stays as is. Try again in a moment",
+        undo_expired: "The time to undo has passed. What was done stays as is",
+        recheck_expired: "It’s been over a day, so this card can’t be recreated. Ask Yura again",
+        review_required: "Not sent because the details changed. Check them once more",
+        invalid_text: "Check the message",
+        empty_text: "Write a message first",
+        long_text: "The message is too long. The limit is {max} characters",
+      },
+    },
   },
 } satisfies Record<Locale, YuraChatDictionary>;
 

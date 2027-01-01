@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { getAiSettingsPage } from "@/actions/ai-setup";
+import { getYuraBundleLevelsAction } from "@/actions/yura-actions";
 import { getYuraMemoryEnabledAction } from "@/actions/yura-chat";
 import {
   AI_SETUP_PATH,
@@ -20,13 +21,14 @@ import {
   aiUsageMonth,
   aiUsageResetMonth,
 } from "@/lib/ai/ai-settings-model";
-import { pickAiSettingsState } from "@/components/ai-settings/ai-settings-pick";
+import { pickAiSettingsState, pickYuraLevels } from "@/components/ai-settings/ai-settings-pick";
 import { getDictionary } from "@/lib/i18n";
 import { canOpenIntegrationsSettings } from "@/lib/integrations/access";
 import { canWriteOpsCalendar } from "@/lib/ops-admin";
 import { getOrgLocale } from "@/lib/org-locale";
 import { getPayrollSettingsCopy } from "@/lib/payroll-settings-i18n";
 import { hasOrganizationContext } from "@/lib/session";
+import { getYuraLevelsCopy } from "@/lib/yura-levels-i18n";
 import { getYuraMemorySettingsCopy } from "@/lib/yura-memory-settings-i18n";
 
 import "@/components/admin/settings/settings-white.css";
@@ -78,11 +80,12 @@ export default async function AdminAiSettingsPage() {
     );
   }
 
-  const [page, orgLocale, memory] = await Promise.all([
+  const [page, orgLocale, memory, levels] = await Promise.all([
     getAiSettingsPage().catch(() => null),
     getOrgLocale(session.organization.id).catch(() => null),
     // 회사 설정 「유라 기억」(51b §11-2) — 못 읽으면 그 줄만 빠진다.
     getYuraMemoryEnabledAction().catch(() => null),
+    getYuraBundleLevelsAction().catch(() => null),
   ]);
   const now = new Date();
   const copy = dictionary.aiSetup;
@@ -103,6 +106,7 @@ export default async function AdminAiSettingsPage() {
               },
               errors: copy.errors,
               yura: getYuraMemorySettingsCopy(locale),
+              levels: getYuraLevelsCopy(locale),
             }}
             state={pickAiSettingsState(page.state)}
             usage={page.usage}
@@ -115,6 +119,7 @@ export default async function AdminAiSettingsPage() {
                   }
                 : null
             }
+            yuraLevels={pickYuraLevels(levels)}
             variant="pc"
             localeTag={adminLocaleTag(locale)}
             timeZone={orgLocale?.timezone ?? null}

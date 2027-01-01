@@ -14,6 +14,7 @@
 //   돌려주기만 한다(null = 끝). 그사이 새 대화가 생기면 한 줄이 겹칠 수 있다 — id 로 걸러 붙인다.
 //   limit 은 1 ~ 100 정수(기본 50), 찾기는 1 ~ 30(기본 30).
 // - getYuraConversationAction: 글은 오래된 것 → 새것 순서, 최근 50개(최대 100). 더 옛 글은 before = 지금 가진 가장 작은 seq.
+//   cards = 그 글들에 붙은 확인 카드(messageId 로 제자리에, 상태는 시계까지 본 지금 것). null = 카드만 읽지 못함. 누르기는 yura-actions.ts.
 // - renameYuraConversationAction: 앞뒤 공백 · 줄바꿈을 다듬은 뒤 1 ~ 80자. 넘으면 자르지 않고 invalid.
 // - deleteYuraConversationAction: 바로 지운다(글 · 기억 요약 포함, 되돌리기 없음 §6) — 확인 창은 화면이 띄운다.
 // - 「유라 기억」은 회사 설정이다(기본 켜짐). 끄고 켜기는 guest_messages.manage 만 — 그 밖에는 forbidden.
@@ -31,6 +32,7 @@ import {
   type YuraSearchHit,
   yuraChatOwnerKey,
 } from "@/lib/ai-yura/chat/chat-model";
+import type { YuraCardView } from "@/lib/ai-yura/actions/proposal-model";
 import { getYuraChatAccess, type YuraChatAccess } from "@/lib/ai-yura/chat/chat-server";
 import {
   deleteYuraConversation,
@@ -104,7 +106,7 @@ export async function listYuraConversationsAction(
 
 export async function getYuraConversationAction(
   input: { id: string; before?: number; limit?: number },
-): Promise<YuraResult<{ conversation: YuraConversation; messages: YuraMessage[]; hasMore: boolean }>> {
+): Promise<YuraResult<{ conversation: YuraConversation; messages: YuraMessage[]; hasMore: boolean; cards: YuraCardView[] | null }>> {
   const { before, id, limit } = fields(input);
   const size = limitOf(limit, YURA_CHAT_LIMITS.messagesDefault, YURA_CHAT_LIMITS.messagesMax);
   const validBefore = before === undefined || (typeof before === "number" && Number.isSafeInteger(before) && before >= 1);

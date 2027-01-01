@@ -25,7 +25,7 @@ import { zonedToday } from "@/lib/zoned-date";
  * - 회사 · 사람은 **세션에서만** 온다(몸에 실어 보낸 값은 읽지 않는다). 운영자 지원 보기는 403.
  * - `surface` 도 그대로 믿지 않는다 — 대시보드에 들어갈 수 없는 사람이 "admin" 을 보내면 "mobile" 로 본다.
  * - 시작 전에 막히면 JSON `{ ok: false, error }` + 상태 코드. 시작한 뒤에는 `application/x-ndjson` 한 줄씩:
- *   `start` → `tool` · `delta` · `discard` … → 끝줄 `done`(저장된 글) 또는 `error`.
+ *   `start` → `tool` · `delta` · `discard` … → 끝줄 `done`(저장된 글, 확인 카드가 떴으면 `card` · `closedCardId`) 또는 `error`.
  * - 연결이 끊기면 모델 호출을 멈추고 예약을 정산한다. 답을 끝까지 만들지 못하면 질문도 답도 저장하지 않는다.
  * - 시간: 요청이 들어온 때부터 `ANSWER_BUDGET_MS` 안에 답 만들기(지난 글 · 문 · 모델 · 도구)를 끝낸다. 남은 시간(`maxDuration` 까지)은
  *   저장 · 정산 · 끝줄 몫이다. 화면이 먼저 떠나도 정산이 끝까지 돌도록 `after()` 에 맡긴다.
@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
       loadBundleLevels: () => loadYuraBundleSettings(db.service, owner.organizationId),
       loadHistory: async (id) => {
         const loaded = await getYuraConversation(db, owner, id, { limit: 20 });
-        return loaded.ok ? { data: loaded.data.messages, ok: true } : loaded;
+        return loaded.ok ? { cards: loaded.data.cards, data: loaded.data.messages, ok: true } : loaded;
       },
       loaders: yuraToolLoaders,
       model: callYuraModel,
@@ -168,6 +168,7 @@ export async function POST(request: NextRequest) {
           result.ok
             ? {
                 assistantMessage: result.assistantMessage,
+                ...(result.card ? { card: result.card, closedCardId: result.closedCardId } : {}),
                 conversationId: result.conversationId,
                 created: result.created,
                 grounded: result.grounded,

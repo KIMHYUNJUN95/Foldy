@@ -91,6 +91,11 @@ export function ActivityLogConsole(props: ActivityLogConsoleProps) {
     { value: "failed", label: d.results.failed },
   ];
 
+  const viaOptions = [
+    { value: "all", label: d.yura.methodAll },
+    { value: "yura", label: d.yura.viaOption },
+  ];
+
   async function exportXls() {
     const result = await exportActivityLogWorkbook(filters);
     if (result.ok && result.rowCount >= ACTIVITY_EXPORT_MAX) showToast(d.ui.exportTruncated);
@@ -151,6 +156,13 @@ export function ActivityLogConsole(props: ActivityLogConsoleProps) {
           size="sm"
           value={filters.result ?? "all"}
         />
+        <AdmDropdown
+          ariaLabel={d.yura.method}
+          onChange={(value) => nav.update({ via: value === "yura" ? value : null })}
+          options={viaOptions}
+          size="sm"
+          value={filters.via ?? "all"}
+        />
         <label className="alg-search">
           <Search aria-hidden="true" />
           <input
@@ -162,21 +174,22 @@ export function ActivityLogConsole(props: ActivityLogConsoleProps) {
             value={nav.search}
           />
         </label>
-        <span className="alg-sp" />
-        {loadFailed ? null : (
-          <span aria-live="polite" className="alg-meta">
-            {tpl(d.ui.shown, { count: meta.count.toLocaleString(localeTag) })}
-            {meta.hasMore ? "+" : ""}
-            {meta.failed > 0 ? <span className="alg-meta__fail"> · {tpl(failedText, { count: meta.failed })}</span> : null}
-          </span>
-        )}
-        <AdminExportButtons
-          disabled={loadFailed || meta.count === 0}
-          labels={shared}
-          onExportPdf={exportPdf}
-          onExportXls={exportXls}
-          onToast={showToast}
-        />
+        <div className="alg-end">
+          {loadFailed ? null : (
+            <span aria-live="polite" className="alg-meta">
+              {tpl(d.ui.shown, { count: meta.count.toLocaleString(localeTag) })}
+              {meta.hasMore ? "+" : ""}
+              {meta.failed > 0 ? <span className="alg-meta__fail"> · {tpl(failedText, { count: meta.failed })}</span> : null}
+            </span>
+          )}
+          <AdminExportButtons
+            disabled={loadFailed || meta.count === 0}
+            labels={shared}
+            onExportPdf={exportPdf}
+            onExportXls={exportXls}
+            onToast={showToast}
+          />
+        </div>
       </div>
       <ActivityLogBody
         {...props}
@@ -267,7 +280,7 @@ function ActivityLogBody({
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>(".alg-grid")?.focus({ preventScroll: true }));
   }, []);
 
-  const hasFilter = Boolean(filters.from || filters.to || filters.actorUserId || (filters.who && filters.who !== "all") || filters.feature || filters.result || filters.search);
+  const hasFilter = Boolean(filters.from || filters.to || filters.actorUserId || (filters.who && filters.who !== "all") || filters.feature || filters.result || filters.via || filters.search);
 
   let body: React.ReactNode;
   if (loadFailed) {

@@ -7,6 +7,7 @@ import { after } from "next/server";
 
 import type { ActivityFeature, ActivitySystemSource } from "@/config/activity-log-features";
 import type { ActivityChange, ActivityResult } from "@/lib/activity-log-model";
+import { currentYuraAction } from "@/lib/ai-yura/actions/action-context";
 import { APP_CLIENT_HEADER, formatAppClientHeader, parseAppClientHeader } from "@/lib/app-api/contract/headers";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import type { Database, Json } from "@/types/database";
@@ -18,6 +19,7 @@ import type { Database, Json } from "@/types/database";
  * - 보관 등급 · 만료 · 민감 키 · 시각은 DB 트리거(`audit_logs_fill_defaults`, 202612070101)가 정한다. 여기서는 보내지 않는다.
  * - 직원 행동은 요청 헤더에서 IP · 기기(User-Agent)를 같이 남긴다(보기는 대표 · 개발자만).
  * - 쓰기는 service_role 의 넣기만 — 고치기 · 지우기는 DB 가 막는다.
+ * - 유라 확인 카드로 도는 중이면(`currentYuraAction`) 그 회사 · 그 사람의 줄에 via · via_ref 가 붙는다(시스템 줄 · 다른 회사 줄에는 안 붙는다 — `after` 의 공용 작업이 섞인다). 그 밖에는 두 칸을 아예 보내지 않는다.
  * 설계: docs/product/57-activity-log.md §5.
  */
 
@@ -131,6 +133,13 @@ async function readRequestMeta(): Promise<{ ip: string | null; userAgent: string
   }
 }
 
+/** 유라 확인 카드로 도는 중이면 그 표시(문서 51c §6-3). 아니면 빈 객체 — 칸이 아직 없는 DB 에서도 보통 기록은 저장된다. */
+function yuraColumns(row: AuditInsert): Partial<AuditInsert> {
+  const scope = currentYuraAction();
+  if (!scope || row.actor_kind !== "user" || row.organization_id !== scope.organizationId || row.actor_user_id !== scope.userId) return {};
+  return { metadata: { ...(row.metadata as Record<string, Json>), yura_card: scope.card as unknown as Json }, via: scope.via, via_ref: scope.ref };
+}
+
 async function insertRows(rows: AuditInsert[], label: string): Promise<boolean> {
   if (rows.length === 0) return true;
   try {
@@ -146,7 +155,7 @@ async function insertRows(rows: AuditInsert[], label: string): Promise<boolean> 
             console.warn(`[activity-log] ${label} dropped: no organization`);
             return false;
           }
-          const { error } = await client.from("audit_logs").insert({ ...row, organization_id: organizationId });
+          const { error } = await client.from("audit_logs").insert({ ...row, ...yuraColumns(row), organization_id: organizationId });
           if (error) {
             console.warn(`[activity-log] ${label} insert failed:`, error.message);
             return false;

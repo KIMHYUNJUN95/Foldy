@@ -195,6 +195,7 @@ export const ORG_OWNED_TABLES = [
   "transport_reimbursement_reports", // public
   "user_blocks", // public
   "work_conditions", // public
+  "yura_action_proposals", // public
   "yura_bundle_settings", // public
   "yura_conversations", // public
   "yura_memories", // public

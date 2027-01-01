@@ -1,6 +1,7 @@
 import { ACTIVITY_FEATURES, type ActivityFeature, type ActivityRetentionClass } from "@/config/activity-log-features";
 import type { Capability } from "@/config/capabilities";
 import { localizeRoomPlaceLabel } from "@/lib/room-label-normalization";
+import { yuraLevelRowOf, type YuraLevelRowKey } from "@/lib/ai-yura/tools/bundle-rows";
 import { isCalendarYmd } from "@/lib/tokyo-date";
 import { zonedDayEndExclusive, zonedDayStart } from "@/lib/zoned-date";
 
@@ -42,6 +43,11 @@ export type ActivityRowCore = {
   required_capability: string | null;
   ip: string | null;
   user_agent: string | null;
+  /** 유라 확인 카드로 한 일이면 `yura` · `yura_undo`(되돌림), 사람이 화면에서 했으면 비어 있다. */
+  via?: string | null;
+  /** 그 카드(제안) 번호. */
+  via_ref?: string | null;
+  changes?: readonly ActivityChange[] | null;
 };
 
 export const ACTIVITY_GROUP_WINDOW_MS = 60_000;
@@ -114,6 +120,7 @@ function actorKey(row: ActivityRowCore): string {
  * 시각 내림차순으로 받은 줄을 묶는다.
  * - 이어진 줄만 묶는다(사이에 다른 줄이 끼면 끊는다).
  * - 같은 사람(시스템은 같은 출처) · 같은 action · 같은 대상 종류 + 묶음의 첫 줄(가장 새것)에서 1분 안.
+ * - 유라로 한 것 · 되돌린 것 · 손으로 한 것, 그리고 서로 다른 카드는 섞지 않는다 — 대표 줄의 「유라로」 가 묶음 전체에 맞는 말이 되게.
  * - 둘 다 `group_key` 가 있고 같으면 1분을 넘어도 묶는다(가격 바꾸기 한 번 = 한 묶음). 다르면 끊는다.
  */
 export function groupActivityRows<T extends ActivityRowCore>(rows: readonly T[]): ActivityGroup<T>[] {
@@ -132,7 +139,10 @@ export function groupActivityRows<T extends ActivityRowCore>(rows: readonly T[])
 
 function joins(anchor: ActivityRowCore, anchorMs: number, row: ActivityRowCore): boolean {
   if (actorKey(anchor) !== actorKey(row)) return false;
+  if ((anchor.via ?? null) !== (row.via ?? null) || (anchor.via_ref ?? null) !== (row.via_ref ?? null)) return false;
   if (anchor.action !== row.action || anchor.target_type !== row.target_type) return false;
+  // 유라 단계는 설정의 다른 줄을 바꾼 것이면 따로 — 대상(줄 이름)이 다르다.
+  if (yuraLevelRowKeys(anchor.changes).join() !== yuraLevelRowKeys(row.changes).join()) return false;
   if (anchor.group_key !== null && row.group_key !== null) return anchor.group_key === row.group_key;
   const gap = anchorMs - Date.parse(row.created_at);
   return gap >= 0 && gap <= ACTIVITY_GROUP_WINDOW_MS;
@@ -297,7 +307,31 @@ export type ActivityTextContext = {
   foldySupport?: { actor: string; team: string };
   /** 가린 이름 표시(`activityLog.redacted`) — 저장된 `[redacted]` 를 이 말로 바꿔 그린다. */
   redacted?: string;
+  /** 「유라가 할 수 있는 일」의 줄 · 단계 이름(`yura-levels-i18n.ts`) — 설정 화면과 같은 말. */
+  yuraLevels?: { rows: Readonly<Record<string, { name: string }>>; levels: Readonly<Record<string, string>> };
 };
+
+/** 「유라가 할 수 있는 일」의 단계를 바꾼 칸 — subject 는 묶음 키, 값은 off · read · write · high. */
+const YURA_LEVEL_FIELD = "yura_level";
+
+/** 유라 단계 변경에 든 설정의 줄(줄이 없는 옛 묶음은 빼고, 그런 것뿐이면 묶음 키 그대로). 단계 변경이 아니면 빈 목록. */
+function yuraLevelRowKeys(changes: readonly ActivityChange[] | null | undefined): string[] {
+  const bundles = (changes ?? []).flatMap(({ field, subject }) => (field === YURA_LEVEL_FIELD && typeof subject === "string" ? [subject] : []));
+  const rows = bundles.flatMap((bundle) => yuraLevelRowOf(bundle) ?? []);
+  return [...new Set(rows.length > 0 ? rows : bundles)].sort();
+}
+
+/** 설정의 한 줄이 여러 묶음이라 같은 줄 · 같은 전 → 후가 되풀이된다 — 한 번만 남긴다(사람이 고른 것은 하나다). */
+export function collapseYuraLevelChanges(changes: ActivityChange[]): ActivityChange[] {
+  const seen = new Set<string>();
+  return changes.filter((change) => {
+    if (change.field !== YURA_LEVEL_FIELD || typeof change.subject !== "string") return true;
+    const key = `${yuraLevelRowOf(change.subject) ?? change.subject}|${change.before}|${change.after}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 /**
  * 개인정보 삭제 요청으로 가린 이름 자리에 DB 가 남기는 표시(202612070601 `redact_activity_log_subject`). 언어가 없는 값 —
@@ -361,9 +395,14 @@ function recordAt(value: unknown): Record<string, unknown> | null {
  * 날짜 이름 → 보는 사람 언어 날짜, 이름이 없으면 대상 종류 이름(사전). 화면 글을 `target_label` 에 저장하지 않는다.
  */
 export function activityTargetText(
-  row: { target_label: string | null; target_type?: string | null; metadata: Record<string, unknown> },
-  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes" | "redacted" | "foldySupport">,
+  row: { target_label: string | null; target_type?: string | null; metadata: Record<string, unknown>; changes?: readonly ActivityChange[] | null },
+  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "targetTypes" | "redacted" | "foldySupport" | "yuraLevels">,
 ): string {
+  // 유라 단계 변경 — 대상은 바꾼 줄. 기록에는 묶음 키만 있어 보는 사람 언어로 그린다.
+  const levelRows = yuraLevelRowKeys(row.changes);
+  if (levelRows.length > 0 && !row.target_label) {
+    return levelRows.map((key) => ctx.yuraLevels?.rows[key as YuraLevelRowKey]?.name ?? key).join(" · ");
+  }
   if (ctx.foldySupport && row.metadata.target_kind === FOLDY_SUPPORT_ACTOR_KIND) {
     const name = row.target_label?.trim() ?? "";
     return name ? ctx.foldySupport.actor.replace("{name}", name) : ctx.foldySupport.team;
@@ -394,9 +433,14 @@ function rawTargetText(
 /** 바뀐 칸의 subject → 그릴 글자. 구조(`{room, date}`)면 방 · 날짜를 보는 사람 언어로. */
 export function activitySubjectText(
   subject: ActivityChangeSubject | undefined,
-  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "redacted">,
+  ctx: Pick<ActivityTextContext, "buildingLabels" | "localeTag" | "redacted" | "yuraLevels">,
+  field?: string,
 ): string | null {
   if (!subject) return null;
+  if (field === YURA_LEVEL_FIELD && typeof subject === "string") {
+    const rowKey = yuraLevelRowOf(subject);
+    return (rowKey ? ctx.yuraLevels?.rows[rowKey]?.name : undefined) ?? subject;
+  }
   if (typeof subject === "string") return localizeActivityRedaction(localizeDatesInText(subject, ctx.localeTag), ctx.redacted);
   const parts = [
     subject.room ? localizeRoomPlaceLabel(subject.room, ctx.buildingLabels) : null,
@@ -438,6 +482,7 @@ export function activityValueText(
   if (field === "status" && typeof value === "string") {
     return (feature ? ctx.statusByFeature?.[feature]?.[value] : undefined) ?? ctx.statusLabels[value] ?? value;
   }
+  if (field === YURA_LEVEL_FIELD && typeof value === "string") return ctx.yuraLevels?.levels[value] ?? value;
   if (field === "priority" && typeof value === "string") return ctx.priorityLabels?.[value] ?? value;
   if (typeof value === "number") return new Intl.NumberFormat(ctx.localeTag).format(value);
   return localizeActivityRedaction(localizeDatesInText(String(value), ctx.localeTag), ctx.redacted);
@@ -477,4 +522,9 @@ export function activityActorText(
     return name ? labels.foldySupportActor.replace("{name}", name) : labels.foldySupportTeam;
   }
   return name || labels.unknownActor;
+}
+
+/** 사람 이름 옆 「유라로」 · 「유라로 되돌림」. 사람이 화면에서 한 줄(과 모르는 값)은 null. */
+export function activityViaText(via: string | null | undefined, labels: { via: string; viaUndone: string }): string | null {
+  return via === "yura" ? labels.via : via === "yura_undo" ? labels.viaUndone : null;
 }

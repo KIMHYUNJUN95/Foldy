@@ -1898,6 +1898,13 @@ Foldy 전체(모든 회사 · 웹 · Capacitor 앱)를 잠시 막는 스위치. 
     - **줄이 없을 때:** 웹훅은 오류 없이 적용되고 `app_google_login` 만 제약에서 빠진다 → 그 뒤 한도 함수가 제약 위반으로 오류 → 서버가 통과시켜 **한도가 조용히 꺼진다**(로그인은 됨, 서버 기록에 `[auth-attempt-limit]` 줄만 남음). 절차: 웹훅 적용 뒤 **이 파일을 한 번 더** 실행하고 「적용 뒤 확인」.
   - **되돌리기:** 필요 없다(종류 하나가 더 허용될 뿐). 꼭 빼려면 새 마이그레이션으로 제약을 다시 만든다 — `app_google_login` 줄은 하루 뒤 정리 작업이 지운다.
 
+### 유라 확인 카드 — `202702160101_yura_action_proposals.sql` · `202702160102_audit_logs_via.sql` (2026-12-30, **운영 적용 전**)
+
+- **순서:** `202702160101` → `202702160102` → 앱 배포. **앱보다 먼저** — 없으면 활동 이력 화면 · 내보내기가 열리지 않고, 유라 대화에 「확인 카드를 불러오지 못했어요」가 뜬다. 둘 다 여러 번 돌려도 같고 회사 데이터를 넣지 않는다.
+- **적용 뒤 확인(읽기만):** `select to_regclass('public.yura_action_proposals');` 있음 / `select jobname, schedule from cron.job where jobname = 'yura-proposal-purge';` 한 줄 / `select column_name from information_schema.columns where table_name = 'audit_logs' and column_name in ('via', 'via_ref');` 두 줄.
+- **적용 기록:** `insert into supabase_migrations.schema_migrations(version, name) values ('202702160101', 'yura_action_proposals'), ('202702160102', 'audit_logs_via') on conflict do nothing;`
+- **되돌리기:** 각 파일 머리말.
+
 ### 시급 · 고용 형태 이력 보호 — `202702100101` · `202702100102` (2026-12-24, **운영 적용 끝 2026-12-24** · 앱 `f9849cb3`)
 
 - **순서:** `202702100101` → 앱 배포 → `202702100102`. 새 앱은 `0101` 의 함수가 없으면 시급 바꾸기가 실패하고, 옛 앱은 새 줄을 먼저 넣으므로 `0102` 뒤에는 시급 바꾸기가 막힌다.

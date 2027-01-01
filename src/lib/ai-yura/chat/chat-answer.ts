@@ -12,10 +12,14 @@ import {
   type YuraMessageContext,
   type YuraResult,
 } from "./chat-model";
+import { yuraCardFact, type YuraCardView } from "../actions/proposal-model";
+import type { YuraProposalDraft } from "../actions/proposal-store";
+import { prepareYuraProposal } from "../actions/propose";
 import type { YuraBundleLevelRead } from "../tools/bundle-levels";
-import { resolveYuraBundleLevels } from "../tools/bundle-levels";
+import { resolveYuraBundleLevels, yuraLevelAllows } from "../tools/bundle-levels";
 import { YURA_LOAD_BUNDLE_DEFINITION, YURA_LOAD_BUNDLE_TOOL, initialYuraBundles, loadableYuraBundles, yuraBundleListLines, yuraLoadedTools } from "../tools/bundle-select";
-import { YURA_BUNDLES, runYuraTool, yuraToolDefinitions } from "../tools/registry";
+import { yuraClosedAreaLines } from "../tools/closed-areas";
+import { YURA_BUNDLES, YURA_CORE_BUNDLE_KEY, runYuraTool, yuraToolDefinitions } from "../tools/registry";
 import type { YuraBundle, YuraSurface, YuraToolDefinition, YuraToolLoaders } from "../tools/types";
 
 /**
@@ -30,6 +34,7 @@ import type { YuraBundle, YuraSurface, YuraToolDefinition, YuraToolLoaders } fro
  *   `yura_released` 표시를 남긴다 — `yura_run_reserve` 가 하루 한도에서 뺀다.
  * - 마감은 요청이 시작된 때부터 세고(`deadlineAt`), 지난 글 읽기 · 문 · 모델 · 도구 실행을 모두 덮는다. 저장 · 정산은 마감 밖(남겨 둔 여유)에서 한다.
  * - 글은 답을 끝까지 만든 뒤에만 저장한다 — 중간에 끝나면 질문도 답도 남지 않는다(반쪽 없음).
+ * - 쓰기 도구(Y6-0 — 51c §3)는 실행하지 않는다. 부르면 제안을 메모리에 준비만 하고, 답을 저장할 때 같은 거래로 넣는다 — 저장되지 않은 답의 카드는 없다.
  * - 이 파일은 DB · 네트워크를 직접 만지지 않는다. 실제 문 · 예약 · 모델 · 저장은 라우트가 넣어 준다(`deps`).
  */
 
@@ -100,6 +105,30 @@ export function yuraSystemPrompt(notes: readonly string[], bundleLines: readonly
   ].join("\n");
 }
 
+/**
+ * 확인 카드에 대한 지시 — 바뀌는 부분에만 붙는다. 쓰기 도구도 앞 카드도 없으면 빈 목록이다(지시문 · 캐시가 그대로).
+ * `off` = 바꾸는 도구가 있지만 회사가 조회까지만 열어 둔 묶음. `unreadable` = 회사 스위치를 읽지 못해 닫힘(껐다고 말하지 않는다).
+ */
+export function yuraActionLines(input: { canWrite: boolean; hasCards: boolean; off: readonly string[]; unreadable: boolean }): string[] {
+  const lines: string[] = [];
+  if (input.canWrite) {
+    lines.push(
+      "Some of your tools make changes. For those tools only, this replaces the earlier line that says you can only read:",
+      "- Calling one changes nothing by itself. It puts a confirmation card under your answer, and only the person can confirm it there.",
+      "- Call one only when the person clearly asked for that change and you know every value it needs; otherwise ask. One card per answer.",
+      "- When it returns card_shown, reply with one short sentence asking them to check the card. Do not list its contents and never say the change is done.",
+    );
+  }
+  if (input.unreadable) lines.push("Changes through you are unavailable for now because the company settings could not be checked. If asked for a change, say that and suggest trying again in a moment or using the screen.");
+  else if (input.off.length > 0) lines.push(`The company has turned off making changes through you for: ${input.off.join(", ")}. If asked for such a change, say the company setting does not allow it here and that they can do it on the screen themselves.`);
+  if (input.canWrite || input.hasCards) lines.push("- A <card_result> block at the start of a message is a record made by the product of what happened to an earlier card. Rely on it, not on your earlier wording. Do not repeat the block back.");
+  return lines;
+}
+
+/** 사람 글 속의 같은 꼬리표를 풀어 제품 기록처럼 보이지 않게 한다. */
+const plainCardTags = (text: string) => text.replace(/<(\s*\/?\s*card_result)/gi, "‹$1");
+const cardResultBlock = (cards: readonly YuraCardView[]) => (cards.length === 0 ? "" : `<card_result>\n${cards.map(yuraCardFact).join("\n")}\n</card_result>\n\n`);
+
 export type YuraModelMessage = { role: "user" | "assistant"; content: string | unknown[] };
 export type YuraToolCall = { id: string; name: string; input: unknown };
 export type YuraModelStep =
@@ -139,10 +168,21 @@ export type YuraAnswerError =
   | "timeout";
 
 export type YuraAnswerResult =
-  | { ok: true; conversationId: string; created: boolean; userMessage: YuraMessage; assistantMessage: YuraMessage; grounded: boolean }
+  | {
+      ok: true;
+      conversationId: string;
+      created: boolean;
+      userMessage: YuraMessage;
+      assistantMessage: YuraMessage;
+      grounded: boolean;
+      /** 이 답 아래에 뜬 확인 카드. */
+      card?: YuraCardView;
+      /** 그 카드 때문에 닫힌 앞 카드(같은 대화). */
+      closedCardId?: string | null;
+    }
   | { ok: false; error: YuraAnswerError };
 
-type SavedTurn = { conversationId: string; created: boolean; user: YuraMessage; assistant: YuraMessage };
+type SavedTurn = { conversationId: string; created: boolean; user: YuraMessage; assistant: YuraMessage; card?: YuraCardView; closedCardId?: string | null };
 
 export type YuraAnswerDeps = {
   session: AppSession;
@@ -151,8 +191,8 @@ export type YuraAnswerDeps = {
   gate: () => Promise<YuraChatGate>;
   reserve: () => Promise<YuraRunReservation>;
   settle: (runId: string, usage: ModelUsage, extra: { promptVersion: string; durationMs?: number; reasons?: string[] }) => Promise<void>;
-  /** 내 대화의 최근 글(옛 → 새). 남의 · 없는 대화는 not_found. */
-  loadHistory: (conversationId: string) => Promise<YuraResult<YuraMessage[]>>;
+  /** 내 대화의 최근 글(옛 → 새)과 그 글에 붙은 확인 카드. 남의 · 없는 대화는 not_found. */
+  loadHistory: (conversationId: string) => Promise<YuraResult<YuraMessage[]> & { cards?: readonly YuraCardView[] | null }>;
   saveTurn: (input: {
     conversationId?: string;
     question: string;
@@ -160,6 +200,8 @@ export type YuraAnswerDeps = {
     answer: string;
     evidence: YuraEvidenceRef[];
     aiRunId: string;
+    /** 있으면 답과 한 거래로 저장한다. */
+    proposal?: YuraProposalDraft;
   }) => Promise<YuraResult<SavedTurn>>;
   model: YuraModel;
   /**
@@ -289,10 +331,12 @@ export async function answerYuraQuestion(
   try {
     // 2. 이어 묻기 — 내 대화인지 먼저(예약 전에). 남의 대화면 돈을 쓰지 않는다.
     let history: YuraMessage[] = [];
+    let cards: readonly YuraCardView[] = [];
     if (conversationId && !controller.signal.aborted) {
       const loaded = await deps.loadHistory(conversationId);
       if (!loaded.ok) return refuse(loaded.error === "not_found" ? "not_found" : loaded.error === "invalid" ? "invalid" : loaded.error === "forbidden" ? "forbidden" : "failed");
       history = loaded.data.slice(-HISTORY_MESSAGES);
+      cards = loaded.cards ?? [];
       while (history.length > 0 && history[0].role !== "user") history = history.slice(1);
     }
 
@@ -336,7 +380,7 @@ export async function answerYuraQuestion(
       if (controller.signal.aborted) return await stopped();
     }
 
-    // 6. 묶음 — 핵심 묶음은 늘, 나머지는 이 사람이 쓸 수 있는 것 중에서 낱말 · 화면으로 고른다. 묶음이 핵심뿐이면 아무것도 읽지 않는다.
+    // 6. 묶음 — 핵심 묶음은 늘(회사가 끈 업무의 도구만 빼고), 나머지는 이 사람이 쓸 수 있는 것 중에서 낱말 · 화면으로 고른다. 묶음이 핵심뿐이면 아무것도 읽지 않는다.
     const bundles = deps.bundles ?? YURA_BUNDLES;
     let levelRead: YuraBundleLevelRead = { levels: new Map(), ok: true };
     if (deps.loadBundleLevels && bundles.length > 1) {
@@ -357,17 +401,29 @@ export async function answerYuraQuestion(
       return loadable.length === 0 ? all : [...all.slice(0, coreCount), YURA_LOAD_BUNDLE_DEFINITION, ...all.slice(coreCount)];
     };
     let definitions = definitionsOf(tools);
-    const system = yuraSystemPrompt(notes, yuraBundleListLines(loadable));
+    const writable = (bundle: YuraBundle, open: boolean) => bundle.tools.some((tool) => tool.write && yuraLevelAllows(levels.get(bundle.key) ?? "off", tool.risk) === open);
+    const reachable = bundles.filter((bundle) => bundle.key === YURA_CORE_BUNDLE_KEY || loadableKeys.has(bundle.key));
+    const closed = reachable.filter((bundle) => writable(bundle, false) && !writable(bundle, true)).map((bundle) => bundle.key);
+    const actionLines = yuraActionLines({
+      canWrite: reachable.some((bundle) => writable(bundle, true)),
+      hasCards: cards.length > 0,
+      off: closed,
+      unreadable: !levelRead.ok && closed.length > 0,
+    });
+    const system = yuraSystemPrompt(notes, [...yuraBundleListLines(loadable), ...(levelRead.ok ? yuraClosedAreaLines({ levels, session: deps.session, surface }, bundles) : []), ...actionLines]);
 
+    // 카드가 붙은 답의 바로 다음 질문 앞에 결과를 적는다 — 저장된 글은 고치지 않는다.
+    const cardFactsBefore = (index: number) => cardResultBlock(cards.filter((card) => card.messageId === history[index - 1]?.id));
     const firstMessages = (): YuraModelMessage[] => [
-      ...history.map((m): YuraModelMessage => ({ content: m.content, role: m.role })),
-      { content: questionBlock(question, deps.today, surface, context), role: "user" },
+      ...history.map((m, i): YuraModelMessage => ({ content: m.role === "user" ? cardFactsBefore(i) + plainCardTags(m.content) : m.content, role: m.role })),
+      { content: cardFactsBefore(history.length) + questionBlock(plainCardTags(question), deps.today, surface, context), role: "user" },
     ];
     let messages = firstMessages();
     const cache = { priorMessages: history.length, systemFixedChars: YURA_SYSTEM_PROMPT.length };
     const evidence = new Map<string, YuraEvidenceRef>();
     const toolCtx = { context, openBundles: loadableKeys, session: deps.session, surface, today: deps.today };
     let toolSucceeded = false;
+    let proposal: YuraProposalDraft | undefined;
     let answer: string | null = null;
     let bundleLoads = 0;
 
@@ -427,6 +483,7 @@ export async function answerYuraQuestion(
         messages = firstMessages();
         evidence.clear();
         toolSucceeded = false;
+        proposal = undefined;
         continue;
       }
 
@@ -442,6 +499,27 @@ export async function answerYuraQuestion(
           results.push({
             content: JSON.stringify(already ? { data: { loaded: true }, ok: true } : { error: "not_found", ok: false }),
             ...(already ? {} : { is_error: true }),
+            tool_use_id: call.id,
+            type: "tool_result",
+          });
+          continue;
+        }
+        // 쓰는 도구 — 실행하지 않고 제안만 준비한다(지금 값 읽기까지). 마감 · 끊김은 읽기와 같다.
+        const writeTool = tools.find((tool) => tool.name === call.name && tool.write);
+        const writeBundle = writeTool && bundles.find((bundle) => bundle.tools.includes(writeTool));
+        if (writeTool && writeBundle) {
+          let error: string | null = "one_card_per_answer";
+          let why: string | undefined;
+          if (!proposal) {
+            const made = await Promise.race([prepareYuraProposal(writeBundle, writeTool, call.input, { session: deps.session, surface, today: deps.today }, deps.loaders), abortedSignal]);
+            if (made === ABORTED) return await stopped();
+            if (made.ok) proposal = made.draft;
+            else why = made.why;
+            error = made.ok ? null : made.error === "company_changed" ? "failed" : made.error;
+          }
+          results.push({
+            content: JSON.stringify(error ? { error, ok: false, ...(why ? { why } : {}) } : { data: { card_shown: true }, ok: true }),
+            ...(error ? { is_error: true } : {}),
             tool_use_id: call.id,
             type: "tool_result",
           });
@@ -479,16 +557,17 @@ export async function answerYuraQuestion(
       return refuse("failed");
     }
     answer = answer.slice(0, YURA_CHAT_LIMITS.assistantMessageMax);
-    const grounded = isGrounded(answer, toolSucceeded, [question, deps.today, context ? JSON.stringify(context) : "", ...history.map((m) => m.content)]);
+    const grounded = isGrounded(answer, toolSucceeded, [question, deps.today, context ? JSON.stringify(context) : "", proposal ? JSON.stringify([proposal.input, proposal.card]) : "", ...history.map((m) => m.content)]);
 
     // 7. 저장(질문 + 답 한 번에) → 8. 정산.
-    const saved = await deps.saveTurn({ aiRunId: runId, answer, context, conversationId, evidence: [...evidence.values()], question });
+    const saved = await deps.saveTurn({ aiRunId: runId, answer, context, conversationId, evidence: [...evidence.values()], ...(proposal ? { proposal } : {}), question });
     if (!saved.ok) {
       await settle(["save_failed"]);
       return refuse(saved.error === "not_found" ? "not_found" : "failed");
     }
     await settle(grounded ? [] : ["ungrounded_number"]);
-    return { assistantMessage: saved.data.assistant, conversationId: saved.data.conversationId, created: saved.data.created, grounded, ok: true, userMessage: saved.data.user };
+    const { assistant, card, closedCardId, conversationId: savedId, created, user } = saved.data;
+    return { assistantMessage: assistant, ...(card ? { card, closedCardId: closedCardId ?? null } : {}), conversationId: savedId, created, grounded, ok: true, userMessage: user };
   } catch (error) {
     // 예상하지 못한 오류 — 예약만 남고 정산이 빠지는 일이 없게 여기서 닫는다.
     console.error("[yura-chat] answer threw", error instanceof Error ? error.name : "unknown");

@@ -11,8 +11,10 @@ import {
   activityTargetText,
   activityTimeBounds,
   activityValueText,
+  activityViaText,
   ACTIVITY_EXPORT_MAX,
   canSeeActivityNetworkDetails,
+  collapseYuraLevelChanges,
   decodeActivityCursor,
   encodeActivityCursor,
   groupActivityRows,
@@ -22,6 +24,7 @@ import {
   type ActivityCursor,
   type ActivityGroup,
   type ActivityResult,
+  type ActivityRowCore,
   type ActivityTextContext,
 } from "@/lib/activity-log-model";
 import { getDictionary, type Dictionary } from "@/lib/i18n";
@@ -32,6 +35,7 @@ import type { AppSession } from "@/lib/session";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 import { getSessionBuildingNames } from "@/lib/buildings/catalog";
 import { isOrgAdminTier } from "@/lib/user-management-gate";
+import { yuraLevelsFor } from "@/lib/yura-levels-i18n";
 
 /**
  * 활동 로그 읽기 — 목록(키셋 페이지) · 한 줄 자세히 · 내보내기 줄.
@@ -54,6 +58,8 @@ export type ActivityFilters = {
   actorUserId?: string | null;
   feature?: string | null;
   result?: string | null;
+  /** `yura` = 유라 확인 카드로 한 것만(되돌린 것도). 사람 거르기와 함께 걸린다. */
+  via?: "yura" | null;
   search?: string | null;
 };
 
@@ -86,14 +92,15 @@ export type ActivityLogRow = {
    * 저장된 줄은 고치지 않는다(audit_logs 는 바꿀 수 없다).
    */
   link_target_id?: string | null;
-};
+} & Pick<ActivityRowCore, "via" | "via_ref">;
 
 export type ActivityListResult =
   | { ok: true; rows: ActivityLogRow[]; groups: ActivityGroup<ActivityLogRow>[]; nextCursor: string | null }
   | { ok: false; reason: "forbidden" | "error" };
 
+// `via` · `via_ref` 는 202702160102 의 칸이다 — 없는 DB 에서는 이 읽기가 통째로 실패하므로 마이그레이션을 앱보다 먼저 적용한다(57 §9).
 const BASE_COLUMNS =
-  "id, created_at, actor_kind, actor_user_id, actor_name, system_source, feature, action, target_type, target_id, target_label, changes, summary, result, error_code, group_key, required_capability, retention_class, expires_at, metadata";
+  "id, created_at, actor_kind, actor_user_id, actor_name, system_source, feature, action, target_type, target_id, target_label, changes, summary, result, error_code, group_key, required_capability, retention_class, expires_at, metadata, via, via_ref";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const ACTIVITY_PAGE_SIZE = 50;
 // 화면(클라이언트)도 이 값을 쓰므로 서버 전용이 아닌 activity-log-model 에 둔다.
@@ -153,6 +160,7 @@ export function planActivityFilters(
   else if (filters.who === "system") plan.eq.push(["actor_kind", "system"]);
   if (filters.feature && isActivityFeature(filters.feature)) plan.eq.push(["feature", filters.feature]);
   if (filters.result === "succeeded" || filters.result === "failed") plan.eq.push(["result", filters.result]);
+  if (filters.via === "yura") parts.push("via.in.(yura,yura_undo)");
   const bounds = activityTimeBounds({ from: filters.from ?? null, to: filters.to ?? null }, timeZone);
   if (bounds.start) plan.gte.push(["created_at", bounds.start]);
   if (bounds.endExclusive) plan.lt.push(["created_at", bounds.endExclusive]);
@@ -173,7 +181,7 @@ function canView(session: AppSession): boolean {
 }
 
 function normalizeRow(raw: Record<string, unknown>, withNetwork: boolean): ActivityLogRow {
-  const changes = Array.isArray(raw.changes) ? (raw.changes as ActivityChange[]) : [];
+  const changes = Array.isArray(raw.changes) ? collapseYuraLevelChanges(raw.changes as ActivityChange[]) : [];
   const metadata = raw.metadata && typeof raw.metadata === "object" && !Array.isArray(raw.metadata) ? (raw.metadata as Record<string, unknown>) : {};
   const feature = typeof raw.feature === "string" && isActivityFeature(raw.feature) ? raw.feature : "other";
   return {
@@ -350,7 +358,7 @@ export function formatActivityChanges(
   limit = 20,
 ): string {
   const lines = changes.slice(0, limit).map((change) => {
-    const subjectText = activitySubjectText(change.subject, labels.ctx);
+    const subjectText = activitySubjectText(change.subject, labels.ctx, change.field);
     const subject = subjectText ? `${subjectText} · ` : "";
     const field = labels.fields[change.field] ?? change.field;
     const before = activityValueText(change.field, change.before, labels.ctx, labels.feature);
@@ -413,14 +421,17 @@ export function buildActivityExportInput(
     targetTypes: d.targetTypes as Record<string, string>,
     redacted: d.redacted,
     foldySupport: { actor: d.foldySupportActor, team: d.foldySupportTeam },
+    yuraLevels: yuraLevelsFor(args.localeTag),
   };
   const columns: AdminTableColumn[] = [
     { key: "time", label: d.cols.time, width: 20, printWidth: 13, bold: true },
     { key: "actor", label: d.cols.actor, width: 16, printWidth: 11 },
+    // 이름과 다른 칸 — 엑셀에서 사람으로 거르거나 셀 때 이름이 둘로 갈라지지 않게.
+    { key: "via", label: d.yura.method, width: 16, printWidth: 8 },
     { key: "feature", label: d.cols.feature, width: 14, printWidth: 9 },
     { key: "action", label: d.cols.action, width: 22, printWidth: 13 },
-    { key: "target", label: d.cols.target, width: 24, printWidth: 13 },
-    { key: "changes", label: d.cols.changes, width: 48, printWidth: args.withNetwork ? 25 : 34, wrap: true },
+    { key: "target", label: d.cols.target, width: 24, printWidth: 12 },
+    { key: "changes", label: d.cols.changes, width: 48, printWidth: args.withNetwork ? 18 : 27, wrap: true },
     { key: "result", label: d.cols.result, width: 10, printWidth: 7 },
   ];
   if (args.withNetwork) columns.push({ key: "ip", label: d.cols.ip, width: 16, printWidth: 9 });
@@ -429,6 +440,7 @@ export function buildActivityExportInput(
     const out: AdminTableExportRow = {
       time: formatActivityTime(row.created_at, args.localeTag, args.timeZone),
       actor,
+      via: activityViaText(row.via, d.yura) ?? "",
       feature: features[row.feature] ?? row.feature,
       action: actions[row.action] ?? row.action,
       target: activityTargetText(row, ctx),

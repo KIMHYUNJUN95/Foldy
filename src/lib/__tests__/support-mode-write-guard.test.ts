@@ -126,7 +126,7 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
   it("H1 둘째 막 — 모든 \"use server\" 파일이 세션 관문을 지난다(미들웨어를 비껴 와도 지원 보기 세션이 안 나온다)", () => {
     // 세션 관문: 직접 부르거나, 그것을 부르는 공용 관문을 거친다. 아래 OWN_ACCOUNT 는 회사 세션 없이 내 계정만 다루는 액션.
     const DIRECT = /\b(getCurrentAppSession|getAdminSessionForApi|requireAdminSession)\b/;
-    const INDIRECT = /\b(requireAdminPageSession|assigner|runCheckinAction|getYuraChatAccess)\s*\(/;
+    const INDIRECT = /\b(requireAdminPageSession|assigner|runCheckinAction|getYuraChatAccess|resolveYuraChatAccess)\s*\(/;
     const OWN_ACCOUNT: Record<string, string> = {
       "src/app/auth/actions.ts": "로그인 · 로그아웃 — 내 계정(auth.getClaims)",
       "src/app/onboarding/actions.ts": "온보딩 — 아직 회사 세션 없음(auth.getUser)",
@@ -172,6 +172,23 @@ describe("지원 보기 쓰기 막기 — 덮는 범위", () => {
     // withAccess 자체가 세션을 먼저 본다.
     const gate = source.slice(source.indexOf("async function withAccess"), source.indexOf("export async function"));
     expect(gate).toMatch(/const access = await getYuraChatAccess\(\);\s*if \(!access\) return FORBIDDEN;/);
+  });
+
+  it("유라 카드 · 회사 스위치 액션 — 내보낸 함수 하나하나가 세션 관문을 먼저 지난다", () => {
+    const source = readFileSync(join(ROOT, "src/actions/yura-actions.ts"), "utf8");
+    const valueExports = source.match(/^export\s+(?!type\b|interface\b)[^\n]*/gm) ?? [];
+    expect(valueExports.filter((line) => !/^export async function \w+\(/.test(line))).toEqual([]);
+    const parts = source.split(/^export async function /m).slice(1);
+    expect(parts.length).toBe(valueExports.length);
+    expect(parts.length).toBeGreaterThanOrEqual(7);
+    // 카드 액션은 withCard( 로, 스위치 액션은 첫 줄에서 바로 관문을 지난다. 막히면 FORBIDDEN 으로 끝난다.
+    const DIRECT_GATE = /^[^\n]*\n\s*const resolved = await resolveYuraChatAccess\(\);\s*if \(resolved\.status !== "ok"[^\n]*\) return FORBIDDEN;/;
+    const missing = parts
+      .filter((body) => !/\breturn withCard\(/.test(body) && !DIRECT_GATE.test(body))
+      .map((body) => body.slice(0, body.indexOf("(")));
+    expect(missing).toEqual([]);
+    const gate = source.slice(source.indexOf("async function withCard"), source.indexOf("export async function"));
+    expect(gate).toMatch(/const resolved = await resolveYuraChatAccess\(\);\s*if \(resolved\.status !== "ok"\) return FORBIDDEN;/);
   });
 
   it("matcher — 동적 주소의 이미지 이름(x.png)도 미들웨어를 지난다, 진짜 공개 이미지만 건너뛴다", () => {

@@ -47,6 +47,35 @@
 .ais-switch:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; }
 .ais-switch:disabled { cursor: default; opacity: 0.6; }
 
+/* 「유라가 할 수 있는 일」(51b §11-5) — PC 는 줄마다 공용 드롭다운, 모바일은 줄 전체가 단추 */
+.ais-yl .ais-row { flex-wrap: nowrap; align-items: center; padding: 12px 0; }
+.ais-yl > .ais-note { max-width: 720px; text-wrap: pretty; }
+.ais-yl .dd__btn { min-height: 44px; }
+.ais-yl__row .ais-row__text > span { word-break: keep-all; overflow-wrap: anywhere; }
+/* 섞인 줄의 「일부만 …」 — 안내 글이 아니라 값이라 흐리게 하지 않는다 */
+.ais.ais .ais-yl .dd__val.ph { color: inherit; }
+/* 단추 글자의 오른쪽 끝을 다른 줄의 값과 맞추고, 메뉴는 오른쪽 맞춤 */
+.ais--pc .ais-yl .dd { margin-right: -8px; }
+.ais.ais--pc .ais-yl .dd .dd__menu { left: auto; right: 0; width: 276px; }
+.ais-yl__failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0; }
+.ais-yl__failed p { flex: 1; min-width: 200px; margin: 0; }
+.ais-yl button.ais-yl__row, .ais-yl-link { width: 100%; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.ais-yl button.ais-yl__row + button.ais-yl__row { border-top: 0.5px solid var(--gm-sep); }
+.ais-yl button.ais-yl__row:disabled { cursor: default; opacity: 0.6; }
+.ais-yl button.ais-yl__row:focus-visible, .ais-yl-link:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; border-radius: 6px; }
+.ais-yl svg, .ais-yl-link svg { flex: none; width: 18px; height: 18px; color: var(--gm-muted); }
+.ais-yl .ais-row__end { gap: 6px; font-size: 14px; }
+
+/* 단계 고르기 시트 — 고른 것은 체크로 */
+.ais-yl__sheet button { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 64px; padding: 10px 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ais-yl__sheet button + button { border-top: 0.5px solid var(--gm-sep); }
+.ais-yl__sheet button > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ais-yl__sheet button:focus-visible { outline: 2px solid var(--gm-primary); outline-offset: 2px; border-radius: 6px; }
+.ais-yl__sheet strong { font-size: 15px; font-weight: 600; }
+.ais-yl__sheet small { color: var(--gm-muted); font-size: 13px; }
+.ais-yl__sheet svg { flex: none; width: 20px; height: 20px; color: var(--gm-primary); }
+.ais-yl__sheet [role="group"] { margin-top: 8px; }
+
 /* 이번 달 사용량 — 옅은 바탕 칸(테두리 없음) */
 .ais-usage { display: grid; gap: 14px; padding: 20px; border-radius: 16px; background: var(--gm-pane); }
 .ais-usage__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -93,7 +122,10 @@
 .ais--mobile .ais-usage { order: 1; }
 .ais--mobile .ais-sec { order: 2; }
 .ais--mobile .ais-row { flex-direction: column; }
-.ais--mobile .ais-row--switch { flex-direction: row; gap: 16px; }
+.ais--mobile .ais-row--switch, .ais--mobile .ais-yl-link, .ais--mobile .ais-yl .ais-row { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; }
+/* 폰 · 폴드의 설정 › AI 에는 한 줄만(누르면 하위 화면), 태블릿은 줄들을 펼친다 */
+.ais-main > .ais-yl { display: none; }
+.ais--pc .ais-main > .ais-yl { display: block; }
 .ais--mobile .ais-meta { display: grid; }
 .ais--mobile .ais-meta > span[aria-hidden] { display: none; }
 
@@ -109,6 +141,12 @@
   .ais--mobile .ais-usage { grid-column: 2; grid-row: 1; }
   .ais--mobile .ais-head { flex-direction: row; align-items: flex-start; }
   .ais--mobile .ais-head__acts { width: auto; }
+  .ais-main > .ais-yl { display: block; }
+  .ais--mobile .ais-yl-link { display: none; }
+  /* 하위 화면(회전 · 링크로 들어왔을 때) — 두 칸 */
+  .ais--mobile.ais--levels { grid-template-columns: minmax(0, 1fr); }
+  .ais--levels .ais-yl__rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+  .ais--levels .ais-yl .ais-yl__row:nth-child(2) { border-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

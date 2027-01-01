@@ -179,17 +179,22 @@ describe("유라 등록부 — 규칙마다 실패하는 경우", () => {
   });
 
   it("낮음인데 되돌리기도 이유도 없으면 실패", () => {
-    const card = { lines: [], titleKey: "demo" };
-    expect(run({ bundles: [bundle([tool({ card, risk: "low" })])], scanned: [A] })).toHaveLength(1);
-    expect(run({ bundles: [bundle([tool({ card, noUndoReason: "다시 누르면 된다", risk: "low" })])], scanned: [A] })).toEqual([]);
-    expect(run({ bundles: [bundle([tool({ card, risk: "low", undo: "missing_tool" })])], scanned: [A] })).toHaveLength(1);
+    const write = {} as NonNullable<YuraTool["write"]>;
+    expect(run({ bundles: [bundle([tool({ risk: "low", write })])], scanned: [A] })).toHaveLength(1);
+    expect(run({ bundles: [bundle([tool({ noUndoReason: "다시 누르면 된다", risk: "low", write })])], scanned: [A] })).toEqual([]);
+    expect(run({ bundles: [bundle([tool({ risk: "low", write: { ...write, undo: async () => ({ ok: true }) } })])], scanned: [A] })).toEqual([]);
+  });
+
+  it("쓰는 도구인데 확인 카드의 틀이 없거나, 읽기인데 있으면 실패", () => {
+    expect(run({ bundles: [bundle([tool({ risk: "medium" })])], scanned: [A] })).toHaveLength(1);
+    expect(run({ bundles: [bundle([tool({ risk: "read", write: {} as NonNullable<YuraTool["write"]> })])], scanned: [A] })).toHaveLength(1);
   });
 
   it("손님 · Beds24 · 돈으로 나가는데 높음이 아니면 실패(도구 · 예정)", () => {
-    const card = { lines: [], titleKey: "demo" };
+    const write = {} as NonNullable<YuraTool["write"]>;
     for (const outside of ["guest", "beds24", "money"] as const) {
-      expect(run({ bundles: [bundle([tool({ card, outside, risk: "medium" })])], scanned: [A] })).toHaveLength(1);
-      expect(run({ bundles: [bundle([tool({ card, outside, risk: "high" })])], scanned: [A] })).toEqual([]);
+      expect(run({ bundles: [bundle([tool({ write, outside, risk: "medium" })])], scanned: [A] })).toHaveLength(1);
+      expect(run({ bundles: [bundle([tool({ write, outside, risk: "high" })])], scanned: [A] })).toEqual([]);
       expect(run({ planned: { [A]: { bundle: "demo", outside, risk: "medium", stage: "Y6" } }, scanned: [A] })).toHaveLength(1);
     }
   });

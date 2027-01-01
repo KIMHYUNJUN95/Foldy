@@ -1033,8 +1033,10 @@ describe("묶음 — 고르기 · 회사 스위치 · 비용", () => {
 
   it("회사 스위치를 끄면 그 묶음이 없다", () => {
     expect(keysFor(MANAGER, "admin", { guest_messages: "off" })).not.toContain("guest_messages");
-    expect(keysFor(MANAGER, "admin", { guest_messages: "off" })).toContain("handoffs");
+    expect(keysFor(MANAGER, "admin", { guest_messages: "off", handoffs: "read" })).toContain("handoffs");
     expect(keysFor(MANAGER, "admin", { handoffs: "off" })).not.toContain("handoffs");
+    // 같은 줄(고객 메시지)에 저장된 것이 모두 꺼짐이면 저장값이 없는 묶음도 닫힌다.
+    expect(keysFor(MANAGER, "admin", { guest_messages: "off" })).not.toContain("handoffs");
   });
 
   const pick = (question: string, path: string | null = null, surface: "admin" | "mobile" = "admin") =>

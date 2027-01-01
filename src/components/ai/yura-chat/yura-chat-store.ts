@@ -5,6 +5,7 @@
 // **흐르는 답**(POST /api/ai-yura/chat, ndjson)을 여기에 둔다: 화면이 떨어져도 요청을 끊지 않는다 — 서버는 연결이 끊기면
 // 답을 버리고 아무것도 저장하지 않기 때문이다. 판정은 yura-chat-model.ts 의 `reduceYuraSession`(순수 · 시험 있음).
 import { useSyncExternalStore } from "react";
+import type { YuraCardsState } from "@/components/ai/yura-chat/yura-card-model";
 import type { YuraChatOrigin } from "@/components/ai/yura-float-model";
 import type { YuraConversation } from "@/lib/ai-yura/chat/chat-model";
 import type { YuraChatBlockReason } from "@/lib/yura-chat-i18n";
@@ -39,6 +40,17 @@ export type YuraChatKept = {
   current: YuraConversation | null;
   thread: YuraThreadState;
   ungrounded: ReadonlySet<string>;
+  /** 이 대화의 확인 카드. */
+  cards: YuraCardsState;
+};
+
+/** 확인 카드에서 고치다 만 글(카드 번호 → 글) — 페이지를 옮기거나 카드가 접혀도 남는다. 사람 · 회사가 바뀌거나 대화를 지우면 비운다. */
+const cardTexts = new Map<string, { chat: string | null; text: string }>();
+export const yuraCardTexts = {
+  delete: (id: string) => void cardTexts.delete(id),
+  forget: (chat: string) => cardTexts.forEach((item, id) => (item.chat === chat ? cardTexts.delete(id) : undefined)),
+  get: (id: string): string | null => cardTexts.get(id)?.text ?? null,
+  set: (id: string, text: string) => void cardTexts.set(id, { chat: (queued ?? state).currentId, text }),
 };
 
 let state: YuraChatSession = YURA_SESSION_EMPTY;
@@ -169,6 +181,7 @@ export const yuraChatStore = {
     controller?.abort();
     controller = null;
     kept = null;
+    cardTexts.clear();
     dispatch({ owner, type: "owner" });
   },
 

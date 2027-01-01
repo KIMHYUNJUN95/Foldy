@@ -1,6 +1,14 @@
-﻿import type { AppSession } from "@/lib/session";
+﻿import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AppSession } from "@/lib/session";
 import { getTimestampRange, type RequestDateFilter } from "@/lib/request-filters";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+
+/**
+ * 읽기 함수에 넘길 수 있는 DB 클라이언트(2027-01-02, docs/planning/23a §7-30). 웹은 넘기지 않는다(지금처럼 쿠키 세션 클라이언트를 만든다).
+ * 직원 앱 API 는 Bearer 토큰으로 만든 **사용자 권한(RLS) 클라이언트**를 넘긴다 — 쿠키가 없어서다. service-role 을 넘기지 않는다.
+ * 어느 쪽이든 회사 조건(`organization_id = session.organization.id`)은 함수 안에서 건다.
+ */
+export type RequestReadClient = SupabaseClient<Database>;
 import type { Database, Json } from "@/types/database";
 
 export type OrderRequestRow = Database["public"]["Tables"]["order_requests"]["Row"];
@@ -57,9 +65,10 @@ export function parseOrderItems(value: Json): OrderRequestItem[] {
 
 async function attachReporterNames(
   items: OrderRequestRow[],
+  client?: RequestReadClient,
 ): Promise<OrderRequestWithReporter[]> {
   if (items.length === 0) return [];
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const reporterIds = Array.from(new Set(items.map((i) => i.reported_by_user_id)));
   const { data: profiles } = await supabase
     .from("profiles")
@@ -78,8 +87,9 @@ async function attachReporterNames(
 export async function getOrgOrderRequests(
   session: AppSession,
   filters: OrderRequestFilters = {},
+  client?: RequestReadClient,
 ): Promise<OrderRequestWithReporter[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const range = getTimestampRange(filters);
   let query = supabase
     .from("order_requests")
@@ -103,14 +113,15 @@ export async function getOrgOrderRequests(
     }
     throw new Error(msg);
   }
-  return attachReporterNames((data ?? []) as OrderRequestRow[]);
+  return attachReporterNames((data ?? []) as OrderRequestRow[], client);
 }
 
 export async function getOrderRequestById(
   session: AppSession,
   id: string,
+  client?: RequestReadClient,
 ): Promise<OrderRequestWithReporter | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const { data, error } = await supabase
     .from("order_requests")
     .select("*")

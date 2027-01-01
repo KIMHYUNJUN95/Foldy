@@ -1004,6 +1004,81 @@ R2-3 · R2-4 는 문서 23 의 「R3-CS」에 해당한다. 묶음마다 독립 
 
 **제품 영향**: 회사 값을 박지 않았다. AI 를 끈 회사 · 권한이 없는 사람에게는 서버가 `visible: false` 를 주므로 유라가 없다.
 
+### 7-30. 업무 요청 묶음 0 — 서버 바닥(본체 분리 · 사진 보기 주소) (2027-01-02)
+
+「업무 요청」(고장 신고 · 분실물 · 비품 주문)을 직원 앱으로 옮기기 전에 서버 쪽 바닥만 깐다. **화면 · 스위치는 없다** —
+`APP_NATIVE_SCREENS` 에 이름을 더하지 않았고 앱 코드도 바꾸지 않았다. 웹 화면의 동작은 그대로다.
+
+**확정된 결정 5개(2027-01-02, 계획서 §10 모두 추천대로)**: ① 목록 · 상세 · 고장/분실물 신고 · 처리 · 삭제 · 비품 주문까지 네이티브, 배송 달력 · 분실물 보관 내역은 웹
+② 리넨은 웹 그대로 ③ 자동 재전송 없음 — 「다시 보내기」 ④ 손님 이름 · 송장번호는 지금처럼 직원 모두, 상세에서만 ⑤ 아마존 · 이케아 바로가기 없음.
+
+**§7-25 결정 3 이 바뀐다**: 「분실물/고장 신고는 당분간 웹 화면으로 둔다」(2026-12-31)는 위 ①로 바뀌었다 — 고장 · 분실물 신고도 네이티브로 옮긴다(묶음 2).
+옮겨서 스위치를 켜기 전까지는 §7-25 · §7-26 그대로 「오늘 내 방」의 신고 링크가 웹으로 열린다. 예전 작업 목록 · 기록 · 시프트 신청은 그대로 웹이다.
+
+#### 가. 쓰기 본체를 `"use server"` 밖으로
+
+| 하는 일 | 본체(`import "server-only"`) | 웹 액션(껍데기) | 웹이 넘기는 클라이언트 |
+| --- | --- | --- | --- |
+| 고장 처리 | `src/lib/maintenance-handling-ops.ts` `updateMaintenanceHandlingCore` | `src/app/mobile/requests/maintenance/actions.ts` | `getSupabaseServerClient()` |
+| 분실물 처리 | `src/lib/lost-item-handling-ops.ts` `updateLostItemHandlingCore` | `src/app/mobile/requests/lost-found/actions.ts` | `getSessionSupabaseClient(session)` |
+| 주문 상태 · 배송일 | `src/lib/order-ops.ts` `updateOrderStatusCore` · `updateOrderDeliveryCore` | `src/actions/orders.ts` | `getSupabaseServerClient()` |
+| 요청 삭제(세 표) | `src/lib/request-delete-ops.ts` `deleteRequestRowCore` | `src/actions/request-delete.ts` | `getSupabaseServerClient()` |
+
+- 본체 모양은 `…Core(session, supabase, input)`. 쿠키를 읽지 않는다 — 누가 하는지와 DB 클라이언트는 부르는 쪽이 넘긴다.
+  앱 API 는 `createAppUserClient(session, accessToken)`(고른 회사 머리말이 실린 사용자 권한 클라이언트)를 넘기면 된다.
+- 권한 판정 · 입력 검증 · **회사 조건** · 활동 로그 · 알림 예약 · `revalidatePath` 는 모두 본체 안에 있다. 그래서 앱에서 불러도 로그 · 알림이 빠지지 않는다.
+  웹 액션에는 세션 확인만 남았다(세션 없을 때의 결과 · export 이름 · 인자 · 반환은 옮기기 전과 같다).
+- **회사 조건은 본체가 건다**: 요청 표를 읽거나 쓰는 모든 줄에 `.eq("organization_id", session.organization.id)`.
+  DB 정책만 믿지 않는다(아래 「다」의 빈틈 때문). 시험 `request-ops-shared.test.ts` 가 줄마다 확인하고, 두 회사를 다 보여 주는
+  가짜 DB 로 「고른 회사가 아닌 기록은 not_found · 아무것도 안 바뀜 · 로그 · 알림 없음」을 돌린다.
+- 읽기 함수(`maintenance-reports.ts` 5개 · `lost-found.ts` 7개 · `order-requests.ts` 3개)는 끝에 선택 인자 `client?: RequestReadClient` 를 받는다.
+  없으면 지금처럼 쿠키 클라이언트 — 웹 호출은 한 글자도 안 바뀐다.
+
+#### 나. 사진 보기 주소 — `POST /api/app/v1/requests/photo-urls`
+
+`request-images` 는 비공개 버킷이고 웹은 `/api/request-images/…`(쿠키 세션) 로 연다. 앱은 쿠키가 없어서 경로를 보내고 짧은 서명 주소를 받는다.
+
+- 요청 `{ paths: string[] }` — 버킷 안 경로(`{회사}/{폴더}/{기록 id}/{파일}`) 1~20개, 한 경로 300자까지. 같은 경로는 한 번만.
+- 응답 `{ ok: true, urls: [{ path, url | null }], expiresInSeconds: 300 }`, 늘 `no-store`.
+  `url: null` = 열 수 없음(권한 없음 · 다른 회사 · 파일 없음을 **가르지 않는다** — 있는지 알려 주지 않으려고).
+- 400 `invalid_request`: 목록이 비었거나 20개 초과, 글자가 아님, 모르는 폴더, `..` · 빗금 · 퍼센트 글자, 전체 주소. 하나라도 이상하면 전부 거절.
+- 401 토큰 없음 · 403 회사 없는 운영자(`operator_only`) · 500 `failed`. 로그에는 오류 이름만 — **경로 · 사용자 · 주소를 남기지 않는다.**
+- 권한 판정은 `src/lib/request-image-access.ts` 하나다(`checkRequestImageSegments` · `canOpenRequestImage` · `signRequestImage`).
+  웹 사진 라우트도 같은 함수를 부른다 — 규칙이 둘로 갈라지지 않는다. 규칙 자체는 `engineering/05` 「request-images 비공개 버킷」 그대로.
+- 앱이 지킬 것: 받은 주소를 저장하거나 기록하지 않는다(5분짜리). 만료되면 다시 받는다. 계약은 `src/lib/app-api/contract/requests.ts`.
+
+#### 다. 먼저 한 점검(로컬 DB · 실제 실행, 2027-01-02)
+
+| 본 것 | 결과 |
+| --- | --- |
+| 두 회사 소속자가 머리말을 1번 회사로 싣고 2번 회사 기록을 읽기 · 고치기 | **`maintenance_reports` · `order_requests` 는 읽기 1줄 · 고치기 1줄 성공(DB 빈틈)**. `lost_items` 는 0/0(제한 정책 있음). 회사 조건을 걸면 0줄 |
+| 1번 회사만 소속인 직원 | 0/0 |
+| 사용자 권한으로 만든 서명 올림 자리에 올린 파일의 주인 | 본인(`owner_id`). 서비스 키로 만든 자리는 주인 없음 |
+| 다른 회사 경로로 올림 자리 만들기 | RLS 거절 |
+| 본인 지우기 / 같은 회사 관리자가 남의 파일 지우기 | 성공 / 0개 |
+| 다른 회사 사람 · 비로그인의 서명 · 내려받기 · 목록 · 지우기 | 모두 실패(0) |
+| 새 API 를 실제 토큰으로(3107) | 16개 통과 — 같은 회사 주소로 실제 사진이 열림 · 다른 회사 null · 만료 5분 · 400 7종 · 서버 로그에 경로 없음 |
+
+- **올리기는 방식 「가」로 간다**: 서버가 **사용자 권한**으로 서명 올림 자리를 만들어 준다 → 파일 주인이 본인이라 지금의 「본인만 지우기」 정책이 그대로 산다.
+- 돌리지 않은 것: 「회사에서 빠진 사람」(멤버십 비활성) — 세션이 회사를 못 얻어 401/403 이 될 것으로 본다(추정).
+- 남은 DB 일(마이그레이션은 만들지 않았다 — 결정 대기): `maintenance_reports` · `order_requests` 에 `lost_items` 와 같은 제한 정책.
+
+  ```sql
+  create policy "org selected: maintenance_reports" on public.maintenance_reports
+    as restrictive for all to authenticated
+    using (organization_id = any ((select public.selected_organization_ids())::uuid[]))
+    with check (organization_id = any ((select public.selected_organization_ids())::uuid[]));
+  -- order_requests 도 같은 모양
+  ```
+
+  머리말이 없는 클라이언트(웹 액션의 `getSupabaseServerClient()`)는 `selected_organization_ids()` 가 소속 전부를 돌려주므로 영향이 없다.
+
+#### 라. 다음 묶음에 필요한 것
+
+- 목록 · 상세 · 신고 · 처리 · 삭제 · 주문 API 는 위 본체와 읽기 함수에 `createAppUserClient` 를 넘기는 얇은 몸통이면 된다(`src/lib/app-api/requests.ts` 에 이어 쓴다).
+- 신고(새로 만들기) 본체는 아직 웹 액션 안에 있다(`submit-request.ts` 는 다른 작업이 잡고 있어 이 묶음에서 건드리지 않았다).
+- 올리기 자리 API(방식 가) · 스위치 이름 · 앱 화면은 묶음 1부터.
+
 ## 8. 사용자 결정 (2026-12-23 모두 추천대로 확정)
 
 | # | 결정 | 추천 |

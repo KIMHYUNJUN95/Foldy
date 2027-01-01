@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // 발주 알림은 서버 키로 만든다(202611200003). 예전 INSERT 정책이 보던 「받는 사람이 같은 조직의 active 멤버」 조건을
 // `src/actions/orders.ts` 가 직접 본다 — 아니면(또는 조회 실패 · 예외면) 알림만 건너뛰고 처리는 성공한다.
 
+// 본체는 `src/lib/order-ops.ts`(server-only)에 있다(2027-01-02, 23a §7-30) — 웹 액션을 거쳐 같은 동작을 본다.
+vi.mock("server-only", () => ({}));
+
 type Row = Record<string, unknown>;
 const ORG = "org-1";
 const ADMIN = "admin-1";

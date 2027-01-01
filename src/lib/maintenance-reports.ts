@@ -1,7 +1,15 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AppSession } from "@/lib/session";
 import { getTimestampRange, type RequestDateFilter } from "@/lib/request-filters";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
+
+/**
+ * 읽기 함수에 넘길 수 있는 DB 클라이언트(2027-01-02, docs/planning/23a §7-30). 웹은 넘기지 않는다(지금처럼 쿠키 세션 클라이언트를 만든다).
+ * 직원 앱 API 는 Bearer 토큰으로 만든 **사용자 권한(RLS) 클라이언트**를 넘긴다 — 쿠키가 없어서다. service-role 을 넘기지 않는다.
+ * 어느 쪽이든 회사 조건(`organization_id = session.organization.id`)은 함수 안에서 건다.
+ */
+export type RequestReadClient = SupabaseClient<Database>;
 import type { MaintenanceStatus } from "@/lib/maintenance-constants";
 
 export type MaintenanceReportRow =
@@ -40,9 +48,10 @@ type MaintenanceReportFilters = RequestDateFilter & {
 // 이 코드베이스의 기존 패턴).
 async function attachNames(
   items: MaintenanceReportRow[],
+  client?: RequestReadClient,
 ): Promise<MaintenanceReportWithReporter[]> {
   if (items.length === 0) return [];
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const ids = new Set<string>();
   for (const item of items) {
     ids.add(item.reported_by_user_id);
@@ -65,8 +74,9 @@ async function attachNames(
 export async function getOrgMaintenanceReports(
   session: AppSession,
   filters: MaintenanceReportFilters = {},
+  client?: RequestReadClient,
 ): Promise<MaintenanceReportWithReporter[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const range = getTimestampRange(filters);
   let query = supabase
     .from("maintenance_reports")
@@ -83,14 +93,15 @@ export async function getOrgMaintenanceReports(
   }
   const { data, error } = await query.order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return attachNames((data ?? []) as MaintenanceReportRow[]);
+  return attachNames((data ?? []) as MaintenanceReportRow[], client);
 }
 
 export async function getMaintenanceReportById(
   session: AppSession,
   id: string,
+  client?: RequestReadClient,
 ): Promise<MaintenanceReportWithReporter | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const { data } = await supabase
     .from("maintenance_reports")
     .select("*")
@@ -98,15 +109,16 @@ export async function getMaintenanceReportById(
     .eq("organization_id", session.organization.id)
     .maybeSingle();
   if (!data) return null;
-  const [withNames] = await attachNames([data as MaintenanceReportRow]);
+  const [withNames] = await attachNames([data as MaintenanceReportRow], client);
   return withNames ?? null;
 }
 
 export async function getMyMaintenanceReportById(
   session: AppSession,
   id: string,
+  client?: RequestReadClient,
 ): Promise<MaintenanceReportRow | null> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const { data } = await supabase
     .from("maintenance_reports")
     .select("*")
@@ -120,8 +132,9 @@ export async function getMyMaintenanceReportById(
 export async function getMyMaintenanceReports(
   session: AppSession,
   filters: RequestDateFilter = {},
+  client?: RequestReadClient,
 ): Promise<MaintenanceReportRow[]> {
-  const supabase = await getSupabaseServerClient();
+  const supabase = client ?? (await getSupabaseServerClient());
   const range = getTimestampRange(filters);
   let query = supabase
     .from("maintenance_reports")

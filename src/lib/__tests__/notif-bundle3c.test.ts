@@ -252,8 +252,10 @@ describe("수리 완료(maintenance.resolved)", () => {
   });
 
   it("현장 처리 · 대시보드 강제 완료 둘 다, 저장 · 활동 로그 다음에 응답 뒤로 넣는다", () => {
-    const mobile = read("src/app/mobile/requests/maintenance/actions.ts");
-    const handle = between(mobile, "export async function updateMaintenanceHandling", 'revalidatePath("/admin/maintenance")');
+    // 본체는 웹 액션 밖에 있다(2027-01-02, 23a §7-30) — 웹 액션과 직원 앱 API 가 같은 함수를 부르니 알림도 거기서 한 번만 넣는다.
+    expect(read("src/app/mobile/requests/maintenance/actions.ts")).toContain("return updateMaintenanceHandlingCore(session,");
+    const mobile = read("src/lib/maintenance-handling-ops.ts");
+    const handle = between(mobile, "export async function updateMaintenanceHandlingCore", 'revalidatePath("/admin/maintenance")');
     expect(handle).toContain("scheduleMaintenanceResolved(");
     expect(handle.indexOf("scheduleMaintenanceResolved(")).toBeGreaterThan(handle.indexOf("await logActivityAfterResponse("));
     expect(handle).toContain("maintenanceBecameResolved(existing.status, input.status)");
@@ -332,7 +334,9 @@ describe("분실물 등록 · 반환(lost_item.registered · lost_item.returned)
     const admin = read("src/app/admin/lost-found/actions.ts");
     const ret = between(admin, "export async function returnLostItem", "export async function disposeLostItem");
     expect(ret.indexOf("scheduleLostItemReturned(")).toBeGreaterThan(ret.indexOf('"lost_item.return"'));
-    const mobile = read("src/app/mobile/requests/lost-found/actions.ts");
+    // 모바일 처리의 본체도 웹 액션 밖에 있다(2027-01-02, 23a §7-30).
+    expect(read("src/app/mobile/requests/lost-found/actions.ts")).toContain("return updateLostItemHandlingCore(session,");
+    const mobile = read("src/lib/lost-item-handling-ops.ts");
     expect(mobile).toMatch(/if \(becomingReturned\)[\s\S]*scheduleLostItemReturned\(/);
     expect(mobile.lastIndexOf("scheduleLostItemReturned(")).toBeGreaterThan(mobile.indexOf("await logActivityAfterResponse("));
   });

@@ -199,6 +199,8 @@ describe("selected-org RLS 2차 (b) 사용자 클라이언트는 머리말 붙�
    *    클라이언트(admin/layout.tsx · nav-badges.ts · guest-messages.ts · yura-server.ts)는 모두 getSessionSupabaseClient.
    *  · task-reminders.ts — api/tasks/reminders/route.ts 서비스 롤(크론).
    *  · task-images.ts — 할 일 서버 액션들 · task-create.ts 서비스 롤.
+   *  · request-image-access.ts(2027-01-02) — 사진 판정 공용 함수. api/request-images route 는 getSessionSupabaseClient,
+   *    app-api/requests.ts 는 createAppUserClient(서버가 정한 회사 머리말). 읽기에 회사 조건도 직접 건다.
    */
   it("클라이언트를 인자로 받아 이 표를 읽는 파일은 확인한 목록 그대로다", () => {
     const makesClient = /getSupabase(Server|Service)Client\(|getSessionSupabaseClient\(/;
@@ -206,15 +208,18 @@ describe("selected-org RLS 2차 (b) 사용자 클라이언트는 머리말 붙�
     expect(passedIn.sort()).toEqual([
       "src/lib/guest-messages/task-link-server.ts",
       "src/lib/notifications/task-reminders.ts",
+      "src/lib/request-image-access.ts",
       "src/lib/task-images.ts",
     ]);
   });
 
   it("그 파일들을 가져다 쓰는 곳에 머리말 없는 사용자 클라이언트가 없다(한 단계 · inbox-server 를 거치는 곳 포함)", () => {
-    const modules = ["guest-messages/task-link-server", "notifications/task-reminders", "task-images", "guest-messages/inbox-server"];
+    const modules = ["guest-messages/task-link-server", "notifications/task-reminders", "task-images", "guest-messages/inbox-server", "request-image-access"];
     const importsOne = new RegExp(`from "@/lib/(${modules.join("|")})"`);
     /** 그 모듈에서 상수만 가져오고 사용자 클라이언트는 다른 표에만 쓰는 곳 — 손으로 확인. */
-    const CONSTANT_ONLY = new Set(["src/actions/request-delete.ts"]); // REQUEST_IMAGE_BUCKET 만 가져온다.
+    // 2027-01-02: `src/actions/request-delete.ts` 가 여기 있었다(REQUEST_IMAGE_BUCKET 만 가져옴). 본체가 `src/lib/request-delete-ops.ts` 로
+    // 옮겨 가 클라이언트를 인자로 받으니 이제 해당 없음 — 지금은 빈 목록이다.
+    const CONSTANT_ONLY = new Set<string>();
     const offenders: string[] = [];
     for (const full of listSourceFiles(join(ROOT, "src"))) {
       const rel = full.slice(ROOT.length + 1);

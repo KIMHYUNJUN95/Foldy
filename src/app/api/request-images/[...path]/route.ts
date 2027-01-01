@@ -1,8 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import type { Capability } from "@/config/capabilities";
-import { REQUEST_IMAGE_USER_FOLDERS } from "@/lib/request-image-folders";
-import { requestImagesOwnedBy } from "@/lib/request-image-owners";
-import { getCurrentAppSession, type AppSession } from "@/lib/session";
+import { canOpenRequestImage, checkRequestImageSegments, signRequestImage } from "@/lib/request-image-access";
+import { getCurrentAppSession } from "@/lib/session";
 import { getSessionSupabaseClient } from "@/lib/supabase/server";
 import { getSupabaseServiceClient } from "@/lib/supabase/service";
 
@@ -11,138 +9,13 @@ import { getSupabaseServiceClient } from "@/lib/supabase/service";
  * 세션의 선택 회사(= 경로 첫 칸) 활성 멤버면 열린다(2026-12-08 PMS 0-F — 다른 소속 회사는 403) — 단 근태 정정 · 연차 사진은 그 기록의 본인이나 근태 관리 · 연차 결재 권한만(결정 A),
  * 할 일 · 메모 · 제안 사진은 그 행을 읽을 수 있는 사람이나 올린 사람만, 버그 사진은 신고한 사람 · 검토자만(2026-11-27).
  * 통과하면 5분짜리 서명 주소로 302. 파일이 있는지는 알려 주지 않는다.
+ * **누가 열 수 있는지는 `@/lib/request-image-access` 하나가 정한다** — 앱 API(`/api/app/v1/requests/photo-urls`)도 같은 함수를 부른다.
+ * 이 두 폴더(와 할 일 · 제안 · 버그 폴더)를 포함해 모든 폴더를 캐시하지 않는다 — 공용 태블릿에서 로그아웃 · 계정 바꾸기 뒤에 남은 302 로 열리지 않게.
  * 문서: docs/engineering/05-rls-permissions.md 「request-images 비공개 버킷」
  */
 export const dynamic = "force-dynamic";
 
-const BUCKET = "request-images";
 const ROUTE_PREFIX = "/api/request-images/";
-const SIGNED_URL_TTL_SECONDS = 300;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
-
-type RestrictedFolder = "attendance-corrections" | "annual-leave-requests";
-
-/**
- * 본인 = 그 파일을 올린 사람(storage.objects.owner_id). 기록의 image_urls 로 보면 남의 주소를 내 기록에 넣어 열 수 있었다.
- * 이 두 폴더(와 아래 할 일 · 제안 · 버그 폴더)는 캐시하지 않는다 — 공용 태블릿에서 로그아웃 · 계정 바꾸기 뒤에 남은 302 로 열리지 않게.
- */
-const RESTRICTED: Record<RestrictedFolder, Capability> = {
-  "attendance-corrections": "attendance.manage",
-  "annual-leave-requests": "leave.approve",
-};
-
-/** 폴더 → 경로 칸 수. 서버(service role)만 쓰는 폴더와 연차 폴더도 여기 있다. 교통비(`transport-reimbursements`)는 자기 서명 경로가 따로 있어 받지 않는다. */
-const FOLDER_SEGMENTS: Record<string, number> = {
-  ...Object.fromEntries(
-    REQUEST_IMAGE_USER_FOLDERS.map((folder) => [folder, 4]),
-  ),
-  "annual-leave-requests": 4,
-  "bug-reports": 4,
-  "complaint-images": 4,
-  "complaint-comment-images": 5,
-};
-
-type RowFolder = "task-images" | "task-update-images" | "suggestion-images";
-const ROW_FOLDERS = new Set<string>([
-  "task-images",
-  "task-update-images",
-  "suggestion-images",
-] satisfies RowFolder[]);
-const BUG_FOLDER = "bug-reports";
-
-type Found = { data: unknown; error: unknown };
-
-/** 읽기 오류는 403(닫힘) 그대로 두되 운영에서 원인을 찾을 수 있게 남긴다 — 경로 · 주소 · 사용자는 적지 않는다. */
-function logFailure(what: string, folder: string, error: unknown) {
-  const code = (error as { code?: unknown } | null)?.code;
-  console.error(`[request-images] ${what} failed`, {
-    folder,
-    code: typeof code === "string" ? code : null,
-  });
-}
-
-function found(folder: string, result: Found): boolean {
-  if (result.error) {
-    logFailure("row check", folder, result.error);
-    return false;
-  }
-  return result.data != null;
-}
-
-/** 저장된 주소 모양 두 가지(public · 그냥 object). 경로 칸은 SAFE_SEGMENT 라 인코딩이 바꾸지 않는다. */
-function storedUrlsFor(path: string): string[] {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!base) return [];
-  try {
-    const origin = new URL(base).origin;
-    return [
-      `${origin}/storage/v1/object/public/${BUCKET}/${path}`,
-      `${origin}/storage/v1/object/${BUCKET}/${path}`,
-    ];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * 사용자 세션(RLS)으로 그 사진을 가진 행이 하나라도 보이는가 — 앱 화면이 읽는 범위와 같다.
- * 할 일 RLS 는 지운 할 일도 참여자에게 보여 주므로(실시간 삭제 신호) 여기서 `deleted_at is null` 을 건다.
- */
-async function visibleRowHasImage(
-  folder: RowFolder,
-  session: AppSession,
-  organizationId: string,
-  path: string,
-): Promise<boolean> {
-  const urls = storedUrlsFor(path);
-  if (urls.length === 0) return false;
-  // 고른 회사(= 경로의 회사, 호출 전에 세션 회사와 같은지 확인)를 머리말로 싣는다 — 「선택한 회사」 정책이 걸린다.
-  const supabase = await getSessionSupabaseClient(session);
-  if (folder === "task-images") {
-    return found(
-      folder,
-      await supabase
-        .from("tasks")
-        .select("id")
-        .eq("organization_id", organizationId)
-        .is("deleted_at", null)
-        .overlaps("image_urls", urls)
-        .limit(1)
-        .maybeSingle(),
-    );
-  }
-  if (folder === "task-update-images") {
-    return found(
-      folder,
-      await supabase
-        .from("task_updates")
-        .select("id, tasks!inner(organization_id, deleted_at)")
-        .eq("tasks.organization_id", organizationId)
-        .is("tasks.deleted_at", null)
-        .overlaps("image_urls", urls)
-        .limit(1)
-        .maybeSingle(),
-    );
-  }
-  const [suggestion, comment] = await Promise.all([
-    supabase
-      .from("staff_suggestions")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .overlaps("image_urls", urls)
-      .limit(1)
-      .maybeSingle(),
-    supabase
-      .from("staff_suggestion_comments")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .overlaps("image_urls", urls)
-      .limit(1)
-      .maybeSingle(),
-  ]);
-  return found(folder, suggestion) || found(folder, comment);
-}
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const ERROR_CODES = {
@@ -164,23 +37,15 @@ function failure(code: keyof typeof ERROR_CODES, asJson: boolean) {
 /** 주소의 날 경로에서 버킷 안 경로 칸을 꺼낸다. 이상하면 null. */
 function parseSegments(pathname: string): string[] | null {
   if (!pathname.startsWith(ROUTE_PREFIX)) return null;
-  const raw = pathname.slice(ROUTE_PREFIX.length).split("/");
   const segments: string[] = [];
-  for (const part of raw) {
-    let seg: string;
+  for (const part of pathname.slice(ROUTE_PREFIX.length).split("/")) {
     try {
-      seg = decodeURIComponent(part);
+      segments.push(decodeURIComponent(part));
     } catch {
       return null;
     }
-    if (seg === "." || seg === ".." || !SAFE_SEGMENT.test(seg)) return null;
-    segments.push(seg);
   }
-  const [org, folder] = segments;
-  if (segments.length < 3 || !UUID.test(org) || !(folder in FOLDER_SEGMENTS))
-    return null;
-  if (segments.length !== FOLDER_SEGMENTS[folder]) return null;
-  return segments;
+  return checkRequestImageSegments(segments);
 }
 
 /** `?as=json` — 앱(Capacitor)이 서명 주소를 받아 앱 안 브라우저로 연다. 302 를 따라가면 WebView 가 Supabase 로 나가 버린다. */
@@ -189,68 +54,21 @@ export async function GET(request: NextRequest) {
   const status = (code: keyof typeof ERROR_CODES) => failure(code, asJson);
   const segments = parseSegments(request.nextUrl.pathname);
   if (!segments) return status(400);
-  const [organizationId, folder] = segments;
   const path = segments.join("/");
 
   const session = await getCurrentAppSession();
   if (!session) return status(401);
-  const userId = session.user.id;
   const service = getSupabaseServiceClient();
 
-  // 세션의 선택 회사만(PMS 0-F, 2026-12-08 사용자 결정). 세션 조직은 이미 활성 멤버십으로 확인됐다.
-  // 예전엔 세션 회사가 아니어도 그 회사 활성 멤버면 열었는데, 그 길을 쓰는 화면은 없었다(모든 화면 · 알림은 선택 회사 것만 그린다).
-  // 다른 회사 사진은 회사를 바꾼 뒤에 연다 — 회사 바꾸기는 화면을 통째로 새로 읽는다.
-  // 경로 검사는 uuid 를 대소문자 없이 받으므로 비교도 소문자로(공지 라우트와 같음).
-  if (session.organization.id.toLowerCase() !== organizationId.toLowerCase()) return status(403);
+  const allowed = await canOpenRequestImage(session, { service, rls: () => getSessionSupabaseClient(session) }, segments);
+  if (!allowed) return status(403);
 
-  const capability = RESTRICTED[folder as RestrictedFolder] as
-    Capability | undefined;
-  if (capability) {
-    if (
-      !session.capabilities.includes(capability) &&
-      (await requestImagesOwnedBy(service, [path], userId)) !== true
-    ) {
-      return status(403);
-    }
-  }
-
-  // 올린 사람 = storage owner_id — 저장하기 전 미리 보기도 열린다.
-  const rowFolder = ROW_FOLDERS.has(folder) ? (folder as RowFolder) : null;
-  if (rowFolder) {
-    if (
-      !(await visibleRowHasImage(rowFolder, session, organizationId, path)) &&
-      (await requestImagesOwnedBy(service, [path], userId)) !== true
-    ) {
-      return status(403);
-    }
-  }
-
-  // 버그 사진은 서버(service role)가 올려 owner 가 없다. 폴더 칸 3 = 신고 id 라 그 신고의 주인 · 검토자로 본다(앱의 상세 읽기와 같은 규칙).
-  const isBug = folder === BUG_FOLDER;
-  if (isBug) {
-    const { data, error } = await service
-      .from("bug_reports")
-      .select("reported_by_user_id")
-      .eq("id", segments[2])
-      .eq("organization_id", organizationId)
-      .maybeSingle();
-    if (error) logFailure("bug report check", folder, error);
-    if (error || !data) return status(403);
-    const allowed =
-      data.reported_by_user_id === userId ||
-      session.user.platformOperator || // 버그 신고 처리는 운영자 일(0-G G-D6)
-      session.capabilities.includes("bug.review");
-    if (!allowed) return status(403);
-  }
-
-  const { data, error } = await service.storage
-    .from(BUCKET)
-    .createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
-  if (error || !data?.signedUrl) return status(404);
+  const signedUrl = await signRequestImage(service, path);
+  if (!signedUrl) return status(404);
 
   if (asJson)
-    return NextResponse.json({ url: data.signedUrl }, { headers: NO_STORE });
-  return NextResponse.redirect(data.signedUrl, {
+    return NextResponse.json({ url: signedUrl }, { headers: NO_STORE });
+  return NextResponse.redirect(signedUrl, {
     status: 302,
     headers: {
       // 모든 폴더 no-store(2026-12-08 PMS 0-F) — 예전 다른 폴더의 `private, max-age=240` 은 회사 바꾸기 · 로그아웃 뒤 최대 4분 열렸다.

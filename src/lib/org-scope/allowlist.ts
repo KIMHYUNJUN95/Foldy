@@ -209,12 +209,12 @@ export const ORG_SCOPE_EXEMPTION_CEILING = 0;
  */
 export const ORG_SCOPE_DYNAMIC_FROM: Readonly<Record<string, number>> = {
   "src/actions/knowledge-equipment.ts": 1, // deleteEquipmentKind — 설비 값 · 찾은 값 표, organization_id 조건 걸림
-  "src/actions/request-delete.ts": 2, // deleteRequestRow — 요청 표 이름을 받음
   "src/app/admin/attendance/actions.ts": 1, // planPastGapFill — 시급 · 고용형태 이력 표
   "src/lib/ai/equipment-server.ts": 3, // 숙소 · 객실 · 설비 표 쪽 나눠 읽기 도우미 3곳, 모두 organization_id 조건 걸림
   "src/lib/complaints.ts": 4, // 연결 대상 표(assertLinksInOrg · findBySubmission · insertOnce)
   "src/lib/guest-messages/task-link-server.ts": 2, // 할 일 연결 대상 표
   "src/lib/ai-handoffs/server.ts": 1, // openOrMergeHandoff — 출처 표(HANDOFF_SOURCE_TABLES), organization_id 조건 걸림
+  "src/lib/request-delete-ops.ts": 2, // deleteRequestRowCore — 요청 표 이름을 받음, 읽기 · 지우기 모두 organization_id 조건 걸림(본체를 액션 밖으로 옮김, 23a §7-30)
   "src/lib/request-resend.ts": 1, // isOwnResentRequest
   "src/lib/room-links-write.ts": 4, // 링크 표(room_listing_links · building_listing_links) 쓰기 4곳
   "src/lib/task-linked-context.ts": 1, // 연결 대상 확인

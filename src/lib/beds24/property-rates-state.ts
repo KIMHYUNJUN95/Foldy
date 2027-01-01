@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { readAllPages } from "@/lib/supabase/read-all-pages";
 
 /**
  * 건물별 요금 읽기 상태 — `beds24_property_rates_state`.
@@ -68,23 +69,49 @@ export function isMissedWebhookChange(args: {
   return (args.now ?? Date.now()) - at > MISSED_WEBHOOK_GRACE_MS;
 }
 
-/** Beds24 와 연결된 건물 전부를 안전망 순서로 돌려준다. */
+/**
+ * Beds24 와 연결된 건물 전부를 안전망 순서로 돌려준다.
+ *
+ * 모든 회사의 건물 · 읽기 상태를 한 번에 읽으므로 1,000행씩 **끝까지 나눠 읽는다**(`readAllPages`, 유일한 정렬 키 = 기본 키).
+ * 한 번에 읽으면 1,001번째부터 오류 없이 잘려, 뒤쪽 건물은 안전망이 영영 돌지 않는다.
+ *
+ * - 건물 읽기 실패(어느 쪽이든)는 던진다 — 일부 건물만으로 돌면 나머지는 「없는 건물」이 된다.
+ * - 읽기 상태 실패는 경고만 하고 돈다. **읽힌 쪽까지의 시각은 그대로 쓴다**(사실이라 틀리지 않다). 못 읽은 건물은 「한 번도 안 읽힘」으로
+ *   앞에 서고 그 안에서 건물 번호 순이다 — 첫 쪽부터 실패하면 예전처럼 전부 건물 번호 순.
+ * - 읽기 상태는 건물 번호로 맞춘다. 이 표의 기본 키가 건물 번호 하나라(202610210001 · 202612070201 은 유니크 색인만 더함) 같은 번호의 줄은
+ *   전체에서 하나뿐이고 지도에서 겹치지 않는다. 회사까지 넣어 맞추면, 같은 번호를 가진 다른 회사 건물은 줄을 가질 수 없어(기본 키 위반)
+ *   늘 「안 읽힘」으로 맨 앞에 서게 된다.
+ */
 export async function listNetCandidates(supabase: Supabase): Promise<NetCandidate[]> {
   const [propertiesResult, statesResult] = await Promise.all([
-    supabase.from("properties").select("organization_id, external_property_id").not("external_property_id", "is", null),
-    supabase.from("beds24_property_rates_state").select("external_property_id, last_full_read_at"),
+    readAllPages<{ organization_id: string; external_property_id: string | null }>((from, to) =>
+      supabase
+        .from("properties")
+        .select("organization_id, external_property_id")
+        .not("external_property_id", "is", null)
+        .order("id")
+        .range(from, to),
+    ),
+    readAllPages<{ external_property_id: string; last_full_read_at: string | null }>((from, to) =>
+      supabase
+        .from("beds24_property_rates_state")
+        .select("external_property_id, last_full_read_at")
+        .order("external_property_id")
+        .range(from, to),
+    ),
   ]);
   if (propertiesResult.error) throw new Error(propertiesResult.error.message);
   if (statesResult.error) {
-    // 순서를 모르면 건물 번호 순으로라도 돈다 — 안전망이 멈추는 것보다 낫다.
-    console.error("[beds24/property-rates-state] state read failed", { code: statesResult.error.code });
+    // 순서를 다 모르면 아는 만큼만 쓰고 나머지는 건물 번호 순으로라도 돈다 — 안전망이 멈추는 것보다 낫다.
+    console.error("[beds24/property-rates-state] state read failed", {
+      code: (statesResult.error as { code?: string }).code,
+      rowsRead: statesResult.data.length,
+    });
   }
-  const lastReadById = new Map(
-    (statesResult.data ?? []).map((row) => [row.external_property_id, row.last_full_read_at]),
-  );
+  const lastReadById = new Map(statesResult.data.map((row) => [row.external_property_id, row.last_full_read_at]));
   const seen = new Set<string>();
   const candidates: NetCandidate[] = [];
-  for (const row of propertiesResult.data ?? []) {
+  for (const row of propertiesResult.data) {
     const externalPropertyId = row.external_property_id ? String(row.external_property_id) : null;
     if (!externalPropertyId || seen.has(externalPropertyId)) continue;
     seen.add(externalPropertyId);

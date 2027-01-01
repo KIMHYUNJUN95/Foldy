@@ -2,6 +2,8 @@
 // 예전엔 도쿄 18:30 고정(isPastReminderTimeTokyo) — 다른 시간대 회사는 엉뚱한 시각에 받거나 못 받았다.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createFakeSupabase } from "./fake-supabase";
+
 vi.mock("server-only", () => ({}));
 
 const state = vi.hoisted(() => ({
@@ -45,17 +47,13 @@ import { readMissingClockOutClock, runAttendanceReminders, staleSessionStage } f
 
 type Session = { id: string; organization_id: string; user_id: string; operating_date: string };
 
+/** 열린 근무만 든 가짜 DB — 정렬 · range · 날짜 하한(gte)을 실제로 따르고 1,000행에서 자른다(`fake-supabase`). */
 function fakeService(sessions: Session[]) {
-  const chain = (rows: unknown[]) => {
-    const q = {
-      select: () => q,
-      eq: () => q,
-      in: () => q,
-      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) => resolve({ data: rows, error: null }),
-    };
-    return q;
-  };
-  return { from: (t: string) => chain(t === "attendance_sessions" ? sessions : []) } as never;
+  return createFakeSupabase({
+    attendance_sessions: sessions.map((s) => ({ ...s, status: "open" })),
+    profiles: [],
+    notification_sent_marks: [],
+  }).client as never;
 }
 
 beforeEach(() => {

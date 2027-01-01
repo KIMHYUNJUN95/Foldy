@@ -12,6 +12,9 @@
 //      당사자가 관리자여도 관리자 글은 빼고 본인용 하나만. 알림함에서 지우면 알림 줄(= dedupe 키)이 없어지므로
 //      보냄 표시(`sent-marks.ts`)를 관리자 · 본인 따로 남겨 같은 단계를 다시 보내지 않는다(2026-12-17).
 //
+// 열린 근무는 **모든 회사 것을 한 번에** 읽는다 — 1,000행씩 끝까지 나눠 읽고(`readAllPages`), 알림 대상이 될 수 있는 날짜(최근 며칠)만
+// 읽으며, 읽기에 실패하면 「0건」으로 끝내지 않고 던진다(라우트 500 — 다음 틱이 같은 dedupe 키로 다시 한다).
+//
 // pg_cron(`attendance_reminders_tick`, 30분마다) 또는 CRON_SECRET 으로 /api/attendance/reminders 가 호출한다. 인스턴스 생성 엔진이 아니다.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -28,6 +31,10 @@ import { minutesOfDayIn } from "@/lib/notifications/org-time";
 import { readOrgLocale } from "@/lib/org-locale";
 import { daysBetweenKeys } from "@/lib/payroll-settings-rules";
 import { attendanceOperatingDate } from "@/lib/attendance-operating-date";
+import { rotateForTick, SCHEDULED_RUN_BUDGET_MS } from "@/lib/notifications/scheduled-orgs";
+import { readAllPages } from "@/lib/supabase/read-all-pages";
+import { ymdShift } from "@/lib/tokyo-date";
+import { zonedToday } from "@/lib/zoned-date";
 
 type Service = SupabaseClient<Database>;
 
@@ -101,9 +108,24 @@ async function readStaleContext(
 
 type OpenSession = { id: string; organization_id: string; user_id: string; operating_date: string };
 
+/** 크론 간격(분) — pg_cron `attendance_reminders_tick`. 회사 순서를 틱마다 돌리는 데만 쓴다. */
+const ATTENDANCE_REMINDER_TICK_MINUTES = 30;
+
+/** 이름을 읽을 때 `.in()` 한 번에 넣는 사람 수 — 지난 근무가 많은 회사도 요청 주소 길이 한도를 넘지 않게. */
+const NAME_READ_CHUNK = 100;
+
+/**
+ * 읽을 열린 근무의 가장 이른 날짜. 알림 대상은 회사 「오늘」에서 0~6일 전 근무뿐이고(`staleSessionStage`), 회사 「오늘」은 어느 시간대
+ * (UTC-12 ~ +14)든 UTC 날짜에서 하루 안쪽이다 → UTC 날짜 − 7일이면 모자라지 않는다. 하루 더 넉넉히 − 8일.
+ * 이보다 옛 열린 근무는 어차피 알림이 가지 않는데 계속 쌓여 1,000행 자리를 차지하던 것들이다. 판정 자체는 그대로 회사 「오늘」로 한다.
+ */
+export function openSessionReadFloor(now: Date): string {
+  return ymdShift(zonedToday("UTC", now), -8);
+}
+
 export async function runAttendanceReminders(
   service: Service,
-  options: { organizationId?: string; now?: Date } = {},
+  options: { organizationId?: string; now?: Date; deadline?: number } = {},
 ): Promise<{
   remindersCreated: number;
   /** 알림 줄 쓰기 오류(중복 아님) 수 — 「이미 보냄」과 구분해 센다(다음 30분 틱이 같은 dedupe 키로 다시 시도). */
@@ -112,18 +134,34 @@ export async function runAttendanceReminders(
   abnormalAlerts: number;
   /** 지난 날짜 열린 근무의 당사자 본인 알림(새로 들어간 것). */
   selfAlerts: number;
+  /** 이번에 읽은 열린 근무 수 — **알림 대상이 될 수 있는 최근 날짜만**(`openSessionReadFloor`부터). 더 옛 열린 근무는 세지 않는다. */
   openSessions: number;
+  /** 이번 틱에 다 돌지 못한 회사 — 시간대 · 기준 시각을 못 읽었거나, 준비(이름 · 표시 읽기) 또는 근무 한 건 이상에서 예외가 난 회사(회사당 한 번만 센다, 다음 틱이 다시). */
   skippedOrgs: number;
+  /**
+   * 시간 예산이 다 되어 시작하지 않은 회사. 틱마다 시작점을 바꾼다(`rotateForTick`) — 밀린 회사를 다음 틱에 앞세우는 보장은 아니다.
+   * 그날 끝까지 못 받은 퇴근 미등록 안내는 다음 날 지난 근무 알림(처음 단계)으로 넘어간다.
+   */
+  deferredOrgs: number;
 }> {
   const now = options.now ?? new Date();
-  let query = service
-    .from("attendance_sessions")
-    .select("id, organization_id, user_id, operating_date")
-    .eq("status", "open");
-  if (options.organizationId) query = query.eq("organization_id", options.organizationId);
-
-  const res = await query;
-  const openSessions = (res.error ? [] : (res.data ?? [])) as OpenSession[];
+  const deadline = options.deadline ?? Date.now() + SCHEDULED_RUN_BUDGET_MS;
+  const since = openSessionReadFloor(now);
+  const read = await readAllPages<OpenSession>((from, to) => {
+    let query = service
+      .from("attendance_sessions")
+      .select("id, organization_id, user_id, operating_date")
+      .eq("status", "open")
+      .gte("operating_date", since);
+    if (options.organizationId) query = query.eq("organization_id", options.organizationId);
+    return query.order("id").range(from, to);
+  });
+  // 쪽은 offset 으로 나눈다 — 쪽 사이에 누가 퇴근해 줄이 빠지면 뒤쪽 한 명이 이번 틱에서 빠질 수 있다(다음 틱이 집는다).
+  // 일부 쪽만 읽혔어도 보내지 않는다 — 읽힌 회사만 받고 나머지는 「정상, 0건」으로 보이게 된다. 오류 글은 남기지 않고 코드만.
+  if (read.error) {
+    throw new Error(`attendance_open_sessions_read_failed:${(read.error as { code?: string }).code ?? "unknown"}`);
+  }
+  const openSessions = read.data;
 
   const byOrg = new Map<string, OpenSession[]>();
   for (const s of openSessions) byOrg.set(s.organization_id, [...(byOrg.get(s.organization_id) ?? []), s]);
@@ -133,8 +171,15 @@ export async function runAttendanceReminders(
   let selfAlerts = 0;
   let skippedOrgs = 0;
   let remindersFailed = 0;
+  let deferredOrgs = 0;
 
-  for (const [organizationId, sessions] of byOrg) {
+  // 회사는 id 순 · 틱마다 시작점을 바꾼다 — 회사가 많아 60초 안에 못 끝나도 늘 같은 뒤쪽 회사만 밀리지 않게(밀린 회사를 앞세우는 보장은 아님).
+  for (const organizationId of rotateForTick([...byOrg.keys()].sort(), now, ATTENDANCE_REMINDER_TICK_MINUTES)) {
+    if (Date.now() > deadline) {
+      deferredOrgs += 1;
+      continue;
+    }
+    const sessions = byOrg.get(organizationId) ?? [];
     // 회사 시간대 · 기준 시각 — 못 읽으면 그 회사만 건너뛴다(엉뚱한 시각에 보내지 않는다).
     let today: string;
     let pastReference: boolean;
@@ -149,68 +194,90 @@ export async function runAttendanceReminders(
       continue;
     }
 
-    // 오래된 세션 관리자 알림용 이름.
-    const stale = sessions.flatMap((s) => {
-      const stage = staleSessionStage(s.operating_date, today);
-      return stage ? [{ ...s, stage }] : [];
-    });
-    const staleUserIds = Array.from(new Set(stale.map((s) => s.user_id)));
-    const names = new Map<string, string>();
-    if (staleUserIds.length > 0) {
-      const pr = await service.from("profiles").select("id, name").in("id", staleUserIds);
-      for (const r of (pr.data ?? []) as { id: string; name: string }[]) names.set(r.id, r.name);
-    }
-    const staleContext = await readStaleContext(service, organizationId, stale);
-
-    for (const s of sessions) {
-      // 1) 퇴근 미등록 리마인더(하루 한 번, dedupe). 그 회사 오늘 운영일 근무에만 — 지난 날 퇴근 미기록에
-      //    「아직 근무 중인가요?」를 묻지 않는다(그건 정정 요청 대상, `isStaleOpenSession`).
-      if (pastReference && s.operating_date === today) {
-        const { created, failed } = await createAttendanceOpenSessionReminder(service, {
-          organizationId,
-          userId: s.user_id,
-          tokyoDate: today,
-          sessionId: s.id,
-        });
-        if (created) remindersCreated += 1;
-        else if (failed) remindersFailed += 1;
+    // 한 회사의 예외가 다른 회사를 멈추지 않게 회사 단위로(준비 — 이름 · 표시 읽기), 근무 한 건의 예외가 그 회사의 나머지 근무를 막지 않게
+    // 근무 단위로 막는다. 이미 보낸 것은 dedupe 키 · 보냄 표시가 남아 다음 틱에 겹치지 않는다.
+    let sessionFailed = false;
+    try {
+      // 오래된 세션 관리자 알림용 이름.
+      const stale = sessions.flatMap((s) => {
+        const stage = staleSessionStage(s.operating_date, today);
+        return stage ? [{ ...s, stage }] : [];
+      });
+      const staleUserIds = Array.from(new Set(stale.map((s) => s.user_id)));
+      const names = new Map<string, string>();
+      for (let from = 0; from < staleUserIds.length; from += NAME_READ_CHUNK) {
+        const pr = await service.from("profiles").select("id, name").in("id", staleUserIds.slice(from, from + NAME_READ_CHUNK));
+        for (const r of (pr.data ?? []) as { id: string; name: string }[]) names.set(r.id, r.name);
       }
+      const staleContext = await readStaleContext(service, organizationId, stale);
 
-      // 2) 오래된(이전 날짜) 열린 세션 → 관리자 · 본인 미완료/이상 알림(단계마다 한 번, 모두 두 번까지).
-      const stage = staleSessionStage(s.operating_date, today);
-      if (!stage || !staleContext) continue;
-      const { sent, admins } = staleContext;
-      const keys = staleKeys(s.id, stage);
-      if (!sent.has(keys.admin)) {
-        const admin = await notifyAttendanceAdmins(service, {
-          organizationId,
-          recipientUserIds: admins.filter((id) => id !== s.user_id),
-          actorUserId: null,
-          dedupeBase: keys.admin,
-          href: "/mobile/attendance",
-          sourceId: s.id,
-          payload: {
-            event: "abnormal_session",
-            subjectUserId: s.user_id,
-            subjectName: names.get(s.user_id) ?? null,
+      for (const s of sessions) {
+        try {
+          // 1) 퇴근 미등록 리마인더(하루 한 번, dedupe). 그 회사 오늘 운영일 근무에만 — 지난 날 퇴근 미기록에
+          //    「아직 근무 중인가요?」를 묻지 않는다(그건 정정 요청 대상, `isStaleOpenSession`).
+          if (pastReference && s.operating_date === today) {
+            const { created, failed } = await createAttendanceOpenSessionReminder(service, {
+              organizationId,
+              userId: s.user_id,
+              tokyoDate: today,
+              sessionId: s.id,
+            });
+            if (created) remindersCreated += 1;
+            else if (failed) remindersFailed += 1;
+          }
+
+          // 2) 오래된(이전 날짜) 열린 세션 → 관리자 · 본인 미완료/이상 알림(단계마다 한 번, 모두 두 번까지).
+          const stage = staleSessionStage(s.operating_date, today);
+          if (!stage || !staleContext) continue;
+          const { sent, admins } = staleContext;
+          const keys = staleKeys(s.id, stage);
+          if (!sent.has(keys.admin)) {
+            const admin = await notifyAttendanceAdmins(service, {
+              organizationId,
+              recipientUserIds: admins.filter((id) => id !== s.user_id),
+              actorUserId: null,
+              dedupeBase: keys.admin,
+              href: "/mobile/attendance",
+              sourceId: s.id,
+              payload: {
+                event: "abnormal_session",
+                subjectUserId: s.user_id,
+                subjectName: names.get(s.user_id) ?? null,
+                sessionId: s.id,
+              },
+            });
+            if (admin.created > 0) abnormalAlerts += 1;
+            if (admin.delivered) await recordSentMark(service, organizationId, keys.admin);
+          }
+          if (!sent.has(keys.self)) {
+            const self = await createAttendanceStaleSessionSelfNotice(service, {
+              organizationId,
+              userId: s.user_id,
+              sessionId: s.id,
+              dedupeKey: keys.self,
+            });
+            if (self.created) selfAlerts += 1;
+            if (self.delivered) await recordSentMark(service, organizationId, keys.self);
+          }
+        } catch (error) {
+          console.error("[attendance/reminders] session failed — waits for the next tick", {
+            organizationId,
             sessionId: s.id,
-          },
-        });
-        if (admin.created > 0) abnormalAlerts += 1;
-        if (admin.delivered) await recordSentMark(service, organizationId, keys.admin);
+            error: error instanceof Error ? error.message : "unknown",
+          });
+          sessionFailed = true;
+        }
       }
-      if (!sent.has(keys.self)) {
-        const self = await createAttendanceStaleSessionSelfNotice(service, {
-          organizationId,
-          userId: s.user_id,
-          sessionId: s.id,
-          dedupeKey: keys.self,
-        });
-        if (self.created) selfAlerts += 1;
-        if (self.delivered) await recordSentMark(service, organizationId, keys.self);
-      }
+    } catch (error) {
+      console.error("[attendance/reminders] org failed — rest of this org waits for the next tick", {
+        organizationId,
+        error: error instanceof Error ? error.message : "unknown",
+      });
+      skippedOrgs += 1;
+      sessionFailed = false;
     }
+    if (sessionFailed) skippedOrgs += 1;
   }
 
-  return { remindersCreated, remindersFailed, abnormalAlerts, selfAlerts, openSessions: openSessions.length, skippedOrgs };
+  return { remindersCreated, remindersFailed, abnormalAlerts, selfAlerts, openSessions: openSessions.length, skippedOrgs, deferredOrgs };
 }

@@ -160,7 +160,8 @@ describe("안 닫힌 근무 — 단계마다 한 번(보냄 표시)", () => {
     if (what !== "표시") state.adminsFail.add("org-1");
     const r = await runAttendanceReminders(what === "표시" ? withMarkError(client, "57014", "org-1") : client, { now: NOW });
     expect(r.remindersCreated).toBe(1);
-    expect(state.sent).toEqual([
+    // 회사 순서는 틱마다 돈다(`rotateForTick`) — 보낸 것 전체를 순서 없이 맞춘다.
+    expect([...state.sent].sort()).toEqual([
       "attendance_open_reminder:2026-12-11:u-s2",
       "attendance_stale:s3:first:admin-1",
       "attendance_stale:s3:first:admin-2",

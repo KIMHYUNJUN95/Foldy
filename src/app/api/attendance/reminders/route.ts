@@ -9,6 +9,8 @@ import { authorizeCronSecretOrVaultToken } from "@/lib/cron-token-auth";
 // N1(2026-12-10): pg_cron `attendance_reminders_tick`(30분마다, `202612200101_n1_notification_engine.sql`)이 Vault 토큰으로
 // 부른다 — 알림 보내기와 같은 `notification_dispatch_cron_token_ok`. 사람 · 외부 크론은 `CRON_SECRET`. 둘 다
 // `Authorization: Bearer` 헤더만(주소의 `?secret=` 은 기록에 남아 받지 않는다, 2026-11-11).
+//
+// 열린 근무 읽기에 실패하면 500(`reminders_failed`) — 「정상, 0건」으로 끝내지 않는다. 다음 틱이 같은 dedupe 키로 다시 한다.
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -43,7 +45,8 @@ async function handle(request: NextRequest) {
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
-    console.error("[attendance/reminders] failed", error);
+    // 오류 객체를 통째로 남기지 않는다(DB 오류 글에 줄 값이 섞일 수 있다) — 글만. 열린 근무 읽기 실패는 코드만 담아 던진다.
+    console.error("[attendance/reminders] failed", error instanceof Error ? error.message : "unknown");
     return NextResponse.json({ ok: false, error: "reminders_failed" }, { status: 500 });
   }
 }
